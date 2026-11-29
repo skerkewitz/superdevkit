@@ -231,8 +231,13 @@ end.
 
 On the SNES the calls do nothing yet (and dampf removes them, `DebugCallsTest`): music there
 needs a driver of its own on the SPC700, which plays a sequence (notes of samples, as a tracker
-does) beside the effects, not a file. The checks play no music on the desktop either, so the
-sound they compare is the effects', which both have.
+does) beside the effects, not a file. That driver is our own and lives in
+[Krautrecker](https://github.com/skerkewitz/krautrecker), the tracker whose songs it plays; the
+build will read a song as the zip Krautrecker exports, and the effects will pass their DSP
+writes through it
+([ADR-6FYT4Z4T](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md)). The
+checks play no music on the desktop either, so the sound they compare is the effects', which
+both have.
 
 ## Not built
 
