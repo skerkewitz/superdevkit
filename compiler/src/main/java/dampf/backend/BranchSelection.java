@@ -71,7 +71,9 @@ final class BranchSelection {
                     sel.result(c, 0);
                     return;
                 }
-                boolean less = orderedFlags(c).equals("bcc");
+                // C, never N: against a constant the subtraction may also apply (bySubtraction,
+                // where the ranges rule out an overflow), but its answer is in N, not in C
+                boolean less = carryFlags(c).equals("bcc");
                 sel.ins("lda", Selection.imm(0));
                 sel.ins("rol", "a");          // A = C = x >= y
                 if (less) {
@@ -207,9 +209,14 @@ final class BranchSelection {
      * is taken when the comparison is true ("bcc", "bcs", "bmi" or "bpl").
      */
     String orderedFlags(Instr.Cmp c) {
-        if (bySubtraction(c)) {
-            return signedFlags(c);
-        }
+        return bySubtraction(c) ? signedFlags(c) : carryFlags(c);
+    }
+
+    /**
+     * Sets C = x >= y for an ordered comparison (with x and y swapped for > and <=; signed ones by
+     * flipping the sign bits); returns the branch taken when the comparison is true ("bcc" or "bcs").
+     */
+    private String carryFlags(Instr.Cmp c) {
         MType t = c.op(0).type();
         int n = Selection.words(t);
         Value a = c.op(0);
