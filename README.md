@@ -139,7 +139,7 @@ From the repository, also JDK 25 or newer. To develop the kit, also clang, ca65 
 as well and compares the ROMs) and Python 3; clang is the tests' reference on the PC and is used
 by `dev/subset_scan.py`. Doxygen is optional (`doxygen lib/doxygen/Doxyfile` makes the console
 API's HTML reference, and `LibDocTest` then checks it has no warning). Mesen (MesenCE) is optional (the tests then also run there),
-Node.js only for the book and the browser tests (the BRR Lab's,
+Node.js only for the book and the browser tests (the BRR Lab's and the Pixel Lab's,
 [tools/lab_test](tools/lab_test/README.md), and the examples' on the web,
 [tools/web_check](tools/web_check/README.md), with Playwright; the web's also with Emscripten). Gradle comes with the wrapper. The book's
 [getting started](docs/book/guide/getting-started.md) page has what a user needs.
@@ -261,7 +261,7 @@ compiler/      dampf, the compiler, with its emulator and the tests of the whole
 cli/           the superdevkit command: init, build, run, and the converters png and sfx (Gradle subproject)
 lib/           the dev kit's library: the console API (include/), the SNES (snes/), Rachael, the
                desktop; see its README.md
-tools/         tools for game developers: brr_lab.html, web_check (the converters are in cli/)
+tools/         tools for game developers: brr_lab.html, pixel_lab.html, web_check (the converters are in cli/)
 examples/      the dev kit's examples: test cases and the benchmark (each has its README.md)
 reference/     hand-written assembly of the examples' functions, the yardstick for dampf's code
 dev/           scripts for developing the kit: benchmark, checks in Mesen, art

@@ -1,0 +1,840 @@
+<!doctype html>
+<!-- The Pixel Lab, a prototype: turns any picture into an indexed PNG the SNES can show (one
+     palette of 4, 16 or 256 colours of 15 bits, 8 x 8 tiles), for `superdevkit png`. The person
+     chooses the steps per picture: crop and downscale, colour ramps or k-means, dithering, outlines,
+     merging similar tiles. Saves the PNG and a recipe of the settings. No network, no libraries;
+     tests in tools/lab_test (pixel_lab.spec.js). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pixel Lab (prototype)</title>
+<style>
+  :root { --bg:#16181d; --panel:#1e2128; --line:#2c3039; --fg:#d9dce3; --dim:#8a909c; --acc:#e0b84c; --warn:#e07a5f; --ok:#7fb77e; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.4 system-ui, sans-serif; display:flex; height:100vh; overflow:hidden; }
+  aside { width:330px; flex:none; background:var(--panel); border-right:1px solid var(--line); overflow-y:auto; padding:10px 12px 40px; }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  h1 { font-size:15px; margin:2px 0 8px; } h1 small { color:var(--dim); font-weight:normal; }
+  details { border-top:1px solid var(--line); padding:6px 0; }
+  summary { cursor:pointer; font-weight:600; color:var(--acc); padding:2px 0; user-select:none; }
+  .f { display:grid; grid-template-columns: 1fr 1.25fr 3.2em; gap:6px; align-items:center; margin:5px 0; }
+  .f label { color:var(--dim); } .f .v { text-align:right; font-variant-numeric:tabular-nums; color:var(--fg); }
+  .f.check { grid-template-columns: auto 1fr; } .f.check label { color:var(--fg); }
+  .f input[type=range] { width:100%; } .f select, .f input[type=number] { width:100%; background:#111317; color:var(--fg); border:1px solid var(--line); border-radius:3px; padding:2px 4px; }
+  .hint { color:var(--dim); font-size:12px; margin:2px 0 4px; }
+  button { background:#2a2e37; color:var(--fg); border:1px solid #3a3f4b; border-radius:4px; padding:4px 9px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--acc); } button.primary { background:#4a3f1c; border-color:var(--acc); }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .toolbar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:8px 12px; border-bottom:1px solid var(--line); background:var(--panel); }
+  .toolbar label { color:var(--dim); } .toolbar select { background:#111317; color:var(--fg); border:1px solid var(--line); }
+  #views { flex:1; overflow:auto; padding:12px; display:flex; gap:12px; align-items:flex-start; }
+  .view { flex:none; } .view h3 { margin:0 0 4px; font-size:12px; color:var(--dim); font-weight:normal; }
+  canvas.disp { display:block; image-rendering: pixelated; background: repeating-conic-gradient(#2a2a2a 0 25%, #333 0 50%) 0 0 / 16px 16px; }
+  #drop { flex:1; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:15px; border:2px dashed var(--line); margin:12px; border-radius:8px; text-align:center; }
+  .bottom { border-top:1px solid var(--line); background:var(--panel); padding:8px 12px; max-height:38vh; overflow:auto; }
+  #stats { font-variant-numeric:tabular-nums; } #stats .warn { color:var(--warn); } #stats .ok { color:var(--ok); }
+  #pal { display:flex; flex-direction:column; gap:3px; margin-top:6px; }
+  .ramp { display:flex; gap:3px; flex-wrap:wrap; }
+  .sw { width:26px; height:26px; border:1px solid #000; outline:1px solid #444; cursor:pointer; position:relative; }
+  .sw.unused { opacity:.35; } .sw.edited::after { content:"✎"; position:absolute; right:1px; bottom:-2px; font-size:10px; color:#fff; text-shadow:0 0 2px #000; }
+  .sw.t { background: repeating-conic-gradient(#666 0 25%, #999 0 50%) 0 0 / 10px 10px; cursor:default; }
+  #hover { color:var(--dim); font-variant-numeric:tabular-nums; min-width:22em; }
+  code { background:#111317; padding:1px 4px; border-radius:3px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Pixel Lab <small>prototype · picture → SNES PNG</small></h1>
+  <div class="row">
+    <button class="primary" id="btnOpen">Open picture…</button>
+    <button id="btnTest">Test picture</button>
+    <input type="file" id="file" accept="image/*" hidden>
+  </div>
+  <div class="hint">Or drop a picture here, or paste one with Ctrl+V. Nothing leaves the browser.</div>
+  <div class="f"><label>Preset</label>
+    <select id="preset">
+      <option value="">– own –</option>
+      <option value="technisch">Technical (k-means + Floyd-Steinberg)</option>
+      <option value="sprite">Retro: Sprite</option>
+      <option value="hintergrund">Retro: background</option>
+      <option value="weich">Retro: soft</option>
+    </select><span></span></div>
+  <div id="controls"></div>
+  <details open><summary>Save</summary>
+    <div class="row">
+      <button class="primary" id="btnPng">PNG (indexed)</button>
+      <button id="btnRecipe">Recipe (JSON)</button>
+      <button id="btnLoadRecipe">Load recipe…</button>
+      <button id="btnShot">Preview image</button>
+      <input type="file" id="recipeFile" accept=".json,application/json" hidden>
+    </div>
+    <div class="hint" id="cliHint"></div>
+  </details>
+</aside>
+<main>
+  <div class="toolbar">
+    <span><label>Zoom </label><select id="zoom"><option value="auto">fit</option><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select></span>
+    <span><label><input type="checkbox" id="tvShow" checked> as on a TV (8:7)</label></span>
+    <span><label><input type="checkbox" id="crt"> CRT</label></span>
+    <span><label><input type="checkbox" id="grid"> Tile grid</label></span>
+    <span><label><input type="checkbox" id="showOrig" checked> Original</label></span>
+    <button id="btnSnap" title="Keeps the current result as B, to compare">Keep as B</button>
+    <button id="btnSnapClear" hidden>Drop B</button>
+    <span id="hover"></span>
+  </div>
+  <div id="drop">Drop a picture here, or “Open picture…” or “Test picture”</div>
+  <div id="views" hidden>
+    <div class="view" id="vOrig"><h3>Original (cropped)</h3><canvas class="disp" id="cOrig"></canvas></div>
+    <div class="view"><h3>Result (A)</h3><canvas class="disp" id="cRes"></canvas></div>
+    <div class="view" id="vSnap" hidden><h3 id="snapTitle">B</h3><canvas class="disp" id="cSnap"></canvas></div>
+  </div>
+  <div class="bottom">
+    <div id="stats">No picture yet.</div>
+    <div id="pal"></div>
+    <div class="hint">Click a colour to change it (the change stays until the palette is computed again). Faded: not used in the picture.</div>
+    <input type="color" id="colorPick" hidden>
+  </div>
+</main>
+<script>
+"use strict";
+// ---------------------------------------------------------------- settings
+const SCHEMA = [
+  { sec: "Size and crop", open: true, fields: [
+    { id: "w", label: "Width (px)", type: "number", min: 8, max: 512, step: 8, def: 128 },
+    { id: "autoH", label: "Height from the picture", type: "check", def: true },
+    { id: "h", label: "Height (px)", type: "number", min: 8, max: 512, step: 8, def: 112, show: s => !s.autoH },
+    { id: "fit", label: "Fit", type: "select", def: "contain", options: [["contain", "whole picture"], ["cover", "fill (crop)"]], show: s => !s.autoH },
+    { id: "cropZoom", label: "Zoom", type: "range", min: 1, max: 4, step: 0.05, def: 1 },
+    { id: "panX", label: "Pan ←→", type: "range", min: -1, max: 1, step: 0.01, def: 0 },
+    { id: "panY", label: "Pan ↑↓", type: "range", min: -1, max: 1, step: 0.01, def: 0 },
+    { id: "tv87", label: "SNES pixels are 8:7 wide (squeeze the picture first)", type: "check", def: true },
+    { id: "downscale", label: "Downscale", type: "select", def: "dominant", options: [["nearest", "nearest (raw)"], ["average", "average (soft)"], ["median", "median"], ["dominant", "dominant colour (pixel art)"]] },
+    { id: "alphaThr", label: "Alpha threshold", type: "range", min: 1, max: 255, step: 1, def: 128 },
+  ]},
+  { sec: "Colour adjustments", open: false, fields: [
+    { id: "bright", label: "Brightness", type: "range", min: -0.3, max: 0.3, step: 0.01, def: 0 },
+    { id: "contrast", label: "Contrast", type: "range", min: -0.5, max: 1, step: 0.01, def: 0.1 },
+    { id: "sat", label: "Saturation", type: "range", min: -1, max: 1.5, step: 0.01, def: 0.2 },
+    { id: "gamma", label: "Gamma", type: "range", min: 0.5, max: 2, step: 0.01, def: 1 },
+  ]},
+  { sec: "Palette", open: true, fields: [
+    { id: "bpp", label: "Bits per pixel", type: "select", def: "4", options: [["2", "2 (4 colours)"], ["4", "4 (16 colours)"], ["8", "8 (256 colours)"]] },
+    { id: "index0", label: "Index 0", type: "select", def: "auto", options: [["auto", "automatic"], ["trans", "transparent"], ["color", "a colour"]] },
+    { id: "palMode", label: "Method", type: "select", def: "ramps", options: [["ramps", "ramps (as an artist makes them)"], ["kmeans", "k-means (technical)"]] },
+    { id: "colors", label: "Colours", type: "range", min: 2, max: 255, step: 1, def: 16, show: s => s.palMode === "kmeans" },
+    { id: "ramps", label: "Ramps", type: "range", min: 1, max: 16, step: 1, def: 4, show: s => s.palMode === "ramps" },
+    { id: "steps", label: "Steps per ramp", type: "range", min: 2, max: 8, step: 1, def: 4, show: s => s.palMode === "ramps" },
+    { id: "hueShift", label: "Hue shift", type: "range", min: 0, max: 1, step: 0.01, def: 0.4, show: s => s.palMode === "ramps" },
+    { id: "rampSat", label: "Ramp saturation", type: "range", min: 0, max: 2, step: 0.01, def: 1.1, show: s => s.palMode === "ramps" },
+    { id: "rampSpread", label: "Ramp range", type: "range", min: 0, max: 1, step: 0.01, def: 0.85, show: s => s.palMode === "ramps" },
+    { id: "seed", label: "Seed", type: "number", min: 1, max: 9999, step: 1, def: 1 },
+  ]},
+  { sec: "Dithering", open: true, fields: [
+    { id: "dither", label: "Method", type: "select", def: "bayer4", options: [["none", "none"], ["checker", "checkerboard (50 % only)"], ["bayer2", "Bayer 2×2"], ["bayer4", "Bayer 4×4"], ["bayer8", "Bayer 8×8"], ["fs", "Floyd-Steinberg"], ["atkinson", "Atkinson"]] },
+    { id: "dStrength", label: "Strength", type: "range", min: 0, max: 1, step: 0.01, def: 0.7, show: s => s.dither !== "none" },
+    { id: "dLevels", label: "Pattern levels", type: "select", def: "3", options: [["0", "continuous"], ["2", "2 (0 / 50 %)"], ["3", "3 (0 / 25 / 50 %)"], ["5", "5"]], show: s => /bayer/.test(s.dither) },
+    { id: "dRamp", label: "only between neighbours in a ramp", type: "check", def: true, show: s => s.palMode === "ramps" && s.dither !== "none" && !/fs|atkinson/.test(s.dither) },
+    { id: "edgeProtect", label: "Protect edges", type: "range", min: 0, max: 1, step: 0.01, def: 0.5, show: s => s.dither !== "none" },
+  ]},
+  { sec: "Clean-up", open: true, fields: [
+    { id: "despeckle", label: "Remove lone pixels", type: "range", min: 0, max: 3, step: 1, def: 1 },
+    { id: "outlineOuter", label: "Outer outline (next to transparency)", type: "check", def: false },
+    { id: "outlineInner", label: "Inner edges (0 = off)", type: "range", min: 0, max: 0.5, step: 0.01, def: 0 },
+    { id: "outlineColor", label: "Outline colour", type: "select", def: "darkest", options: [["darkest", "darkest of the ramp"], ["step", "one step darker"], ["global", "darkest of all"]], show: s => s.outlineOuter || s.outlineInner > 0 },
+    { id: "pixelPerfect", label: "Pixel-perfect (no L corners)", type: "check", def: true, show: s => s.outlineOuter || s.outlineInner > 0 },
+    { id: "tileMerge", label: "Merge similar tiles", type: "range", min: 0, max: 0.15, step: 0.005, def: 0 },
+  ]},
+];
+const PRESETS = {
+  technisch: { downscale: "average", contrast: 0, sat: 0, palMode: "kmeans", colors: 16, dither: "fs", dStrength: 1, dLevels: "0", dRamp: false, edgeProtect: 0, despeckle: 0, outlineOuter: false, outlineInner: 0, tileMerge: 0 },
+  sprite: { downscale: "dominant", contrast: 0.15, sat: 0.25, palMode: "ramps", ramps: 4, steps: 4, hueShift: 0.5, rampSat: 1.15, rampSpread: 0.85, dither: "none", despeckle: 2, outlineOuter: true, outlineInner: 0.18, outlineColor: "darkest", pixelPerfect: true, tileMerge: 0 },
+  hintergrund: { downscale: "dominant", contrast: 0.1, sat: 0.2, palMode: "ramps", ramps: 5, steps: 3, hueShift: 0.4, rampSat: 1.1, rampSpread: 0.85, dither: "bayer4", dStrength: 0.7, dLevels: "3", dRamp: true, edgeProtect: 0.5, despeckle: 1, outlineOuter: false, outlineInner: 0, tileMerge: 0.02 },
+  weich: { downscale: "average", contrast: 0.05, sat: 0.15, palMode: "ramps", ramps: 3, steps: 5, hueShift: 0.25, rampSat: 1, rampSpread: 0.95, dither: "bayer8", dStrength: 0.9, dLevels: "0", dRamp: true, edgeProtect: 0.2, despeckle: 0, outlineOuter: false, outlineInner: 0, tileMerge: 0 },
+};
+const FIELDS = SCHEMA.flatMap(s => s.fields);
+const S = {}; for (const f of FIELDS) S[f.id] = f.def;
+const $ = id => document.getElementById(id);
+
+function buildControls() {
+  const root = $("controls");
+  for (const sec of SCHEMA) {
+    const d = document.createElement("details"); d.open = sec.open;
+    d.innerHTML = `<summary>${sec.sec}</summary>`;
+    for (const f of sec.fields) {
+      const row = document.createElement("div");
+      row.className = "f" + (f.type === "check" ? " check" : ""); row.dataset.id = f.id;
+      if (f.type === "check") {
+        row.innerHTML = `<input type="checkbox" id="in_${f.id}"><label for="in_${f.id}">${f.label}</label>`;
+      } else if (f.type === "select") {
+        row.innerHTML = `<label>${f.label}</label><select id="in_${f.id}">${f.options.map(o => `<option value="${o[0]}">${o[1]}</option>`).join("")}</select><span></span>`;
+      } else {
+        row.innerHTML = `<label>${f.label}</label><input type="${f.type}" id="in_${f.id}" min="${f.min}" max="${f.max}" step="${f.step}"><span class="v" id="v_${f.id}"></span>`;
+      }
+      d.appendChild(row);
+      const el = row.querySelector("#in_" + f.id);
+      el.addEventListener("input", () => {
+        S[f.id] = f.type === "check" ? el.checked : (f.type === "select" ? el.value : Number(el.value));
+        $("preset").value = "";
+        if (f.id.startsWith("pan") || f.id === "cropZoom") {} // nothing special
+        syncUI(); schedule();
+      });
+    }
+    root.appendChild(d);
+  }
+}
+function fmt(f, v) { return f.step >= 1 ? String(v) : Number(v).toFixed(f.step < 0.01 ? 3 : 2); }
+function syncUI() {
+  for (const f of FIELDS) {
+    const el = $("in_" + f.id);
+    if (f.type === "check") el.checked = !!S[f.id]; else if (String(el.value) !== String(S[f.id])) el.value = S[f.id];
+    const v = $("v_" + f.id); if (v && f.type === "range") v.textContent = fmt(f, S[f.id]);
+    el.closest(".f").hidden = f.show ? !f.show(S) : false;
+  }
+}
+
+// ---------------------------------------------------------------- colour
+const LIN = new Float32Array(256);
+for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+function lin2lab(r, g, b, out, o) {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  out[o] = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  out[o + 1] = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  out[o + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+}
+function lab2lin(L, a, b) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+          -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+          -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
+}
+const lin2srgb = c => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+const inGamut = v => v[0] >= -1e-4 && v[0] <= 1.0001 && v[1] >= -1e-4 && v[1] <= 1.0001 && v[2] >= -1e-4 && v[2] <= 1.0001;
+const rgb5to8 = v => (v << 3) | (v >> 2);
+function labToRgb5(L, a, b) {
+  L = Math.min(1, Math.max(0, L));
+  let v = lab2lin(L, a, b);
+  if (!inGamut(v)) { // reduce chroma until it fits
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 14; i++) { const f = (lo + hi) / 2; if (inGamut(lab2lin(L, a * f, b * f))) lo = f; else hi = f; }
+    v = lab2lin(L, a * lo, b * lo);
+  }
+  return v.map(c => Math.max(0, Math.min(31, Math.round(lin2srgb(Math.max(0, Math.min(1, c))) * 31))));
+}
+function rgb5ToLab(c5) { const o = new Float32Array(3); lin2lab(LIN[rgb5to8(c5[0])], LIN[rgb5to8(c5[1])], LIN[rgb5to8(c5[2])], o, 0); return o; }
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------------------------------------------------------------- state
+let srcImg = null, srcName = "picture", srcId = 0;
+let cacheScale = { key: null }, cachePal = { key: null }, overrides = {};
+let result = null, snapshot = null;
+const resCanvas = document.createElement("canvas"); // w x h, result pixels
+
+// ---------------------------------------------------------------- stage 1: crop and downscale
+function stageScale() {
+  const W = srcImg.width, H = srcImg.height, par = S.tv87 ? 8 / 7 : 1;
+  const w = Math.max(8, Math.round(S.w / 8) * 8);
+  const h = S.autoH ? Math.max(8, Math.round(w * par * H / W / 8) * 8) : Math.max(8, Math.round(S.h / 8) * 8);
+  const fit = S.autoH ? "cover" : S.fit; // the height is rounded to 8: fill, do not leave a transparent strip
+  // target pixels are par wide: a source picture of W x H covers W*sc/par x H*sc target pixels
+  const sc = (fit === "cover" ? Math.max(w * par / W, h / H) : Math.min(w * par / W, h / H)) * S.cropZoom;
+  const dw = W * sc / par, dh = H * sc;
+  const ox = (w - dw) * (S.panX + 1) / 2, oy = (h - dh) * (S.panY + 1) / 2;
+  const k = Math.max(1, Math.min(8, Math.round(W / dw)));
+  const cv = document.createElement("canvas"); cv.width = w * k; cv.height = h * k;
+  const cx = cv.getContext("2d", { willReadFrequently: true });
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = "high";
+  cx.drawImage(srcImg, ox * k, oy * k, dw * k, dh * k);
+  const data = cx.getImageData(0, 0, w * k, h * k).data;
+  const n = w * h, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), op = new Uint8Array(n);
+  const ss = k * k, sL = new Float32Array(ss), sA = new Float32Array(ss), sB = new Float32Array(ss), tmp = new Float32Array(3);
+  const keys = new Int32Array(ss), idx = new Int32Array(ss);
+  const cw = w * k;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let cnt = 0;
+    for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) {
+      const p = ((y * k + j) * cw + x * k + i) * 4;
+      if (data[p + 3] < S.alphaThr) continue;
+      lin2lab(LIN[data[p]], LIN[data[p + 1]], LIN[data[p + 2]], tmp, 0);
+      sL[cnt] = tmp[0]; sA[cnt] = tmp[1]; sB[cnt] = tmp[2]; cnt++;
+    }
+    const o = y * w + x;
+    if (cnt * 2 < ss) continue; // mostly transparent
+    op[o] = 1;
+    if (S.downscale === "nearest") {
+      const c = ((k >> 1) * k + (k >> 1)) % cnt; L[o] = sL[c]; A[o] = sA[c]; B[o] = sB[c];
+    } else if (S.downscale === "average") {
+      let a = 0, b = 0, l = 0; for (let i = 0; i < cnt; i++) { l += sL[i]; a += sA[i]; b += sB[i]; }
+      L[o] = l / cnt; A[o] = a / cnt; B[o] = b / cnt;
+    } else if (S.downscale === "median") {
+      const med = arr => Array.from(arr.subarray(0, cnt)).sort((p, q) => p - q)[cnt >> 1];
+      L[o] = med(sL); A[o] = med(sA); B[o] = med(sB);
+    } else { // dominant: most frequent colour bucket, averaged
+      for (let i = 0; i < cnt; i++) {
+        const lq = Math.min(11, Math.max(0, (sL[i] * 12) | 0)), aq = Math.min(15, Math.max(0, ((sA[i] + 0.4) * 20) | 0)), bq = Math.min(15, Math.max(0, ((sB[i] + 0.4) * 20) | 0));
+        keys[i] = lq * 256 + aq * 16 + bq; idx[i] = i;
+      }
+      let best = -1, bestN = 0;
+      const sorted = Array.from(keys.subarray(0, cnt)).sort((p, q) => p - q);
+      for (let i = 0; i < cnt;) { let j = i; while (j < cnt && sorted[j] === sorted[i]) j++; if (j - i > bestN) { bestN = j - i; best = sorted[i]; } i = j; }
+      let a = 0, b = 0, l = 0, m = 0;
+      for (let i = 0; i < cnt; i++) if (keys[i] === best) { l += sL[i]; a += sA[i]; b += sB[i]; m++; }
+      L[o] = l / m; A[o] = a / m; B[o] = b / m;
+    }
+  }
+  return { w, h, L, A, B, op, origCanvas: cv };
+}
+function adjust(sc) {
+  const n = sc.w * sc.h, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+  const c = 1 + S.contrast, sat = 1 + S.sat;
+  for (let i = 0; i < n; i++) {
+    let l = (sc.L[i] - 0.5) * c + 0.5 + S.bright;
+    l = Math.pow(Math.min(1, Math.max(0, l)), S.gamma);
+    L[i] = l; A[i] = sc.A[i] * sat; B[i] = sc.B[i] * sat;
+  }
+  return { L, A, B };
+}
+
+// ---------------------------------------------------------------- stage 2: palette
+function kmeans(P, n, k, iters, rng) {
+  k = Math.max(1, Math.min(k, n));
+  const C = new Float32Array(k * 3), D = new Float32Array(n).fill(Infinity), asg = new Int32Array(n);
+  let c0 = (rng() * n) | 0; C[0] = P[c0 * 3]; C[1] = P[c0 * 3 + 1]; C[2] = P[c0 * 3 + 2];
+  for (let c = 1; c < k; c++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const d0 = P[i * 3] - C[(c - 1) * 3], d1 = P[i * 3 + 1] - C[(c - 1) * 3 + 1], d2 = P[i * 3 + 2] - C[(c - 1) * 3 + 2];
+      const d = d0 * d0 + d1 * d1 + d2 * d2; if (d < D[i]) D[i] = d; sum += D[i];
+    }
+    let r = rng() * sum, pick = n - 1;
+    for (let i = 0; i < n; i++) { r -= D[i]; if (r <= 0) { pick = i; break; } }
+    C[c * 3] = P[pick * 3]; C[c * 3 + 1] = P[pick * 3 + 1]; C[c * 3 + 2] = P[pick * 3 + 2];
+  }
+  const sum = new Float64Array(k * 3), cnt = new Int32Array(k);
+  for (let it = 0; it < iters; it++) {
+    sum.fill(0); cnt.fill(0);
+    for (let i = 0; i < n; i++) {
+      let best = 0, bd = Infinity;
+      for (let c = 0; c < k; c++) {
+        const d0 = P[i * 3] - C[c * 3], d1 = P[i * 3 + 1] - C[c * 3 + 1], d2 = P[i * 3 + 2] - C[c * 3 + 2];
+        const d = d0 * d0 + d1 * d1 + d2 * d2; if (d < bd) { bd = d; best = c; }
+      }
+      asg[i] = best; cnt[best]++; sum[best * 3] += P[i * 3]; sum[best * 3 + 1] += P[i * 3 + 1]; sum[best * 3 + 2] += P[i * 3 + 2];
+    }
+    for (let c = 0; c < k; c++) if (cnt[c]) { C[c * 3] = sum[c * 3] / cnt[c]; C[c * 3 + 1] = sum[c * 3 + 1] / cnt[c]; C[c * 3 + 2] = sum[c * 3 + 2] / cnt[c]; }
+  }
+  return { C, asg, cnt, k };
+}
+function rotateToward(h, target, maxRad) {
+  let d = target - h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  return h + Math.sign(d) * Math.min(Math.abs(d), maxRad);
+}
+function stagePalette(sc, adj, cap) {
+  const rng = mulberry32(S.seed * 7919);
+  const opaque = []; for (let i = 0; i < sc.w * sc.h; i++) if (sc.op[i]) opaque.push(i);
+  const stride = Math.max(1, Math.ceil(opaque.length / 20000));
+  const pick = []; for (let i = 0; i < opaque.length; i += stride) pick.push(opaque[i]);
+  const n = pick.length, list = [];
+  if (n === 0) return { list, ramps: [] };
+  if (S.palMode === "kmeans") {
+    const P = new Float32Array(n * 3);
+    pick.forEach((p, i) => { P[i * 3] = adj.L[p]; P[i * 3 + 1] = adj.A[p]; P[i * 3 + 2] = adj.B[p]; });
+    const km = kmeans(P, n, cap, 12, rng);
+    for (let c = 0; c < km.k; c++) if (km.cnt[c]) list.push({ c5: labToRgb5(km.C[c * 3], km.C[c * 3 + 1], km.C[c * 3 + 2]), ramp: -1, step: 0 });
+    return { list, ramps: [] };
+  }
+  // ramps: cluster by hue/chroma (lightness weighs little), then one ramp per cluster
+  const wL = 0.35, wC = 2;
+  const P = new Float32Array(n * 3);
+  pick.forEach((p, i) => { P[i * 3] = adj.L[p] * wL; P[i * 3 + 1] = adj.A[p] * wC; P[i * 3 + 2] = adj.B[p] * wC; });
+  const km = kmeans(P, n, Math.min(S.ramps, cap), 12, rng);
+  const clusters = [];
+  for (let c = 0; c < km.k; c++) if (km.cnt[c]) clusters.push({ c, Ls: [], ma: 0, mb: 0, mc: 0, size: km.cnt[c] });
+  const byId = {}; clusters.forEach(cl => byId[cl.c] = cl);
+  for (let i = 0; i < n; i++) {
+    const cl = byId[km.asg[i]], p = pick[i];
+    cl.Ls.push(adj.L[p]); cl.ma += adj.A[p]; cl.mb += adj.B[p]; cl.mc += Math.hypot(adj.A[p], adj.B[p]);
+  }
+  // how many steps each ramp gets, within the cap
+  clusters.sort((p, q) => q.size - p.size);
+  const steps = clusters.map(() => S.steps);
+  let total = steps.reduce((p, q) => p + q, 0);
+  while (total > cap) {
+    let j = -1; for (let i = clusters.length - 1; i >= 0; i--) if (steps[i] > 2) { j = i; break; }
+    if (j >= 0) { steps[j]--; total--; } else { total -= steps.pop(); clusters.pop(); }
+  }
+  const lo = 0.25 * (1 - S.rampSpread) + 0.02 * S.rampSpread, hi = 1 - lo;
+  const shadow = 265 * Math.PI / 180, light = 100 * Math.PI / 180, maxShift = S.hueShift * 50 * Math.PI / 180;
+  const ramps = [];
+  clusters.forEach((cl, r) => {
+    cl.Ls.sort((p, q) => p - q);
+    const m = cl.Ls.length, Llo = cl.Ls[Math.floor(lo * (m - 1))], Lhi = cl.Ls[Math.ceil(hi * (m - 1))];
+    const h0 = Math.atan2(cl.mb, cl.ma), C0 = cl.mc / m * S.rampSat;
+    const ramp = [];
+    for (let s = 0; s < steps[r]; s++) {
+      const t = steps[r] === 1 ? 0.5 : s / (steps[r] - 1);
+      const L = Llo + (Lhi - Llo) * t;
+      const C = C0 * (1 - 0.3 * (2 * t - 1) * (2 * t - 1));
+      const hh = t < 0.5 ? rotateToward(h0, shadow, maxShift * (1 - 2 * t)) : rotateToward(h0, light, maxShift * (2 * t - 1));
+      ramp.push(list.length);
+      list.push({ c5: labToRgb5(L, C * Math.cos(hh), C * Math.sin(hh)), ramp: r, step: s });
+    }
+    ramps.push(ramp);
+  });
+  return { list, ramps };
+}
+function buildPalette(base) {
+  // overrides, then merge identical colours (after rounding to 15 bit)
+  const seen = new Map(), cols = [], remap = [];
+  base.list.forEach((e, i) => {
+    const c5 = overrides[i] || e.c5, key = c5.join(",");
+    if (seen.has(key)) { remap[i] = seen.get(key); return; }
+    seen.set(key, cols.length); remap[i] = cols.length;
+    cols.push({ c5, ramp: e.ramp, step: e.step, src: i, edited: !!overrides[i] });
+  });
+  const n = cols.length, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+  cols.forEach((c, i) => { const lab = rgb5ToLab(c.c5); L[i] = lab[0]; A[i] = lab[1]; B[i] = lab[2]; c.rgb = c.c5.map(rgb5to8); });
+  const ramps = base.ramps.map(r => { const out = []; for (const i of r) if (out[out.length - 1] !== remap[i]) out.push(remap[i]); return out; });
+  const rampOf = new Int16Array(n).fill(-1), stepOf = new Int16Array(n);
+  ramps.forEach((r, ri) => r.forEach((ci, s) => { if (rampOf[ci] < 0) { rampOf[ci] = ri; stepOf[ci] = s; } }));
+  return { n, cols, L, A, B, ramps, rampOf, stepOf };
+}
+
+// ---------------------------------------------------------------- stage 3: mapping and dithering
+function bayer(n) {
+  let M = [0], s = 1;
+  const b2 = [0, 2, 3, 1];
+  while (s < n) {
+    const N = new Array(4 * s * s), s2 = s * 2;
+    for (let y = 0; y < s2; y++) for (let x = 0; x < s2; x++) N[y * s2 + x] = 4 * M[(y % s) * s + (x % s)] + b2[((y / s) | 0) * 2 + ((x / s) | 0)];
+    M = N; s = s2;
+  }
+  return { n, m: M.map(v => (v + 0.5) / (n * n)) };
+}
+const BAYER = { bayer2: bayer(2), bayer4: bayer(4), bayer8: bayer(8), checker: { n: 2, m: [0.25, 0.75, 0.75, 0.25] } };
+function nearest(pal, l, a, b) {
+  let best = 0, bd = Infinity;
+  for (let c = 0; c < pal.n; c++) { const d0 = l - pal.L[c], d1 = a - pal.A[c], d2 = b - pal.B[c], d = d0 * d0 + d1 * d1 + d2 * d2; if (d < bd) { bd = d; best = c; } }
+  return best;
+}
+function edgeMap(sc, adj) {
+  const { w, h } = sc, E = new Float32Array(w * h);
+  const Lat = (x, y) => adj.L[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const gx = Lat(x + 1, y - 1) + 2 * Lat(x + 1, y) + Lat(x + 1, y + 1) - Lat(x - 1, y - 1) - 2 * Lat(x - 1, y) - Lat(x - 1, y + 1);
+    const gy = Lat(x - 1, y + 1) + 2 * Lat(x, y + 1) + Lat(x + 1, y + 1) - Lat(x - 1, y - 1) - 2 * Lat(x, y - 1) - Lat(x + 1, y - 1);
+    E[y * w + x] = Math.hypot(gx, gy) / 4;
+  }
+  return E;
+}
+function mapPixels(sc, adj, pal) {
+  const { w, h, op } = sc, n = w * h, out = new Int16Array(n).fill(-1);
+  const E = edgeMap(sc, adj), eThr = S.edgeProtect > 0 ? 0.02 + (1 - S.edgeProtect) * 0.3 : Infinity;
+  const mode = S.dither, str = S.dStrength;
+  if (mode === "fs" || mode === "atkinson") {
+    const L = adj.L.slice(), A = adj.A.slice(), B = adj.B.slice();
+    const K = mode === "fs" ? [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]]
+                            : [[1, 0, 1 / 8], [2, 0, 1 / 8], [-1, 1, 1 / 8], [0, 1, 1 / 8], [1, 1, 1 / 8], [0, 2, 1 / 8]];
+    for (let y = 0; y < h; y++) {
+      const rev = y & 1;
+      for (let xx = 0; xx < w; xx++) {
+        const x = rev ? w - 1 - xx : xx, i = y * w + x;
+        if (!op[i]) continue;
+        const c = nearest(pal, L[i], A[i], B[i]); out[i] = c;
+        if (E[i] > eThr) continue;
+        const eL = (L[i] - pal.L[c]) * str, eA = (A[i] - pal.A[c]) * str, eB = (B[i] - pal.B[c]) * str;
+        for (const [dx, dy, f] of K) {
+          const nx = x + (rev ? -dx : dx), ny = y + dy;
+          if (nx < 0 || nx >= w || ny >= h) continue;
+          const j = ny * w + nx; if (!op[j]) continue;
+          L[j] += eL * f; A[j] += eA * f; B[j] += eB * f;
+        }
+      }
+    }
+    return out;
+  }
+  const bm = BAYER[mode], lev = Number(S.dLevels);
+  const all = Array.from({ length: pal.n }, (_, i) => i);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (!op[i]) continue;
+    const l = adj.L[i], a = adj.A[i], b = adj.B[i];
+    const c1 = nearest(pal, l, a, b); out[i] = c1;
+    if (!bm || E[i] > eThr || str <= 0) continue;
+    let cands = all;
+    if (S.dRamp && S.palMode === "ramps" && pal.rampOf[c1] >= 0) {
+      const r = pal.ramps[pal.rampOf[c1]], s = pal.stepOf[c1]; cands = [];
+      if (s > 0) cands.push(r[s - 1]); if (s < r.length - 1) cands.push(r[s + 1]);
+    }
+    const pL = l - pal.L[c1], pA = a - pal.A[c1], pB = b - pal.B[c1];
+    let best = -1, bestT = 0, bestScore = Math.sqrt(pL * pL + pA * pA + pB * pB);
+    for (const c2 of cands) {
+      if (c2 === c1) continue;
+      const dL = pal.L[c2] - pal.L[c1], dA = pal.A[c2] - pal.A[c1], dB = pal.B[c2] - pal.B[c1];
+      const dd = dL * dL + dA * dA + dB * dB; if (dd < 1e-9) continue;
+      const t = Math.max(0, Math.min(0.5, (pL * dL + pA * dA + pB * dB) / dd));
+      const eL = pL - t * dL, eA = pA - t * dA, eB = pB - t * dB;
+      const score = Math.sqrt(eL * eL + eA * eA + eB * eB) + 0.25 * Math.sqrt(dd) * t;
+      if (score < bestScore) { bestScore = score; best = c2; bestT = t; }
+    }
+    if (best < 0) continue;
+    let t = bestT * str;
+    if (lev > 1) t = Math.round(t / 0.5 * (lev - 1)) / (lev - 1) * 0.5;
+    if (bm.m[(y % bm.n) * bm.n + (x % bm.n)] < t) out[i] = best;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- stage 4: clean-up
+function despeckle(idx, w, h, iters) {
+  for (let it = 0; it < iters; it++) {
+    const src = idx.slice();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, c = src[i]; if (c < 0) continue;
+      let same = 0;
+      if (x > 0 && src[i - 1] === c) same++; if (x < w - 1 && src[i + 1] === c) same++;
+      if (y > 0 && src[i - w] === c) same++; if (y < h - 1 && src[i + w] === c) same++;
+      if (same) continue;
+      const cnt = new Map();
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const v = src[ny * w + nx]; if (v >= 0) cnt.set(v, (cnt.get(v) || 0) + 1);
+      }
+      let m = -1, mc = 0; for (const [v, k] of cnt) if (k > mc) { mc = k; m = v; }
+      if (mc >= 3) idx[i] = m;
+    }
+  }
+}
+function darkerOf(pal, c, how) {
+  let gd = 0; for (let i = 1; i < pal.n; i++) if (pal.L[i] < pal.L[gd]) gd = i;
+  if (how === "global") return gd;
+  if (pal.rampOf[c] >= 0) { const r = pal.ramps[pal.rampOf[c]]; return how === "darkest" ? r[0] : r[Math.max(0, pal.stepOf[c] - 1)]; }
+  let best = -1, bs = Infinity;
+  for (let i = 0; i < pal.n; i++) {
+    if (pal.L[i] >= pal.L[c] - 0.03) continue;
+    const da = pal.A[i] - pal.A[c], db = pal.B[i] - pal.B[c], chroma = da * da + db * db;
+    const score = how === "darkest" ? (chroma < 0.004 ? pal.L[i] : 9) : chroma * 4 + (pal.L[c] - pal.L[i] - 0.12) ** 2;
+    if (score < bs) { bs = score; best = i; }
+  }
+  return best >= 0 && bs < 9 ? best : (how === "darkest" ? gd : c);
+}
+function outline(idx, w, h, pal) {
+  const M = new Uint8Array(w * h), thr = S.outlineInner;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, c = idx[i]; if (c < 0) continue;
+    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+    for (const j of nb) {
+      if (j < 0) continue; const q = idx[j];
+      if (q < 0) { if (S.outlineOuter) { M[i] = 1; break; } continue; }
+      if (thr > 0 && q !== c && pal.L[c] < pal.L[q]) {
+        const d = Math.hypot(pal.L[c] - pal.L[q], pal.A[c] - pal.A[q], pal.B[c] - pal.B[q]);
+        if (d > thr) { M[i] = 1; break; }
+      }
+    }
+  }
+  if (S.pixelPerfect) {
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x; if (!M[i]) continue;
+      const n = M[i - w], s = M[i + w], we = M[i - 1], e = M[i + 1];
+      if (n + s + we + e === 2 && ((n && we) || (n && e) || (s && we) || (s && e))) M[i] = 0;
+    }
+  }
+  for (let i = 0; i < w * h; i++) if (M[i]) idx[i] = darkerOf(pal, idx[i], S.outlineColor);
+}
+
+// ---------------------------------------------------------------- stage 5: tiles
+function tileKey(idx, w, tx, ty, o) {
+  let s = "";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const sx = o & 1 ? 7 - x : x, sy = o & 2 ? 7 - y : y;
+    s += String.fromCharCode(idx[(ty * 8 + sy) * w + tx * 8 + sx] + 2);
+  }
+  return s;
+}
+function countTiles(idx, w, h) {
+  const set = new Set();
+  for (let ty = 0; ty < h / 8; ty++) for (let tx = 0; tx < w / 8; tx++) {
+    let m = null; for (let o = 0; o < 4; o++) { const k = tileKey(idx, w, tx, ty, o); if (m === null || k < m) m = k; }
+    set.add(m);
+  }
+  return set.size;
+}
+function mergeTiles(idx, w, h, pal, thr) {
+  const n = pal.n, T = n; // index n = transparent
+  const D = new Float32Array((n + 1) * (n + 1));
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++)
+    D[i * (n + 1) + j] = i === j ? 0 : (i === T || j === T) ? 1 : Math.hypot(pal.L[i] - pal.L[j], pal.A[i] - pal.A[j], pal.B[i] - pal.B[j]);
+  const reps = [], limit = thr * 64;
+  const tw = w / 8, th = h / 8, cur = new Int16Array(64);
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const v = idx[(ty * 8 + y) * w + tx * 8 + x]; cur[y * 8 + x] = v < 0 ? T : v; }
+    let best = null, bo = 0, bd = Infinity;
+    for (const r of reps) for (let o = 0; o < 4; o++) {
+      let d = 0;
+      for (let y = 0; y < 8 && d < bd && d <= limit; y++) for (let x = 0; x < 8; x++) {
+        const sx = o & 1 ? 7 - x : x, sy = o & 2 ? 7 - y : y;
+        d += D[cur[y * 8 + x] * (n + 1) + r[sy * 8 + sx]];
+      }
+      if (d < bd) { bd = d; best = r; bo = o; }
+    }
+    if (best && bd <= limit) {
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+        const sx = bo & 1 ? 7 - x : x, sy = bo & 2 ? 7 - y : y, v = best[sy * 8 + sx];
+        idx[(ty * 8 + y) * w + tx * 8 + x] = v === T ? -1 : v;
+      }
+    } else reps.push(cur.slice());
+  }
+}
+
+// ---------------------------------------------------------------- pipeline
+function run() {
+  if (!srcImg) return;
+  const t0 = performance.now();
+  const scaleKey = JSON.stringify([srcId, S.w, S.h, S.autoH, S.fit, S.cropZoom, S.panX, S.panY, S.tv87, S.downscale, S.alphaThr]);
+  if (cacheScale.key !== scaleKey) cacheScale = { key: scaleKey, v: stageScale() };
+  const sc = { ...cacheScale.v, op: cacheScale.v.op.slice() };
+  const adj = adjust(sc);
+  let hasTrans = false; for (let i = 0; i < sc.w * sc.h; i++) if (!sc.op[i]) { hasTrans = true; break; }
+  const useTrans = S.index0 === "trans" || (S.index0 === "auto" && hasTrans);
+  const bpp = Number(S.bpp), cap = (1 << bpp) - (useTrans ? 1 : 0);
+  if (!useTrans && hasTrans) for (let i = 0; i < sc.w * sc.h; i++) if (!sc.op[i]) { sc.op[i] = 1; adj.L[i] = 0; adj.A[i] = 0; adj.B[i] = 0; }
+  const palKey = JSON.stringify([scaleKey, S.bright, S.contrast, S.sat, S.gamma, S.palMode, S.colors, S.ramps, S.steps, S.hueShift, S.rampSat, S.rampSpread, S.seed, cap, useTrans]);
+  if (cachePal.key !== palKey) { cachePal = { key: palKey, v: stagePalette(sc, adj, S.palMode === "kmeans" ? Math.min(cap, S.colors) : cap) }; overrides = {}; }
+  const pal = buildPalette(cachePal.v);
+  const { w, h } = sc;
+  const idx = pal.n ? mapPixels(sc, adj, pal) : new Int16Array(w * h).fill(-1);
+  if (pal.n) {
+    if (S.despeckle) despeckle(idx, w, h, S.despeckle);
+    if (S.outlineOuter || S.outlineInner > 0) outline(idx, w, h, pal);
+  }
+  const tilesBefore = countTiles(idx, w, h);
+  if (S.tileMerge > 0 && pal.n) mergeTiles(idx, w, h, pal, S.tileMerge);
+  const tiles = S.tileMerge > 0 ? countTiles(idx, w, h) : tilesBefore;
+  const used = new Int32Array(pal.n); for (const v of idx) if (v >= 0) used[v]++;
+  result = { w, h, idx, pal, useTrans, bpp, cap, tiles, tilesBefore, used, sc, ms: performance.now() - t0 };
+  // result pixels
+  resCanvas.width = w; resCanvas.height = h;
+  const rc = resCanvas.getContext("2d"), im = rc.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) { const v = idx[i]; if (v < 0) continue; const c = pal.cols[v].rgb; im.data[i * 4] = c[0]; im.data[i * 4 + 1] = c[1]; im.data[i * 4 + 2] = c[2]; im.data[i * 4 + 3] = 255; }
+  rc.putImageData(im, 0, 0);
+  render(); showStats(); showPalette();
+}
+let timer = 0;
+function schedule() { clearTimeout(timer); timer = setTimeout(run, 40); }
+
+// ---------------------------------------------------------------- display
+function zoomFor(w) {
+  const z = $("zoom").value, par = $("tvShow").checked ? 8 / 7 : 1;
+  if (z !== "auto") return Number(z);
+  const panels = 1 + ($("showOrig").checked ? 1 : 0) + (snapshot ? 1 : 0);
+  const avail = ($("views").clientWidth - 24 - 12 * (panels - 1)) / panels;
+  const availH = $("views").clientHeight - 40;
+  return Math.max(1, Math.min(Math.floor(avail / (w * par)), Math.floor(availH / (result ? result.h : w))));
+}
+function drawView(cv, src, w, h, smooth) {
+  const z = zoomFor(w), par = $("tvShow").checked ? 8 / 7 : 1;
+  const W = Math.round(w * z * par), H = h * z;
+  cv.width = W; cv.height = H;
+  const cx = cv.getContext("2d");
+  cx.imageSmoothingEnabled = smooth; cx.imageSmoothingQuality = "high";
+  cx.drawImage(src, 0, 0, W, H);
+  if ($("crt").checked && !smooth) {
+    cx.save();
+    cx.filter = `blur(${Math.max(0.6, z * 0.35)}px)`; cx.globalAlpha = 0.55; cx.drawImage(src, 0, 0, W, H);
+    cx.filter = "none"; cx.globalAlpha = 1;
+    if (z >= 2) { cx.fillStyle = "rgba(0,0,0,0.32)"; for (let y = 0; y < h; y++) cx.fillRect(0, y * z + z * 0.62, W, z * 0.38); }
+    cx.globalCompositeOperation = "screen"; cx.filter = `blur(${z * 1.2}px)`; cx.globalAlpha = 0.22; cx.drawImage(src, 0, 0, W, H);
+    cx.restore();
+  }
+  if ($("grid").checked) {
+    cx.strokeStyle = "rgba(255,255,255,0.18)"; cx.lineWidth = 1; cx.beginPath();
+    for (let x = 8; x < w; x += 8) { const X = Math.round(x * z * par) + 0.5; cx.moveTo(X, 0); cx.lineTo(X, H); }
+    for (let y = 8; y < h; y += 8) { cx.moveTo(0, y * z + 0.5); cx.lineTo(W, y * z + 0.5); }
+    cx.stroke();
+  }
+}
+function render() {
+  if (!result) return;
+  $("drop").hidden = true; $("views").hidden = false;
+  $("vOrig").hidden = !$("showOrig").checked;
+  if ($("showOrig").checked) drawView($("cOrig"), result.sc.origCanvas, result.w, result.h, true);
+  drawView($("cRes"), resCanvas, result.w, result.h, false);
+  $("vSnap").hidden = !snapshot; $("btnSnapClear").hidden = !snapshot;
+  if (snapshot) drawView($("cSnap"), snapshot.canvas, snapshot.w, snapshot.h, false);
+}
+const kb = b => (b / 1024).toFixed(1) + " KB";
+function showStats() {
+  const r = result, used = r.used.filter(v => v > 0).length, total = (r.w / 8) * (r.h / 8);
+  const bytes = r.tiles * 8 * r.bpp, mapBytes = total * 2;
+  const parts = [
+    `<b>${r.w}×${r.h}</b> px · ${r.w / 8}×${r.h / 8} tiles`,
+    `Colours: <b>${used}</b> used, ${r.pal.n} in the palette, at most ${r.cap}${r.useTrans ? " + transparent" : ""}`,
+    `Unique tiles (a flipped one counts as the same): ${S.tileMerge > 0 ? r.tilesBefore + " → " : ""}<b class="${r.tiles > 1024 ? "warn" : "ok"}">${r.tiles}</b> of ${total}`,
+    `VRAM: ${kb(bytes)} tiles + ${kb(mapBytes)} map`,
+    `${r.ms.toFixed(0)} ms`,
+  ];
+  let warn = "";
+  if (r.tiles > 1024) warn += `<div class="warn">More than 1024 tiles: a map entry reaches only 1024. “Merge similar tiles” helps, or a smaller picture.</div>`;
+  if (bytes + mapBytes > 48 * 1024) warn += `<div class="warn">Over 48 KB of VRAM: little is left for sprites and the other layers.</div>`;
+  warn += `<div class="hint">Prototype: one palette for the whole picture. A palette per tile (mode 1: 8 × 15 colours) comes later.</div>`;
+  $("stats").innerHTML = parts.join(" · ") + warn;
+  const mode = { 2: "tiles2", 4: "tiles", 8: "tiles8" }[r.bpp];
+  $("cliHint").innerHTML = `Then: <code>superdevkit png ${mode} ${baseName()}_gfx.png ${baseName()} out</code>`;
+}
+const hex4 = c5 => "$" + (c5[0] | (c5[1] << 5) | (c5[2] << 10)).toString(16).toUpperCase().padStart(4, "0");
+function showPalette() {
+  const r = result, pal = r.pal, root = $("pal"); root.innerHTML = "";
+  const rows = [];
+  if (r.useTrans) rows.push([-1]);
+  const inRamp = new Set();
+  pal.ramps.forEach(rm => { rows.push(rm); rm.forEach(i => inRamp.add(i)); });
+  const rest = []; for (let i = 0; i < pal.n; i++) if (!inRamp.has(i)) rest.push(i);
+  rest.sort((p, q) => (Math.atan2(pal.B[p], pal.A[p]) - Math.atan2(pal.B[q], pal.A[q])) || pal.L[p] - pal.L[q]);
+  if (rest.length) rows.push(rest);
+  for (const row of rows) {
+    const d = document.createElement("div"); d.className = "ramp";
+    for (const i of row) {
+      const s = document.createElement("div"); s.className = "sw";
+      if (i < 0) { s.classList.add("t"); s.title = "Index 0: transparent"; }
+      else {
+        const c = pal.cols[i];
+        s.style.background = `rgb(${c.rgb.join(",")})`;
+        s.title = `${hex4(c.c5)} · ${r.used[i]} pixels` + (c.ramp >= 0 ? ` · ramp ${c.ramp + 1}, step ${c.step + 1}` : "");
+        if (!r.used[i]) s.classList.add("unused"); if (c.edited) s.classList.add("edited");
+        s.onclick = () => editColor(c);
+      }
+      d.appendChild(s);
+    }
+    root.appendChild(d);
+  }
+}
+function editColor(c) {
+  const p = $("colorPick");
+  p.value = "#" + c.rgb.map(v => v.toString(16).padStart(2, "0")).join("");
+  p.oninput = () => {
+    const v = p.value; overrides[c.src] = [1, 3, 5].map(o => Math.round(parseInt(v.substr(o, 2), 16) / 255 * 31));
+    $("preset").value = ""; schedule();
+  };
+  p.click();
+}
+
+// ---------------------------------------------------------------- hover read-out
+$("cRes").addEventListener("mousemove", e => {
+  if (!result) return;
+  const cv = e.currentTarget, x = Math.floor(e.offsetX / cv.clientWidth * result.w), y = Math.floor(e.offsetY / cv.clientHeight * result.h);
+  if (x < 0 || y < 0 || x >= result.w || y >= result.h) return;
+  const v = result.idx[y * result.w + x];
+  const pngIndex = v < 0 ? 0 : v + (result.useTrans ? 1 : 0);
+  $("hover").textContent = `x ${x}, y ${y} · Tile ${(x >> 3)},${(y >> 3)} · Index ${pngIndex}` + (v >= 0 ? ` · ${hex4(result.pal.cols[v].c5)}` : " · transparent");
+});
+$("cRes").addEventListener("mouseleave", () => $("hover").textContent = "");
+
+// ---------------------------------------------------------------- export
+const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+function crc32(bytes) { let c = 0xFFFFFFFF; for (const b of bytes) c = CRC[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function chunk(type, data) {
+  const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length); for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8); dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length))); return out;
+}
+async function encodeIndexedPng(w, h, pix, pal, trns) {
+  const raw = new Uint8Array(h * (w + 1));
+  for (let y = 0; y < h; y++) raw.set(pix.subarray(y * w, y * w + w), y * (w + 1) + 1);
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const ihdr = new Uint8Array(13), dv = new DataView(ihdr.buffer); dv.setUint32(0, w); dv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 3;
+  const plte = new Uint8Array(pal.length * 3); pal.forEach((c, i) => plte.set(c, i * 3));
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("PLTE", plte)];
+  if (trns) parts.push(chunk("tRNS", trns));
+  parts.push(chunk("IDAT", z), chunk("IEND", new Uint8Array(0)));
+  return new Blob(parts, { type: "image/png" });
+}
+async function pngBlob() {
+  const r = result, off = r.useTrans ? 1 : 0;
+  const pal = (r.useTrans ? [[0, 0, 0]] : []).concat(r.pal.cols.map(c => c.rgb));
+  const pix = new Uint8Array(r.w * r.h); for (let i = 0; i < pix.length; i++) pix[i] = r.idx[i] < 0 ? 0 : r.idx[i] + off;
+  return encodeIndexedPng(r.w, r.h, pix, pal, r.useTrans ? new Uint8Array([0]) : null);
+}
+function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+const baseName = () => srcName.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_]/g, "_").replace(/^([0-9])/, "_$1") || "picture";
+$("btnPng").onclick = async () => { if (result) download(await pngBlob(), baseName() + "_gfx.png"); };
+function recipe() {
+  return { tool: "superdevkit pixel-lab (prototype)", version: 1, source: { name: srcName, width: srcImg ? srcImg.width : 0, height: srcImg ? srcImg.height : 0 },
+           settings: { ...S }, paletteOverrides: overrides };
+}
+$("btnRecipe").onclick = () => download(new Blob([JSON.stringify(recipe(), null, 2)], { type: "application/json" }), baseName() + ".pixel.json");
+$("btnLoadRecipe").onclick = () => $("recipeFile").click();
+$("recipeFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = "";
+  try {
+    const j = JSON.parse(await f.text());
+    for (const fd of FIELDS) if (j.settings && fd.id in j.settings) S[fd.id] = j.settings[fd.id];
+    syncUI(); cachePal.key = null; run();
+    overrides = j.paletteOverrides || {}; run();
+    if (j.source && j.source.name && j.source.name !== srcName) alert(`The recipe belongs to “${j.source.name}”; the picture loaded is “${srcName}”.`);
+  } catch (err) { alert("Cannot read the recipe: " + err.message); }
+};
+$("btnShot").onclick = () => { if (result) $("cRes").toBlob(b => download(b, baseName() + "_preview.png")); };
+
+// ---------------------------------------------------------------- loading
+function setImage(img, name) { srcImg = img; srcName = name; srcId++; cacheScale.key = null; cachePal.key = null; overrides = {}; run(); }
+function loadFile(f) {
+  if (!f || !f.type.startsWith("image/")) return;
+  const url = URL.createObjectURL(f), img = new Image();
+  img.onload = () => setImage(img, f.name || "picture.png");
+  img.onerror = () => alert("The browser cannot read this picture.");
+  img.src = url;
+}
+$("btnOpen").onclick = () => $("file").click();
+$("file").onchange = e => { loadFile(e.target.files[0]); e.target.value = ""; };
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+addEventListener("paste", e => { for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { loadFile(it.getAsFile()); break; } });
+function testImage() {
+  const c = document.createElement("canvas"); c.width = 800; c.height = 600; const x = c.getContext("2d");
+  let g = x.createLinearGradient(0, 0, 0, 380); g.addColorStop(0, "#2b5aa8"); g.addColorStop(0.7, "#f2a46b"); g.addColorStop(1, "#f7d79a");
+  x.fillStyle = g; x.fillRect(0, 0, 800, 600);
+  g = x.createRadialGradient(560, 300, 10, 560, 300, 140); g.addColorStop(0, "#fff8d0"); g.addColorStop(0.3, "rgba(255,220,120,0.8)"); g.addColorStop(1, "rgba(255,180,80,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 800, 600);
+  const rnd = mulberry32(3);
+  for (const [base, col1, col2, amp] of [[360, "#5d7a4a", "#2f4a2c", 60], [430, "#4e6b33", "#1f3318", 40], [500, "#6b5a3a", "#3a2c1c", 25]]) {
+    x.beginPath(); x.moveTo(0, 600);
+    for (let X = 0; X <= 800; X += 8) x.lineTo(X, base - amp * Math.sin(X / 120 + base) - amp * 0.4 * Math.sin(X / 37) - rnd() * 6);
+    x.lineTo(800, 600); g = x.createLinearGradient(0, base - amp, 0, 600); g.addColorStop(0, col1); g.addColorStop(1, col2); x.fillStyle = g; x.fill();
+  }
+  g = x.createRadialGradient(205, 395, 8, 240, 430, 90); g.addColorStop(0, "#ffd2d2"); g.addColorStop(0.35, "#d23c3c"); g.addColorStop(1, "#3c0a14");
+  x.fillStyle = g; x.beginPath(); x.arc(240, 430, 85, 0, 7); x.fill();
+  x.fillStyle = "#fff"; x.font = "bold 46px sans-serif"; x.fillText("SNES", 560, 540);
+  const img = new Image(); img.onload = () => setImage(img, "test_picture.png"); img.src = c.toDataURL();
+}
+$("btnTest").onclick = testImage;
+
+// ---------------------------------------------------------------- toolbar, presets
+for (const id of ["zoom", "tvShow", "crt", "grid", "showOrig"]) $(id).addEventListener("input", render);
+addEventListener("resize", render);
+$("preset").onchange = () => {
+  const p = PRESETS[$("preset").value]; if (!p) return;
+  const keep = { w: S.w, h: S.h, autoH: S.autoH, fit: S.fit, cropZoom: S.cropZoom, panX: S.panX, panY: S.panY, tv87: S.tv87, bpp: S.bpp, index0: S.index0, seed: S.seed, alphaThr: S.alphaThr };
+  for (const f of FIELDS) S[f.id] = f.def; Object.assign(S, keep, p);
+  syncUI(); schedule();
+};
+function settingsLabel() {
+  const p = $("preset").selectedOptions[0];
+  return $("preset").value ? p.textContent : `${S.palMode === "ramps" ? S.ramps + "×" + S.steps + " ramps" : S.colors + " colours, k-means"}, ${$("in_dither").selectedOptions[0].textContent}`;
+}
+$("btnSnap").onclick = () => {
+  if (!result) return;
+  const c = document.createElement("canvas"); c.width = result.w; c.height = result.h; c.getContext("2d").drawImage(resCanvas, 0, 0);
+  snapshot = { canvas: c, w: result.w, h: result.h };
+  $("snapTitle").textContent = "B: " + settingsLabel(); render();
+};
+$("btnSnapClear").onclick = () => { snapshot = null; render(); };
+
+buildControls(); syncUI();
+window.pixelLab = { S, run, setImage, testImage, get result() { return result; }, pngBlob, syncUI, PRESETS };
+</script>
+</body>
+</html>

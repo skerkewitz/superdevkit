@@ -1,6 +1,8 @@
-# The BRR Lab's tests
+# The labs' tests
 
-Playwright tests of [`tools/brr_lab.html`](../brr_lab.html) in headless Chromium: opening a folder
+Playwright tests of the two pages in `tools/`, in headless Chromium.
+
+`brr_lab.spec.js` tests [`tools/brr_lab.html`](../brr_lab.html): opening a folder
 with and without `sfx.json`, loading files and copying them into the open folder, the cards
 (adding, renaming, moving and removing effects, their sizes, sorting, choosing one by mouse and
 by keyboard), dropping WAV files, every setting of a sample and the rate of all, the errors the
@@ -12,6 +14,12 @@ The browser's dialogs are not driven: "Open folder" gets a stand-in for the File
 (`window.__folder`, written files in `window.__written`), "Load files" its files through
 Playwright's file chooser, and every sound started is recorded in `window.__played`.
 
+`pixel_lab.spec.js` tests [`tools/pixel_lab.html`](../pixel_lab.html): opening a picture, every
+preset (the palette within its limit, every colour of 15 bits), bits per pixel, transparency and
+the outline, editing a colour, the snapshot and the view options, and saving and loading a
+recipe. The last test saves the PNG, runs the installed `superdevkit png tiles` on it and compares
+the palette with the one the Lab shows.
+
 Once, to install Playwright and its browser (into `~/.cache/ms-playwright`):
 
 ```bash
@@ -20,5 +28,5 @@ npm ci
 npx playwright install --only-shell chromium
 ```
 
-Then `npx playwright test` here, or `./gradlew build` (`BrrLabTest`, which skips with a message
-when Playwright is not installed, and installs the distribution first for the last test).
+Then `npx playwright test` here, or `./gradlew build` (`BrrLabTest` runs both, which skips with a message
+when Playwright is not installed, and installs the distribution first for the tests against the converters).

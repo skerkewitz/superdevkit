@@ -1,7 +1,7 @@
 {
   "name": "brr-lab-test",
   "private": true,
-  "description": "Playwright tests of tools/brr_lab.html",
+  "description": "Playwright tests of tools/brr_lab.html and tools/pixel_lab.html",
   "scripts": {
     "test": "playwright test"
   },
