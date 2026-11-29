@@ -599,12 +599,12 @@ test.describe("playing", () => {
     });
     const view = page.locator("#voicesView");
     await page.click("#pads button:has-text('jump (0)')");
-    await expect(view.locator("span").first()).toHaveText("voice 0: jump");
+    await expect(view.locator("span").first()).toHaveText("voice 7: jump");
     await page.click("#pads button:has-text('hurry (2)')");
-    await expect(view.locator("span").first()).toHaveText("voice 0: hurry");
+    await expect(view.locator("span").first()).toHaveText("voice 7: hurry");
     await page.click("#pads button:has-text('jump (0)')");
     await expect(view.locator("span.warn")).toHaveText("dropped jump");
-    await expect(view.locator("span").first()).toHaveText("voice 0: hurry");
+    await expect(view.locator("span").first()).toHaveText("voice 7: hurry");
   });
 });
 

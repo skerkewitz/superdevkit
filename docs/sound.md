@@ -24,7 +24,7 @@ A game lists its effects in `assets/sfx/sfx.json`, next to their WAV files:
 
 | Member | Of | Values | What |
 | --- | --- | --- | --- |
-| `voices` | the file | 1 to 8, default 1 | how many of the DSP's 8 voices the effects use |
+| `voices` | the file | 1 to 8, default 1 | how many of the DSP's 8 voices the effects use, the top ones: 7 alone, 6 and 7, and so on |
 | `id` | an effect | small letters, digits, `_` | its name in the header: `SFX_` and the id in capitals |
 | `priority` | an effect | 0 to 255, default 0 | which effect gives way when the voices are busy: the higher wins |
 | `samples` | an effect | a list, may be empty | the variants to choose from; at most one is `active` |
@@ -132,9 +132,12 @@ void game_init(uint16_t seed)
 A project names its file in `superdevkit.toml` (`[sound] sfx = "assets/sfx/sfx.json"`), and
 `superdevkit build` converts it into `build/gen/sfx.c` and `sfx.h` before it compiles (Schach and
 Steinschlag do). An effect asked for in a tick starts after the tick, when the main
-loop has run `game_vblank`: a free voice takes it; if all of the file's voices are busy, it
-replaces the voice of the lowest priority not above its own, the older of equal ones; if every
-playing effect has a higher priority, it is dropped. A voice is free when the effect's length in
+loop has run `game_vblank`: a free voice takes it (the file's voices are the top ones, from 8
+minus their number to 7, since music will play on Krautrecker's driver and a song leaves those
+to the effects,
+[ADR-6FYT4Z4T](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md)); if all of
+them are busy, it replaces the voice of the lowest priority not above its own, the older of
+equal ones; if every playing effect has a higher priority, it is dropped. A voice is free when the effect's length in
 frames has counted down. All effects of a tick start with one key on. More than 8 requests in a
 tick are dropped. This logic is C shared by both platforms, `lib/sound/sfx_voices.h`, so the
 choice is the same on the SNES and on Rachael, frame by frame.

@@ -80,7 +80,7 @@ catchme _sdevkit_vram_copy 708
 catchme _sdevkit_vram_fill 724
 catchme _set_tile 262
 catchme _sfx_dsp -1
-catchme _sfx_voice 10970
+catchme _sfx_voice 11302
 catchme _sfx_voices_frame -1
 catchme _shadow_check 42
 catchme _sprite_hide 150
@@ -251,7 +251,7 @@ ertuep _sdevkit_vram_fill 724
 ertuep _set_look 254
 ertuep _set_view 3884
 ertuep _sfx_dsp -1
-ertuep _sfx_voice 10970
+ertuep _sfx_voice 11302
 ertuep _sfx_voices_frame -1
 ertuep _ship_hit 30890
 ertuep _ship_in_wall 5176
@@ -335,7 +335,7 @@ gruft _sdevkit_reg_write_twice 280
 gruft _sdevkit_vram_copy 708
 gruft _sdevkit_vram_fill 724
 gruft _sfx_dsp -1
-gruft _sfx_voice 10970
+gruft _sfx_voice 11302
 gruft _sfx_voices_frame -1
 gruft _start -1
 gruft _status -1
@@ -383,7 +383,7 @@ hello _sdevkit_sprites_commit 3452
 hello _sdevkit_vram_copy 708
 hello _sdevkit_vram_fill 724
 hello _sfx_dsp -1
-hello _sfx_voice 10970
+hello _sfx_voice 11302
 hello _sfx_voices_frame -1
 hello _shadow_check 42
 hello dampf_mul16 678
@@ -422,7 +422,7 @@ mandelbrot _sdevkit_vram_copy 708
 mandelbrot _sdevkit_vram_fill 724
 mandelbrot _set_matrix 656
 mandelbrot _sfx_dsp -1
-mandelbrot _sfx_voice 10970
+mandelbrot _sfx_voice 11302
 mandelbrot _sfx_voices_frame -1
 mandelbrot _tile_start 2818
 mandelbrot _view_start 766
@@ -460,7 +460,7 @@ mode7 _sdevkit_reg_write_twice 280
 mode7 _sdevkit_vram_copy 708
 mode7 _sdevkit_vram_fill 724
 mode7 _sfx_dsp -1
-mode7 _sfx_voice 10970
+mode7 _sfx_voice 11302
 mode7 _sfx_voices_frame -1
 mode7 dampf_mul16 678
 mode7 dampf_mul32 2542
@@ -511,7 +511,7 @@ modes _setup_mode7 -1
 modes _setup_mosaic 4631806
 modes _setup_vram -1
 modes _sfx_dsp -1
-modes _sfx_voice 10970
+modes _sfx_voice 11302
 modes _sfx_voices_frame -1
 modes _sprite_colours 146
 modes _text -1
@@ -631,7 +631,7 @@ schach _sfx_dsp -1
 schach _sfx_upload -1
 schach _sfx_upload_begin -1
 schach _sfx_upload_end -1
-schach _sfx_voice 10970
+schach _sfx_voice 11302
 schach _sfx_voices_frame -1
 schach _sfx_voices_init -1
 schach _sfx_voices_play 996
@@ -797,7 +797,7 @@ steinschlag _sfx_dsp -1
 steinschlag _sfx_upload -1
 steinschlag _sfx_upload_begin -1
 steinschlag _sfx_upload_end -1
-steinschlag _sfx_voice 10970
+steinschlag _sfx_voice 11302
 steinschlag _sfx_voices_frame -1
 steinschlag _sfx_voices_init -1
 steinschlag _sfx_voices_play 996

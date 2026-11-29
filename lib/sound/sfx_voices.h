@@ -142,22 +142,24 @@ static void sfx_voices_play(uint8_t id)
 }
 
 /* The voice for an effect of this priority: the first free one; else the one of the lowest
- * priority not above it, the older of equal ones; else none (0xFF). */
+ * priority not above it, the older of equal ones; else none (0xFF). The effects' n voices are
+ * the top ones, 8 - n to 7, which a song of Krautrecker leaves to them (ADR-6FYT4Z4T). */
 static uint8_t sfx_voice(uint8_t prio)
 {
-    uint8_t v, n, best;
+    uint8_t v, n, low, best;
 
     n = sfx_bank->voices;
     if (n > 8) {             /* never more (superdevkit sfx checks it); tells dampf the bound */
         n = 8;
     }
-    for (v = 0; v < n; v++) {
+    low = (uint8_t)(8 - n);
+    for (v = low; v < 8; v++) {
         if (sfx_left[v] == 0) {
             return v;
         }
     }
     best = 0xFF;
-    for (v = 0; v < n; v++) {
+    for (v = low; v < 8; v++) {
         if (sfx_prio[v] > prio) {
             continue;
         }

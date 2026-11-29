@@ -1245,7 +1245,8 @@ $("playVariants").onclick = () => {
   }
 };
 
-/* The voices as lib/sound/sfx.h chooses them: frames counted down, the priorities of the file. */
+/* The voices as lib/sound/sfx_voices.h chooses them: the top ones (8 - n to 7), frames counted
+   down, the priorities of the file. */
 const voices = [];
 function renderPads() {
   const pads = $("pads"); pads.innerHTML = "";
@@ -1271,9 +1272,9 @@ function sfxPlay(id) {
   const n = bank.voices;
   while (voices.length < 8) voices.push({ end: 0, prio: 0, start: 0, node: null, id: -1 });
   let v = -1;
-  for (let k = 0; k < n; k++) if (voices[k].end <= now) { v = k; break; }
+  for (let k = 8 - n; k < 8; k++) if (voices[k].end <= now) { v = k; break; }
   if (v < 0) {
-    for (let k = 0; k < n; k++) {
+    for (let k = 8 - n; k < 8; k++) {
       const c = voices[k];
       if (c.prio > fx.priority) continue;
       if (v < 0 || c.prio < voices[v].prio || (c.prio === voices[v].prio && c.start < voices[v].start)) v = k;
@@ -1293,7 +1294,7 @@ function flash(t) { flashText = t; showVoices(); setTimeout(() => { flashText = 
 function showVoices() {
   const box = $("voicesView"); box.innerHTML = "";
   const now = nowFrame();
-  for (let k = 0; k < bank.voices; k++) {
+  for (let k = 8 - bank.voices; k < 8; k++) {
     const vc = voices[k], busy = vc && vc.end > now;
     const s = document.createElement("span");
     s.className = busy ? "busy" : "";
