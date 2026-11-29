@@ -29,9 +29,9 @@ tasks.test {
     useJUnitPlatform()
     workingDir = rootProject.projectDir   // the tests read tools/ and write their files as the compiler's do
     environment("SFX_GOLDEN", System.getenv("SFX_GOLDEN") ?: "")
-    inputs.file(rootProject.file("tools/brr_lab.html"))
+    inputs.files(rootProject.file("tools/brr_lab.html"), rootProject.file("tools/pixel_lab.html"))
     inputs.files(rootProject.fileTree("tools/lab_test") { include("*.js", "package*.json") })
-    dependsOn(tasks.installDist)   // BrrLabTest compares the Lab with the installed superdevkit sfx
+    dependsOn(tasks.installDist)   // BrrLabTest compares the labs with the installed superdevkit sfx and png
     filter { isFailOnNoMatchingTests = false }   // `./gradlew test --tests X`: X may be the compiler's
     timeout.set(Duration.ofMinutes(10))
 }

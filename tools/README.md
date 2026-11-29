@@ -4,12 +4,13 @@ Tools of the dev kit for game developers ([ADR-6F3CJX8T](../docs/adr/6F3CJX8T-su
 The converters are part of the `superdevkit` command, in Java (ADR-6F60Z9QJ: building needs nothing
 but Java and, for the desktop, a C compiler): `superdevkit png` for pictures, `superdevkit sfx` for
 the sound effects, both run by `superdevkit build` from a project's `superdevkit.toml`. Here are the
-rest: a page for the browser and a script in Python 3 (no libraries beyond the standard ones). The
+rest: two pages for the browser and a script in Python 3 (no libraries beyond the standard ones). The
 scripts for developing the dev kit itself are in [dev/](../dev/README.md).
 
 | Tool | What it does | Call | Writes |
 | --- | --- | --- | --- |
 | `brr_lab.html` | The editor of a game's sound effects, `assets/sfx/sfx.json` ([docs/sound.md](../docs/sound.md)): opens the folder (a new one starts with one effect per WAV file; WAV files from elsewhere are copied into it), shows the effects as cards (id, priority, the sizes of WAV and BRR, their ratio, the length; sortable) and the samples of the chosen one (the WAV file, which one is active, rate, treble, gain, trim, volume; one button sets the rate of all), plays each sample as the original and as the SNES plays it, the variants one after the other, and the effects with the voices and priorities of the file; shows the total against the audio RAM and the errors the build would stop on. Its conversion is the build's (`superdevkit sfx`), in JavaScript, with integers only: the same bytes, which `SfxTest` checks under Node. A browser page, so not Python; no network, no libraries. | open `tools/brr_lab.html` in a browser | `sfx.json` into the folder (Chrome, Edge) or as a download; a sample's `.brr` on request |
+| `pixel_lab.html` | A prototype: turns any picture (photo, painting, a picture from an image model) into an indexed PNG the SNES can show, for `superdevkit png`. No automatic result fits every picture, so a person chooses the steps per picture and compares them side by side: the size and the crop (with the 8:7 pixels of the SNES), how to downscale (nearest, average, median, the dominant colour), colour before, the palette (2, 4 or 8 bits a pixel, index 0 transparent or a colour; ramps of a few steps with a hue shift, as an artist makes them, or k-means), dithering (checkerboard, Bayer, Floyd-Steinberg, Atkinson; strength, pattern levels, only between neighbours in a ramp, not across edges), clean-up (lone pixels, outer outline, inner edges, pixel-perfect lines, merging similar tiles). Shows the original, the result and a kept result B, as on a TV and with a CRT look, the tile grid, the palette (each colour editable) and the budget: colours, unique tiles, VRAM. One palette for the whole picture so far. No network, no libraries. | open `tools/pixel_lab.html` in a browser | `<name>_gfx.png` (indexed, 8 bits, index 0 transparent when the picture has transparency), `<name>.pixel.json` (the settings, to load again), a preview |
 
 The picture converter, `superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]`
 (`cli/src/main/java/superdevkit/gfx`): `tiles` cuts an image of up to 16 colours (indexed, or
@@ -25,6 +26,6 @@ identical 8 x 8 tiles once, at most 256, the map of 128 tiles a row). It writes 
 `NAME_map[]`, `NAME_MAP_SIZE`, `NAME_PAL_FIRST`. A project names its pictures in `superdevkit.toml`
 (`[graphics]`). The sound converter is `superdevkit sfx` ([docs/sound.md](../docs/sound.md)).
 
-The converters' tests are Java (`Png2SnesTest`, `SfxTest`). The BRR Lab's tests are Playwright tests in a browser, in
-[`lab_test`](lab_test/README.md) (`BrrLabTest` runs them). [`web_check`](web_check/README.md)
+The converters' tests are Java (`Png2SnesTest`, `SfxTest`). The tests of the BRR Lab and the Pixel Lab are Playwright tests in a browser,
+in [`lab_test`](lab_test/README.md) (`BrrLabTest` runs them). [`web_check`](web_check/README.md)
 plays an example's `check.txt` in its web build in headless Chromium, for `ExamplesTest`.

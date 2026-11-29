@@ -40,7 +40,7 @@ scalar elements (`a[2]`, `s.x`), must have the same values on both sides. Pointe
 | Random programs | Generated programs against clang | dampf's emulator | Minutes for many |
 | The preprocessor | dampf's preprocessor against `clang -E`: every C file dampf compiles in the repository, and random macro programs | JVM and clang | Seconds |
 | Examples | Each example's `check.txt` played on the SNES, on the desktop and on the web, a checksum per tick, and the same DSP writes in the same ticks ([docs/sound.md](sound.md#the-checks)) | dampf's emulator, Rachael, and Rachael in headless Chromium (Playwright) when installed; Mesen in `dev/compare_example.sh` | Five minutes, two of them the web |
-| The BRR Lab | Every use of `tools/brr_lab.html`, and its bytes against `superdevkit sfx` ([tools/lab_test](../tools/lab_test/README.md)) | Headless Chromium (Playwright), when installed | 10 seconds |
+| The labs | Every use of `tools/brr_lab.html` and its bytes against `superdevkit sfx`; every setting of `tools/pixel_lab.html` and its PNG against `superdevkit png` ([tools/lab_test](../tools/lab_test/README.md)) | Headless Chromium (Playwright), when installed | 20 seconds |
 | Timing on the examples | Every call of every example against its static bounds | dampf's emulator | 20 seconds |
 
 **Unit tests** cover the front end (`PreprocessorTest`, `ParserTest`, `AstBuilderTest`;
@@ -244,7 +244,7 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   request (ADR-6FB9QJ3R), with JDK 25 on Ubuntu, the
   runner's cc (the desktop library's tests), clang, python3 and node, and Ubuntu's cc65 (ca65 and ld65 for `BackendOutputTest`). Mesen, raylib, Emscripten and Playwright are not there: the execution
   tests run in dampf's emulator only, `ExamplesTest` plays the SNES only, and `DesktopIsolationTest`, the symbol check of WebAssembly
-  objects (`ProjectTest`) and the BRR Lab's browser tests skip. A pull request is merged only when this build passes.
+  objects (`ProjectTest`) and the labs' browser tests skip. A pull request is merged only when this build passes.
 - **Parallel test JVMs.** The compiler's test classes run in several JVMs at once, one per core
   and at most 4 (`maxParallelForks`; `-PtestForks=n` sets the number, 1 runs them one after
   the other). So a test class that writes files writes them where no other class does: into
