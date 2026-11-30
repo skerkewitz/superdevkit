@@ -282,7 +282,8 @@ play there as without music. The checks play no music on either, and compare wha
 `sound.txt` has `play`, `stop` and `load A N H` (the address and the byte count in hex, the
 FNV-1a of the bytes, each with its address) besides the DSP writes. `dev/music_check` is the
 kit's check: Krautrecker 0.4.0's demo Sprite Run with two voices for two effects
-(`MusicCheckTest`). A game that ships a song ships Krautrecker's driver in its ROM, under
+(`MusicCheckTest`). `examples/music` is a title screen with Sprite Run and two effects on the
+buttons. A game that ships a song ships Krautrecker's driver in its ROM, under
 Krautrecker's MIT licence.
 
 ## Not built
