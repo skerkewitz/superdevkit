@@ -262,8 +262,24 @@ public final class Sfx {
 
     // ------------------------------------------------------------------ the build
 
+    /**
+     * Where the samples go: from {@code from} to {@code to} in the audio RAM, with at most {@code
+     * entries} in the sample directory and {@code voices} voices; {@code music} the bank of the
+     * game's songs (ADR-6G3HKN6P), or null with the kit's forwarding driver; {@code why} what
+     * leaves that room, for the messages.
+     */
+    public record Room(int from, int to, int entries, int voices, String music, String why) {
+        /** Without songs of Krautrecker's: the forwarding driver's layout. */
+        public static final Room ALONE = new Room(SAMPLES_FROM, SAMPLES_TO, MAX_SAMPLES, 8, null, "next to the driver");
+    }
+
     /** Reads {@code json}, converts its active samples and writes {@code NAME.c} and {@code NAME.h} into {@code out}. */
     public static Report build(Path json, String name, Path out) throws Failure, IOException {
+        return build(json, name, out, Room.ALONE);
+    }
+
+    /** {@link #build(Path, String, Path)} into the room the game's songs leave. */
+    public static Report build(Path json, String name, Path out, Room room) throws Failure, IOException {
         if (!Pattern.matches("[a-z][a-z0-9_]*", name)) {
             throw new Failure(List.of("the name \"" + name + "\" is not a C name in small letters"));
         }
@@ -301,14 +317,19 @@ public final class Sfx {
             }
             done.add(new Converted(s, a, r));
         }
-        if (done.size() > MAX_SAMPLES) {
-            errors.add(where + ": " + done.size() + " active samples; the sample directory has room for " + MAX_SAMPLES);
+        if (done.size() > room.entries()) {
+            errors.add(where + ": " + done.size() + " active samples; the sample directory has room for " + room.entries()
+                    + " " + room.why());
+        }
+        if (bank.voices() > room.voices()) {
+            errors.add(where + ": the effects take " + bank.voices() + " voices; " + room.why() + " leaves "
+                    + room.voices() + " (Krautrecker's reservedSfxVoices)");
         }
         int total = done.stream().mapToInt(c -> c.result().brr().length).sum();
-        int room = SAMPLES_TO - SAMPLES_FROM;
-        if (total > room) {
+        int space = room.to() - room.from();
+        if (total > space) {
             StringBuilder b = new StringBuilder(where + ": the active samples are " + total + " bytes; the audio RAM has "
-                    + room + " next to the driver. The largest:");
+                    + space + " " + room.why() + ". The largest:");
             done.stream().sorted(Comparator.comparingInt((Converted c) -> -c.result().brr().length)).limit(5)
                     .forEach(c -> b.append("\n  ").append(c.sound().id()).append(" (").append(c.sample().file())
                             .append(", line ").append(c.sample().line()).append("): ").append(c.result().brr().length).append(" bytes"));
@@ -319,7 +340,7 @@ public final class Sfx {
         }
         Files.createDirectories(out);
         AtomicWrite.writeString(out.resolve(name + ".h"), header(bank, name, json));
-        AtomicWrite.writeString(out.resolve(name + ".c"), source(bank, done, name, json));
+        AtomicWrite.writeString(out.resolve(name + ".c"), source(bank, done, name, json, room.music()));
         List<String> lines = new ArrayList<>();
         for (Converted c : done) {
             Conversion.Result r = c.result();
@@ -333,7 +354,7 @@ public final class Sfx {
                 lines.add(String.format(Locale.ROOT, "%-12s disabled: no active sample", s.id()));
             }
         }
-        lines.add(String.format(Locale.ROOT, "%d bytes of %d in the audio RAM (%.1f %%)", total, room, 100.0 * total / room));
+        lines.add(String.format(Locale.ROOT, "%d bytes of %d in the audio RAM (%.1f %%)", total, space, 100.0 * total / space));
         return new Report(lines, total);
     }
 
@@ -364,10 +385,14 @@ public final class Sfx {
         return b.toString();
     }
 
-    private static String source(Bank bank, List<Converted> done, String name, Path json) {
+    private static String source(Bank bank, List<Converted> done, String name, Path json, String music) {
         StringBuilder b = new StringBuilder();
         b.append("/* generated from ").append(json.getFileName()).append(" by superdevkit sfx: do not edit */\n");
         b.append("#include \"").append(name).append(".h\"\n\n");
+        if (music != null) {
+            b.append("/* the game's songs, whose driver plays the effects (ADR-6G3HKN6P) */\n");
+            b.append("extern const sdevkit_music_bank ").append(music).append(";\n\n");
+        }
         Map<Sound, Integer> number = new IdentityHashMap<>();
         for (int i = 0; i < done.size(); i++) {
             Converted c = done.get(i);
@@ -427,7 +452,8 @@ public final class Sfx {
         b.append("    ").append(count).append(", ").append(bank.voices()).append(", ").append(done.size()).append(",\n");
         b.append("    ").append(name).append("_sample, ").append(name).append("_priority, ").append(name).append("_volume, ")
                 .append(name).append("_pitch, ").append(name).append("_frames,\n");
-        b.append("    ").append(name).append("_brr, ").append(name).append("_brr_size\n};\n");
+        b.append("    ").append(name).append("_brr, ").append(name).append("_brr_size, ")
+                .append(music == null ? "0" : "&" + music).append("\n};\n");
         return b.toString();
     }
 

@@ -185,9 +185,6 @@ as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
 The ROM on a real SNES or a flash cartridge, on NTSC and PAL, and the DMA margin
 (`SETUP_LINES`) measured there, until there is hardware (from M5;
 [superdevkit-transition.md](archive/superdevkit-transition.md#57-on-a-console-needs-the-hardware)).
-Music on the SNES (the calls are a stub there; sound effects and save RAM are built): its driver
-is built in Krautrecker, and the kit will take its songs as zips
-([ADR-6FYT4Z4T](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md)).
 macOS (raylib runs there; nobody can test it now), `superdevkit bundle` (one folder with every
 target, ready to publish), the desktop running the ROM in an emulator and Mesen as the desktop.
 Function pointers in constant tables, which ADR-6F0R668G allows: they were built on the branch

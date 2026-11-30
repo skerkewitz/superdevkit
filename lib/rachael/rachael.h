@@ -116,7 +116,8 @@ typedef struct {
     uint32_t upload_hash;          /* FNV-1a of the bytes uploaded, each with its address (sound.txt's "aram") */
     uint16_t unheard;              /* writes that switch on what Rachael does not play, since power on */
     uint8_t  unheard_reg, unheard_value;   /* the first of them ($FF: a sample with a loop) */
-    void   (*log)(uint8_t reg, uint8_t value);   /* the frontend's check: told of every DSP write the CPU sends (ADR-6G3E49C5) */
+    void   (*log)(const char *sent);   /* the frontend's check: what the CPU sends, as a line of sound.txt
+                                          without its tick: "RR VV", "play", "stop", "load AAAA NNNN H" (ADR-6G3E49C5) */
 } sdevkit__sound_state;
 
 extern sdevkit__sound_state sdevkit__sound;
@@ -134,10 +135,11 @@ void sdevkit__sfx_frame(void);
  * Counted in sdevkit__rachael.undrawn; the frontends report it as they report lost bytes. */
 uint8_t sdevkit__undrawn(uint8_t reg, uint8_t value);
 
-/* --- Music (music.c; ADR-6F3CK03Z) --------------------------------------------------------- */
+/* --- Music (music.c, sfx.c; ADR-6F3CK03Z, ADR-6G3HKN6P) ----------------------------------- */
 /* The track the game asked for (-1: none), and whether it changed since the frontend looked. The
  * frontend plays it from sdevkit__music_files, which the build writes (music_files.c next to the
- * program): the files of superdevkit.toml's [sound] music, in their order. */
+ * program): the files of superdevkit.toml's [sound] music, in their order, null for a song of
+ * Krautrecker's, which plays nothing here. */
 typedef struct {
     int16_t track;
     uint8_t changed;

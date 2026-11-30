@@ -29,8 +29,11 @@
 -- same): a block starts with its address on ports 2 and 3, a non-zero byte on port 1 and a kick
 -- on port 0 ($CC first, then 1 to 127 past the next index); byte n comes on port 1 with n on port
 -- 0; a kick with 0 on port 1 jumps. After the jump every write to port 0 is a message to the
--- driver; one with port 1 below $80 is a DSP write it passes on: "init" before the first tick or
--- the tick after which it came, port 1 (the register) and port 2 (the value) in hex. After
+-- driver, a line with "init" before the first tick or the tick after which it came: port 1 below
+-- $80 is a DSP write it passes on, port 1 (the register) and port 2 (the value) in hex; from $80 on
+-- a command of Krautrecker's driver (ADR-6G3HKN6P): "play", "stop", the address of the next load
+-- ($82, no line), a load ($83, the byte count on ports 2-3), whose bytes come three a message and
+-- make "load AAAA NNNN H", H the FNV-1a of each byte with its address (dampf.emu.SoundLog). After
 -- game_init "aram H": the FNV-1a of the bytes uploaded to $0200 and up, each its address (low,
 -- high byte) and value, in the order sent.
 local ok, err = pcall(function()
@@ -72,31 +75,54 @@ local ok, err = pcall(function()
   local sound, started, upload = io.open("example_sound.txt", "w"), false, 2166136261
   -- the ports as the CPU last wrote them, and the boot code's state
   local port, booted, inBlock, dest, index, count = { 0, 0, 0, 0 }, false, false, 0, 0, 0
+  -- a load of Krautrecker's driver: its address, start, byte count, bytes still to come, hash
+  local loadAddress, loadFrom, loadAt, loadCount, loadLeft, loadHash = 0, 0, 0, 0, 0, 0
   local function kick(value)
     if port[2] == 0 then booted = true; return end
     inBlock, dest, index, count = true, port[3] | (port[4] << 8), 0, 0
+  end
+  local function fnv(h, a, v)
+    h = ((h ~ (a & 0xFF)) * 16777619) & 0xFFFFFFFF
+    h = ((h ~ (a >> 8)) * 16777619) & 0xFFFFFFFF
+    return ((h ~ v) * 16777619) & 0xFFFFFFFF
+  end
+  local function line(what)
+    sound:write((started and tostring(hashTicks - 1) or "init") .. " " .. what .. "\n")
+  end
+  local function loaded()
+    line(string.format("load %04x %04x %08x", loadFrom, loadCount, loadHash))
+  end
+  local function message(p1, p2, p3)
+    if loadLeft > 0 then
+      for _, b in ipairs({ p1, p2, p3 }) do
+        if loadLeft > 0 then
+          loadHash = fnv(loadHash, loadAt, b)
+          loadAt = (loadAt + 1) & 0xFFFF
+          loadLeft = loadLeft - 1
+        end
+      end
+      if loadLeft == 0 then loaded() end
+    elseif p1 < 0x80 then line(string.format("%02x %02x", p1, p2))
+    elseif p1 == 0x80 then line("play")
+    elseif p1 == 0x81 then line("stop")
+    elseif p1 == 0x82 then loadAddress = p2 | (p3 << 8)
+    elseif p1 == 0x83 then
+      loadFrom, loadAt, loadCount, loadHash = loadAddress, loadAddress, p2 | (p3 << 8), 2166136261
+      loadLeft = loadCount
+      if loadCount == 0 then loaded() end
+    else line(string.format("command %02x %02x %02x", p1, p2, p3)) end
   end
   emu.addMemoryCallback(function(addr, value)
     local p = addr - 0x2140
     port[p + 1] = value
     if p ~= 0 then return end
     if booted then
-      if port[2] >= 0x80 then return end
-      if started then
-        sound:write(string.format("%d %02x %02x\n", hashTicks - 1, port[2], port[3]))
-      else
-        sound:write(string.format("init %02x %02x\n", port[2], port[3]))
-      end
+      message(port[2], port[3], port[4])
     elseif not inBlock then
       if value == 0xCC then kick(value) end
     elseif value == index then
       local a = (dest + count) & 0xFFFF
-      if a >= 0x0200 then
-        local h = upload
-        h = ((h ~ (a & 0xFF)) * 16777619) & 0xFFFFFFFF
-        h = ((h ~ (a >> 8)) * 16777619) & 0xFFFFFFFF
-        upload = ((h ~ port[2]) * 16777619) & 0xFFFFFFFF
-      end
+      if a >= 0x0200 then upload = fnv(upload, a, port[2]) end
       index = (index + 1) & 0xFF
       count = count + 1
     else

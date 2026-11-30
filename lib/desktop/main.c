@@ -13,7 +13,7 @@
  * play through raylib's audio stream; a check writes them to a WAV file with --wav file. The music
  * the game asks for (sdevkit_music_play) plays in the window from its file, music/<file> next to
  * the program (sdevkit__music_files, which the build writes), over and over; it pauses with the
- * run. A check plays no music, and --mute starts the window without sound (the game and its
+ * run. A song of Krautrecker's plays nothing here (ADR-6G3E49C5). A check plays no music, and --mute starts the window without sound (the game and its
  * checksums run the same).
  * Before game_init, as on the SNES, the splash screen (lib/splash/splash.h): its frames are drawn
  * and shown like the game's, then the console is reset again.
@@ -70,10 +70,12 @@
  * game that publishes changed the picture when it ran a second time (repeat_vblank),
  * or the file is a recording and a tick's checksum is not the recorded one. sound.txt there has
  * the sound as dampf's emulator also writes it (dampf.emu.ExampleCheck), what the CPU sends to the
- * sound CPU (ADR-6G3E49C5): every DSP write it sends the driver, "init" (in game_init) or the tick
- * after which it was sent, the register and the value in hex; after game_init the line "aram H":
- * the FNV-1a of the bytes uploaded to $0200 and up (each its address, low and high byte, then the
- * value, in the order sent). S counts the lines over the sprite limits (32 sprites,
+ * sound CPU (ADR-6G3E49C5): "init" (in game_init) or the tick after which it was sent, then every
+ * DSP write it sends the driver as the register and the value in hex, and a command of
+ * Krautrecker's driver as "play", "stop" or "load A N H" (the address and the byte count in hex, the
+ * FNV-1a of the bytes, each with its address); after game_init the line "aram H": the FNV-1a of
+ * the bytes uploaded through the boot code to $0200 and up (each its address, low and high byte,
+ * then the value, in the order sent). S counts the lines over the sprite limits (32 sprites,
  * 34 tiles); a game may mean that (flicker), so it does not fail the check.
  *
  * The web (superdevkit build web, emcc) builds this file too, with lib/web: the window is the
@@ -155,16 +157,16 @@ static uint32_t last_hash;                 /* the checksum of the last tick */
 static long sound_ticks;                   /* ticks whose samples were made */
 static long sound_rate = 600988;           /* frames per 10,000 seconds */
 static FILE *sound_log;                    /* a check's sound.txt */
-static long sound_tick = -1;               /* the tick a DSP write belongs to; -1 is game_init */
+static long sound_tick = -1;               /* the tick what is sent belongs to; -1 is game_init */
 static FILE *wav;                          /* --wav: the DSP's output */
 static unsigned long wav_frames;
 
-static void log_dsp(uint8_t reg, uint8_t value)
+static void log_sent(const char *sent)
 {
     if (sound_tick < 0) {
-        fprintf(sound_log, "init %02x %02x\n", reg, value);
+        fprintf(sound_log, "init %s\n", sent);
     } else {
-        fprintf(sound_log, "%ld %02x %02x\n", sound_tick, reg, value);
+        fprintf(sound_log, "%ld %s\n", sound_tick, sent);
     }
 }
 
@@ -261,7 +263,7 @@ static void music_step(int paused)
             if (sdevkit__music.track >= sdevkit__music_count) {
                 fprintf(stderr, "%s: music track %d, but the project lists %d\n", GAME_NAME, sdevkit__music.track,
                         sdevkit__music_count);
-            } else {
+            } else if (sdevkit__music_files[sdevkit__music.track] != NULL) {   /* null: Krautrecker's, silent here */
                 char path[1024];
                 snprintf(path, sizeof path, "%s%s", APP_DIR, sdevkit__music_files[sdevkit__music.track]);
                 music = LoadMusicStream(path);
@@ -1420,7 +1422,7 @@ static int check(const char *path, const char *out, const char *record, const ch
             fprintf(stderr, "check: cannot write %s\n", name);
             return 2;
         }
-        sdevkit__sound.log = log_dsp;
+        sdevkit__sound.log = log_sent;
     }
     if (wav_file != NULL) {
         wav = fopen(wav_file, "wb");

@@ -29,6 +29,15 @@ were generated with Google's Nano Banana image model (Gemini image generation). 
 is made from dev/art/splash/logo_source.png, a version of that design the author edited by hand.
 
 
+Krautrecker
+-----------
+
+A game that plays a song of Krautrecker's (https://github.com/skerkewitz/krautrecker, MIT licence,
+Copyright (c) 2026 Stefan Kerkewitz) has Krautrecker's sound driver in its ROM: the build takes
+it from the song's zip (driver.bin). The kit's check of music, dev/music_check, holds Krautrecker
+0.4.0's demo song Sprite Run with that driver (assets/sprite_run.zip).
+
+
 Software from third parties
 ---------------------------
 

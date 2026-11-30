@@ -168,6 +168,15 @@ check must fail on what the second run of the vertical blank changes (`repeated`
 show the first frame after each tick's vertical blank, not a frame the NMI repeated during an
 overrun; `exec/published.c` checks that the NMI runs the vertical blank in the middle of ticks. `dev/compare_example.sh dev/irq_check` does the Mesen part by hand.
 
+`MusicCheckTest` plays `dev/music_check` the same way: a song of Krautrecker's on its driver, two
+sound effects through it, a stop, the same song again and a track the SNES does not play
+([sound.md](sound.md#music), ADR-6G3HKN6P). The three `sound.txt` must be the same, with the
+loads, plays and stops in the ticks the check expects; where Mesen is, `dev/compare_example.sh`
+compares Mesen's too. And it runs the ROM in dampf's emulator and reads the DSP's registers after
+tick 31: the song plays, DIR is its directory, and the gem's key on reached voice 6 with the
+effects' first directory entry, whose samples lie where the song leaves the audio RAM free.
+`KrautreckerTest` checks what the build reads from a zip and what it refuses.
+
 `ModesPictureTest` does the Mesen part for `examples/modes`, which shows every picture mode
 Rachael draws (modes 0, 2, 3 and 4, offsets per tile, direct colour, mosaic, mode 7's EXTBG, and
 VRAM, CGRAM and OAM read back; ADR-6FSHCP06): where Mesen is, its eleven pictures must be the

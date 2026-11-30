@@ -23,11 +23,11 @@ import java.util.Map;
  * loop reads it.
  *
  * <p>It also records the sound as the desktop's check writes it to sound.txt (lib/desktop), what
- * the CPU sends to the sound CPU (ADR-6G3E49C5): every message to the driver with port 1 below
- * $80, a DSP write the driver passes on, as "init" (in game_init) or the tick after which it came,
- * port 1 (the register) and port 2 (the value) in hex; after game_init the line "aram H": the
- * FNV-1a of the bytes the CPU sent through the boot code to $0200 and up, each its address and
- * value, in the order sent ({@link Apu#uploadHash}).
+ * the CPU sends to the sound CPU (ADR-6G3E49C5): every message to the driver, as "init" (in
+ * game_init) or the tick after which it came and what {@link SoundLog} makes of it (a DSP write,
+ * a command of Krautrecker's driver, a load); after game_init the line "aram H": the FNV-1a of the
+ * bytes the CPU sent through the boot code to $0200 and up, each its address and value, in the
+ * order sent ({@link Apu#uploadHash}).
  *
  * <p>The emulator has no PPU and no DMA (a DMA does not take the CPU's time here), so the frames
  * per tick are close to Mesen's, not equal.
@@ -240,12 +240,9 @@ public final class ExampleCheck {
         long[] started = { -1 };
         long[] tickStart = { 0 };
         long[] slowest = { 0 };
-        List<String> sound = new ArrayList<>();
-        snes.apu().onMessage((port1, port2, port3) -> {
-            if (port1 < 0x80) {   // a DSP write the driver passes on (ADR-6G3E49C5)
-                sound.add((started[0] < 0 ? "init" : Long.toString(hashes.size() - 1)) + String.format(" %02x %02x", port1, port2));
-            }
-        });
+        SoundLog sound = new SoundLog();
+        snes.apu().onMessage((port1, port2, port3) ->
+                sound.message(started[0] < 0 ? "init" : Long.toString(hashes.size() - 1), port1, port2, port3));
         snes.onPortWrite((port, value, clock) -> {
             if (port == 0x21FC) {
                 bytes[count[0]++] = value & 0xFF;
@@ -285,6 +282,6 @@ public final class ExampleCheck {
                     + " frames" + (started[0] < 0 ? " (game_init never returned: the splash screen or the game hangs?)" : ""));
         }
         return new Result(List.copyOf(hashes), (snes.masterClock() - started[0]) / FRAME, slowest[0], List.copyOf(ends),
-                List.copyOf(vblankAtEnd), List.copyOf(sound));
+                List.copyOf(vblankAtEnd), List.copyOf(sound.lines()));
     }
 }

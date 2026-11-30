@@ -569,6 +569,14 @@ Built on 2026-11-27, ahead of M11; not released yet.
   examples' work 0.990 (geometric mean), the code 2.7 % smaller; Blubber Blasen's work per tick 1.0 % less with the CPU partner, 1.1 % solo
   ([log](optimizations-log.md#the-accumulators-width-placed-across-blocks-2026-11-28-on-the-examples-and-blubber-blasen),
   [log](optimizations-log.md#the-high-byte-of-a-kept-at-zero-in-8-bit-code-2026-11-28-on-the-examples-and-blubber-blasen)).
+- **Music on the SNES** (2026-11-30): dampf's emulator got a complete SPC700 with its timers
+  (all 256 opcodes, checked against the SingleStepTests suite); `sound.txt` records what the CPU
+  sends to the sound CPU
+  ([ADR-6G3E49C5](adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-the.md)); and a
+  track that is a zip exported by Krautrecker plays on the SNES on Krautrecker's driver, with
+  the effects through it, after `sdevkit_music_init`
+  ([ADR-6G3HKN6P](adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md),
+  [sound.md](sound.md#music), `dev/music_check`).
 
 ## Publishing
 
