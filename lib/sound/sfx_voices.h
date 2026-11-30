@@ -122,11 +122,11 @@ static void snd_start_music(const sdevkit_music_bank *m)
     if (snd_driver != SND_NONE || m == 0 || m->driver == 0) {
         return;
     }
+    snd_driver = SND_MUSIC;             /* before the jump: Rachael's backend starts another driver */
+    snd_music = m;
     sfx_upload_begin(SFX_DRIVER);
     sfx_upload(m->driver, m->driver_size);
     sfx_upload_end();
-    snd_driver = SND_MUSIC;
-    snd_music = m;
     snd_driver_started();
 }
 

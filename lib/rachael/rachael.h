@@ -177,6 +177,8 @@ typedef struct {
     uint16_t timer_stage[3];
     uint8_t  timer_out[3];          /* $FD-$FF, cleared by a read */
     uint32_t boot_rom_reads;
+    uint32_t skipped;               /* samples made while the library waited, beyond what is kept */
+    uint32_t hangs;                 /* waits for the driver that gave up after ten seconds */
 } sdevkit__apu_state;
 
 extern sdevkit__apu_state sdevkit__apu;
@@ -186,6 +188,12 @@ void    sdevkit__apu_jump(uint16_t pc);                   /* as the boot ROM jum
 void    sdevkit__apu_run(uint64_t cycles);                /* runs the SPC700 until it has run this many cycles in all */
 void    sdevkit__apu_port_write(uint8_t port, uint8_t value);   /* the CPU writes $2140 + port */
 uint8_t sdevkit__apu_port_read(uint8_t port);             /* the CPU reads $2140 + port */
+/* Runs the SPC700 and the DSP until the port says the value (the driver's answer), keeping the
+ * samples they make for the next sdevkit__sound_render; 0 if it gave up (hangs). */
+int     sdevkit__apu_wait(uint8_t port, uint8_t value);
+/* The sound's next samples at 32 kHz, left and right after each other: frames * 2 values. The
+ * SPC700 runs 32 cycles a sample, the DSP makes it; the frontends take a tick's samples here. */
+void    sdevkit__sound_render(int16_t *stereo, unsigned frames);
 
 /* --- Music (music.c, sfx.c; ADR-6F3CK03Z, ADR-6G3HKN6P) ----------------------------------- */
 /* The track the game asked for (-1: none), and whether it changed since the frontend looked. The
