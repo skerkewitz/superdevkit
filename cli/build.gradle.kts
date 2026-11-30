@@ -43,6 +43,19 @@ application {
     applicationDefaultJvmArgs = listOf("-Ddampf.include=__APP_HOME__/include")
 }
 
+// The stamp of the sources the installation is built from (superdevkit.project.SourceStamp):
+// superdevkit compares it with the repository a project builds with, and stops when they differ.
+val sourceStamp = tasks.register<JavaExec>("sourceStamp") {
+    description = "Writes the SHA-256 of the sources that go into the jars"
+    val out = layout.buildDirectory.file("stamp/sources.stamp")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = "superdevkit.project.SourceStamp"
+    args(rootProject.projectDir.path, out.get().asFile.path)
+    inputs.files(rootProject.files("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts", "compiler/build.gradle.kts"))
+    inputs.files(rootProject.fileTree("cli/src/main"), rootProject.fileTree("compiler/src/main"))
+    outputs.file(out)
+}
+
 distributions {
     main {
         distributionBaseName = "superdevkit"
@@ -59,6 +72,7 @@ distributions {
                 include("replay.sh")
             }
             from(rootProject.file("LICENSE"), rootProject.file("NOTICE"))
+            from(sourceStamp)
             // the book as Markdown: its links (/glossary#x, VitePress's) become relative .md links,
             // which work in an editor, on GitHub and for an AI reading the files
             from(rootProject.file("docs/book")) {
