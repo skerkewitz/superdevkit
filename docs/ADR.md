@@ -109,9 +109,10 @@ document of its subject.
 | ADR-6FVMDV79 | [Timing, assembly comments and budgets count master cycles](adr/6FVMDV79-timing-assembly-comments-and-budgets-count-master.md) | Accepted | 2026-11-27 |
 | ADR-6FVWK4JE | [The build checks the IRQ's writes after the wait, less the HDMA the game declares](adr/6FVWK4JE-the-build-checks-the-irq-s-writes-after-the-wait.md) | Accepted | 2026-11-27 |
 | ADR-6FXZQXQB | [A speed rule of dampf never makes a function's worst case larger](adr/6FXZQXQB-a-speed-rule-of-dampf-never-makes-a-function-s.md) | Accepted | 2026-11-28 |
-| ADR-6FYT4Z4T | [SNES music plays on a driver of our own that lives in Krautrecker](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md) | Accepted; amends ADR-6F60ZC7C; amended by ADR-6G3E49C5, ADR-6G3HKN6P | 2026-11-28 |
-| ADR-6G3E49C5 | [The sound check compares what the CPU sends to the sound CPU](adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-the.md) | Accepted; amends ADR-6F60ZC7C, ADR-6FYT4Z4T | 2026-11-30 |
+| ADR-6FYT4Z4T | [SNES music plays on a driver of our own that lives in Krautrecker](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md) | Accepted; amends ADR-6F60ZC7C; amended by ADR-6G3E49C5, ADR-6G3HKN6P, ADR-6G3QXFJ0 | 2026-11-28 |
+| ADR-6G3E49C5 | [The sound check compares what the CPU sends to the sound CPU](adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-the.md) | Accepted; amends ADR-6F60ZC7C, ADR-6FYT4Z4T; amended by ADR-6G3QXFJ0 | 2026-11-30 |
 | ADR-6G3HKN6P | [Krautrecker's songs reach the SNES through sdevkit_music_init and the driver's loader](adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md) | Accepted; amends ADR-6FYT4Z4T, ADR-6F60ZC7C | 2026-11-30 |
+| ADR-6G3QXFJ0 | [The desktop plays Krautrecker's songs by running its driver on Rachael, not the preview's WAVs](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md) | Accepted; amends ADR-6FYT4Z4T, ADR-6G3E49C5 | 2026-11-30 |
 
 ## Former numbers
 
