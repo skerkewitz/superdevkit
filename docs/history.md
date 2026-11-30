@@ -576,7 +576,8 @@ Built on 2026-11-27, ahead of M11; not released yet.
   track that is a zip exported by Krautrecker plays on the SNES on Krautrecker's driver, with
   the effects through it, after `sdevkit_music_init`
   ([ADR-6G3HKN6P](adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md),
-  [sound.md](sound.md#music), `dev/music_check`).
+  [sound.md](sound.md#music), `dev/music_check`); `examples/music` plays Sprite Run on a title
+  screen.
 
 ## Publishing
 

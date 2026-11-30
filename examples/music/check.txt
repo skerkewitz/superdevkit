@@ -1,0 +1,10 @@
+ticks 300
+shot 30
+press 60 61 a
+press 100 101 b
+press 140 141 start
+shot 160
+press 200 201 start
+press 220 221 a
+press 221 222 b
+shot 260

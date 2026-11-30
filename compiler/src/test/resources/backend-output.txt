@@ -31,6 +31,9 @@ example_mode7.naive.s0 d7f8dafa64d782055cd9f99d
 example_modes.mir.s0 8b5ecc83cab02b9d536f1c53
 example_modes.mir.timing 19d3995326606c9937cc3723
 example_modes.naive.s0 a27b18d329c686cb39bbc63c
+example_music.mir.s0 660e7d0c1b0e8741ac794aff
+example_music.mir.timing a0e738eb460b32d710e221a3
+example_music.naive.s0 828425684b5f6e48662abfc1
 example_schach.mir.s0 b67d6d59475422f617b47439
 example_schach.mir.timing 26cd016e188534740245b0a4
 example_schach.naive.s0 de81474374e0cbb18dca03d1

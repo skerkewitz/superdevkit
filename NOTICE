@@ -35,7 +35,8 @@ Krautrecker
 A game that plays a song of Krautrecker's (https://github.com/skerkewitz/krautrecker, MIT licence,
 Copyright (c) 2026 Stefan Kerkewitz) has Krautrecker's sound driver in its ROM: the build takes
 it from the song's zip (driver.bin). The kit's check of music, dev/music_check, holds Krautrecker
-0.4.0's demo song Sprite Run with that driver (assets/sprite_run.zip).
+0.4.0's demo song Sprite Run with that driver (assets/sprite_run.zip), and the example
+examples/music a version of Sprite Run with the same driver (assets/music/sprite_run.zip).
 
 
 Software from third parties
