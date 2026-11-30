@@ -21,7 +21,8 @@ import org.junit.jupiter.api.io.TempDir;
  * small program on Rachael, built by gcc, puts BRR samples into her audio RAM, keys a voice on
  * at a pitch and a volume and prints her output; the Lab's {@code voicePlay} (tools/brr_lab.html),
  * run under Node, must give the same samples, with the main volume of the kit's driver ($7F)
- * applied. Skipped without Node. And she counts the DSP writes she does not play.
+ * applied, the key-on delay and the voice's end included. Skipped without Node. Her DSP itself
+ * is checked against blargg's in RachaelDspTest.
  */
 class RachaelSoundTest {
     private static final Path GOLDEN = Path.of("cli/src/test/resources/superdevkit/sfx/golden");
@@ -96,8 +97,7 @@ class RachaelSoundTest {
                     Integer.toString(c.pitch()), Integer.toString(c.volume())));
             Files.writeString(tmp.resolve("run.js"), """
                     const fs = require('fs'); const core = require('./core.js');
-                    const y = core.decodeBrr(new Uint8Array(fs.readFileSync(process.argv[2])));
-                    const out = core.voicePlay(y, +process.argv[3], +process.argv[4]);
+                    const out = core.voicePlay(new Uint8Array(fs.readFileSync(process.argv[2])), +process.argv[3], +process.argv[4]);
                     console.log(Array.from(out, v => (v * 127) >> 7).join('\\n'));
                     """);
             String lab = Processes.check(tmp, Duration.ofMinutes(1), List.of("node", tmp.resolve("run.js").toString(),
@@ -113,38 +113,6 @@ class RachaelSoundTest {
                 assertEquals("0", r.get(i), c + ": Rachael plays on after the Lab's end, sample " + i);
             }
         }
-    }
-
-    @Test
-    void dspWritesRachaelDoesNotPlayAreCounted() throws Exception {
-        Path exe = build("unheard", """
-                #include <stdio.h>
-                #include "rachael.h"
-                static void show(const char *what) { printf("%s %u\\n", what, sdevkit__sound.unheard); }
-                int main(void)
-                {
-                    sdevkit__sound_reset();
-                    sdevkit__dsp_write(0x6C, 0x20);   /* what the kit's driver writes */
-                    sdevkit__dsp_write(0x2C, 0x00);
-                    sdevkit__dsp_write(0x4D, 0x00);
-                    sdevkit__dsp_write(0x15, 0x00);
-                    sdevkit__dsp_write(0x17, 0x7F);
-                    sdevkit__dsp_write(0x5C, 0x01);   /* key off: played */
-                    show("played");
-                    sdevkit__dsp_write(0x4D, 0x01);   /* echo on voice 0 */
-                    show("echo");
-                    sdevkit__dsp_write(0x25, 0x8F);   /* ADSR on voice 2 */
-                    show("adsr");
-                    sdevkit__dsp_write(0x37, 0xC0);   /* GAIN, a bent line, on voice 3 */
-                    show("gain");
-                    sdevkit__dsp_write(0x6C, 0x00);   /* the echo writes its buffer */
-                    show("flg");
-                    printf("first %02X %02X\\n", sdevkit__sound.unheard_reg, sdevkit__sound.unheard_value);
-                    return 0;
-                }
-                """);
-        String out = Processes.check(tmp, Duration.ofMinutes(1), List.of(exe.toString()));
-        assertEquals("played 0\necho 1\nadsr 2\ngain 3\nflg 4\nfirst 4D 01", out.strip());
     }
 
     private static boolean hasNode() {

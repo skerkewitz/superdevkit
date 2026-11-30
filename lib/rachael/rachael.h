@@ -114,8 +114,8 @@ typedef struct {
     uint8_t  aram[65536];          /* the audio RAM: driver, sample directory, samples (sfx.c) */
     uint8_t  regs[128];            /* the DSP's registers, as last written */
     uint32_t upload_hash;          /* FNV-1a of the bytes uploaded, each with its address (sound.txt's "aram") */
-    uint16_t unheard;              /* writes that switch on what Rachael does not play, since power on */
-    uint8_t  unheard_reg, unheard_value;   /* the first of them ($FF: a sample with a loop) */
+    uint16_t unheard;              /* writes that switch on what Rachael does not play: none since her DSP is complete */
+    uint8_t  unheard_reg, unheard_value;   /* the first of them */
     void   (*log)(const char *sent);   /* the frontend's check: what the CPU sends, as a line of sound.txt
                                           without its tick: "RR VV", "play", "stop", "load AAAA NNNN H" (ADR-6G3E49C5) */
 } sdevkit__sound_state;
@@ -124,7 +124,12 @@ extern sdevkit__sound_state sdevkit__sound;
 
 void sdevkit__sound_reset(void);                       /* power on: silent, the registers as after reset */
 void sdevkit__dsp_write(uint8_t reg, uint8_t value);   /* what the SPC700's driver does on the SNES */
-/* The DSP's next samples at 32 kHz, left and right after each other: frames * 2 values. */
+/* One of the DSP's 32 steps of a sample: the APU runs one after every SPC700 cycle. */
+void sdevkit__dsp_step(void);
+/* The last sample the DSP made, left and right. */
+void sdevkit__dsp_sample(int16_t *stereo);
+/* The DSP's next samples at 32 kHz without the SPC700 (32 steps each), left and right after each
+ * other: frames * 2 values. */
 void sdevkit__dsp_render(int16_t *stereo, unsigned frames);
 /* After each game_vblank (the frontend, as lib/snes/main.c): the effects the tick asked for start. */
 void sdevkit__sfx_frame(void);

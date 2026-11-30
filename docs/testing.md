@@ -254,6 +254,11 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
     states per opcode as dampf's does, the registers, the memory and every bus cycle the same
     (51,200 tests; a half carry broken on purpose fails 26 opcodes); her APU (`apu.c`) runs small
     programs for the timers, the DSP's registers, the ports and the boot ROM's area;
+  - Rachael's S-DSP (`lib/rachael/dsp.c`, a port of ares's) against blargg's accurate SPC_DSP
+    (snes_spc 0.9.0, fetched and built by the test, `RachaelDspTest` with `-PdspTests`): 200
+    random scenarios of 3,000 samples, random audio RAM and every register, writes at random
+    steps of a sample, every sample the same; every build checks the hashes of 20 of them
+    (`compiler/src/test/resources/rachael/dsp-scenarios.txt`, written by `-PdspTests=update`);
   - against Mesen on Blubber Blasen's benchmark, while it was here: the same checksums on all
     3,610 ticks, and the same master cycles per tick within a few cycles out of millions
     (`dampf bench`); and on every example's check, the same checksums every tick; and on

@@ -161,12 +161,10 @@ as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
      since Krautrecker's writes ADSR, echo and looped samples, which her DSP does not play yet, so
      it moved to step 4. The examples' effects sound as before, 5 to 10 samples later, and
      `sound.txt` is the same.
-  3. **The rest of the DSP** in `lib/rachael/dsp.c`, which the driver uses and the effects did
-     not: ADSR and GAIN's other modes, a sample's loop, noise, pitch modulation, echo with its
-     FIR filter and feedback, and the five samples' delay after key on. Each moves out of the
-     `unheard` count when it is built. Checked against Krautrecker's S-DSP model, whose preview
-     the zip carries (the WAVs of a song made for the check), and against a recording of Mesen,
-     for `dev/music_check` and `examples/music`.
+  3. **The rest of the DSP**: built on 2026-11-30. `lib/rachael/dsp.c` is a port of ares's S-DSP,
+     the whole chip step by step, and plays as blargg's accurate SPC_DSP sample for sample
+     (`RachaelDspTest`, [ADR-6G426G3P](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md));
+     the BRR Lab's voice runs the same steps.
   4. **Krautrecker's driver on her SPC700**, in place of the forwarding driver in a game with
      songs: the song plays, the effects pass through it as on the SNES, and the loads and
      commands go through the ports. Checked by the music examples' desktop checks (`unheard 0`)

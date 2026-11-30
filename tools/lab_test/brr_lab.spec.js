@@ -578,7 +578,7 @@ test.describe("playing", () => {
     expect(p[0].length).toBe(Math.round(0.3 * 22050));
     const expected = await page.evaluate(() => {
       const x = bank.sounds[0].samples[0], r = conversion(x);
-      return voicePlay(r.decoded, r.pitch, x.volume).length;
+      return voicePlay(r.brr, r.pitch, x.volume).length;
     });
     expect(p[1].length).toBe(expected);
   });
