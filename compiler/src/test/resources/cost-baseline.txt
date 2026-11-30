@@ -646,7 +646,7 @@ schach _think -1
 schach _title -1
 schach _to_tt 268
 schach _tt_store 1632
-schach _unmake_move 3114
+schach _unmake_move 3140
 schach _unmake_null 686
 schach dampf_mul16 678
 schach dampf_mul32 2542
