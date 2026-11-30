@@ -248,7 +248,12 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
     `Spc700SingleStepTest`, the same `-PcpuTests`): all 256 opcodes, 300 tests each by default,
     and with `-PcpuTests=1000` every test in the first 200 KB of each opcode's file (161,095 in
     all); registers, flags, memory and every bus cycle in order (read, write or idle, with its
-    address) match. The boot ROM stays behaviour, since its code is Nintendo's;
+    address) match. The boot ROM stays behaviour, since its code is Nintendo's. Rachael's SPC700
+    (`lib/rachael/spc700.c`, a port in C for the desktop, ADR-6G3QXFJ0) passes the same suite
+    (`RachaelSpc700Test` with `-PcpuTests`, 161,095 of 161,095), and in every build runs 200 random
+    states per opcode as dampf's does, the registers, the memory and every bus cycle the same
+    (51,200 tests; a half carry broken on purpose fails 26 opcodes); her APU (`apu.c`) runs small
+    programs for the timers, the DSP's registers, the ports and the boot ROM's area;
   - against Mesen on Blubber Blasen's benchmark, while it was here: the same checksums on all
     3,610 ticks, and the same master cycles per tick within a few cycles out of millions
     (`dampf bench`); and on every example's check, the same checksums every tick; and on

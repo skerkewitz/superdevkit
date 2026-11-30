@@ -142,7 +142,7 @@ class Spc700SingleStepTest {
     }
 
     /** The complete test objects from the cached start of the opcode's file. */
-    private static List<String> tests(int op) throws IOException, InterruptedException {
+    static List<String> tests(int op) throws IOException, InterruptedException {
         Files.createDirectories(CACHE);
         Path file = CACHE.resolve(String.format("%02x.part.json", op));
         if (!Files.exists(file)) {

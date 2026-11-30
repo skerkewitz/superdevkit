@@ -135,6 +135,58 @@ void sdevkit__sfx_frame(void);
  * Counted in sdevkit__rachael.undrawn; the frontends report it as they report lost bytes. */
 uint8_t sdevkit__undrawn(uint8_t reg, uint8_t value);
 
+/* --- The SPC700 and its APU (spc700.c, apu.c; ADR-6G3QXFJ0) -------------------------------- */
+/* What the SPC700 is connected to: 16-bit addresses, one cycle per call. */
+typedef struct {
+    uint8_t (*read)(void *ctx, uint16_t address);
+    void    (*write)(void *ctx, uint16_t address, uint8_t value);
+    void    (*idle)(void *ctx);             /* a cycle without a memory access */
+    void    *ctx;
+} sdevkit__spc_bus;
+
+/* The SNES's sound CPU, a port of dampf's (dampf.emu.Spc700): its registers, PSW's flags one a
+ * byte (0 or 1), whether SLEEP or STOP stopped it, and the cycles it has run. */
+typedef struct {
+    uint8_t  a, x, y, sp;
+    uint16_t pc;
+    uint8_t  c, z, i, h, b, p, v, n;
+    uint8_t  stopped;
+    uint64_t cycles;
+    sdevkit__spc_bus bus;
+} sdevkit__spc700;
+
+uint8_t sdevkit__spc700_psw(const sdevkit__spc700 *s);
+void    sdevkit__spc700_set_psw(sdevkit__spc700 *s, uint8_t psw);
+void    sdevkit__spc700_step(sdevkit__spc700 *s);   /* one instruction, every cycle on the bus */
+
+/* The APU around it (apu.c, as dampf.emu.Apu): the SPC700 on the audio RAM (sdevkit__sound.aram),
+ * the I/O registers at $F0-$FF (CONTROL, the DSP's address and data, the ports, the timers' targets
+ * and counters), the three timers (0 and 1 at 8 kHz, 2 at 64 kHz) and the four ports. A write to
+ * $F3 goes to Rachael's DSP (sdevkit__dsp_write), a read of $F3 gives its register as last
+ * written. The boot ROM is not here: the kit loads the audio RAM itself and jumps
+ * (sdevkit__apu_jump); a read at $FFC0 and up while CONTROL maps the boot ROM is counted in
+ * boot_rom_reads, and reads 0. */
+typedef struct {
+    sdevkit__spc700 spc;
+    uint8_t  from_cpu[4];           /* what the CPU wrote, the SPC700 reads at $F4-$F7 */
+    uint8_t  to_cpu[4];             /* what the SPC700 wrote, the CPU reads */
+    uint8_t  control;               /* $F1; $B0 after reset: the boot ROM mapped, the timers off */
+    uint8_t  dsp_addr;              /* $F2 */
+    uint8_t  prescale;              /* SPC700 cycles, modulo 128 */
+    uint8_t  timer_target[3];       /* $FA-$FC */
+    uint16_t timer_stage[3];
+    uint8_t  timer_out[3];          /* $FD-$FF, cleared by a read */
+    uint32_t boot_rom_reads;
+} sdevkit__apu_state;
+
+extern sdevkit__apu_state sdevkit__apu;
+
+void    sdevkit__apu_reset(void);                         /* power on: the ports $AA $BB, CONTROL $B0 */
+void    sdevkit__apu_jump(uint16_t pc);                   /* as the boot ROM jumps: SP $EF, A X Y 0, PSW Z, $00-$01 the address */
+void    sdevkit__apu_run(uint64_t cycles);                /* runs the SPC700 until it has run this many cycles in all */
+void    sdevkit__apu_port_write(uint8_t port, uint8_t value);   /* the CPU writes $2140 + port */
+uint8_t sdevkit__apu_port_read(uint8_t port);             /* the CPU reads $2140 + port */
+
 /* --- Music (music.c, sfx.c; ADR-6F3CK03Z, ADR-6G3HKN6P) ----------------------------------- */
 /* The track the game asked for (-1: none), and whether it changed since the frontend looked. The
  * frontend plays it from sdevkit__music_files, which the build writes (music_files.c next to the
