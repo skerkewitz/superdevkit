@@ -355,18 +355,26 @@ public final class MirCodeGen {
 
     /** The passes after the widths: known carries, dead and sunk stores, branch forms. */
     private void finish(MFunction f, LFunction lf, dampf.util.PassLimit limit) {
-        limit.apply("HighByteZero", f.name(), () -> dampf.lir.HighByteZero.run(lf, MirCodeGen::zeroExtended));
+        limit.apply("HighByteZero", f.name(), () -> dampf.lir.HighByteZero.run(lf, zeroExtended(f)));
         limit.apply("KnownCarry", f.name(), () -> KnownCarry.run(lf));
         limit.apply("DeadStores", f.name(), () -> new DeadStores(ownValueBytes(f)).run(lf));
         limit.apply("SinkStores", f.name(), () -> new DeadStores(ownValueBytes(f)).sink(lf));
         BranchRelax.run(lf);
     }
 
-    /** A place whose value is a byte or a truth value, which every store keeps zero-extended to 16 bits. */
-    static boolean zeroExtended(LOperand.Owner o) {
-        Object k = o.key();
-        MType t = k instanceof Value.Param p ? p.type() : k instanceof Instr i ? i.type() : null;
-        return t == MType.I8 || t == MType.I1;
+    /**
+     * The places of f whose high byte is 0: those of truth values (always masked), of byte
+     * parameters (clean by convention), and of the bytes the selection keeps clean. Not every
+     * byte: one that only byte-wise code reads keeps whatever high byte its code left
+     * ({@link Selection#maskResult}), such as the truncation of a 16-bit shift.
+     */
+    private java.util.function.Predicate<LOperand.Owner> zeroExtended(MFunction f) {
+        Set<Value> clean = cleanBytes.getOrDefault(f, Set.of());
+        return o -> switch (o.key()) {
+            case Value.Param p -> p.type() == MType.I8 || p.type() == MType.I1;
+            case Instr i -> i.type() == MType.I1 || i.type() == MType.I8 && clean.contains(i);
+            default -> false;
+        };
     }
 
     /** f's worst case on this code with the bounds of its callees (written already); Long.MAX_VALUE without one. */
@@ -606,7 +614,7 @@ public final class MirCodeGen {
             List<dampf.lir.LItem> before = new ArrayList<>(code.items());
             java.util.function.Function<String, Long> counts = blockCounts == null ? null : name -> blockCounts.apply(f.name(), name);
             boolean widths = dampf.lir.Widths.run(code, resultInA, Weights.of(code, Weights.estimated(f, counts)), fastRom) > 0;
-            dampf.lir.HighByteZero.run(code, MirCodeGen::zeroExtended);
+            dampf.lir.HighByteZero.run(code, zeroExtended(f));
             KnownCarry.run(code);
             new DeadStores(ownValueBytes(f)).run(code);
             new DeadStores(ownValueBytes(f)).sink(code);
@@ -614,7 +622,7 @@ public final class MirCodeGen {
             if (widths) {
                 // as generate: the widths only where they do not make the worst case larger
                 code.rebuild(before);
-                dampf.lir.HighByteZero.run(code, MirCodeGen::zeroExtended);
+                dampf.lir.HighByteZero.run(code, zeroExtended(f));
                 KnownCarry.run(code);
                 new DeadStores(ownValueBytes(f)).run(code);
                 new DeadStores(ownValueBytes(f)).sink(code);
@@ -638,6 +646,13 @@ public final class MirCodeGen {
      * the form by subtraction would make the function's worst case larger.
      */
     private final Map<MFunction, AsmWriter> biasedCodes = new HashMap<>();
+
+    /**
+     * Per function, the i8 values whose place holds a high byte of 0 ({@link Selection#clean}, as
+     * the selection of the function left it): for {@link #zeroExtended}, which the LIR passes ask
+     * after the selection of every function.
+     */
+    private final Map<MFunction, Set<Value>> cleanBytes = new HashMap<>();
 
     /** Where each function's frame begins, after colouring. */
     final Map<MFunction, Integer> placedBase = new HashMap<>();
@@ -1141,6 +1156,7 @@ public final class MirCodeGen {
         sel.layout = layouts.get(f);
         sel.ranges = sel.layout.ranges;
         sel.plan.findMasks(f);
+        cleanBytes.put(f, Set.copyOf(sel.clean));
         sel.ranges = sel.layout.ranges;
         sel.forward.clear();
         sel.fused.clear();
