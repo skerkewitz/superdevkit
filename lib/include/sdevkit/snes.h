@@ -711,6 +711,30 @@ void sdevkit_hdma_enable(uint8_t channels);
 #define SDEVKIT_SFX_OFF 0xFF              /**< The sample of an effect without an active one. */
 /** @} */
 
+/** A part of a song: bytes for the audio RAM at an address, at most 32 KB (a ROM bank). */
+typedef struct {
+    uint16_t               address;       /**< Where in the audio RAM. */
+    uint16_t               size;          /**< How many bytes. */
+    const uint8_t         *data;          /**< The bytes. */
+} sdevkit_music_part;
+
+/** A track as the SNES plays it: a song of Krautrecker's, or nothing (a file for the desktop). */
+typedef struct {
+    uint8_t                    parts;     /**< 0 for a track the SNES does not play. */
+    const sdevkit_music_part  *part;      /**< The song, its directory and its samples, by address. */
+    uint16_t                   directory; /**< The address of the song's sample directory. */
+} sdevkit_music_song;
+
+/** The music of a game, as `superdevkit build` writes it from `[sound] music` (music_bank). */
+typedef struct {
+    uint8_t                    tracks;    /**< How many, MUSIC_COUNT. */
+    const sdevkit_music_song  *song;      /**< Per track. */
+    const uint8_t             *driver;    /**< Krautrecker's driver; null without a song of Krautrecker's. */
+    uint16_t                   driver_size; /**< Its bytes, uploaded to $0200 through the boot code. */
+    uint16_t                   sfx_samples; /**< Where the effects' samples go, after every song's. */
+    uint8_t                    sfx_entry; /**< The effects' first entry in a song's sample directory. */
+} sdevkit_music_bank;
+
 /** A bank of sound effects, as `superdevkit sfx` writes it. */
 typedef struct {
     uint8_t                effects;       /**< How many, SFX_COUNT. */
@@ -723,6 +747,7 @@ typedef struct {
     const uint16_t        *frames;        /**< Per effect: how long it plays, in frames, plus one. */
     const uint8_t *const  *brr;           /**< Per sample: its BRR blocks. */
     const uint16_t        *brr_size;      /**< Per sample: their bytes. */
+    const sdevkit_music_bank *music;      /**< The game's music when it has a song of Krautrecker's, else null. */
 } sdevkit_sfx_bank;
 
 /**
@@ -730,7 +755,9 @@ typedef struct {
  *
  * On the SNES it waits for the sound CPU's boot code and sends every byte through it, about 350
  * bytes a frame, and the CPU does nothing else meanwhile; a game that switches the screen on
- * first (INIDISP) shows its picture during the upload instead of a black screen.
+ * first (INIDISP) shows its picture during the upload instead of a black screen. In a game with a
+ * song of Krautrecker's the effects play through Krautrecker's driver (ADR-6G3HKN6P): their samples
+ * are loaded with each song, after its own, and they sound once a song plays.
  * @param bank the build's bank; a null bank does nothing
  */
 void sdevkit_sfx_init(const sdevkit_sfx_bank *bank);
@@ -745,20 +772,34 @@ void sdevkit_sfx_init(const sdevkit_sfx_bank *bank);
  */
 void sdevkit_sfx_play(uint8_t id);
 
-/* --- Music (sdevkit_music_*, ADR-6F3CK03Z) ---------------------------------------------- */
+/* --- Music (sdevkit_music_*, ADR-6F3CK03Z, ADR-6G3HKN6P) --------------------------------- */
+/**
+ * @brief Hands the game's music to the library: once, in game_init, before or after sdevkit_sfx_init.
+ *
+ * A game's music is listed in its superdevkit.toml (`[sound] music = ["assets/music/title.ogg",
+ * { file = "assets/music/level.zip", name = "level" }]`); the build writes music.h with a number
+ * per track (MUSIC_TITLE, ..., MUSIC_COUNT), never a file name, and music_bank, which this call
+ * takes. A zip is a song exported by Krautrecker: on the SNES this call uploads Krautrecker's
+ * driver through the boot code instead of the kit's (about 4 frames, then a quarter of a second
+ * until the driver answers). Without a zip it does nothing there.
+ * @param bank the build's music_bank; a null bank does nothing
+ */
+void sdevkit_music_init(const sdevkit_music_bank *bank);
+
 /**
  * @brief Plays a track, over and over, until another one or sdevkit_music_stop.
  *
- * A game's music is listed in its superdevkit.toml (`[sound] music = ["assets/music/title.ogg",
- * ...]`); the build writes music.h with a number per track (MUSIC_TITLE, ..., MUSIC_COUNT), never
- * a file name. On the desktop and the web the track plays from its file (OGG, MP3, WAV, QOA, XM,
- * MOD); the same track again goes on playing. On the SNES music is not built yet: the calls do
- * nothing (and dampf removes them), so a game can call them already. The checks play no music.
+ * The same track again goes on playing. On the desktop and the web a file plays from its file
+ * (OGG, MP3, WAV, QOA, XM, MOD), and a song of Krautrecker's plays nothing for now
+ * (ADR-6G3E49C5). On the SNES a song of Krautrecker's plays after sdevkit_music_init: one that is
+ * not in the audio RAM yet is loaded first, with the effects' samples, by the driver's loader
+ * (a quarter of a second, then about 250 bytes a frame, the CPU doing nothing else: 24 KB take
+ * two seconds); a file stops the music there. The checks play no music, but compare what is sent.
  * @param track the track's number, MUSIC_*
  */
 void sdevkit_music_play(uint8_t track);
 
-/** @brief Stops the music (nothing on the SNES yet). */
+/** @brief Stops the music. */
 void sdevkit_music_stop(void);
 
 /* --- Save RAM (sdevkit_sram, ADR-6F3CK03Z) ---------------------------------------------- */

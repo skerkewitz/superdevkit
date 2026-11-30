@@ -48,7 +48,12 @@ public record Project(Path dir, String name, String version, String kit, int sra
                       Map<String, List<String>> defines) {
 
     /** A track of music: its file and its name (MUSIC_ and the name in capitals). */
-    public record Track(String file, String name) {}
+    public record Track(String file, String name) {
+        /** A song exported by Krautrecker, a zip (ADR-6G3HKN6P): the SNES plays it, the desktop not. */
+        public boolean krautrecker() {
+            return file.toLowerCase(java.util.Locale.ROOT).endsWith(".zip");
+        }
+    }
 
     public static final String FILE = "superdevkit.toml";
 

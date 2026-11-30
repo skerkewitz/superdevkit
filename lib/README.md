@@ -90,8 +90,8 @@ long Voight-Kampff test gives her away; the name is [ADR-6F60Z3ZB](../docs/adr/6
   platform yet is a stub there, which does nothing; the table below says which.
 - Game code contains no platform `#ifdef`s. A game that must know whether a feature works asks
   for the feature (`#if SDEVKIT_HAS_SOUND`, say), never for the platform. There is no such
-  macro yet: every function can be called everywhere, and a stub (music on the SNES) does
-  nothing. `SDEVKIT_WEB_DEBUG` names a build, not a platform: a web build made for debugging
+  macro yet: every function can be called everywhere, and a stub (a song of Krautrecker's on
+  the desktop) does nothing. `SDEVKIT_WEB_DEBUG` names a build, not a platform: a web build made for debugging
   ([ADR-6FD7KEJV](../docs/adr/6FD7KEJV-on-the-web-the-debug-view-is-only-in-a-build-with.md)).
 - The library's own names are `static`, or `sdevkit__` (two underscores) when files share them,
   declared outside `include/`. No name of the kit starts with `game_`.
@@ -150,8 +150,9 @@ write with a constant register is one store. The layers' commits are in the next
 | `sdevkit_commit` | built | built | 1,610 to 38,796 |
 | `sdevkit_sfx_init` | built | built | 348 to unbounded |
 | `sdevkit_sfx_play` | built | built | 264 to 996 |
-| `sdevkit_music_play` | empty, not built yet: dampf removes the calls (`DebugCallsTest`) | built (the track's file, over and over, in the window) | 42 |
-| `sdevkit_music_stop` | empty, not built yet: dampf removes the calls | built | 42 |
+| `sdevkit_music_init` | built (a zip: Krautrecker's driver through the boot code, [docs/sound.md](../docs/sound.md#music)) | built (nothing to do but the check's log) | 332 to unbounded |
+| `sdevkit_music_play` | built (a zip: the song loaded if it is not in the audio RAM, then played; a file stops the music) | built (a file over and over in the window; a zip plays nothing) | 254 to unbounded |
+| `sdevkit_music_stop` | built | built | 112 to unbounded |
 | `sdevkit_sram` | built (the cartridge's battery RAM at $70:0000, `dampf --sram`) | built (`<game>.srm` next to the program) | 72 |
 | `sdevkit_dbg_vram` | built (a single zero word: the SNES cannot read VRAM) | built | 90 |
 | `sdevkit_dbg_hash` | built (the address and size to a port; the checker hashes) | built | 502 |

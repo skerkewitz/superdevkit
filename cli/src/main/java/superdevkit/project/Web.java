@@ -110,7 +110,7 @@ final class Web {
                 "-sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPF32",
                 "-lidbfs.js",                   // the save RAM in IndexedDB
                 "--shell-file", shell.toString()));
-        if (!p.music().isEmpty()) {
+        if (p.music().stream().anyMatch(t -> !t.krautrecker())) {   // a song of Krautrecker's has no file here
             link.addAll(List.of("--preload-file", music + "@/music"));
         }
         link.addAll(List.of("-o", page.toString()));

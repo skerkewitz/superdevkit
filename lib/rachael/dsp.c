@@ -76,7 +76,7 @@ static void unheard(uint8_t reg, uint8_t value)
 
 void sdevkit__sound_reset(void)
 {
-    void (*log)(uint8_t, uint8_t) = sdevkit__sound.log;   /* the frontend's, kept */
+    void (*log)(const char *) = sdevkit__sound.log;   /* the frontend's, kept */
 
     memset(&sdevkit__sound, 0, sizeof sdevkit__sound);
     sdevkit__sound.log = log;
