@@ -23,12 +23,16 @@
 -- hashes.txt. The kit's main loop writes 0 to $21FD after each game_tick (1 once after game_init);
 -- sdevkit_dbg_hash writes the address and size of what it names to $21FC (five bytes), and the
 -- memory is read and hashed here (FNV-1a, 32 bits).
--- And example_sound.txt, the sound as the desktop's check writes sound.txt (lib/desktop): every
--- write the SPC700 makes to a DSP register ($F2 names it, $F3 takes the value), "init" before the
--- first tick or the tick after which it came, the register and the value in hex; after
--- game_init's writes "aram H": the FNV-1a of the bytes written into the audio RAM from $0200 on,
--- each its address (low, high byte) and value, in the order written. (Not of the RAM itself: what
--- the uploads did not touch is Mesen's fill pattern there, zero in the others.)
+-- And example_sound.txt, the sound as the desktop's check writes sound.txt (lib/desktop), what the
+-- CPU sends to the sound CPU (ADR-6G3E49C5), taken from its writes to the ports $2140-$2143. Until
+-- the jump to the driver they follow the boot code's protocol (fullsnes; dampf.emu.Apu does the
+-- same): a block starts with its address on ports 2 and 3, a non-zero byte on port 1 and a kick
+-- on port 0 ($CC first, then 1 to 127 past the next index); byte n comes on port 1 with n on port
+-- 0; a kick with 0 on port 1 jumps. After the jump every write to port 0 is a message to the
+-- driver; one with port 1 below $80 is a DSP write it passes on: "init" before the first tick or
+-- the tick after which it came, port 1 (the register) and port 2 (the value) in hex. After
+-- game_init "aram H": the FNV-1a of the bytes uploaded to $0200 and up, each its address (low,
+-- high byte) and value, in the order sent.
 local ok, err = pcall(function()
   local total, shots, presses, splash, sram = 600, {}, {}, {}, nil
   for line in io.lines("example_input.txt") do
@@ -65,23 +69,41 @@ local ok, err = pcall(function()
   -- the ticks ended, and whether one has ended since the joypad was last read
   local frame, lost, ticks, shot_due, shot_wait, ended = 0, 0, 0, nil, 0, false
   local brightness_writes, splash_due, splash_wait = 0, nil, 0
-  local sound, started, dspAddr, upload = io.open("example_sound.txt", "w"), false, 0, 2166136261
+  local sound, started, upload = io.open("example_sound.txt", "w"), false, 2166136261
+  -- the ports as the CPU last wrote them, and the boot code's state
+  local port, booted, inBlock, dest, index, count = { 0, 0, 0, 0 }, false, false, 0, 0, 0
+  local function kick(value)
+    if port[2] == 0 then booted = true; return end
+    inBlock, dest, index, count = true, port[3] | (port[4] << 8), 0, 0
+  end
   emu.addMemoryCallback(function(addr, value)
-    local h = upload
-    h = ((h ~ (addr & 0xFF)) * 16777619) & 0xFFFFFFFF
-    h = ((h ~ (addr >> 8)) * 16777619) & 0xFFFFFFFF
-    upload = ((h ~ value) * 16777619) & 0xFFFFFFFF
-  end, emu.callbackType.write, 0x0200, 0xFFFF, emu.cpuType.spc, emu.memType.spcMemory)
-  emu.addMemoryCallback(function(addr, value) dspAddr = value end,
-    emu.callbackType.write, 0xF2, 0xF2, emu.cpuType.spc, emu.memType.spcMemory)
-  emu.addMemoryCallback(function(addr, value)
-    if dspAddr >= 0x80 then return end
-    if started then
-      sound:write(string.format("%d %02x %02x\n", hashTicks - 1, dspAddr, value))
+    local p = addr - 0x2140
+    port[p + 1] = value
+    if p ~= 0 then return end
+    if booted then
+      if port[2] >= 0x80 then return end
+      if started then
+        sound:write(string.format("%d %02x %02x\n", hashTicks - 1, port[2], port[3]))
+      else
+        sound:write(string.format("init %02x %02x\n", port[2], port[3]))
+      end
+    elseif not inBlock then
+      if value == 0xCC then kick(value) end
+    elseif value == index then
+      local a = (dest + count) & 0xFFFF
+      if a >= 0x0200 then
+        local h = upload
+        h = ((h ~ (a & 0xFF)) * 16777619) & 0xFFFFFFFF
+        h = ((h ~ (a >> 8)) * 16777619) & 0xFFFFFFFF
+        upload = ((h ~ port[2]) * 16777619) & 0xFFFFFFFF
+      end
+      index = (index + 1) & 0xFF
+      count = count + 1
     else
-      sound:write(string.format("init %02x %02x\n", dspAddr, value))
+      local ahead = (value - index) & 0xFF
+      if ahead >= 1 and ahead <= 127 then kick(value) end
     end
-  end, emu.callbackType.write, 0xF3, 0xF3, emu.cpuType.spc, emu.memType.spcMemory)
+  end, emu.callbackType.write, 0x2140, 0x2143)
   emu.addMemoryCallback(function(addr, value)
     hashBytes[#hashBytes + 1] = value
     if #hashBytes == 5 then
