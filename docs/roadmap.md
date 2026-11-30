@@ -150,10 +150,10 @@ as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
   web are silent for them; Rachael is to run the real thing, not the preview's WAVs
   ([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)). In this
   order, each step with its check:
-  1. **An SPC700 in C** for Rachael (`lib/rachael`), ported from dampf's emulator
-     (`dampf.emu.Spc700`, about 1,000 lines of Java), with the I/O registers and timers of
-     `dampf.emu.Apu`. Checked against the SingleStepTests suite as the Java one is
-     ([testing.md](testing.md)), every opcode with its cycles.
+  1. **An SPC700 in C** for Rachael: built on 2026-11-30, `lib/rachael/spc700.c` and `apu.c`
+     (the I/O registers, the timers and the ports of `dampf.emu.Apu`, without the boot ROM),
+     checked against the SingleStepTests suite and against dampf's SPC700
+     (`RachaelSpc700Test`, [testing.md](testing.md)). Not used by the library yet.
   2. **The library through the ports on Rachael.** `lib/rachael/sfx.c` writes the four ports and
      runs the SPC700 until it answers, as `lib/snes/sfx.c` does, so the forwarding driver and
      Krautrecker's driver run on her; her DSP takes the writes the SPC700 makes. Open: how the
