@@ -24,14 +24,17 @@ package dampf.emu;
  * timer on resets it. Every write lands in the RAM too, as on the chip. A read of the boot ROM
  * stops the emulation: its code is not here.
  *
- * <p>The DSP is its registers: a write to $F3 goes to the register $F2 names, and to the
- * {@link DspListener}. No sound is made here, and the registers the DSP itself changes (ENDX,
+ * <p>The DSP is its registers: a write to $F3 goes to the register $F2 names. No sound is made here, and the registers the DSP itself changes (ENDX,
  * ENVX, OUTX) read as last written; Rachael's DSP (lib/rachael/dsp.c) makes the sound.
+ *
+ * <p>What the CPU sends is reported as the sound check records it (ADR-6G3E49C5): the bytes it
+ * uploads through the boot code, in {@link #uploadHash}, and every message to the code that runs
+ * after the jump, a write to port 0 with ports 1 to 3, to the {@link MessageListener}.
  */
 public final class Apu {
-    /** Told of every write the SPC700 makes to a DSP register. */
-    public interface DspListener {
-        void write(int reg, int value);
+    /** Told of every message the CPU sends to the driver: a write to port 0, after the jump. */
+    public interface MessageListener {
+        void message(int port1, int port2, int port3);
     }
 
     private static final long MASTER_HZ = 21_477_272L;
@@ -41,7 +44,7 @@ public final class Apu {
     private final int[] dsp = new int[128];
     private final int[] fromCpu = new int[4];   /* what the CPU wrote, the SPC700 reads at $F4-$F7 */
     private final int[] toCpu = new int[4];     /* what the SPC700 wrote, the CPU reads at $2140-$2143 */
-    private DspListener listener = (r, v) -> { };
+    private MessageListener listener = (p1, p2, p3) -> { };
     private long uploadHash = 2166136261L;
 
     // the boot code's state
@@ -83,7 +86,7 @@ public final class Apu {
         toCpu[1] = 0xBB;
     }
 
-    public void onDspWrite(DspListener l) {
+    public void onMessage(MessageListener l) {
         this.listener = l;
     }
 
@@ -93,8 +96,8 @@ public final class Apu {
     }
 
     /**
-     * The FNV-1a of every byte written into the audio RAM from $0200 on, each as its address (low
-     * byte, high byte) and its value, in the order written: what the uploads brought.
+     * The FNV-1a of every byte the CPU sent through the boot code to $0200 and up, each as its
+     * address (low byte, high byte) and its value, in the order sent: what the uploads brought.
      */
     public long uploadHash() {
         return uploadHash;
@@ -124,8 +127,12 @@ public final class Apu {
     public void cpuWrite(int p, int value, long master) {
         catchUp(master);
         fromCpu[p & 3] = value & 0xFF;
-        if (!booted && (p & 3) == 0) {
-            boot(value & 0xFF, master);
+        if ((p & 3) == 0) {
+            if (booted) {
+                listener.message(fromCpu[1], fromCpu[2], fromCpu[3]);
+            } else {
+                boot(value & 0xFF, master);
+            }
         }
     }
 
@@ -239,7 +246,6 @@ public final class Apu {
 
     private void write(int address, int value) {
         aram[address] = (byte) value;       /* the RAM under the registers takes the write too */
-        hashWrite(address, value);
         if (address < 0xF0 || address > 0xFF) {
             return;
         }
@@ -265,7 +271,6 @@ public final class Apu {
             case 0xF3 -> {
                 if (dspAddr < 0x80) {
                     dsp[dspAddr] = value;
-                    listener.write(dspAddr, value);
                 }
             }
             case 0xF4, 0xF5, 0xF6, 0xF7 -> toCpu[address - 0xF4] = value;

@@ -22,11 +22,12 @@ import java.util.Map;
  * hashing costs the game no time. The pad of tick T is set when tick T - 1 ends, before the main
  * loop reads it.
  *
- * <p>It also records the sound as the desktop's check writes it to sound.txt (lib/desktop): every
- * write the SPC700 makes to a DSP register, as "init" (in game_init) or the tick after which it
- * came, the register and the value in hex; after game_init's writes the line "aram H": the FNV-1a
- * of the bytes written into the audio RAM from $0200 on, each its address and value, in the order
- * written ({@link Apu#uploadHash}).
+ * <p>It also records the sound as the desktop's check writes it to sound.txt (lib/desktop), what
+ * the CPU sends to the sound CPU (ADR-6G3E49C5): every message to the driver with port 1 below
+ * $80, a DSP write the driver passes on, as "init" (in game_init) or the tick after which it came,
+ * port 1 (the register) and port 2 (the value) in hex; after game_init the line "aram H": the
+ * FNV-1a of the bytes the CPU sent through the boot code to $0200 and up, each its address and
+ * value, in the order sent ({@link Apu#uploadHash}).
  *
  * <p>The emulator has no PPU and no DMA (a DMA does not take the CPU's time here), so the frames
  * per tick are close to Mesen's, not equal.
@@ -240,8 +241,11 @@ public final class ExampleCheck {
         long[] tickStart = { 0 };
         long[] slowest = { 0 };
         List<String> sound = new ArrayList<>();
-        snes.apu().onDspWrite((reg, value) -> sound.add(
-                (started[0] < 0 ? "init" : Long.toString(hashes.size() - 1)) + String.format(" %02x %02x", reg, value)));
+        snes.apu().onMessage((port1, port2, port3) -> {
+            if (port1 < 0x80) {   // a DSP write the driver passes on (ADR-6G3E49C5)
+                sound.add((started[0] < 0 ? "init" : Long.toString(hashes.size() - 1)) + String.format(" %02x %02x", port1, port2));
+            }
+        });
         snes.onPortWrite((port, value, clock) -> {
             if (port == 0x21FC) {
                 bytes[count[0]++] = value & 0xFF;

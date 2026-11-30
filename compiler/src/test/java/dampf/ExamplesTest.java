@@ -36,8 +36,9 @@ import org.junit.jupiter.api.TestFactory;
  *       the SNES's checksum for every tick;</li>
  *   <li>both lists the same: dampf's code and gcc's, lib/snes and Rachael computed the same game.
  *       The first tick that differs is named. And the same sound ({@code sound.txt} in both
- *       folders): what game_init uploaded into the audio RAM, and every DSP write the SPC700's driver made in the
- *       emulator is the one Rachael's DSP got, in the same tick; the desktop's check plays nothing
+ *       folders): what game_init uploaded into the audio RAM, and every DSP write the CPU sent
+ *       the driver in the emulator is one Rachael's DSP got, in the same tick (ADR-6G3E49C5); the
+ *       desktop's check plays nothing
  *       that Rachael's DSP does not model ({@code unheard 0}).</li>
  *   <li>the web (where raylib was fetched for the web, emcc runs and Playwright is installed in
  *       tools/web_check): built as superdevkit build web builds it, and the same check in headless

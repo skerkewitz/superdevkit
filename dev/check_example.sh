@@ -2,7 +2,7 @@
 # Plays an example headless in Mesen with the input of examples/<name>/check.txt
 # (dev/example_check.lua): no byte may reach VRAM, CGRAM or OAM outside a vertical blank, and the
 # screenshots it asks for go to examples/<name>/build/check/, with the checksums (hashes.txt) and the
-# sound (sound.txt: the DSP writes of the SNES's sound CPU, as the desktop's check writes them).
+# sound (sound.txt: what the CPU sends to the sound CPU, as the desktop's check writes it).
 #   dev/check_example.sh catchme             builds the example first (superdevkit build snes)
 #   dev/check_example.sh dev/publish_check   a project outside examples/ (one of the kit's checks)
 #   NOBUILD=1 dev/check_example.sh catchme   checks the ROM as it is

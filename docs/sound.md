@@ -200,16 +200,21 @@ the NTSC frame's, and with `--wav file` it writes them as a WAV file.
 
 ## The checks
 
-The sound is compared as the picture is. dampf's emulator (`dampf.emu.Apu`: the boot code's
-protocol as behaviour, since Nintendo's 64 bytes are not part of the kit, and an SPC700 that runs
-the opcodes of the kit's driver and stops on any other), the desktop's check and Mesen's
-(`dev/example_check.lua`) each write the sound of a run as `sound.txt`: every write the DSP gets,
-`init` or the tick after which it came, the register and the value; after `game_init`'s writes
-the line `aram H`, the FNV-1a of the bytes uploaded from `$0200` on, each with its address.
-`ExamplesTest` compares the emulator's with the desktop's for every example, and
-`dev/compare_example.sh` Mesen's with the desktop's. So dampf's compiled library, the upload
-protocol and the driver's bytes are checked against the real SPC700 (Mesen) and against Rachael.
-What the DSP makes of the writes is not compared with Mesen yet.
+The sound is compared as the picture is, by what the CPU sends to the sound CPU (ADR-6G3E49C5).
+dampf's emulator (`dampf.emu.Apu`: the boot code's protocol as behaviour, since Nintendo's 64
+bytes are not part of the kit, and a complete SPC700 with its timers), the desktop's check and
+Mesen's (`dev/example_check.lua`) each write the sound of a run as `sound.txt`: every message to
+the driver whose port 1 is below `$80`, a DSP write it passes on, as `init` or the tick after
+which it came, the register and the value; after `game_init` the line `aram H`, the FNV-1a of
+the bytes uploaded through the boot code to `$0200` and up, each with its address. The emulator
+and Mesen's script take both from the CPU's writes to the ports, the desktop where
+`sfx_voices.h` hands Rachael a write. `ExamplesTest` compares the emulator's with the desktop's
+for every example, and `dev/compare_example.sh` Mesen's with the desktop's. So dampf's compiled
+library and the upload protocol are checked on the SNES (Mesen) and against Rachael. What the
+SPC700 does with the messages is not part of the check: a music driver writes the DSP on its own
+timer, which Rachael does not run. dampf's SPC700 is checked against the SingleStepTests suite
+([testing.md](testing.md)), and Krautrecker checks its driver against Mesen. What the DSP makes
+of the writes is not compared with Mesen yet.
 
 ## Music
 

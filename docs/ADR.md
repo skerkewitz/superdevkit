@@ -64,7 +64,7 @@ document of its subject.
 | ADR-6F60Z9QJ | [The release is a zip per system with a Java runtime and raylib, and the repository looks like it](adr/6F60Z9QJ-the-release-is-a-zip-per-system-with-a-java.md) | Accepted | 2026-11-19 |
 | ADR-6F60ZA6T | [The splash screen is the new design in parts on BG1, and its stars are sprites](adr/6F60ZA6T-the-splash-screen-is-the-new-design-in-parts.md) | Accepted | 2026-11-19 |
 | ADR-6F60ZB4N | [The book is brought in step before a release, not with every change](adr/6F60ZB4N-the-book-is-brought-in-step-before-a-release-not.md) | Accepted | 2026-11-19 |
-| ADR-6F60ZC7C | [Sound effects come from sfx.json, and Rachael plays the SNES's BRR](adr/6F60ZC7C-sound-effects-come-from-sfx-json-and-rachael-plays.md) | Accepted; amended by ADR-6FYT4Z4T | 2026-11-19 |
+| ADR-6F60ZC7C | [Sound effects come from sfx.json, and Rachael plays the SNES's BRR](adr/6F60ZC7C-sound-effects-come-from-sfx-json-and-rachael-plays.md) | Accepted; amended by ADR-6FYT4Z4T, ADR-6G3E49C5 | 2026-11-19 |
 | ADR-6F60ZDMF | [M5 is concluded as 0.6.0, and a version between milestones may carry features](adr/6F60ZDMF-m5-is-concluded-as-060-and-a-version-between.md) | Accepted | 2026-11-19 |
 | ADR-6F8NBESR | [An access to an array tells dampf its index is inside it](adr/6F8NBESR-an-access-to-an-array-tells-dampf-its-index-is.md) | Accepted | 2026-11-20 |
 | ADR-6F8NBFAQ | [LIR operands are typed, and LIR names places before it has addresses](adr/6F8NBFAQ-lir-operands-are-typed-and-lir-names-places-before.md) | Accepted; amends ADR-6F3CJEQA | 2026-11-20 |
@@ -109,7 +109,8 @@ document of its subject.
 | ADR-6FVMDV79 | [Timing, assembly comments and budgets count master cycles](adr/6FVMDV79-timing-assembly-comments-and-budgets-count-master.md) | Accepted | 2026-11-27 |
 | ADR-6FVWK4JE | [The build checks the IRQ's writes after the wait, less the HDMA the game declares](adr/6FVWK4JE-the-build-checks-the-irq-s-writes-after-the-wait.md) | Accepted | 2026-11-27 |
 | ADR-6FXZQXQB | [A speed rule of dampf never makes a function's worst case larger](adr/6FXZQXQB-a-speed-rule-of-dampf-never-makes-a-function-s.md) | Accepted | 2026-11-28 |
-| ADR-6FYT4Z4T | [SNES music plays on a driver of our own that lives in Krautrecker](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md) | Accepted; amends ADR-6F60ZC7C | 2026-11-28 |
+| ADR-6FYT4Z4T | [SNES music plays on a driver of our own that lives in Krautrecker](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md) | Accepted; amends ADR-6F60ZC7C; amended by ADR-6G3E49C5 | 2026-11-28 |
+| ADR-6G3E49C5 | [The sound check compares what the CPU sends to the sound CPU](adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-the.md) | Accepted; amends ADR-6F60ZC7C, ADR-6FYT4Z4T | 2026-11-30 |
 
 ## Former numbers
 

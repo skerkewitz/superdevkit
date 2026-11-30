@@ -69,9 +69,11 @@
  * its mark, a DSP write was one she does not play (sdevkit__sound.unheard), the vertical blank of a
  * game that publishes changed the picture when it ran a second time (repeat_vblank),
  * or the file is a recording and a tick's checksum is not the recorded one. sound.txt there has
- * the sound as dampf's emulator also writes it (dampf.emu.ExampleCheck): every DSP write, "init"
- * (in game_init) or the tick after which it was made, the register and the value in hex; after
- * game_init's writes the line "aram H": the FNV-1a of the bytes written into the audio RAM from $0200 on (each its address, low and high byte, then the value, in the order written). S counts the lines over the sprite limits (32 sprites,
+ * the sound as dampf's emulator also writes it (dampf.emu.ExampleCheck), what the CPU sends to the
+ * sound CPU (ADR-6G3E49C5): every DSP write it sends the driver, "init" (in game_init) or the tick
+ * after which it was sent, the register and the value in hex; after game_init the line "aram H":
+ * the FNV-1a of the bytes uploaded to $0200 and up (each its address, low and high byte, then the
+ * value, in the order sent). S counts the lines over the sprite limits (32 sprites,
  * 34 tiles); a game may mean that (flicker), so it does not fail the check.
  *
  * The web (superdevkit build web, emcc) builds this file too, with lib/web: the window is the

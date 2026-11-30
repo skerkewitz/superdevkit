@@ -160,9 +160,6 @@ void sdevkit__dsp_write(uint8_t reg, uint8_t value)
     uint8_t low = reg & 0x0F;
 
     reg &= 0x7F;
-    if (sdevkit__sound.log != NULL) {
-        sdevkit__sound.log(reg, value);
-    }
     sdevkit__sound.regs[reg] = value;
     if (low == 0x05 && reg < 0x80 && (value & 0x80)) {
         unheard(reg, value);                            /* ADSR */

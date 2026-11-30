@@ -10,8 +10,13 @@
 
 static uint16_t sfx_at;   /* where the next uploaded byte goes */
 
+/* What the SNES sends the driver as a message, port 1 the register and port 2 the value: the
+ * sound check records it here, where the CPU hands it over (ADR-6G3E49C5). */
 static void sfx_dsp(uint8_t reg, uint8_t value)
 {
+    if (sdevkit__sound.log != 0 && reg < 0x80) {
+        sdevkit__sound.log(reg, value);
+    }
     sdevkit__dsp_write(reg, value);
 }
 
