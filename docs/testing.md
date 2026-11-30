@@ -224,7 +224,7 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
 
 ## Supporting pieces
 
-- **dampf's emulator** (`dampf.emu`: 65816 CPU, LoROM, WRAM, the SPC700's boot protocol and the kit's sound driver, the time a DMA takes but not what it copies, no graphics or sound output) runs the
+- **dampf's emulator** (`dampf.emu`: 65816 CPU, LoROM, WRAM, the SPC700's boot protocol, the SPC700 itself with its timers and I/O registers, the time a DMA takes but not what it copies, no graphics or sound output) runs the
   execution and random-program tests and the examples inside the JVM, and counts master cycles with the memory speeds of the SNES (WRAM and SlowROM 8, I/O 6,
   internal cycles 6, DRAM refresh 40 per scanline). Of the picture it has the timing the kit's
   main loop polls: the line counter, the vertical blank flag, the automatic joypad read and the
@@ -235,6 +235,11 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
     `CpuSingleStepTest`, `-PcpuTests`): native mode, all 256 opcodes, about 300 random tests
     each (76,059 in all); registers, flags, memory, CPU cycles and the number of memory accesses
     match. Emulation mode is only modelled as far as the start-up needs it;
+  - against the SingleStepTests SPC700 suite (github.com/SingleStepTests/spc700,
+    `Spc700SingleStepTest`, the same `-PcpuTests`): all 256 opcodes, 300 tests each by default,
+    and with `-PcpuTests=1000` every test in the first 200 KB of each opcode's file (161,095 in
+    all); registers, flags, memory and every bus cycle in order (read, write or idle, with its
+    address) match. The boot ROM stays behaviour, since its code is Nintendo's;
   - against Mesen on Blubber Blasen's benchmark, while it was here: the same checksums on all
     3,610 ticks, and the same master cycles per tick within a few cycles out of millions
     (`dampf bench`); and on every example's check, the same checksums every tick; and on
