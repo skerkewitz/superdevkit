@@ -16,6 +16,13 @@
 
 sdevkit__apu_state sdevkit__apu;
 
+#define CYCLES_PER_SAMPLE 32                /* the DSP's 32 kHz against the SPC700's 1.024 MHz */
+#define PENDING 2048                        /* samples kept from the waits for the driver */
+#define WAIT_LIMIT (32000u * 10)            /* ten seconds of the SPC700's time */
+
+static int16_t pending[PENDING * 2];
+static unsigned pending_n;
+
 static void timer_step(int t)
 {
     unsigned target;
@@ -130,6 +137,7 @@ static void bus_idle(void *ctx)
 void sdevkit__apu_reset(void)
 {
     memset(&sdevkit__apu, 0, sizeof sdevkit__apu);
+    pending_n = 0;
     sdevkit__apu.spc.bus.read = bus_read;
     sdevkit__apu.spc.bus.write = bus_write;
     sdevkit__apu.spc.bus.idle = bus_idle;
@@ -170,4 +178,51 @@ void sdevkit__apu_port_write(uint8_t port, uint8_t value)
 uint8_t sdevkit__apu_port_read(uint8_t port)
 {
     return sdevkit__apu.to_cpu[port & 3];
+}
+
+/* --- the sound in time ---------------------------------------------------------------------- */
+/* The DSP makes a sample every 32 SPC700 cycles (32 kHz against 1.024 MHz); the SPC700 and the DSP
+ * run together, a sample at a time, so the driver's writes land on the sample they would on the
+ * SNES. What they make while the library waits for the driver is kept (up to PENDING samples) and
+ * played first by the next sdevkit__sound_render; more than that is skipped (counted in
+ * skipped): a load of seconds, which the SNES spends with the game standing still. */
+
+static void advance(int16_t *stereo)
+{
+    sdevkit__apu_run(sdevkit__apu.spc.cycles - sdevkit__apu.spc.cycles % CYCLES_PER_SAMPLE + CYCLES_PER_SAMPLE);
+    sdevkit__dsp_render(stereo, 1);
+}
+
+void sdevkit__sound_render(int16_t *stereo, unsigned frames)
+{
+    unsigned i, from_pending = pending_n < frames ? pending_n : frames;
+
+    memcpy(stereo, pending, from_pending * 2 * sizeof pending[0]);
+    memmove(pending, pending + from_pending * 2, (pending_n - from_pending) * 2 * sizeof pending[0]);
+    pending_n -= from_pending;
+    for (i = from_pending; i < frames; i++) {
+        advance(stereo + 2 * i);
+    }
+}
+
+int sdevkit__apu_wait(uint8_t port, uint8_t value)
+{
+    int16_t sample[2];
+    unsigned n;
+
+    for (n = 0; sdevkit__apu.to_cpu[port & 3] != value; n++) {
+        if (n == WAIT_LIMIT) {
+            sdevkit__apu.hangs++;
+            return 0;
+        }
+        advance(sample);
+        if (pending_n < PENDING) {
+            pending[2 * pending_n] = sample[0];
+            pending[2 * pending_n + 1] = sample[1];
+            pending_n++;
+        } else {
+            sdevkit__apu.skipped++;
+        }
+    }
+    return 1;
 }

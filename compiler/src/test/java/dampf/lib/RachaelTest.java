@@ -21,7 +21,7 @@ class RachaelTest {
     @TempDir
     Path tmp;
 
-    private static final List<String> RACHAEL = List.of("lib/rachael/ppu.c", "lib/rachael/render.c", "lib/rachael/dsp.c", "lib/rachael/irq.c",
+    private static final List<String> RACHAEL = List.of("lib/rachael/ppu.c", "lib/rachael/render.c", "lib/rachael/dsp.c", "lib/rachael/apu.c", "lib/rachael/spc700.c", "lib/rachael/irq.c",
             "lib/rachael/layers.c");
 
     private String run(String name, String program) throws Exception {
@@ -352,7 +352,7 @@ class RachaelTest {
         Path exe = tmp.resolve("rachael_test");
         Processes.check(Path.of("."), Duration.ofMinutes(1), List.of("cc", "-std=c99", "-Wall", "-Wextra",
                 "-Wno-unused-parameter", "-I", "lib/include", "-I", "lib/rachael", "compiler/src/test/c/rachael_test.c",
-                "lib/rachael/ppu.c", "lib/rachael/render.c", "lib/rachael/dsp.c", "lib/rachael/layers.c", "lib/rachael/irq.c", "-o", exe.toString()));
+                "lib/rachael/ppu.c", "lib/rachael/render.c", "lib/rachael/dsp.c", "lib/rachael/apu.c", "lib/rachael/spc700.c", "lib/rachael/layers.c", "lib/rachael/irq.c", "-o", exe.toString()));
         String out = Processes.check(tmp, Duration.ofMinutes(1), List.of(exe.toString()));
         assertEquals("all tests passed", out.strip());
     }

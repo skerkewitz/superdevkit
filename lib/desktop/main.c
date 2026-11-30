@@ -211,7 +211,7 @@ static void sound_step(void)
     unsigned n = (unsigned)(b - a), i;
 
     sound_ticks++;
-    sdevkit__dsp_render(buf, n);
+    sdevkit__sound_render(buf, n);          /* the SPC700 and the DSP, a sample at a time */
     if (wav != NULL) {
         for (i = 0; i < n * 2; i++) {
             le(wav, (unsigned long)(uint16_t)buf[i], 2);
@@ -1009,6 +1009,10 @@ static void report_unheard(FILE *out)
                      "(docs/sound.md: what Rachael's DSP plays)\n",
                 GAME_NAME, sdevkit__sound.unheard, sdevkit__sound.unheard_reg, sdevkit__sound.unheard_value);
     }
+    if (sdevkit__apu.hangs > 0 || sdevkit__apu.boot_rom_reads > 0) {
+        fprintf(out, "%s: the sound driver on Rachael's SPC700 did not answer %u times and read the boot ROM %u times "
+                     "(lib/rachael/apu.c)\n", GAME_NAME, (unsigned)sdevkit__apu.hangs, (unsigned)sdevkit__apu.boot_rom_reads);
+    }
 }
 
 /* The window's title: the game, the tick, and what the debugger does. */
@@ -1486,7 +1490,8 @@ static int check(const char *path, const char *out, const char *record, const ch
            sdevkit__rachael.drawing, sdevkit__rachael.unmarked, sdevkit__queue_refused(), repeated);
     return lost > 0 || sdevkit__rachael.undrawn > 0 || sdevkit__rachael.drawing > 0 || sdevkit__rachael.irq_hdma > 0
             || sdevkit__rachael.unmarked > 0
-           || sdevkit__sound.unheard > 0 || repeated > 0 || differs >= 0 ? 1 : 0;
+           || sdevkit__sound.unheard > 0 || sdevkit__apu.hangs > 0 || sdevkit__apu.boot_rom_reads > 0
+           || repeated > 0 || differs >= 0 ? 1 : 0;
 }
 
 /* The options, the same on the web, where the page passes none (Module.callMain takes them, after

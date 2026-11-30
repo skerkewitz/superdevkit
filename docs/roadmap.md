@@ -154,21 +154,24 @@ as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
      (the I/O registers, the timers and the ports of `dampf.emu.Apu`, without the boot ROM),
      checked against the SingleStepTests suite and against dampf's SPC700
      (`RachaelSpc700Test`, [testing.md](testing.md)). Not used by the library yet.
-  2. **The library through the ports on Rachael.** `lib/rachael/sfx.c` writes the four ports and
-     runs the SPC700 until it answers, as `lib/snes/sfx.c` does, so the forwarding driver and
-     Krautrecker's driver run on her; her DSP takes the writes the SPC700 makes. Open: how the
-     SPC700's time lines up with the desktop's frames (a frame's cycles after each tick; a load
-     that takes two seconds of the SPC700's time in `game_init`). Checked by the effects
-     sounding as before (the BRR Lab's voice, `RachaelSoundTest`) and by `sound.txt`, which
-     stays what the CPU sends.
+  2. **The library through the ports on Rachael**: built on 2026-11-30. `lib/rachael/sfx.c`
+     writes the ports and runs her SPC700 until the driver answers; the SPC700 and the DSP run
+     together, 32 cycles a sample, and what they make during a wait is played next
+     ([sound.md](sound.md#on-rachael)). The driver is the kit's forwarding driver in every game,
+     since Krautrecker's writes ADSR, echo and looped samples, which her DSP does not play yet, so
+     it moved to step 4. The examples' effects sound as before, 5 to 10 samples later, and
+     `sound.txt` is the same.
   3. **The rest of the DSP** in `lib/rachael/dsp.c`, which the driver uses and the effects did
      not: ADSR and GAIN's other modes, a sample's loop, noise, pitch modulation, echo with its
      FIR filter and feedback, and the five samples' delay after key on. Each moves out of the
      `unheard` count when it is built. Checked against Krautrecker's S-DSP model, whose preview
      the zip carries (the WAVs of a song made for the check), and against a recording of Mesen,
      for `dev/music_check` and `examples/music`.
-  4. **Then** `examples/music` goes into the site's gallery (`dev/build_site.py`), and the effects
-     of a game with songs play on the desktop as the console plays them, after the driver.
+  4. **Krautrecker's driver on her SPC700**, in place of the forwarding driver in a game with
+     songs: the song plays, the effects pass through it as on the SNES, and the loads and
+     commands go through the ports. Checked by the music examples' desktop checks (`unheard 0`)
+     and against a recording of Mesen.
+  5. **Then** `examples/music` goes into the site's gallery (`dev/build_site.py`).
 - **HDMA with indirect tables, when a game needs it.** It needs a call that builds the table per
   platform; direct HDMA does the same with larger tables
   ([ADR-6FSHCP06](adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md)).
