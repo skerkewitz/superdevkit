@@ -254,7 +254,11 @@ developing it. `./gradlew installDist` writes the distribution in that shape to
 `build/install/superdevkit`: a superdevkit home with all a game needs (`bin/`, `java/`,
 `include/`, `lib/`, `tools/`, `examples/`, `dev/replay.sh`), so a game outside this
 repository points at it. The book's [Getting started](docs/book/guide/getting-started.md) shows how;
-jre/ and raylib/ come with the release zips.
+jre/ and raylib/ come with the release zips. The home keeps the SHA-256 of the sources its jars
+were built from (`sources.stamp`): when its `superdevkit` builds a project whose kit is this
+repository (the examples, `kit = "../.."`) and the sources have changed since, it stops and asks
+for `./gradlew installDist` again, instead of compiling today's library and examples with an
+older dampf.
 
 ```
 compiler/      dampf, the compiler, with its emulator and the tests of the whole kit (Gradle subproject)
