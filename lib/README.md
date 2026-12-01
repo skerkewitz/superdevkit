@@ -150,8 +150,8 @@ write with a constant register is one store. The layers' commits are in the next
 | `sdevkit_commit` | built | built | 1,610 to 38,796 |
 | `sdevkit_sfx_init` | built | built | 348 to unbounded |
 | `sdevkit_sfx_play` | built | built | 264 to 996 |
-| `sdevkit_music_init` | built (a zip: Krautrecker's driver through the boot code, [docs/sound.md](../docs/sound.md#music)) | built (nothing to do but the check's log) | 332 to unbounded |
-| `sdevkit_music_play` | built (a zip: the song loaded if it is not in the audio RAM, then played; a file stops the music) | built (a file over and over in the window; a zip plays nothing) | 254 to unbounded |
+| `sdevkit_music_init` | built (a zip: Krautrecker's driver through the boot code, [docs/sound.md](../docs/sound.md#music)) | built (the same driver on Rachael's SPC700) | 332 to unbounded |
+| `sdevkit_music_play` | built (a zip: the song loaded if it is not in the audio RAM, then played; a file stops the music) | built (a zip as on the SNES; a file over and over in the window) | 254 to unbounded |
 | `sdevkit_music_stop` | built | built | 112 to unbounded |
 | `sdevkit_sram` | built (the cartridge's battery RAM at $70:0000, `dampf --sram`) | built (`<game>.srm` next to the program) | 72 |
 | `sdevkit_dbg_vram` | built (a single zero word: the SNES cannot read VRAM) | built | 90 |

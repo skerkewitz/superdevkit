@@ -7,11 +7,11 @@ play the effects, Start stops the song and plays it again.
 
 ```bash
 superdevkit build snes examples/music     # the SNES: examples/music/build/snes/music.sfc
-superdevkit run examples/music            # the desktop: the effects, not the song (for now)
+superdevkit run examples/music            # the desktop: the song and the effects
 ```
 
-The desktop and the web play nothing for a song of Krautrecker's yet, so there the title is
-silent but for the effects. `dev/compare_example.sh music` plays it in Mesen and on the desktop
+The desktop and the web play the song as the SNES does: Krautrecker's driver runs on Rachael's
+SPC700 (ADR-6G3QXFJ0). `dev/compare_example.sh music` plays it in Mesen and on the desktop
 with the input of `check.txt`: the same pictures, checksums and `sound.txt`, which records what
 the CPU sends to the sound CPU (the song's load, play and stop, and the effects' DSP writes).
 

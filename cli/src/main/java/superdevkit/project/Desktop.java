@@ -80,7 +80,7 @@ final class Desktop {
 
     /**
      * The music's files into build/TARGET/music/, and music_files.c: their paths for the frontend; a
-     * song of Krautrecker's (a zip) is a null path, since the desktop plays nothing for it (ADR-6G3E49C5).
+     * song of Krautrecker's (a zip) is a null path: Rachael plays it on her SPC700 (ADR-6G3QXFJ0).
      */
     static Build.Step music(Project p, String target, Path musicFiles) {
         Path dir = p.dir().resolve("build").resolve(target).resolve("music");

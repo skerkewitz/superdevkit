@@ -789,12 +789,12 @@ void sdevkit_music_init(const sdevkit_music_bank *bank);
 /**
  * @brief Plays a track, over and over, until another one or sdevkit_music_stop.
  *
- * The same track again goes on playing. On the desktop and the web a file plays from its file
- * (OGG, MP3, WAV, QOA, XM, MOD), and a song of Krautrecker's plays nothing for now
- * (ADR-6G3E49C5). On the SNES a song of Krautrecker's plays after sdevkit_music_init: one that is
- * not in the audio RAM yet is loaded first, with the effects' samples, by the driver's loader
- * (a quarter of a second, then about 250 bytes a frame, the CPU doing nothing else: 24 KB take
- * two seconds); a file stops the music there. The checks play no music, but compare what is sent.
+ * The same track again goes on playing. A song of Krautrecker's plays after sdevkit_music_init:
+ * one that is not in the audio RAM yet is loaded first, with the effects' samples, by the driver's
+ * loader (on the SNES a quarter of a second, then about 250 bytes a frame, the CPU doing nothing
+ * else: 24 KB take two seconds). The desktop and the web play it too, with the same driver
+ * (ADR-6G3QXFJ0). A file plays from its file on the desktop and the web (OGG, MP3, WAV, QOA, XM,
+ * MOD), and stops the music on the SNES. The checks play no file, and compare what is sent.
  * @param track the track's number, MUSIC_*
  */
 void sdevkit_music_play(uint8_t track);

@@ -146,8 +146,8 @@ as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
 
 ## Open without a milestone
 
-- **Krautrecker's songs on the desktop and the web.** The SNES plays them, the desktop and the
-  web are silent for them; Rachael is to run the real thing, not the preview's WAVs
+- **Krautrecker's songs on the desktop and the web.** The SNES plays them, and since step 4 the
+  desktop and the web too; Rachael runs the real thing, not the preview's WAVs
   ([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)). In this
   order, each step with its check:
   1. **An SPC700 in C** for Rachael: built on 2026-11-30, `lib/rachael/spc700.c` and `apu.c`
@@ -165,10 +165,12 @@ as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
      the whole chip step by step, and plays as blargg's accurate SPC_DSP sample for sample
      (`RachaelDspTest`, [ADR-6G426G3P](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md));
      the BRR Lab's voice runs the same steps.
-  4. **Krautrecker's driver on her SPC700**, in place of the forwarding driver in a game with
-     songs: the song plays, the effects pass through it as on the SNES, and the loads and
-     commands go through the ports. Checked by the music examples' desktop checks (`unheard 0`)
-     and against a recording of Mesen.
+  4. **Krautrecker's driver on her SPC700**: built on 2026-12-01. In a game with songs the
+     driver is Krautrecker's, as on the SNES: the song plays on the desktop and the web, the
+     effects pass through it, and the commands and loads go through the ports, three bytes an
+     exchange. It makes the same DSP writes in the same ticks of the driver as in Mesen, 15,189
+     of them to past the loop (`RachaelDriverTest`, [testing.md](testing.md)), and the
+     examples' checks are unchanged.
   5. **Then** `examples/music` goes into the site's gallery (`dev/build_site.py`).
 - **HDMA with indirect tables, when a game needs it.** It needs a call that builds the table per
   platform; direct HDMA does the same with larger tables

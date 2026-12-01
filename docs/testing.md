@@ -259,6 +259,14 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
     random scenarios of 3,000 samples, random audio RAM and every register, writes at random
     steps of a sample, every sample the same; every build checks the hashes of 20 of them
     (`compiler/src/test/resources/rachael/dsp-scenarios.txt`, written by `-PdspTests=update`);
+  - Krautrecker's driver on Rachael against Mesen (`RachaelDriverTest`, every build): the song
+    of `examples/music`, started through `lib/rachael/sfx.c` as a game starts it (the driver
+    uploaded, the song loaded with its LOAD and played with PLAY, all through the ports), makes
+    the same 15,189 DSP writes in 3,112 ticks of the driver as Mesen did, each in the same tick,
+    the loop back included; a write changed on purpose fails it, named. Mesen's writes are a
+    recording (`compiler/src/test/resources/rachael/sprite_run-mesen.txt`), which
+    `dev/record_mesen_dsp.sh` makes from the song's export with its `.spc` (`dev/mesen_dsp.lua`:
+    Mesen calls the script on the SPC700's writes only when it plays a `.spc`, not in a ROM);
   - against Mesen on Blubber Blasen's benchmark, while it was here: the same checksums on all
     3,610 ticks, and the same master cycles per tick within a few cycles out of millions
     (`dampf bench`); and on every example's check, the same checksums every tick; and on

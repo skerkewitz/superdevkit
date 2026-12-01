@@ -116,6 +116,9 @@ static void bus_write(void *ctx, uint16_t address, uint8_t value)
     case 0xF3:
         if (sdevkit__apu.dsp_addr < 0x80) {
             sdevkit__dsp_write(sdevkit__apu.dsp_addr, value);
+            if (sdevkit__apu.dsp_written != 0) {
+                sdevkit__apu.dsp_written(sdevkit__apu.dsp_addr, value);
+            }
         }
         break;
     case 0xF4: case 0xF5: case 0xF6: case 0xF7:
