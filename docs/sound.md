@@ -187,18 +187,22 @@ there at once), then her SPC700 (`lib/rachael/spc700.c` and `apu.c`, a port of d
 I/O registers, the timers and the ports) jumps to the kit's forwarding driver, and the DSP writes
 go through the ports to it, as on the SNES: the driver on her SPC700 writes her DSP,
 `lib/rachael/dsp.c` ([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)).
-In a game with songs of Krautrecker's she runs the forwarding driver too, for now, since her DSP
-does not play yet what Krautrecker's driver writes, and it does for the effects what Krautrecker's
-would (the DSP unmuted, the song's directory when one plays). Per voice it decodes BRR from the audio RAM as the S-DSP does, steps
-by the pitch, interpolates with the chip's Gaussian table, applies GAIN's direct envelope (key
-off: the release, 8 steps a sample) and the volumes, then the main volume and the mute of FLG.
-Integers only. A voice of the Lab is a voice of hers at the main volume `$7F`, sample for sample
-(`RachaelSoundTest` runs both).
+In a game with songs of Krautrecker's she runs the forwarding driver too, for now, and it does for
+the effects what Krautrecker's would (the DSP unmuted, the song's directory when one plays);
+Krautrecker's driver on her SPC700 is the roadmap's next step.
 
-Not modelled: ADSR, the other modes of GAIN, echo, noise, pitch modulation, looped samples, and
-the five samples of delay after key on. A write that switches one of them on is counted
-(`sdevkit__sound.unheard`, the first with its value), as a register write she does not draw is,
-and the desktop's check fails on it.
+Her DSP is the whole chip, a port of ares's S-DSP
+([ADR-6G426G3P](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md)): the chip's
+32 steps a sample, one after every cycle of her SPC700, each doing what the chip does at that
+point. Per voice: BRR decoded from the audio RAM through the sample directory, with its loops;
+the pitch and pitch modulation; the Gaussian interpolation with the chip's table; noise; ADSR and
+all of GAIN's modes on the shared rate counter; the five samples of the key-on delay; the
+volumes. Then the main volume, the echo (its buffer in the audio RAM, the FIR filter, the
+feedback, the write enable) and FLG's mute and soft reset. Integers only. It plays as blargg's
+accurate SPC_DSP, sample for sample (`RachaelDspTest`, [testing.md](testing.md)). A voice of the
+BRR Lab runs the same steps, so the Lab plays what she plays at the main volume `$7F`
+(`RachaelSoundTest`). Since she plays every feature, nothing is counted as unheard any more; the
+desktop's check line keeps the count, always 0.
 
 The desktop's frontend makes a frame's samples after every tick: in the window 32000 / 60 of them
 into raylib's audio stream (the window runs at 60 frames a second), in a check 32000 / 60.0988,
@@ -207,9 +211,8 @@ together, 32 cycles of the SPC700 a sample (`sdevkit__sound_render`), so a write
 sample it would on the SNES. While the library waits for the driver's answer they run on, and the
 next frame plays what they made first; of a long wait, a song's load, more than 2,048 samples are
 skipped, since the desktop does not stand still for it as the SNES does. A driver that does not
-answer within ten seconds of its time, or reads the boot ROM, fails the desktop's check. Against
-the frontend that wrote the DSP at once, an effect starts 5 to 10 samples later, after the
-driver's exchanges, as on the SNES.
+answer within ten seconds of its time, or reads the boot ROM, fails the desktop's check. An
+effect starts after the driver's exchanges and the chip's key-on delay, as on the SNES.
 
 ## The checks
 

@@ -68,6 +68,13 @@ This product includes software from third parties:
 - In the release zips, raylib 5.5 (https://github.com/raysan5/raylib) in raylib/, ready-built
   from raylib's own releases. zlib licence; the text is in the LICENSE file of each folder there.
 
+- Rachael's S-DSP, lib/rachael/dsp.c, is a port to C of the S-DSP of ares
+  (https://github.com/ares-emulator/ares, ares/sfc/dsp), and the SPC700s of dampf's emulator and
+  of Rachael (compiler/src/main/java/dampf/emu/Spc700.java, lib/rachael/spc700.c) follow ares's
+  cycle sequences. Copyright (c) 2004-2025 ares team, Near et al. ISC licence, text below. The
+  kit's tests compare Rachael's S-DSP with blargg's (snes_spc 0.9.0, LGPL 2.1), which they fetch
+  and build for themselves; it is not part of the kit.
+
 
 ANTLR 4 runtime licence
 -----------------------
@@ -130,3 +137,21 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+ares licence
+------------
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

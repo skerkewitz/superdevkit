@@ -654,27 +654,85 @@ function decodeBrr(brr) {
   return y.subarray(0, k);
 }
 
-/* One voice at 32 kHz as Rachael's DSP plays it (lib/rachael/dsp.c): the Gaussian interpolation
-   stepped by the pitch, the fixed envelope (GAIN $7F), the voice's volume; the first three taps
-   start at zero, as after a key-on. */
-function voicePlay(y, pitch, volume) {
-  const d = new Int32Array(y.length + 3);
-  d.set(y, 3);
-  const n = fdiv(y.length * 4096 + pitch - 1, pitch);   // every position inside the sample
-  const out = new Int16Array(n);
-  let pos = 0;
-  for (let i = 0; i < n; i++) {
-    const k = pos >> 12, off = (pos >> 4) & 0xFF;
-    if (k + 3 >= d.length) break;
-    let s = wrap16(((GAUSS[255 - off] * d[k]) >> 11) + ((GAUSS[511 - off] * d[k + 1]) >> 11)
-                 + ((GAUSS[256 + off] * d[k + 2]) >> 11));
-    s += (GAUSS[off] * d[k + 3]) >> 11;
-    s = clamp16(s) & ~1;
-    s = (s * 0x7F0) >> 11;                  // the envelope
-    out[i] = clamp16((s * volume) >> 7);    // the voice's volume
-    pos += pitch;
+/* One voice at 32 kHz as Rachael's DSP plays it (lib/rachael/dsp.c, the chip's own order): voice 0
+   keyed on at power on, its BRR at $0400 through the directory at $0300, the fixed envelope (GAIN
+   $7F), the voice's volume; the result before the main volume. Only voice 0 and the steps shared by
+   all voices run, in the order of the 32 steps of a sample, which is what the chip does for a
+   voice that plays alone: the five samples of the key-on delay, the BRR decoded four samples
+   ahead, the Gaussian interpolation, the end flag's silence. RachaelSoundTest compares it with
+   her. */
+function voicePlay(brr, pitch, volume) {
+  const clamp = v => v < -32768 ? -32768 : v > 32767 ? 32767 : v;
+  const i16 = v => (v << 16) >> 16;
+  const ram = new Uint8Array(65536);
+  ram.set(brr, 0x0400);
+  ram[0x0300] = 0x00; ram[0x0301] = 0x04;
+  const buf = new Int16Array(12);
+  let bufOff = 0, gOff = 0, brrAddr = 0, brrOff = 1, delay = 0, release = 1, env = 0;
+  let keylatch = 1, keyon = 0, sample = 1, counter = 0, output = 0, mainOut = 0;
+  let latchPitch = 0, brrByte = 0, header = 0, next = 0, ended = false;
+  const out = [];
+  const decode = () => {
+    let nyb = brrByte << 8 | ram[(brrAddr + brrOff + 1) & 0xFFFF];
+    const filter = (header >> 2) & 3, scale = header >> 4;
+    for (let n = 0; n < 4; n++) {
+      let x = i16(nyb) >> 12;
+      nyb <<= 4;
+      if (scale <= 12) { x <<= scale; x >>= 1; } else x &= ~0x7FF;
+      let o = bufOff;
+      if (--o < 0) o = 11;
+      const p1 = buf[o];
+      if (--o < 0) o = 11;
+      const p2 = buf[o] >> 1;
+      if (filter === 1) { x += p1 >> 1; x += (-p1) >> 5; }
+      else if (filter === 2) { x += p1; x -= p2; x += p2 >> 4; x += (p1 * -3) >> 6; }
+      else if (filter === 3) { x += p1; x -= p2; x += (p1 * -13) >> 7; x += (p2 * 3) >> 4; }
+      buf[bufOff] = i16(clamp(x) << 1);
+      if (++bufOff >= 12) bufOff = 0;
+    }
+  };
+  const gauss = () => {
+    let o = (gOff >> 4) & 0xFF;
+    const fwd = 255 - o, rev = o;
+    o = (bufOff + (gOff >> 12)) % 12;
+    let x = (GAUSS[fwd] * buf[o]) >> 11; if (++o >= 12) o = 0;
+    x += (GAUSS[fwd + 256] * buf[o]) >> 11; if (++o >= 12) o = 0;
+    x += (GAUSS[rev + 256] * buf[o]) >> 11; if (++o >= 12) o = 0;
+    x = i16(x);
+    x += (GAUSS[rev] * buf[o]) >> 11;
+    return clamp(x) & ~1;
+  };
+  for (let s = 0; s < (brr.length / 9) * 16 * 0x4000 / Math.max(pitch, 1) + 64 && !(ended && delay === 0); s++) {
+    next = ram[0x0300] | ram[0x0301] << 8;                     // step 21: the directory's start
+    latchPitch = pitch & 0x3FFF;                                // steps 21, 22: the pitch
+    brrByte = ram[(brrAddr + brrOff) & 0xFFFF];                 // step 25: the block's byte and header
+    header = ram[brrAddr & 0xFFFF];
+    out.push(mainOut);                                          // step 27: the sample (the left side)
+    mainOut = 0;
+    sample ^= 1;                                                // step 29
+    if (sample) keylatch &= keyon ? 0 : 1;
+    if (sample) keyon = keylatch;                               // step 30: KON, the counter, then the voice
+    counter = counter === 0 ? 30719 : counter - 1;
+    if (delay) {
+      if (delay === 5) { brrAddr = next; brrOff = 1; bufOff = 0; header = 0; }
+      env = 0; gOff = 0; delay--;
+      if (delay & 3) gOff = 0x4000;
+      latchPitch = 0;
+    }
+    output = i16(((gauss() * env) >> 11) & ~1);
+    if ((header & 3) === 1) { release = 1; env = 0; if (!delay) ended = true; }
+    if (sample && keyon) { delay = 5; release = 0; }
+    if (!delay) env = release ? Math.max(env - 8, 0) : 0x7F0;   // GAIN $7F, rate 31: every sample
+    if (gOff >= 0x4000) {                                       // step 31: decode, step, the left side
+      decode();
+      brrOff += 2;
+      if (brrOff >= 9) { brrAddr = (brrAddr + 9) & 0xFFFF; if (header & 1) brrAddr = next; brrOff = 1; }
+    }
+    gOff = Math.min((gOff & 0x3FFF) + latchPitch, 0x7FFF);
+    mainOut = clamp(mainOut + ((output * volume) >> 7));
   }
-  return out;
+  out.push(mainOut);                                            // the last step 31's, played next
+  return Int16Array.from(out);
 }
 
 /* The length in frames the library counts down for a voice (Conversion.frames). */
@@ -1179,7 +1237,7 @@ function renderSamples(fx) {
         ["file", w.rate + " Hz, " + w.channels + " ch, " + (w.isFloat ? "float" : w.bits + " bit")]
       ].map(([k, v]) => "<span>" + k + " <b>" + v + "</b></span>").join("")
         + (r.clipped ? "<span class='warn'>" + r.clipped + " samples clipped by the gain: lower it</span>" : "");
-      const snes = voicePlay(r.decoded, r.pitch, x.volume);
+      const snes = voicePlay(r.brr, r.pitch, x.volume);
       bOrig.onclick = () => playPcm(Float32Array.from(w.mono, v => v / 8388608), w.rate);
       bSnes.onclick = () => playPcm(snes, DSP_RATE);
       bDl.onclick = () => {
@@ -1239,7 +1297,7 @@ $("playVariants").onclick = () => {
   for (const x of fx.samples) {
     const r = conversion(x);
     if (r instanceof Error) continue;
-    const snes = voicePlay(r.decoded, r.pitch, x.volume);
+    const snes = voicePlay(r.brr, r.pitch, x.volume);
     playPcm(snes, DSP_RATE, t);
     t += snes.length / DSP_RATE + 0.4;
   }
@@ -1283,7 +1341,7 @@ function sfxPlay(id) {
   if (v < 0) { flash("dropped " + fx.id); return; }
   const vc = voices[v];
   if (vc.node) try { vc.node.stop(); } catch (e) {}
-  vc.node = playPcm(voicePlay(r.decoded, r.pitch, x.volume), DSP_RATE, actx.currentTime);
+  vc.node = playPcm(voicePlay(r.brr, r.pitch, x.volume), DSP_RATE, actx.currentTime);
   Object.assign(vc, { end: now + framesFor(r.brr.length / 9, r.pitch), prio: fx.priority, start: now, id });
   showVoices();
 }

@@ -37,9 +37,10 @@ static void timer_step(int t)
     }
 }
 
-/* One SPC700 cycle for the timers. */
+/* One SPC700 cycle: a step of the DSP, and the timers. */
 static void tick(void)
 {
+    sdevkit__dsp_step();
     sdevkit__apu.prescale = (uint8_t)((sdevkit__apu.prescale + 1) & 127);
     if ((sdevkit__apu.prescale & 15) == 0) {
         timer_step(2);
@@ -187,10 +188,11 @@ uint8_t sdevkit__apu_port_read(uint8_t port)
  * played first by the next sdevkit__sound_render; more than that is skipped (counted in
  * skipped): a load of seconds, which the SNES spends with the game standing still. */
 
+/* The SPC700 to the end of the next sample; the DSP has stepped along and made it. */
 static void advance(int16_t *stereo)
 {
     sdevkit__apu_run(sdevkit__apu.spc.cycles - sdevkit__apu.spc.cycles % CYCLES_PER_SAMPLE + CYCLES_PER_SAMPLE);
-    sdevkit__dsp_render(stereo, 1);
+    sdevkit__dsp_sample(stereo);
 }
 
 void sdevkit__sound_render(int16_t *stereo, unsigned frames)

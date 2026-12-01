@@ -1,0 +1,22 @@
+# RachaelDspTest: the hash of Rachael's output for each scenario (seed),
+# where blargg's SPC_DSP gave the same samples. Written by -PdspTests=update.
+0 958c11e0af8f2421
+1 32798c7645e7e0b9
+2 cb937b5467e01f84
+3 a8778a6f393b21c9
+4 5455ae3f56145be6
+5 0a41d7674ce28dff
+6 8161fd3751102b7f
+7 e2298306f1601b69
+8 1a03004c7cdb9198
+9 f2bbc3e206b249ad
+10 384420755340cba5
+11 cefc7a4cb60a77f3
+12 9f8d2afc0d10bd53
+13 b3a6a7f835e1e66b
+14 3739b0fbbf51e2c4
+15 d7822e0f8ce076b2
+16 384420755340cba5
+17 144dd5f25182d37e
+18 9becff230efc0739
+19 0fe0edcb00bfa344
