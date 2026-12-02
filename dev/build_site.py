@@ -50,6 +50,10 @@ GAMES = [
      "The SNES's picture modes, one screen each: four layers, a scroll per column, 256 colours, direct colour, "
      "mosaic, mode 7's second layer, and VRAM read back.",
      "X shows the next screen, Z the one before."),
+    ("music", 260, "Music",
+     "A song made in Krautrecker, the tracker for SNES music, and two sound effects. The browser runs the "
+     "song's own driver on an emulated sound CPU, as the SNES does.",
+     "Enter stops the song and plays it again, X and Z play the effects."),
     ("hello", 300, "hello",
      "The smallest game of the kit: about a hundred lines of C, some text and a ball you can move.",
      "The arrows move the ball."),
