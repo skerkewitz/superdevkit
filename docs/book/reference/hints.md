@@ -85,43 +85,52 @@ Choose the bounds as the values `v` can really have at the hint. A name has at m
 characters, since it ends with a zero in 12 bytes, so inside the loop `n` is at most 10.
 
 `dampf build` writes the [timing report](/glossary#timing-report) next to the ROM, as
-`<rom>.timing.txt`: for every function its best and its worst case in CPU cycles, from its entry
-to its return, calls included ([Command line](/reference/command-line)). The `dampf_` lines are
-the [runtime](/glossary#runtime)'s routines for multiplication and division. Without the hint
+`<rom>.timing.txt`: for every function its best and its worst case in
+[master clocks](/glossary#master-clock), from its entry to its return, calls included
+([Command line](/reference/command-line)). A CPU cycle takes 6, 8 or 12 master clocks, by the
+memory it reaches, and a frame has 357,368; dampf's messages and the report call them master
+cycles. Up to dampf 0.10.1 the report counted CPU cycles. The `dampf_` lines are the
+[runtime](/glossary#runtime)'s routines for multiplication and division. A function marked
+`(inlined at every call, no code of its own)` has been copied into every caller, so the ROM has
+no code of its own for it; its line gives the bound of the function on its own. Without the hint
 the loop's length depends on the data: `nohint.c`, which is `names.c` without the
 `DAMPF_RANGE` line, gets a report with no worst case for it (`nohint.timing.txt`):
 
 ```
-# dampf timing: best and worst case per function in CPU cycles, from entry to return,
-# calls included, interrupts and DMA not (docs/timing.md). "unbounded": a loop without
-# a known bound on the way; the first such loop in the function, or the first call
-# of a function without a bound, is named after it. "never": the function never returns.
+# dampf timing: best and worst case per function in master cycles (a CPU cycle is 6, 8
+# or 12 of them by the memory it reaches; a frame has 357,368), from entry to return,
+# calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
+# a loop without a known bound on the way; the first such loop in the function, or the
+# first call of a function without a bound, is named after it. "never": the function
+# never returns.
         best        worst  function
-          28    unbounded  _test_main   (loop at nohint.c:10)
-          31    unbounded  _text_len   (loop at nohint.c:10)
-        1940         2594  dampf_sdiv32
-        1888         2432  dampf_udiv32
-         564          772  dampf_udiv16
-         398          400  dampf_mul32
-         108          108  dampf_mul16
+         182    unbounded  _test_main   (loop at nohint.c:10)
+         194    unbounded  _text_len   (loop at nohint.c:10; inlined at every call, no code of its own)
+       13238        17750  dampf_sdiv32
+       12894        16670  dampf_udiv32
+        3786         5226  dampf_udiv16
+        2530         2542  dampf_mul32
+         678          678  dampf_mul16
 ```
 
 With the hint, `n` is at most 10 each time the loop body runs, so the body runs at most 11
 times, for `n` from 0 to 10, and the loop has a worst case (`names.timing.txt`):
 
 ```
-# dampf timing: best and worst case per function in CPU cycles, from entry to return,
-# calls included, interrupts and DMA not (docs/timing.md). "unbounded": a loop without
-# a known bound on the way; the first such loop in the function, or the first call
-# of a function without a bound, is named after it. "never": the function never returns.
+# dampf timing: best and worst case per function in master cycles (a CPU cycle is 6, 8
+# or 12 of them by the memory it reaches; a frame has 357,368), from entry to return,
+# calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
+# a loop without a known bound on the way; the first such loop in the function, or the
+# first call of a function without a bound, is named after it. "never": the function
+# never returns.
         best        worst  function
-        1940         2594  dampf_sdiv32
-        1888         2432  dampf_udiv32
-          26         1130  _test_main
-         564          772  dampf_udiv16
-         398          400  dampf_mul32
-          26          235  _text_len
-         108          108  dampf_mul16
+       13238        17750  dampf_sdiv32
+       12894        16670  dampf_udiv32
+         174         7020  _test_main
+        3786         5226  dampf_udiv16
+        2530         2542  dampf_mul32
+         168         1536  _text_len   (inlined at every call, no code of its own)
+         678          678  dampf_mul16
 ```
 
 The [value ranges](/glossary#value-range) dampf infers use the hint as well, for narrower code:
@@ -152,11 +161,11 @@ message of its own.
 
 ### DAMPF_BUDGET
 
-`DAMPF_BUDGET(n)` in front of a function definition gives the function a budget of `n` CPU
-cycles, from its entry to its return, with the functions it calls. It may also stand in front
-of `static`, as in `DAMPF_BUDGET(2000) static uint8_t text_len(const char *s)`. `n` must be a
-number. After it has computed the timing, `dampf build` compares the function's worst case with
-the budget:
+`DAMPF_BUDGET(n)` in front of a function definition gives the function a budget of `n`
+[master clocks](/glossary#master-clock), from its entry to its return, with the functions it
+calls; a frame has 357,368. It may also stand in front of `static`, as in
+`DAMPF_BUDGET(2000) static uint8_t text_len(const char *s)`. `n` must be a number. After it has
+computed the timing, `dampf build` compares the function's worst case with the budget:
 
 ```c [sum.c]
 #include <stdint.h>
@@ -165,7 +174,7 @@ the budget:
 uint8_t t[32];
 uint16_t s;
 
-DAMPF_BUDGET(1000) void sum(void)
+DAMPF_BUDGET(7000) void sum(void)
 {
     uint8_t i;
     for (i = 0; i < 32; i++) {
@@ -179,34 +188,43 @@ void test_main(void)
 }
 ```
 
-The loop takes up to 1137 cycles, more than the budget, and the build fails:
+The loop takes up to 7,468 master clocks, more than the budget, and the build fails:
 
 ```
-sum.c:7:42: error: 'sum' takes up to 1137 CPU cycles, over its budget of 1000 (DAMPF_BUDGET); best case 17, see the .timing.txt file
+sum.c:7:42: error: 'sum' takes up to 7468 master cycles, over its budget of 7000 (DAMPF_BUDGET); best case 108, see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
 ```
+
+Up to dampf 0.10.1 a budget counted CPU cycles, so a budget written then is about a sixth of
+what it means now, and the build fails on it. The error cannot tell an old budget from a new
+one, so it adds the second half, from "DAMPF_BUDGET counts master cycles now", whenever the
+worst case is at most 8 times the budget. Multiply an old budget by 6.5, or take the worst case
+from the new timing report and keep the margin the budget had.
 
 A worst case above 90 % of the budget builds, with a warning before the line that names the
-files written. In `sum2.c`, which is `sum.c` with `DAMPF_BUDGET(1200)`:
+files written. In `sum2.c`, which is `sum.c` with `DAMPF_BUDGET(8000)`:
 
 ```
-sum2.c:7:42: warning: 'sum' takes up to 1137 CPU cycles, 95 % of its budget of 1200 (DAMPF_BUDGET)
+sum2.c:7:42: warning: 'sum' takes up to 7468 master cycles, 93 % of its budget of 8000 (DAMPF_BUDGET)
 ```
 
 A function without a worst case cannot keep a budget, because dampf cannot guarantee it. The
 error names the loop that has no bound, or the call of a function that has no worst case
-itself. In `sum4.c`, which is `sum.c` with `DAMPF_BUDGET(5000)` and the loop
+itself. In `sum4.c`, which is `sum.c` with `DAMPF_BUDGET(50000)` and the loop
 `for (i = 0; t[i] != 0; i++)`, the loop runs until `t[i]` is zero:
 
 ```
-sum4.c:7:42: error: 'sum' has no worst case (loop at sum4.c:10), so its budget of 5000 cycles cannot be guaranteed (DAMPF_BUDGET)
+sum4.c:7:43: error: 'sum' has no worst case (loop at sum4.c:10), so its budget of 50000 master cycles cannot be guaranteed (DAMPF_BUDGET)
 ```
 
-A `DAMPF_RANGE` on the loop's counter gives such a loop a bound. Budgets are in CPU cycles, as
-in the timing report, and only the [code generator from MIR](/glossary#code-generator-from-mir)
-checks them. The [naive code generator](/glossary#naive-code-generator) (chosen with
-`--backend naive`, see [Command line](/reference/command-line#backend)) writes no timing report
-and does not check budgets at all. dampf checks the function as compiled on its own; where it
-is inlined into a caller, its code counts towards the caller. On the PC the macro is empty.
+A `DAMPF_RANGE` on the loop's counter gives such a loop a bound. Budgets are in master clocks,
+as in the timing report, and only the
+[code generator from MIR](/glossary#code-generator-from-mir) checks them. The
+[naive code generator](/glossary#naive-code-generator) (chosen with `--backend naive`, see
+[Command line](/reference/command-line#backend)) writes no timing report and does not check
+budgets at all. dampf checks the function as compiled on its own; where it is inlined into a
+caller, its code counts towards the caller. A function inlined at every call, such as `sum`
+here, has no code of its own in the ROM, and its budget is still checked. On the PC the macro is
+empty.
 
 A build with a pass limit, `--opt-limit n`, lets at most n applications of the optimizer's
 passes run, to find the pass that broke a program ([Command line](/reference/command-line)).
@@ -215,7 +233,7 @@ builds: the passes that prove a loop's bound may not have run. With `--opt-limit
 `sum.c`'s loop has no bound:
 
 ```
-sum.c:7:42: warning: 'sum' has no worst case (loop at sum.c:10), so its budget of 1000 cycles cannot be guaranteed (DAMPF_BUDGET); an error without the pass limit
+sum.c:7:42: warning: 'sum' has no worst case (loop at sum.c:10), so its budget of 7000 master cycles cannot be guaranteed (DAMPF_BUDGET); an error without the pass limit
 ```
 
 Misuse is a compile error in dampf:
@@ -223,7 +241,7 @@ Misuse is a compile error in dampf:
 | Use | Message |
 | --- | --- |
 | in front of a prototype instead of a definition | `DAMPF_BUDGET belongs in front of a function definition` |
-| a budget that is not a number, such as a variable | `DAMPF_BUDGET needs a number of CPU cycles` |
+| a budget that is not a number, such as a variable | `DAMPF_BUDGET needs a number of master cycles` |
 
 ### DAMPF_ASM
 
@@ -306,6 +324,10 @@ The file follows a convention, the same for both code generators:
   `$7E`, D is 0, the interrupt flag is as it was and nothing is left on the stack. The function
   may change A, X, Y, the flags and the [runtime](/glossary#runtime)'s scratch registers
   `dampf_regs` and `dampf_ptr`. It calls nothing.
+- **Globals.** A C global that the file names by its label (`_counts` for `counts`) stays in
+  bank `$7E`, so a 16-bit address reaches it with the DBR at `$7E`. This holds also in a program
+  whose variables do not all fit into `$7E`, where dampf moves the largest of the others to bank
+  `$7F`.
 
 dampf assembles the file with an assembler of its own, which reads the part of
 [ca65](/glossary#ca65-and-ld65)'s syntax that dampf writes itself: instructions; labels, also
@@ -354,12 +376,14 @@ asm/count_bits.s:11:1: error: a fixed address in the frames ($0020-$1DFF): an as
 
 Globals, I/O registers and the scratch registers are allowed, as for C.
 
-The same walk gives the function's best and worst case in CPU cycles. The timing report lists
-it with its file, and its callers' bounds and `DAMPF_BUDGET` take it like any other function.
-From `bits.timing.txt`:
+The same walk gives the function's best and worst case in master clocks, counted as for C code:
+the code at the ROM's speed (FastROM, or SlowROM with `--slowrom`), the direct page, the stack
+and an absolute address in RAM, a long address at the speed of its number, and an access
+through a pointer 6 to 8. The timing report lists the function with its file, and its callers'
+bounds and `DAMPF_BUDGET` take it like any other function. From `bits.timing.txt`:
 
 ```
-          36          277  _count_bits   (assembly, asm/count_bits.s)
+         238         1804  _count_bits   (assembly, asm/count_bits.s)
 ```
 
 dampf checks the assembly against the C body in every build with the code generator from MIR.
@@ -368,9 +392,17 @@ memory, and calls both in its emulator, from the state after the program's start
 inputs (64 for a function without parameters). The inputs are the edge values of each
 parameter, then random values from a fixed seed, within the range of a `DAMPF_RANGE` on the
 parameter at the start of the body. The globals the body reads start as after start-up, then
-all zero, all ones and random. A pointer parameter points into [bank](/glossary#bank) `$7F`,
-which programs do not use and the check fills with random bytes, and the byte above an 8-bit
-parameter is not 0.
+all zero, all ones and random. A pointer parameter points into the part of
+[bank](/glossary#bank) `$7F` that the program's variables leave free, which the check fills
+with random bytes, and the byte above an 8-bit parameter is not 0. That part is all of `$7F`
+unless the variables do not fit into `$7E`, and the check needs at least 4 KB of it. In
+`bits.c` with three arrays added after `counts`, two of 31,500 bytes and one of 30,000, which
+`test_main` uses, the two large ones fill `$7F`:
+
+```
+bits.c:9:10: error: the check of the assembly functions needs 4096 bytes of bank $7F, which the variables take (DAMPF_ASM)
+```
+
 After both calls the result and all of RAM from `$7E:2000` to `$7F:FFFF` must be the same, and
 the assembly's cycles must lie within the bounds dampf computed from the file, so a bound
 comment set too low fails as well. The check does not see writes to I/O registers, and the ROM
@@ -384,6 +416,15 @@ bits.c:6:10: error: the assembly does not compute what the C body of 'count_bits
 
 The [naive code generator](/glossary#naive-code-generator) links the same file and does not
 run the check. On the PC the body runs, so the PC build checks nothing about the assembly.
+
+For a function that works on globals the check is weak, as hand-written versions of three of
+[Blubber Blasen](/glossary#blubber-blasen)'s functions showed. A global that holds a pointer
+keeps its value from start-up, `NULL` for one the program sets later, so the C body reads
+through it from the direct page, which is not the same for the two calls, and a correct assembly
+failed. Random bytes in the globals rarely form the states the program has, such as a slot of
+an object array that is in use, so a version with a wrong threshold passed. And since all of
+RAM from `$7E:2000` is compared, the function's own variables in a segment of the file must
+hold after the call what they held before it. Such a function needs a test of its own.
 
 Use `--replace name=file.s` on `dampf build` to link an assembly function without a
 `DAMPF_ASM` in the source ([Command line](/reference/command-line#replace)). It follows the same

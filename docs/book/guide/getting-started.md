@@ -40,17 +40,17 @@ Download the zip for your system from the
 folder, `superdevkit-<version>`, and that folder is the superdevkit home.
 
 This page writes `<home>` for that folder. Put `<home>/bin` on your `PATH`. On Linux, for a home
-in `~/superdevkit-0.10.1`, add this line to `~/.bashrc` (or your shell's start-up file):
+in `~/superdevkit-0.10.2`, add this line to `~/.bashrc` (or your shell's start-up file):
 
 ```sh
-export PATH="$HOME/superdevkit-0.10.1/bin:$PATH"
+export PATH="$HOME/superdevkit-0.10.2/bin:$PATH"
 ```
 
 On Windows, for a home in your user folder, run this line once in PowerShell. It adds the folder
 to your user's `PATH`, which every new window then has:
 
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", "$HOME\superdevkit-0.10.1\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+[Environment]::SetEnvironmentVariable("Path", "$HOME\superdevkit-0.10.2\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
 ```
 
 The page writes `superdevkit` and `dampf` without their folder from here on. Check that a new
@@ -61,11 +61,14 @@ superdevkit --version
 ```
 
 ```
-superdevkit 0.10.1
+superdevkit 0.10.2
 ```
 
 From a checkout of the repository, with JDK 25 or newer, `./gradlew installDist` writes a home
-without Java and raylib to `build/install/superdevkit`.
+without Java and raylib to `build/install/superdevkit`. When that home builds one of the
+repository's examples after the compiler's or the command's sources have changed, it stops and
+asks you to run `./gradlew installDist` again, so that an older dampf never compiles today's
+library.
 
 The tests run with `./gradlew build`, which you need only when you work on the kit itself;
 [Testing](/inside/testing) describes them.
@@ -80,7 +83,7 @@ The tests run with `./gradlew build`, which you need only when you work on the k
 | `raylib/` | raylib for this system and for the web, ready-built |
 | `include/` | dampf's own headers: `<stdint.h>`, `<string.h>` and `<dampf.h>` |
 | `lib/` | the kit's library: the headers of the [console API](/glossary#console-api) (`include/`), the SNES side (`snes/`), the desktop and web side (`rachael/`, `desktop/`, `web/`), the optional layers' logic (`layers/`), the sound effects (`sound/`), the splash screen, the setup of the headers' HTML reference (`doxygen/`); `C_STYLE.md` and `SNES_HARDWARE.md` |
-| `tools/` | tools for game developers: `brr_lab.html`, the editor of a game's sound effects, and `web_check` |
+| `tools/` | tools for game developers: `brr_lab.html`, the editor of a game's sound effects, `pixel_lab.html` and `web_check` |
 | `examples/` | the kit's examples to read and copy, each with a `README.md` and a `superdevkit.toml` |
 | `dev/` | `replay.sh`, which plays a desktop recording on the SNES side |
 | `docs/` | this book, as Markdown files that link to each other |
@@ -90,9 +93,9 @@ take the place of the PC's, and `<home>/lib/include` the console API a game call
 `sdevkit/snes.h`, `sdevkit/loop.h` and the optional layers above them, such as
 `sdevkit/easy.h`.
 
-The `README.md` at the top of the home points to this page, and the file `VERSION` holds the
-kit's version. A home written by `./gradlew installDist` has no `jre/`, `raylib/` or `VERSION`:
-it runs on the JDK of your system and fetches raylib on its first desktop build.
+The `README.md` at the top of the home points to this page, the file `VERSION` holds the kit's
+version, and `sources.stamp` the SHA-256 of the sources its programs were built from. A home
+written by `./gradlew installDist` has no `jre/`, `raylib/` or `VERSION`: it runs on the JDK of your system and fetches raylib on its first desktop build.
 
 Two guides in `lib/` are for writing a game: `C_STYLE.md` says how to write a game's C for dampf,
 and `SNES_HARDWARE.md` what the SNES allows and which of it the kit has.
@@ -192,7 +195,8 @@ After the build, `~/mygame/build/snes/` holds, next to `mygame.sfc`:
   you step.
 - **`mygame.lbl`**: a label file.
 - **`mygame.timing.txt`**: the [timing report](/glossary#timing-report), the best and worst
-  case of each function in CPU cycles, from entry to return.
+  case of each function in [master cycles](/glossary#master-clock), the SNES's base clock,
+  from entry to return.
 - **`dampf_runtime.s`**: the assembly of the [runtime](/glossary#runtime), the start-up code
   dampf links into every ROM.
 - **`mygame.args`**: what the build compiled, as an [args file](/glossary#args-file) for dampf,

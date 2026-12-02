@@ -340,7 +340,9 @@ Its exit status is on [The superdevkit command](/reference/superdevkit), with ev
 The SNES makes its sound with a chip of its own: the SPC700, a small processor with 64 KB of
 audio RAM, drives the S-DSP, which plays up to eight voices at once. A voice plays a sample from
 the audio RAM, stored in BRR, the SNES's compressed sample format. The kit plays sound effects on
-the SNES and on the PC, and music on the PC only.
+the SNES and on the PC. It plays music on both as well, when the music is a song made with
+Krautrecker, a tracker for SNES music; music from a sound file, such as OGG or WAV, plays on the
+PC only.
 
 ### Sound effects
 
@@ -361,7 +363,9 @@ Steinschlag's, `examples/steinschlag/assets/sfx/sfx.json`, cut to its first two 
 }
 ```
 
-The member `voices` says how many of the eight voices the effects use. Each effect has an `id`,
+The member `voices` says how many of the eight voices the effects use, 1 when left out. They are
+the top ones, of the voices 0 to 7: 7 alone, then 6 and 7, and so on, since a song leaves those
+to the effects (see [Music](#music)). Each effect has an `id`,
 which names it in C, a `priority`, and a list of samples: variants of the effect, of which at
 most one is `active`. The priority is a number, 0 when left out, that decides which effect gives
 way when the voices are busy: the higher wins. Only the active sample is read, converted and put
@@ -387,7 +391,8 @@ sfx = "assets/sfx/sfx.json"
 Then `superdevkit build` converts it with `superdevkit sfx`, after the pictures, into
 `build/gen/sfx.c`, the BRR of every active sample and the tables of the effects, and
 `build/gen/sfx.h`, which names them. It prints what each effect takes, and the total against
-the 64,448 bytes of audio RAM that the driver leaves to the samples. This is what
+the 64,448 bytes of audio RAM that the driver leaves to the samples (in a game with songs, the
+room the songs leave; see [Music](#music)). This is what
 `superdevkit build snes` prints in a copy of Steinschlag, made with
 `superdevkit init steinschlag --from steinschlag`:
 
@@ -454,16 +459,18 @@ voice of the lowest priority that is not above its own, of two equal ones the ol
 playing effect has a higher priority, the new one is dropped. A voice is free again when its
 effect has played to its end, the length in [frames](/glossary#frame) that the build printed.
 
-On the SNES, `sdevkit_sfx_init` sends a small driver and the samples to the SPC700; the upload
+On the SNES, in a game without songs, `sdevkit_sfx_init` sends a small driver and the samples to
+the SPC700; the upload
 takes about a frame per 350 bytes. The CPU does nothing else until it ends, so the picture stands
 still and the pads are not read. What the player sees meanwhile is the game's choice, because the
 [PPU](/glossary#ppu) keeps showing its picture: Steinschlag uploads with the screen still off,
 and a game that draws its title and switches the screen on before `sdevkit_sfx_init`, with
 `sdevkit_reg_write(SDEVKIT_PPU_INIDISP, 15)`, shows the title instead of a black screen. On the
-desktop and the web, [Rachael](/glossary#rachael) plays the same bytes with a DSP of her own,
-which decodes the BRR and interpolates between its samples as the S-DSP does. Which voice an
-effect gets is the same C code on both, so the choice is the same on the SNES and on the PC,
-frame by frame.
+desktop and the web, [Rachael](/glossary#rachael) puts the same bytes into an audio RAM of her
+own and runs the same driver on an SPC700 of her own, which writes her S-DSP. Her S-DSP is the
+whole chip: it decodes the BRR, interpolates between its samples and plays the envelopes, the
+echo and the noise as the S-DSP does. Which voice an effect gets is the same C code on both, so the
+choice is the same on the SNES and on the PC, frame by frame.
 
 The BRR Lab, `<home>/tools/brr_lab.html`, is the editor of `sfx.json`. Open it in a browser and
 open the game's folder `assets/sfx` with it; a folder without `sfx.json` starts with one effect
@@ -475,20 +482,26 @@ offer it as a download. The page needs no network and no libraries.
 
 ### Music
 
-A game lists its music in the `[sound]` table as well, one file per track. CatchMe has one:
+A game lists its music in the `[sound]` table as well, one file per track. A track is either a
+song made with Krautrecker, the tracker whose driver plays songs on the SPC700, or a sound file.
+CatchMe has one track, a sound file:
 
 ```toml
 [sound]
 music = ["assets/music/chase.wav"]
 ```
 
-The build writes `build/gen/music.h` with a number per track, its place in the list. Its name is
+The build writes `build/gen/music.h` with a number per track, its place in the list, and
+`build/gen/music.c` with `music_bank`, what the SNES needs of the tracks. A track's name is
 the file's without the extension, unless the entry gives one:
-`{ file = "assets/music/boss-2.xm", name = "boss" }`. CatchMe's:
+`{ file = "assets/music/boss-2.xm", name = "boss" }`. CatchMe's header, cut to the names:
 
 ```c
 #define MUSIC_CHASE 0   /* assets/music/chase.wav */
 #define MUSIC_COUNT 1
+
+/* The music for sdevkit_music_init(&music_bank), in game_init. */
+extern const sdevkit_music_bank music_bank;
 ```
 
 The game plays a track by its number, never by a file name, and stops it. CatchMe starts the
@@ -500,9 +513,52 @@ chase at the start of a level and stops it at the game's end, in `examples/catch
     sdevkit_music_stop();
 ```
 
-On the desktop and the web the track plays from its file, over and over, until another track or
-the stop; asking for the same track again lets it play on. A desktop build copies the files into
-`build/<target>/music/`, a web build packs them into the page's `index.data`. Any format raylib
-reads will do: OGG, MP3, WAV, QOA, and the trackers' XM and MOD. On the SNES music is not built
-yet: the calls do nothing, and dampf removes them, so a game can call them already (see
+A track plays over and over, until another track or the stop; asking for the same track again
+lets it play on. A sound file plays on the desktop and the web, from its file. A desktop build
+copies the files into `build/<target>/music/`, a web build packs them into the page's
+`index.data`. Any format raylib reads will do: OGG, MP3, WAV, QOA, and the trackers' XM and MOD.
+On the SNES a sound file plays nothing: `sdevkit_music_play` with its track stops the music (see
 [Limits](/reference/limits)).
+
+A song plays on the SNES. In Krautrecker, "Export for SNES" writes it as a zip, and the game
+names the zip as a track; `examples/music` plays the song Sprite Run this way:
+
+```toml
+[sound]
+sfx = "assets/sfx/sfx.json"
+music = [{ file = "assets/music/sprite_run.zip", name = "sprite_run" }]
+```
+
+The build reads the zip's `manifest.json` and the bytes for the audio RAM, and writes them into
+`music_bank`. It stops on a zip exported for another port interface of the driver than 1
+(Krautrecker 0.4.0), on an error the manifest lists, and on songs whose drivers differ; it
+prints the manifest's warnings and the size of each song, as for Sprite Run:
+
+```
+    assets/music/sprite_run.zip: "Sprite Run", 24217 bytes from $0800 on
+```
+
+The game hands the bank to `sdevkit_music_init` once in `game_init`, before or after
+`sdevkit_sfx_init`, and plays the song by its number:
+
+```c
+sdevkit_music_init(&music_bank);
+sdevkit_sfx_init(&sfx_bank);
+sdevkit_music_play(MUSIC_SPRITE_RUN);
+```
+
+On the SNES, `sdevkit_music_init` uploads Krautrecker's driver instead of the kit's, 1,323 bytes,
+then waits a quarter of a second until it answers. `sdevkit_music_play` loads a song that is not
+in the audio RAM yet with the driver's loader, then starts it; the same song again only starts
+it. The load moves about 250 bytes a frame, so Sprite Run's 24 KB take about two seconds, and
+the CPU does nothing else meanwhile. On the desktop and the web, Rachael plays the zip as the
+SNES does, with Krautrecker's driver on her own SPC700, and the load does not stop the game.
+
+In a game with songs, the effects play through Krautrecker's driver as well, on the voices the
+song leaves to them, from voice 7 down; Krautrecker's export says how many
+(`reservedSfxVoices`). The build stops when `sfx.json` asks for more `voices` than one of the
+game's songs leaves. The effects' samples go after the samples of every song and are loaded with
+each song, so the effects sound once a song plays. The build checks that they fit below every
+song's echo buffer, and the total it prints is against that room, 32,776 bytes in
+`examples/music`. A game that ships a song ships Krautrecker's driver in its ROM, under
+Krautrecker's MIT licence.

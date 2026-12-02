@@ -30,7 +30,7 @@ All names start with the name of the ROM without `.sfc`, here `calls`, except th
 | `dampf_runtime.s` | the [runtime](/glossary#runtime), copied out of dampf | a person |
 | `calls.lbl` | the label file, in ld65's format: one address per label | a person |
 | `calls.dbg` | the debug file, in ld65's format: source files, lines, symbols | Mesen |
-| `calls.timing.txt` | the [timing report](/glossary#timing-report): best and worst case in CPU cycles per function; only with the code generator from MIR | a person |
+| `calls.timing.txt` | the [timing report](/glossary#timing-report): best and worst case in master cycles per function, and the IRQ's window; only with the code generator from MIR | a person |
 
 With `--assembler ca65`, the directory also holds what ca65 and ld65 write:
 
@@ -43,11 +43,11 @@ With `--assembler ca65`, the directory also holds what ca65 and ld65 write:
 
 In that build ca65 reads the `.s` files, and ld65 writes the label file and the debug file.
 
-The code generator puts every function into a segment of its own (`C_add3`) and every constant
-object as well (`R_` and its name), because a linker cannot split a segment and so none of them
-can cross a 32 KB [bank](/glossary#bank) of the ROM. dampf packs the segments into banks from
-`$80` on, the largest first, each into the first bank with room. Its own linker knows the size
-of every segment once the modules are assembled and links once. ld65 links twice: the first
+The code generator puts every function into a segment of its own (`C_test_main`) and every
+constant object as well (`R_` and its name), because a linker cannot split a segment and so none
+of them can cross a 32 KB [bank](/glossary#bank) of the ROM. dampf packs the segments into banks
+from `$80` on, the largest first, each into the first bank with room. Its own linker knows the
+size of every segment once the modules are assembled and links once. ld65 links twice: the first
 link puts everything into one large area to learn the size of each segment, the second uses the
 configuration in `calls.cfg`. The runtime's start-up code, the initial values of variables, the
 header and the vectors stay in bank `$80`. Where code and data end up
@@ -62,73 +62,85 @@ functions.
 ## Reading the assembly
 
 The assembly is meant to be read: every C line appears in it, followed by the instructions dampf
-wrote for it, with the CPU cycles of each instruction in a column on the right. The
-[code generator from MIR](/glossary#code-generator-from-mir), the default, wrote this excerpt of
-`calls.s` for `add3` in `calls.c`:
+wrote for it, with the [master cycles](/glossary#master-clock) of each instruction in a column
+on the right. The [code generator from MIR](/glossary#code-generator-from-mir), the default,
+wrote this excerpt of `calls.s` for the first two lines of `test_main` in `calls.c`:
 
 ```asm
-; ---- _add3    (compiler/src/test/resources/exec/calls.c:9:17)
-        .segment "C_add3"
-.proc _add3
-                                    ; parameter i16 %a at z:dampf_frame+0
-                                    ; parameter i16 %b at z:dampf_frame+2
-                                    ; parameter i16 %c at z:dampf_frame+4
+; ---- _test_main    (compiler/src/test/resources/exec/calls.c:26:6)
+        .segment "C_test_main"
+.proc _test_main
 b0_entry:
 
-; calls.c:11   uint16_t s = a + b;                                              [ 10 cyc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 11
-                                    ; %0 = add i16 %a, %b
-        clc                         ;                                                           2
-        lda     z:dampf_frame+0     ;                                                           4
-        adc     z:dampf_frame+2     ;                                                           4
+; calls.c:28   result = add3(1000, 2000, 3);                                    [ 52 mc ]
+        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 28
+                                    ; store i16 @_result, 3003
+        lda     #$0BBB              ;                                                          18
+        sta     _result             ;                                                          34
 
-; calls.c:12   s = s + c;                                                       [ 6 cyc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 12
-                                    ; %1 = add i16 %0, %c
-        clc                         ;                                                           2
-        adc     z:dampf_frame+4     ;                                                           4
-
-; calls.c:13   return s;                                                        [ 6 cyc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 13
-                                    ; ret i16 %1
-        rtl                         ;                                                           6
-.endproc
+; calls.c:29   nested = add3(add3(1, 2, 3), add3(10, 20, 30), add3(100, 200, 300)); [ 52 mc ]
+        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 29
+                                    ; store i16 @_nested, 666
+        lda     #$029A              ;                                                          18
+        sta     _nested             ;                                                          34
 ```
 
 Each function starts with a line `; ---- ` that names its label and where it is defined (file,
 line, column), then its segment. The parts of one C line are these:
 
-- **The source line header** is the comment `; calls.c:11` with the text of the C line. When the
-  line is straight-line code, the header ends with the sum of its cycles, `[ 10 cyc ]`.
+- **The source line header** is the comment `; calls.c:28` with the text of the C line. When the
+  line is straight-line code, the header ends with the sum of its cycles, `[ 52 mc ]`.
 - **The `.dbg line` directive** below it tells the assembler which C line the following
   instructions belong to; it ends up in the debug file (see [The debug file](#the-debug-file)).
 - **The instruction comments** differ between the code generators. The code generator from MIR
   writes the [MIR](/glossary#mir) instruction it translates as a comment line above the 65816
-  instructions for it (`; %0 = add i16 %a, %b`); the instructions themselves carry no comment.
+  instructions for it (`; store i16 @_result, 3003`); the instructions themselves carry no
+  comment.
 - **The cycle counts** stand at the right end of each instruction line.
 
-The processor state is not repeated per line in the code generator from MIR. The comment at
-the top of its file says
-`; A/X/Y are 16 bit (A goes to 8 bit where SEP #$20 says so), DBR = $7E`, and where a line
-switches the accumulator to [8-bit mode](/glossary#_8-bit-and-16-bit-mode) the `sep #$20` and
-`rep #$20` are in the code.
-The counts follow the switch: the `sta` in 8-bit mode costs 4 cycles, in 16-bit mode 5.
+The calls in these lines are gone: the program is compiled as a
+[whole](/glossary#whole-program), so dampf inlined `add3`, `inc8` and `neg8` and computed the
+results at compile time. A function inlined at every call has no code of its own in the ROM, so
+`calls.s` holds no `_add3`, `_inc8` or `_neg8`; the timing report still lists them (see
+[Cycles](#cycles)).
+
+The processor state is not repeated per line in the code generator from MIR. The comments at
+the top of its file give it once, and say what the column on the right counts:
 
 ```asm
-; calls.c:31   signed_result = neg8(inc8(126));                                 [ 13 cyc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 31
-                                    ; store i8 @_signed_result, -127
-        rep     #$20                ;                                                           3
-        lda     #$0081              ;                                                           3
-        sep     #$20                ;                                                           3
-        sta     _signed_result      ;                                                           4
+; A/X/Y are 16 bit (A goes to 8 bit where SEP #$20 says so), DBR = $7E; every value has a fixed place in dampf_frame.
+; The column on the right: master cycles, the code in FastROM (a branch: not taken/taken; through a pointer: best-worst); a C line's sum as [ n mc ].
 ```
 
-The `rep #$20` at the start belongs to line 30, which ended in 8-bit mode: dampf switches back
-only when code needs 16 bits again, here the load of the 16-bit immediate.
+Where a line switches the accumulator to [8-bit mode](/glossary#_8-bit-and-16-bit-mode), the
+`sep #$20` and `rep #$20` are in the code:
 
-The calls in this line are gone: the program is compiled as a [whole](/glossary#whole-program),
-so dampf inlined `neg8` and `inc8` and computed the result at compile time.
+```asm
+; calls.c:30   small_result = inc8(-1);                                         [ 44 mc ]
+        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 30
+                                    ; store i8 @_small_result, 0
+        sep     #$20                ;                                                          18
+        stz     _small_result       ;                                                          26
+
+; calls.c:31   signed_result = neg8(inc8(126));                                 [ 38 mc ]
+        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 31
+                                    ; store i8 @_signed_result, -127
+        .a8
+        lda     #$81                ;                                                          12
+        .a16
+        sta     _signed_result      ;                                                          26
+
+; calls.c:32   }                                                                [ 60 mc ]
+        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 32
+                                    ; ret
+        rep     #$20                ;                                                          18
+        rtl                         ;                                                          42
+```
+
+Line 31 stays in the 8-bit mode line 30 switched to, and dampf switches back only at the
+return. The `.a8` before `lda #$81` tells the assembler that its operand is one byte. The counts
+follow the switch: the `sta` of line 31 in 8-bit mode costs 26 master cycles, the `sta` of
+line 28 in 16-bit mode 34.
 
 The [naive code generator](/glossary#naive-code-generator) (`--backend naive`) writes the
 processor state under every header (`; M=16 X=16`, the
@@ -137,21 +149,21 @@ what it does in terms of the C source. Built with
 `--backend naive -o build/calls_naive.sfc`, line 28 of `calls.c` reads:
 
 ```asm
-; calls.c:28   result = add3(1000, 2000, 3);                                    [ 37 cyc + calls ]
+; calls.c:28   result = add3(1000, 2000, 3);                                    [ 244 mc + calls ]
         .dbg    line, "../compiler/src/test/resources/exec/calls.c", 28
                                     ; M=16 X=16
-        lda     #$03E8              ; A = 1000                                                  3
-        sta     _add3__a            ; a = A                                                     5
-        lda     #$07D0              ; A = 2000                                                  3
-        sta     _add3__b            ; b = A                                                     5
-        lda     #$0003              ; A = 3                                                     3
-        sta     _add3__c            ; c = A                                                     5
-        jsl     _add3               ; add3(1000, 2000, 3), result in A                          8
-        sta     _result             ; result = A                                                5
+        lda     #$03E8              ; A = 1000                                                 18
+        sta     _add3__a            ; a = A                                                    34
+        lda     #$07D0              ; A = 2000                                                 18
+        sta     _add3__b            ; b = A                                                    34
+        lda     #$0003              ; A = 3                                                    18
+        sta     _add3__c            ; c = A                                                    34
+        jsl     _add3               ; add3(1000, 2000, 3), result in A                         54
+        sta     _result             ; result = A                                               34
 ```
 
-A line with a call gets `+ calls` after its sum: the 37 cycles count the `jsl` itself, not the
-code of `add3`.
+A line with a call gets `+ calls` after its sum: the 244 master cycles count the `jsl` itself,
+not the code of `add3`.
 
 A conditional branch shows two numbers, the cycles when it is not taken and when it is taken.
 The code generator from MIR wrote this for a function that limits a global `uint16_t speed` to
@@ -161,83 +173,111 @@ The code generator from MIR wrote this for a function that limits a global `uint
 ; clamp.c:7   if (speed > 300)
         .dbg    line, "clamp.c", 7
                                     ; %0 = load i16 @_speed
-        lda     _speed              ;                                                           5
+        lda     _speed              ;                                                          34
                                     ; %1 = cmp uge i16 %0, 301
                                     ; br %1, b1_then, b2_endif
-        cmp     #$012D              ;                                                           3
-        bcc     b2_endif            ;                                                         2/3
+        cmp     #$012D              ;                                                          18
+        bcc     b2_endif            ;                                                       12/18
 b1_then:
 
-; clamp.c:8   speed = 300;                                                      [ 8 cyc ]
+; clamp.c:8   speed = 300;                                                      [ 52 mc ]
 ```
 
 The header of line 7 has no sum, because what the line costs depends on the path taken. A line
 gets no sum as soon as it contains a conditional branch, a `jmp`, `bra` or `jml`, or a label.
 
+An access through a pointer shows two numbers as well, the best and the worst case, because the
+pointer may reach faster or slower memory; the sum in the header is then a range too. For
+`total = *src;` with a global `const uint8_t *src`, the line begins:
+
+```asm
+; ptr.c:8   total = *src;                                                       [ 242-246 mc ]
+        .dbg    line, "ptr.c", 8
+                                    ; %0 = load ptr @_src
+        lda     _src                ;                                                          34
+        sta     z:dampf_frame+0     ;                                                          28
+        lda     _src+2              ;                                                          34
+        sta     z:dampf_frame+2     ;                                                          28
+                                    ; %1 = load i8 %0
+        ldy     #$0000              ;                                                          18
+        lda     [dampf_frame+0],y   ;                                                       48-52
+```
+
 ## Cycles
 
-The numbers are CPU cycles of the 65816 in native mode, from the table in WDC's data sheet for
-the W65C816S. They are not [master cycles](/glossary#master-clock): how many master cycles a
-CPU cycle takes depends on the memory it touches (6 for
-[FastROM](/glossary#fastrom-and-slowrom) and internal operations, 8 for SlowROM and WRAM), and
-dampf does not count that yet.
+The numbers are [master cycles](/glossary#master-clock), the SNES's base clock; an NTSC
+[frame](/glossary#frame) has 357,368 of them. dampf takes the CPU cycles of every instruction of
+the 65816 in native mode from the table in WDC's data sheet for the W65C816S, and counts each
+CPU cycle by the memory it reaches, at 6, 8 or 12 master cycles: 6 for
+[FastROM](/glossary#fastrom-and-slowrom) and internal operations, 8 for SlowROM and WRAM. The
+`sta _result` of line 28 takes 5 CPU cycles: three reads of the instruction from FastROM (18)
+and two writes to WRAM (16), 34 in all. The code counts as FastROM, as the comment at the top of
+the `.s` file says; with `--slowrom` ([Command line](/reference/command-line)) the comment says
+SlowROM, every read of the code costs 8, and the `lda #$0BBB` of line 28 costs 24 instead of 18.
+Interrupts, [DMA](/glossary#dma) and the DRAM refresh are not counted.
 
-The count depends on the processor state, and dampf's code fixes most of it:
+The count of CPU cycles depends on the processor state, and dampf's code fixes most of it:
 
 - **Accumulator width**: dampf follows `sep #$20` and `rep #$20` through the code, so loads,
-  stores and arithmetic cost one cycle more in 16-bit mode, read-modify-write instructions two.
+  stores and arithmetic take one CPU cycle more in 16-bit mode, read-modify-write instructions
+  two.
 - **Index registers**: dampf's code always runs with 16-bit X and Y, so their extra cycle is
   always counted, and so is the extra cycle of an indexed read.
 - **Direct page**: dampf keeps the low byte of `D` at zero, so the extra cycle for a
   [direct page](/glossary#direct-page) that does not start on a page boundary never occurs and
   is not counted.
-- **Branches**: a conditional branch costs one cycle more when it is taken, hence `2/3`.
+- **Branches**: a conditional branch takes one CPU cycle more when it is taken, an internal
+  operation of 6 master cycles, hence `12/18`.
 
 A C line with branches gets no best and worst case of its own yet; see
 [Limits](/reference/limits). For whole functions the code generator from MIR computes both and
 writes them to `calls.timing.txt`, the most expensive function first:
 
 ```
-# dampf timing: best and worst case per function in CPU cycles, from entry to return,
-# calls included, interrupts and DMA not (docs/timing.md). "unbounded": a loop without
-# a known bound on the way; the first such loop in the function, or the first call
-# of a function without a bound, is named after it. "never": the function never returns.
+# dampf timing: best and worst case per function in master cycles (a CPU cycle is 6, 8
+# or 12 of them by the memory it reaches; a frame has 357,368), from entry to return,
+# calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
+# a loop without a known bound on the way; the first such loop in the function, or the
+# first call of a function without a bound, is named after it. "never": the function
+# never returns.
         best        worst  function
-        1940         2594  dampf_sdiv32
-        1888         2432  dampf_udiv32
-         564          772  dampf_udiv16
-         398          400  dampf_mul32
-         108          108  dampf_mul16
-          45           45  _test_main
-          22           22  _add3
-          18           18  _inc8
-          18           18  _neg8
+       13238        17750  dampf_sdiv32
+       12894        16670  dampf_udiv32
+        3786         5226  dampf_udiv16
+        2530         2542  dampf_mul32
+         678          678  dampf_mul16
+         246          246  _test_main
+         150          150  _add3   (inlined at every call, no code of its own)
+         118          118  _inc8   (inlined at every call, no code of its own)
+         118          118  _neg8   (inlined at every call, no code of its own)
 ```
 
 The first five lines are the multiplication and division routines of the runtime, which the
 file lists with the functions of the program. Unlike the sums in the line headers, these numbers
-include the calls a function makes. A function with a loop whose number of rounds dampf cannot
-bound gets `unbounded` as its worst case and comes first in the file. After its name stands
-the reason: the first such loop in it (`loop at` and the C file and line), or else the first
-call of a function without a bound (`calls` and that function). A function that waits for bit 7
-of the register `$4212` in a `while` loop on line 5 of `wait.c` gets:
+include the calls a function makes. `_add3`, `_inc8` and `_neg8` were inlined at every call:
+dampf compiles and times them but leaves their code out of the ROM, and says so after their
+names. A function with a loop whose number of rounds dampf cannot bound gets `unbounded` as its
+worst case and comes first in the file. After its name stands the reason: the first such loop
+in it (`loop at` and the C file and line), or else the first call of a function without a
+bound (`calls` and that function); a second note follows after a semicolon. A function that
+waits for bit 7 of the register `$4212` in a `while` loop on line 5 of `wait.c` gets:
 
 ```
-          22    unbounded  _wait_ready   (loop at wait.c:5)
+         138    unbounded  _wait_ready   (loop at wait.c:5; inlined at every call, no code of its own)
 ```
 
 A function that never returns has no best case either, and gets `never` in its place. For a
 function `halt` whose body is the endless loop `for (;;) {}` on line 11 of the same file:
 
 ```
-       never    unbounded  _halt   (loop at wait.c:11)
+       never    unbounded  _halt   (loop at wait.c:11; inlined at every call, no code of its own)
 ```
 
 A function written in assembly gets its numbers from dampf's analysis of its machine code, and
 the file it comes from after its name. In the execution test `asm_functions.c`:
 
 ```
-          22           22  _bump   (assembly, compiler/src/test/resources/exec/asm/asm_functions.s)
+         150          150  _bump   (assembly, compiler/src/test/resources/exec/asm/asm_functions.s)
 ```
 
 A program with [interrupt handlers](/reference/c-subset#interrupt-handlers) gets a line per
@@ -249,16 +289,30 @@ after the interrupt. In the execution test `context_copies.c` the IRQ and NMI ha
 copies of `work`:
 
 ```
-         125         6201  dampf_nmi   (the NMI from the interrupt to the end of its RTI: entry stub and _on_nmi)
-         120         6196  dampf_irq   (the IRQ from the interrupt to the end of its RTI: entry stub and _on_irq)
-          23         6099  _on_irq
-          23         6099  _on_nmi
-        2805         6039  __irq_work
-        2805         6039  __nmi_work
+         842        42410  dampf_nmi   (the NMI from the interrupt to the end of its RTI: entry stub and _on_nmi)
+         812        42380  dampf_irq   (the IRQ from the interrupt to the end of its RTI: entry stub and _on_irq)
+         152        41720  _on_irq
+         152        41720  _on_nmi
+       19228        41324  __irq_work   (inlined at every call, no code of its own)
+       19228        41324  __nmi_work   (inlined at every call, no code of its own)
 ```
 
 The copies multiply in software, so such a program also lists the runtime's `dampf_mul16_soft`
 and `dampf_mul32_soft`.
+
+An IRQ handler that waits for the horizontal blank with `sdevkit_irq_wait_hblank` adds a part at
+the end of the file, the IRQ's window: the master cycles from the end of the wait to the end of
+the handler's last [PPU](/glossary#ppu) register write, and the room it has, 158 less the
+[HDMA](/glossary#hdma) the handler declares for its line (`SDEVKIT_IRQ_HDMA`). A worst case over
+the room fails the build. For a handler that reads two variables, waits and writes one scroll
+register:
+
+```
+# The IRQ's window (ADR-6FRX1GYC, ADR-6FVWK4JE): master cycles from the end of the wait
+# for the horizontal blank to the end of the last PPU register write, and the room:
+# 158 less the HDMA the handler declares for its line (SDEVKIT_IRQ_HDMA).
+         158          102  _game_irq   (after the wait; room, worst)
+```
 
 How dampf computes these numbers is on [Exact timing](/inside/timing).
 
