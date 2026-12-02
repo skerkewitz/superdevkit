@@ -42,7 +42,7 @@ on both names only what the public headers have, and that its functions are in `
 | The game's vertical blank in the kit's NMI, in every vertical blank, also while a tick overruns (a game that publishes its data) | built: the NMI's handler that the macro defines, 118 to 140 CPU cycles beyond the game's code a frame | built: `game_vblank` runs it once a tick; the desktop's check runs it twice and counts what the second run changes (*enforced*) | `SDEVKIT_PUBLISH`, `SDEVKIT_PUBLISHED` |
 | Sound effects: samples (BRR) from a game's `sfx.json`, 1 to 8 voices with priorities, GAIN's direct envelope, volume ([docs/sound.md](../docs/sound.md)) | built: a forwarding driver on the SPC700, the logic in C | built: Rachael's DSP, through raylib's audio stream; the DSP writes compared with the SNES's | `sdevkit_sfx_init`, `sdevkit_sfx_play` |
 | Music: songs from Krautrecker (zips) and tracks from files ([docs/sound.md](../docs/sound.md#music)) | built for songs: Krautrecker's driver plays them, the effects through it; a file plays nothing | built: a song as on the SNES, Krautrecker's driver on Rachael's SPC700; files through raylib (OGG, MP3, WAV, QOA, XM, MOD) | `sdevkit_music_init`, `sdevkit_music_play`, `sdevkit_music_stop` |
-| ADSR envelopes, echo, noise, pitch modulation, looped samples | not built | not built, reported | |
+| ADSR envelopes, echo, noise, pitch modulation, looped samples | not built for the effects; a song has what Krautrecker's driver plays | built: Rachael's DSP is the whole chip | |
 | Save RAM: battery-backed, up to 32 KB, kept while the console is off | built: the cartridge's RAM at `$70:0000`, announced in the header by `dampf --sram` | built: `<game>.srm` next to the program; checks and recordings start with the save RAM they name | `sdevkit_sram` |
 | Mouse, multitap, Super Scope | not built | not built | |
 | The CPU's multiplier (`$4202`, `$4203`, `$4216`) | used by dampf for every multiplication of two variables: a game that uses it itself must not multiply between its write and its read | not needed: the game is compiled for the PC | |
@@ -274,7 +274,8 @@ logic is C in `lib/snes`, run in the game's tick, so whatever it plays follows t
 frames. With it a game plays the sound effects of `sfx.json`: one sample each without a loop, at
 its own rate, priority and volume, on up to 8 voices the file reserves. The samples are one set,
 loaded once in `game_init`. What else is built, on the SNES and on Rachael, is in the table of
-[What the kit has](#what-the-kit-has); music plays only on the desktop and the web for now.
+[What the kit has](#what-the-kit-has). Music on the SNES is a song of Krautrecker's, played on its
+driver, with the effects through it; a track from a file plays on the desktop and the web only.
 
 ## The console is not the emulator
 
@@ -291,8 +292,8 @@ loaded once in `game_init`. What else is built, on the SNES and on Rachael, is i
 
 ## Not usable yet
 
-Music on the SNES and the mouse: each waits for its feature in both columns of the table, and so
-do modes 5 and 6, high resolution, overscan, interlace and HDMA with indirect tables. Raster
+Music from a file on the SNES and the mouse: each waits for its feature in both columns of the
+table, and so do modes 5 and 6, high resolution, overscan, interlace and HDMA with indirect tables. Raster
 effects work with HDMA (a value per line for a register: scrolling, colours, windows) and with the
 game's IRQ at a few rows (`sdevkit/irq.h`); an effect in the middle of a row does not.
 

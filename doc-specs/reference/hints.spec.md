@@ -43,7 +43,7 @@ The hint macros, what each tells dampf, and how each is checked in the PC build.
    warning), the PC check, and the messages for misuse (a wrong number of arguments is a message
    of dampf's own preprocessor; with `--opt-limit` a budget error is only a warning). Before the
    first example that shows a timing report, say that `dampf build` writes it next to the ROM
-   (`<rom>.timing.txt`), what its columns are (best and worst case in CPU cycles), and link
+   (`<rom>.timing.txt`), what its columns are (best and worst case in master cycles), and link
    [Command line](/reference/command-line). For `DAMPF_ASM`: the convention the file follows
    (label, segment, the parameters' places and `_name__locals`, the result, the CPU state), the
    part of ca65 dampf's assembler reads, the bound comment `; dampf: at most N`, what the analysis

@@ -19,6 +19,7 @@ sources:
   - compiler/src/test/java/dampf/IrqCheckTest.java
   - compiler/src/test/java/dampf/ModesPictureTest.java
   - compiler/src/test/java/dampf/AsmDeclarationTest.java
+  - compiler/src/test/java/dampf/MusicCheckTest.java
 audience: Contributors, and users who want to know why they can trust dampf's output
 ---
 
