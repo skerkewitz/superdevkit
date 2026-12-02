@@ -146,32 +146,6 @@ as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
 
 ## Open without a milestone
 
-- **Krautrecker's songs on the desktop and the web.** The SNES plays them, and since step 4 the
-  desktop and the web too; Rachael runs the real thing, not the preview's WAVs
-  ([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)). In this
-  order, each step with its check:
-  1. **An SPC700 in C** for Rachael: built on 2026-11-30, `lib/rachael/spc700.c` and `apu.c`
-     (the I/O registers, the timers and the ports of `dampf.emu.Apu`, without the boot ROM),
-     checked against the SingleStepTests suite and against dampf's SPC700
-     (`RachaelSpc700Test`, [testing.md](testing.md)). Not used by the library yet.
-  2. **The library through the ports on Rachael**: built on 2026-11-30. `lib/rachael/sfx.c`
-     writes the ports and runs her SPC700 until the driver answers; the SPC700 and the DSP run
-     together, 32 cycles a sample, and what they make during a wait is played next
-     ([sound.md](sound.md#on-rachael)). The driver is the kit's forwarding driver in every game,
-     since Krautrecker's writes ADSR, echo and looped samples, which her DSP does not play yet, so
-     it moved to step 4. The examples' effects sound as before, 5 to 10 samples later, and
-     `sound.txt` is the same.
-  3. **The rest of the DSP**: built on 2026-11-30. `lib/rachael/dsp.c` is a port of ares's S-DSP,
-     the whole chip step by step, and plays as blargg's accurate SPC_DSP sample for sample
-     (`RachaelDspTest`, [ADR-6G426G3P](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md));
-     the BRR Lab's voice runs the same steps.
-  4. **Krautrecker's driver on her SPC700**: built on 2026-12-01. In a game with songs the
-     driver is Krautrecker's, as on the SNES: the song plays on the desktop and the web, the
-     effects pass through it, and the commands and loads go through the ports, three bytes an
-     exchange. It makes the same DSP writes in the same ticks of the driver as in Mesen, 15,189
-     of them to past the loop (`RachaelDriverTest`, [testing.md](testing.md)), and the
-     examples' checks are unchanged.
-  5. **Then** `examples/music` goes into the site's gallery (`dev/build_site.py`).
 - **HDMA with indirect tables, when a game needs it.** It needs a call that builds the table per
   platform; direct HDMA does the same with larger tables
   ([ADR-6FSHCP06](adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md)).

@@ -578,6 +578,18 @@ Built on 2026-11-27, ahead of M11; not released yet.
   ([ADR-6G3HKN6P](adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md),
   [sound.md](sound.md#music), `dev/music_check`); `examples/music` plays Sprite Run on a title
   screen.
+- **Music on the desktop and the web** (2026-11-30 to 2026-12-02): Rachael plays a song of
+  Krautrecker's as the SNES does, by running Krautrecker's driver on an SPC700 and an S-DSP of
+  her own, not from the preview's WAVs
+  ([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)). The
+  SPC700 in C (`lib/rachael/spc700.c`, `apu.c`) is checked against the SingleStepTests suite and
+  dampf's (`RachaelSpc700Test`); the DSP (`lib/rachael/dsp.c`) is a port of ares's and plays as
+  blargg's SPC_DSP sample for sample
+  ([ADR-6G426G3P](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md),
+  `RachaelDspTest`); the library reaches the driver through the ports
+  ([sound.md](sound.md#on-rachael)), and the driver makes the same DSP writes in the same ticks
+  as in Mesen, 15,189 of them to past the song's loop (`RachaelDriverTest`). `examples/music` is
+  in the site's gallery since 2026-12-02.
 
 ## Publishing
 
