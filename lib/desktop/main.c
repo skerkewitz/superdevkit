@@ -13,8 +13,9 @@
  * play through raylib's audio stream; a check writes them to a WAV file with --wav file. The music
  * the game asks for (sdevkit_music_play) plays in the window from its file, music/<file> next to
  * the program (sdevkit__music_files, which the build writes), over and over; it pauses with the
- * run. A song of Krautrecker's plays nothing here (ADR-6G3E49C5). A check plays no music, and --mute starts the window without sound (the game and its
- * checksums run the same).
+ * run. A song of Krautrecker's plays in Rachael's samples, as on the SNES: its driver runs on her
+ * SPC700 (ADR-6G3QXFJ0). A check plays no file, and --mute starts the window without sound (the
+ * game and its checksums run the same).
  * Before game_init, as on the SNES, the splash screen (lib/splash/splash.h): its frames are drawn
  * and shown like the game's, then the console is reset again.
  *
@@ -263,7 +264,7 @@ static void music_step(int paused)
             if (sdevkit__music.track >= sdevkit__music_count) {
                 fprintf(stderr, "%s: music track %d, but the project lists %d\n", GAME_NAME, sdevkit__music.track,
                         sdevkit__music_count);
-            } else if (sdevkit__music_files[sdevkit__music.track] != NULL) {   /* null: Krautrecker's, silent here */
+            } else if (sdevkit__music_files[sdevkit__music.track] != NULL) {   /* null: Krautrecker's, in Rachael's samples */
                 char path[1024];
                 snprintf(path, sizeof path, "%s%s", APP_DIR, sdevkit__music_files[sdevkit__music.track]);
                 music = LoadMusicStream(path);

@@ -91,7 +91,6 @@ catchme _shadow_check 42
 catchme _snd_command -1
 catchme _snd_load -1
 catchme _snd_load_end -1
-catchme _snd_played 42
 catchme _snd_send -1
 catchme _sprite_hide 150
 catchme _sprite_set 5500
@@ -588,10 +587,8 @@ music _sfx_voices_play 996
 music _shadow_check 42
 music _show_state -1
 music _snd_command -1
-music _snd_driver_started 42
 music _snd_load -1
 music _snd_load_end -1
-music _snd_played 42
 music _snd_send -1
 music _snd_start_music -1
 music dampf_mul16 678
@@ -717,10 +714,8 @@ schach _shadow_check 42
 schach _skip_capture 2136
 schach _slider_on_line -1
 schach _snd_command -1
-schach _snd_driver_started 42
 schach _snd_load -1
 schach _snd_load_end -1
-schach _snd_played 42
 schach _snd_send -1
 schach _snd_start_music -1
 schach _start_iteration -1
@@ -890,10 +885,8 @@ steinschlag _sfx_voices_frame -1
 steinschlag _sfx_voices_init -1
 steinschlag _sfx_voices_play 996
 steinschlag _snd_command -1
-steinschlag _snd_driver_started 42
 steinschlag _snd_load -1
 steinschlag _snd_load_end -1
-steinschlag _snd_played 42
 steinschlag _snd_send -1
 steinschlag _snd_start_music -1
 steinschlag _start_cave -1

@@ -10,12 +10,10 @@
  *   snd_command(command, arg)  a command of Krautrecker's driver (SND_PLAY, ...), arg on ports 2-3
  *   snd_load(data, size)       bytes of a LOAD, three an exchange; data 0: zeros
  *   snd_load_end()             the last, short exchange of a LOAD
- *   snd_driver_started()       Krautrecker's driver runs
- *   snd_played(page)           a song plays, with its sample directory at this page
  *
  * On the SNES these go through the ports $2140-$2143 to the SPC700 (its boot code for the
- * uploads, then the driver); on Rachael straight into her audio RAM and her DSP, and the last two
- * do there what the driver does on the SNES. Everything else is here, so the choice of the voice
+ * uploads, then the driver); on Rachael the uploads go straight into her audio RAM, the rest
+ * through the ports to the same driver on her SPC700. Everything else is here, so the choice of the voice
  * is the same on both, frame by frame: the length of each effect in frames comes from the build,
  * and a voice is free when it has counted down, without asking the sound CPU.
  *
@@ -81,8 +79,6 @@ static void sfx_upload_end(void);
 static void snd_command(uint8_t command, uint16_t arg);
 static void snd_load(const uint8_t *data, uint16_t size);
 static void snd_load_end(void);
-static void snd_driver_started(void);
-static void snd_played(uint8_t page);
 
 /*
  * The driver, SPC700 code at $0200. It waits until the CPU changes port 0, then writes the value
@@ -122,12 +118,11 @@ static void snd_start_music(const sdevkit_music_bank *m)
     if (snd_driver != SND_NONE || m == 0 || m->driver == 0) {
         return;
     }
-    snd_driver = SND_MUSIC;             /* before the jump: Rachael's backend starts another driver */
+    snd_driver = SND_MUSIC;
     snd_music = m;
     sfx_upload_begin(SFX_DRIVER);
     sfx_upload(m->driver, m->driver_size);
     sfx_upload_end();
-    snd_driver_started();
 }
 
 /* The effects' directory entries, from the address of their first sample on; the bytes after. */
@@ -189,10 +184,9 @@ static void music_load(uint8_t track)
     music_track = track;
 }
 
-static void music_start(uint8_t track)
+static void music_start(void)
 {
     snd_command(SND_PLAY, 0);
-    snd_played((uint8_t)(snd_music->song[track].directory >> 8));
     music_playing = 1;
 }
 
@@ -228,7 +222,7 @@ static void music_play(uint8_t track)
     if (track != music_track) {
         music_load(track);
     }
-    music_start(track);
+    music_start();
 }
 
 /* The samples into the audio RAM, the DSP set up: the driver's job starts. */
@@ -259,7 +253,7 @@ static void sfx_voices_init(const sdevkit_sfx_bank *bank)
             i = music_track;
             music_load(i);
             if (music_playing) {
-                music_start(i);
+                music_start();
             }
         }
         return;

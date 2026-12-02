@@ -184,6 +184,7 @@ typedef struct {
     uint32_t boot_rom_reads;
     uint32_t skipped;               /* samples made while the library waited, beyond what is kept */
     uint32_t hangs;                 /* waits for the driver that gave up after ten seconds */
+    void   (*dsp_written)(uint8_t reg, uint8_t value);   /* each DSP write of the SPC700, for a test; null */
 } sdevkit__apu_state;
 
 extern sdevkit__apu_state sdevkit__apu;
@@ -204,7 +205,7 @@ void    sdevkit__sound_render(int16_t *stereo, unsigned frames);
 /* The track the game asked for (-1: none), and whether it changed since the frontend looked. The
  * frontend plays it from sdevkit__music_files, which the build writes (music_files.c next to the
  * program): the files of superdevkit.toml's [sound] music, in their order, null for a song of
- * Krautrecker's, which plays nothing here. */
+ * Krautrecker's, which her SPC700 plays (sfx.c). */
 typedef struct {
     int16_t track;
     uint8_t changed;

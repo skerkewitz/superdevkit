@@ -184,12 +184,12 @@ with no byte lost and the same checksums and sound over 1,700 ticks.
 
 `lib/rachael/sfx.c` puts the same bytes into Rachael's audio RAM (she has no boot ROM: they go
 there at once), then her SPC700 (`lib/rachael/spc700.c` and `apu.c`, a port of dampf's, with the
-I/O registers, the timers and the ports) jumps to the kit's forwarding driver, and the DSP writes
-go through the ports to it, as on the SNES: the driver on her SPC700 writes her DSP,
-`lib/rachael/dsp.c` ([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)).
-In a game with songs of Krautrecker's she runs the forwarding driver too, for now, and it does for
-the effects what Krautrecker's would (the DSP unmuted, the song's directory when one plays);
-Krautrecker's driver on her SPC700 is the roadmap's next step.
+I/O registers, the timers and the ports) jumps to the driver, and everything after goes through
+the ports to it, as on the SNES: the DSP writes, and in a game with songs of Krautrecker's its
+commands and its loads, three bytes an exchange. The driver is the same as on the SNES, the kit's
+forwarding driver or Krautrecker's, and it writes her DSP, `lib/rachael/dsp.c`
+([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)). So the songs
+play on the desktop as on the SNES, and the effects pass through Krautrecker's driver there too.
 
 Her DSP is the whole chip, a port of ares's S-DSP
 ([ADR-6G426G3P](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md)): the chip's
@@ -228,10 +228,14 @@ and Mesen's script take both from the CPU's writes to the ports, the desktop whe
 `sfx_voices.h` hands Rachael a write. `ExamplesTest` compares the emulator's with the desktop's
 for every example, and `dev/compare_example.sh` Mesen's with the desktop's. So dampf's compiled
 library and the upload protocol are checked on the SNES (Mesen) and against Rachael. What the
-SPC700 does with the messages is not part of the check: a music driver writes the DSP on its own
-timer, which Rachael does not run. dampf's SPC700 is checked against the SingleStepTests suite
-([testing.md](testing.md)), and Krautrecker checks its driver against Mesen. What the DSP makes
-of the writes is not compared with Mesen yet.
+SPC700 does with the messages is not part of this check, since a music driver writes the DSP on
+its own timer. `RachaelDriverTest` checks that: Krautrecker's driver, started on Rachael through
+the library as a game starts it (the upload, the LOAD, the PLAY, all through the ports), makes
+the same DSP writes, each in the same tick of the driver, as in Mesen, to 40 ticks past the end
+of the song. Mesen's are a recording (`dev/record_mesen_dsp.sh`), made from the song's `.spc`,
+since Mesen calls a Lua script on the SPC700's writes only when it plays a `.spc`
+([testing.md](testing.md)). Rachael's SPC700 is checked against the SingleStepTests suite and her
+DSP against blargg's, so the same writes make the same sound.
 
 ## Music
 
@@ -292,9 +296,10 @@ The build checks that they fit below the echo buffer of every song, and says whi
 the least. The driver owns the global registers; the effects' init only sets their voices'
 envelopes.
 
-The desktop and the web play nothing for a zip, for now
-([ADR-6G3E49C5](adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-the.md)); the effects
-play there as without music. The checks play no music on either, and compare what the CPU sends:
+The desktop and the web play a zip as the SNES does, with Krautrecker's driver on Rachael's
+SPC700 ([On Rachael](#on-rachael)); the load does not stop the game there, as it does on the SNES.
+The checks compare what the CPU sends
+([ADR-6G3E49C5](adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-the.md)):
 `sound.txt` has `play`, `stop` and `load A N H` (the address and the byte count in hex, the
 FNV-1a of the bytes, each with its address) besides the DSP writes. `dev/music_check` is the
 kit's check: Krautrecker 0.4.0's demo Sprite Run with two voices for two effects
@@ -304,7 +309,6 @@ Krautrecker's MIT licence.
 
 ## Not built
 
-Music from a file on the SNES, and a song of Krautrecker's on the desktop and the web; the
-effects before a song plays, in a game with songs; ADSR envelopes and echo for the effects; a volume or a pan per call of `sdevkit_sfx_play` (the file's
+Music from a file on the SNES; the effects before a song plays, in a game with songs; ADSR envelopes and echo for the effects; a volume or a pan per call of `sdevkit_sfx_play` (the file's
 volume is the one); a jingle with the splash screen; comparing Rachael's DSP output with Mesen's
 recording sample for sample; a faster upload.

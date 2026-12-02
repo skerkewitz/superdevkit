@@ -89,16 +89,6 @@ static void snd_load_end(void)
     snd_fill = 0;
 }
 
-/* What Rachael has to do herself, the driver does here. */
-static void snd_driver_started(void)
-{
-}
-
-static void snd_played(uint8_t page)
-{
-    (void)page;
-}
-
 /* A new block at this address: the first waits for the boot code; the others are kicked with an
  * index past the last one. */
 static void sfx_upload_begin(uint16_t address)
