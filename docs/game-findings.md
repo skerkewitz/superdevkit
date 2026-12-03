@@ -343,3 +343,15 @@ the struct's size). A list of byte offsets, which the kit's C guide recommends f
 be written for `Bubble`: its size differs from the PC's, so `sizeof` is rejected, and its 16
 offsets do not fit a byte. It pays once dampf compiles such lists well; the kit will say so in a
 finding. A hand-written version (−3.8 %, −6.0 % solo) exists and can be handed over by the user.
+
+## 14. `predict_dangers`: the inlined callee no longer takes X and Y from the outer loop (2026-12-04)
+
+The kit now judges every part of a loop that keeps a value in X or Y by the finished worst case
+(ADR-6GC705EG; the second rollback is gone, each part stands on its own). This answers kit
+finding 20 of `docs/kit-findings.md`.
+
+What the game would change: nothing. `predict_dangers` with `Danger { xy[10] }` should go back to
+about 9,000 master cycles a tick (it was 10,558 with 0.10.2), and the CPU partner's work per
+tick gets the 1,558 cycles back. The reproducer in `docs/kit-bench/outer_loop.c` builds the same
+code for both layouts now (`cpy #$0094` in the outer-loop header, `tya / adc / tay` for the step).
+The static worst case drops in step.

@@ -114,6 +114,7 @@ document of its subject.
 | ADR-6G3HKN6P | [Krautrecker's songs reach the SNES through sdevkit_music_init and the driver's loader](adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md) | Accepted; amends ADR-6FYT4Z4T, ADR-6F60ZC7C | 2026-11-30 |
 | ADR-6G3QXFJ0 | [The desktop plays Krautrecker's songs by running its driver on Rachael, not the preview's WAVs](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md) | Accepted; amends ADR-6FYT4Z4T, ADR-6G3E49C5 | 2026-11-30 |
 | ADR-6G426G3P | [Rachael's S-DSP is a port of ares's, checked sample for sample against blargg's](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md) | Accepted | 2026-11-30 |
+| ADR-6GC705EG | [Parts of loops judged by the finished worst case, each on its own](adr/6GC705EG-parts-of-loops-judged-by-the-finished-worst-case.md) | Accepted | 2026-12-03 |
 
 ## Former numbers
 

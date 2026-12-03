@@ -825,18 +825,18 @@ spelling table-2d rows_u16 20986
 spelling table-2d rows_u8 20986
 steinschlag _add_score -1
 steinschlag _approach 764
-steinschlag _blast 3076216
+steinschlag _blast 3075600
 steinschlag _camera 1900
-steinschlag _cave_scan_rows 2458651842
+steinschlag _cave_scan_rows 2458160274
 steinschlag _cave_start -1
 steinschlag _cave_tick_begin 142
 steinschlag _cell_changed 1784
-steinschlag _crawl 3080174
+steinschlag _crawl 3079558
 steinschlag _dma0 582
 steinschlag _dma_source 398
 steinschlag _draw_cave 1405674
 steinschlag _draw_miner 1388
-steinschlag _fall 3078032
+steinschlag _fall 3077416
 steinschlag _game_init -1
 steinschlag _game_tick -1
 steinschlag _game_vblank 8974
