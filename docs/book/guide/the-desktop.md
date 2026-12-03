@@ -108,12 +108,15 @@ Press `F12` for a screenshot: `hello_0.png`, `hello_1.png` and so on, in the fol
 started the program from. A screenshot is Rachael's picture without the filter.
 
 The window plays the game's sound. The sound effects go through Rachael's DSP, the SNES's sound
-chip rebuilt in C, at 32 kHz in stereo. The music the game asks for with `sdevkit_music_play`
-plays from the track's file, which the build copies into `build/linux/music/` next to the
-program, over and over until the game stops it or asks for another; it pauses when the game is
-paused. On the SNES, music is not built yet (see [Limits](/reference/limits)). Start with
-`--mute` for a window without sound; the game and its checksums run the same. How a game gets
-its sounds is in [Graphics and sound](/guide/graphics-and-sound).
+chip rebuilt in C, at 32 kHz in stereo. A song exported by Krautrecker, a zip in the project
+file, plays as on the SNES: Rachael runs Krautrecker's driver on her own SPC700, the SNES's
+sound CPU, and the driver plays the song through her DSP. Other music the game asks for with
+`sdevkit_music_play` plays from the track's file, which the build copies into
+`build/linux/music/` next to the program, over and over until the game stops it or asks for
+another; it pauses when the game is paused. On the SNES only a Krautrecker song plays, and a
+track from another file stops the music. Start with `--mute` for a window without sound; the
+game and its checksums run the same. How a game gets its sounds is in
+[Graphics and sound](/guide/graphics-and-sound).
 
 A game with save RAM (`sdevkit_sram`, sized by `sram` in its project file) keeps it in the file
 `<game>.srm` next to the program: `build/linux/catchme.srm` for `examples/catchme`, which
@@ -126,7 +129,9 @@ When you close the window, the program prints to the error output what the SNES 
 lost during the session (`hello: N bytes would not have reached the PPU on the SNES`, the
 [PPU](/glossary#ppu) being the chip that draws the picture), the register writes Rachael does
 not draw and those made while the picture is drawn, the changes to the register shadow of
-`sdevkit/shadow.h` made without their mark, and the DSP writes she does not play.
+`sdevkit/shadow.h` made without their mark, the lines of `game_irq` with more
+[HDMA](/glossary#hdma) than it declares, the DSP writes she does not play, and how often the
+sound driver on her SPC700 did not answer.
 
 All options, as the program prints them for an option it does not know or one that lacks its
 argument:
@@ -192,12 +197,25 @@ next picture depends on, such as its sprite table and its positions. A game that
 gets the same checksum, `811c9dc5`, on every tick, and the comparison tells nothing about it.
 Two runs that give the same checksums played the same game.
 
-It also writes the sound there, as `sound.txt`: every write to a register of the DSP, with
-`init` (made in `game_init`) or the tick after which it came, the register and the value in
-hex; after `game_init`'s writes, the line `aram H` holds a checksum of what the game uploaded
-into the sound chip's memory. dampf's emulator writes the same file for the ROM, so the sound
-of the two builds can be compared. Add `--wav file` to write the DSP's output as a WAV file as
-well. A check plays no music. Then it prints one line:
+It also writes the sound there, as `sound.txt`: what the game sends to the sound CPU, a line
+each, with `init` (sent in `game_init`) or the tick after which it came. A write to a register
+of the DSP is the register and the value in hex; a command to Krautrecker's driver is `play`,
+`stop` or `load A N H`, a song's bytes loaded at address A, N of them, with a checksum H. After
+`game_init`'s lines, the line `aram H` holds a checksum of what the game uploaded into the sound
+chip's memory. A few of the lines the check of `examples/music` writes, whose game loads and
+plays a song in `game_init`:
+
+```
+init 65 00
+init load 0800 6f67 b03ae376
+init play
+aram 07ae6828
+139 stop
+```
+
+dampf's emulator writes the same file for the ROM, so the sound of the two builds can be
+compared. Add `--wav file` to write the DSP's output as a WAV file as well; a Krautrecker song
+is part of it. A check plays no music file. Then it prints one line:
 
 ```
 frames 400 ticks 400 lost 0 undrawn 0 unheard 0 sprites 0 drawing 0 unmarked 0 refused 0 repeated 0
@@ -218,15 +236,23 @@ picture is drawn, which the SNES would show from the line being drawn on; they b
 a game that publishes its data for interrupt code (`sdevkit/publish.h`): the SNES runs such a
 game's vertical blank again while a tick overruns, so after each tick the check runs it a
 second time, counts every byte of the picture's state that the second run changes, and then
-puts Rachael back as she was. When any of these counts is not 0, a line before the last names
-the first write or byte:
+puts Rachael back as she was.
+
+Two more failures have no count on the line. A line of the picture before which `game_irq`
+runs may have no more HDMA than the game declares with `SDEVKIT_IRQ_HDMA` (`sdevkit/irq.h`),
+since dampf takes the declared HDMA from the handler's time after its wait. And the sound driver
+on Rachael's SPC700 must answer the game and must not read the sound CPU's boot ROM. When a
+count that fails the check is not 0, or one of these two happens, a line before the last names
+the first write or byte, or what went wrong:
 
 ```
 hello: N register writes Rachael does not draw, the first $21XX = $YY (the SNES would show something else)
 hello: N register writes while the picture is drawn, the first $21XX = $YY (the SNES would change the picture from the line being drawn on: write it in game_vblank)
 hello: N changes of sdevkit_ppu without their mark, the first in group $XX (sdevkit/shadow.h: the SNES does not commit them)
+hello: N IRQ lines with more HDMA than game_irq declares, the first before row R: declared channels $XX with B bytes, ran channels $XX with B bytes (sdevkit/irq.h, SDEVKIT_IRQ_HDMA: dampf takes the declared HDMA from the time after the wait)
 hello: N bytes the vertical blank changed when it ran again on the same published data, the first a VRAM word I (sdevkit/publish.h: the SNES runs it again while a tick overruns, and would show something else)
 hello: N DSP writes Rachael does not play, the first $XX = $YY (docs/sound.md: what Rachael's DSP plays)
+hello: the sound driver on Rachael's SPC700 did not answer N times and read the boot ROM N times (lib/rachael/apu.c)
 ```
 
 Two counts do not fail the check. `sprites` counts the lines of the picture with more sprites
@@ -318,8 +344,9 @@ It runs with a release's own Java in `jre/`, else the one `JAVA_HOME` names, els
 `PATH`. A recording with a `seed` or `set` line does not play there: the SNES starts with
 seed 0 and has no debug registrations, so the emulator refuses the file.
 
-Name two more files after the recording to keep the ROM's checksums and DSP writes, in the
-formats of `hashes.txt` and `sound.txt`, and compare them with what the desktop's check wrote:
+Name two more files after the recording to keep the ROM's checksums and what its CPU sends to
+the sound CPU, in the formats of `hashes.txt` and `sound.txt`, and compare them with what the
+desktop's check wrote:
 
 ```sh
 <home>/dev/replay.sh build/snes/hello.sfc hello_rec_0.txt rom_hashes.txt rom_sound.txt

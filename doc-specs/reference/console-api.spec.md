@@ -127,8 +127,9 @@ report can differ a little, since dampf compiles the whole program at once.
 10. **Sound effects** – `sdevkit_sfx_init`, `sdevkit_sfx_play`, the bank `sdevkit_sfx_bank` that
     the build writes (a game only passes it on) and `SDEVKIT_SFX_OFF`: when an effect starts,
     which one gives way when the voices are busy, and what is dropped.
-11. **Music** – `sdevkit_music_play` and `sdevkit_music_stop`, the track numbers the build writes,
-    and that the calls do nothing on the SNES yet.
+11. **Music** – `sdevkit_music_init`, `sdevkit_music_play` and `sdevkit_music_stop`, the track
+    numbers the build writes; a song of Krautrecker's plays on every target, a file on the
+    desktop and the web only.
 12. **Save RAM** – `sdevkit_sram` and `SDEVKIT_SRAM_SIZE`: how a game asks for it (`sram` in its
     project file), where it is kept on each platform, and what it holds the first time, so that a
     game marks its data as valid. A short example that keeps a high score.
@@ -152,7 +153,7 @@ report can differ a little, since dampf compiles the whole program at once.
 In sections 2 to 14, each function is an entry of its own (H3 with its name): its declaration as
 in the header, what it does in one to three sentences, its parameters where the header's names
 do not say it, the registers it writes where that matters, and its cost on the SNES from the
-table in `lib/README.md` (CPU cycles, and for a copy the bytes of the vertical blank it uses).
+table in `lib/README.md` (master cycles, and for a copy the bytes of the vertical blank it uses).
 Constants and fields are tables, not entries.
 
 ## Pay attention to
@@ -165,8 +166,8 @@ Constants and fields are tables, not entries.
   commit (the layers), and where a call belongs (`game_init`, `game_tick`, `game_vblank`), as the
   headers say it.
 - What is different on Rachael (no time; the ports modelled; `sdevkit_dbg_vram` a single zero
-  word on the SNES; music and the debug view's calls empty on the SNES, where dampf removes
-  them), said where it applies, not collected at the end.
+  word on the SNES; a music file and the debug view's calls empty on the SNES, where dampf
+  removes the debug view's), said where it applies, not collected at the end.
 - Constants whose names read against their meaning (the `SCBLK` and `MATWIN` ones of colour
   math, PVSnesLib's names) get one sentence on how to read the name.
 - The core for a game that wants every cycle, the layers for one that wants no rule of the

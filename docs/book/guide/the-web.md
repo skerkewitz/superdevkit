@@ -66,11 +66,11 @@ The build writes the page into `build/web/`:
 | `index.html` | the page, with the game's name as its title |
 | `index.js` | Emscripten's code that loads and starts the game |
 | `index.wasm` | the game, Rachael and the frontend in WebAssembly |
-| `index.data` | the game's music; only when the game has any |
+| `index.data` | the game's music files; only when the game has any |
 
-The folder `obj/` beside them, and `music/` when the game has music, are the build's own work
-and are not part of the page. Open the page from a web server, not as a file: a browser loads
-WebAssembly only from a server that sends it with the type `application/wasm`.
+The folder `obj/` beside them, and `music/` when the game has music files, are the build's own
+work and are not part of the page. Open the page from a web server, not as a file: a browser
+loads WebAssembly only from a server that sends it with the type `application/wasm`.
 `superdevkit run web` is such a server.
 
 ## Playing in the browser
@@ -134,7 +134,10 @@ every half second. The browser keeps it per site: the same game at another addre
 included, starts with save RAM of zeros, and it is not the `<game>.srm` file of the desktop.
 
 **The music.** The desktop plays the music from files next to the program. The web build packs
-them into `index.data`, which the browser loads with the page before the game starts.
+them into `index.data`, which the browser loads with the page before the game starts. A song
+made with Krautrecker, a tracker for SNES music, is no such file: its driver runs on Rachael's
+sound CPU, the SPC700, as on the SNES, in the browser as on the desktop. A game whose music is
+only such songs has no `index.data`.
 
 **Recordings and screenshots.** `F11` and `F12` work as on the desktop, and the browser offers
 the file as a download: the recording `<game>_rec_<n>.txt` and the screenshot `<game>_<n>.png`.

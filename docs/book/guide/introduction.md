@@ -117,7 +117,7 @@ Its non-goals:
 
 ## Where it stands
 
-dampf compiles all of Blubber Blasen, and the kit's version is 0.10.1. The milestones M0
+dampf compiles all of Blubber Blasen, and the kit's version is 0.10.2. The milestones M0
 (define the subset), M1 (end to end, with stepping through C in Mesen), M2 (all of the game
 compiled by the [naive code generator](/glossary#naive-code-generator), with the PC's
 checksums), M3 (the optimizer: dampf lowers the program to [MIR](/glossary#mir), its
@@ -136,9 +136,16 @@ command line and the files dampf writes may change from one version to the next.
 Until 2026-11-19 dampf was measured on Blubber Blasen's benchmark, which ran the game code with
 a fixed input and every PVSnesLib call stubbed out. During play (the benchmark's ticks of the
 game itself, not title, story or round intro), the game logic took 0.79 frames per tick with
-dampf, against 4.37 with the naive code generator, measured on 2026-11-18. The goal of 0.6
-frames per tick is not reached yet in play, and the compiler alone is not expected to reach it:
-the game is being made to do less work at the same time.
+dampf, against 4.37 with the naive code generator, measured on 2026-11-18.
+
+On 2026-11-27 dampf 0.10.1 built a copy of the game on the kit's console API, with nothing
+stubbed out, and two scripted inputs played it in dampf's own emulator. The game logic took
+0.594 frames of work per play tick alone, 1.48 in its busiest tick, and 0.932 with the
+[CPU partner](/glossary#cpu-partner), 2.11 in its busiest tick. These figures are not comparable
+with those of 2026-11-18: the game's code has changed in between, and the inputs and the
+emulator are others. The goal of 0.6 frames per tick holds for the busiest scene and is not
+reached yet in play, and the compiler alone is not expected to reach it: the game is being made
+to do less work at the same time.
 
 dampf built a playable ROM of the game with the dev kit's library for the SNES, which
 implements the console API `lib/include/sdevkit/snes.h` and the main loop of `sdevkit/loop.h`.
@@ -151,11 +158,14 @@ on a real SNES yet. Since 2026-11-19 the dev kit's own examples are dampf's test
 benchmark, and the game's code is no longer in the repository.
 
 Since the game left, the library has gained sound effects, on the SNES through the kit's driver
-for its sound processor, the SPC700, and save RAM, the cartridge's battery RAM. Music plays on
-the desktop and the web, not yet on the SNES. Rachael draws the picture modes 0 to 4 and 7,
+for its sound processor, the SPC700, and save RAM, the cartridge's battery RAM. It has music as
+well: a song exported from Krautrecker, a tracker for SNES music in the browser, plays on the
+SNES on Krautrecker's own driver, and on the desktop and the web Rachael runs the same driver
+on an SPC700 of her own. Rachael draws the picture modes 0 to 4 and 7,
 with mosaic and direct colour, the same as Mesen pixel for pixel; modes 5 and 6, high resolution,
 overscan and interlace wait until a game needs them. Most of the hints are not built. dampf
-computes a best and a worst case in CPU cycles for every function, and a function marked with
+computes a best and a worst case in master cycles, the cycles of the SNES's
+[master clock](/glossary#master-clock), for every function, and a function marked with
 `DAMPF_BUDGET` that goes over its cycle budget fails the build. The [Roadmap](/inside/roadmap)
 has the plan, and [Limits](/reference/limits) lists what dampf does not do yet.
 

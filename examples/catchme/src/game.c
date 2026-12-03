@@ -15,8 +15,8 @@
  * (colours 128..239): the mouse, the four cats, the scared cats, the mouse after a chili.
  *
  * The high score is kept in the cartridge's save RAM (sdevkit_sram, superdevkit.toml: sram = 8).
- * The chase music plays from a level's start to the game's end (on the desktop; on the SNES the
- * calls do nothing yet).
+ * The chase music plays from a level's start to the game's end (on the desktop and the web: it is
+ * a WAV file, and on the SNES only songs of Krautrecker's play).
  * On the desktop, the debug view (F1) can freeze the cats, clear a level and pick the level a new
  * game starts with, and shows the actors' boxes; on the SNES these calls are empty.
  */

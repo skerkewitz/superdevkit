@@ -8,7 +8,7 @@ underneath (memory speeds, multipliers) is in [optimizations.md](optimizations.m
 
 `dampf.backend.Timing` computes, for every function the code generator from MIR writes, a best
 and a worst case in **master cycles** from its entry to its return, calls included (ADR-6FVMDV79;
-up to 0.10 they were CPU cycles). `dampf build`
+up to 0.10.1 they were CPU cycles). `dampf build`
 writes them to `<rom>.timing.txt`, most expensive first. After each unbounded function the
 report names the first loop in it without a bound (`(loop at game.c:395)`) or else the first
 call of a function without one (`(calls _level_fall)`). A function that never returns has no best
@@ -147,9 +147,9 @@ With `--opt-limit` (a build that stops the passes early, to find the one that br
 the two errors are warnings: such a build is slower on purpose.
 
 The budget is in master cycles, like the report and the frame numbers below (ADR-6FVMDV79). Up
-to dampf 0.10 it was in CPU cycles: a budget written then is about a sixth of what it means
+to dampf 0.10.1 it was in CPU cycles: a budget written then is about a sixth of what it means
 now, and the build fails on it. The error says so when the worst case is at most 8 times the
-budget (`...; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10: a
+budget (`...; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a
 budget written in CPU cycles needs about 6.5 times its number`): multiply an old budget by 6.5, or
 take the worst case from the new report and keep the margin it had.
 

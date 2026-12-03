@@ -21,7 +21,8 @@ The runtime's start-up code runs from the reset vector. In order, it:
    [`--slowrom`](/reference/command-line#slowrom);
 4. sets the data bank register ([DBR](/glossary#dbr)) to `$7E`;
 5. fills the uninitialized variables (the `BSS` segment) with zeros and copies the initial
-   values of the other variables (the `DATA` segment) from ROM to RAM;
+   values of the other variables (the `DATA` segment) from ROM to RAM, and does the same for
+   the variables in bank `$7F` (`BSS7F` and `DATA7F`) in a program that has some there;
 6. in a program with an IRQ handler written in C, clears the interrupt-disable flag (`CLI`);
 7. calls the [entry function](/glossary#entry-function) with `JSL`.
 
@@ -59,7 +60,10 @@ code of the SPC700, the SNES's sound processor, and sends it the driver, the sam
 and the samples through the ports `$2140`–`$2143`. The upload moves about 350 bytes a frame, as
 Mesen measures it, and the CPU does nothing else until it ends. A game that draws its title and
 turns the screen on before this call shows the title, standing still, instead of a black
-screen.
+screen. A game with songs from [Krautrecker](/glossary#krautrecker), the tracker whose driver
+plays the kit's music on the SNES, calls `sdevkit_music_init`, which uploads that driver instead
+of the kit's (1,323 bytes, then a quarter of a second until it answers); `sdevkit_music_play`
+loads a song through the driver at about 246 bytes a frame, and the CPU waits for that too.
 
 The runtime also contains the arithmetic routines that generated code calls for multiplication
 and division (`dampf_mul16`, `dampf_mul32`, `dampf_udiv16`, `dampf_udiv32`, `dampf_sdiv32`).
@@ -79,10 +83,11 @@ uses the multiplier, so an interrupt cannot spoil a product of the code it inter
 
 ## RAM
 
-All variables live in bank `$7E`, and the start-up code sets `DBR = $7E` once; it never
+The variables live in bank `$7E`, and the start-up code sets `DBR = $7E` once; it never
 changes. With the data bank pointing at RAM, 16-bit absolute addresses (`lda abs`, `lda abs,x`)
 reach all 64 KB of the bank. [Blubber Blasen](/glossary#blubber-blasen) needs about 25 KB of
-RAM, which would not fit into the 8 KB that bank 0 mirrors.
+RAM, which would not fit into the 8 KB that bank 0 mirrors. Variables that do not fit into
+`$7E` go to bank `$7F`, see [Bank `$7F`](#bank-7f) below.
 
 The first 8 KB of bank `$7E` are the same memory as `$0000`–`$1FFF` in bank 0. The direct page
 and the stack live there, because the 65816 always addresses both through bank 0.
@@ -93,10 +98,9 @@ and the stack live there, because the 65816 always addresses both through bank 0
 | `$0020`–`$1DFF` | the frames of functions compiled by the [code generator from MIR](/glossary#code-generator-from-mir) (`dampf_frame`) |
 | below `$1E00` | only with interrupt handlers in C: each interrupt context's direct page and frames, in whole pages |
 | `$1E00`–`$1FFF` | the stack |
-| `$2000`–`$FFFE` | variables: globals, static locals, and the frames of the [naive code generator](/glossary#naive-code-generator) |
+| `$2000`–`$FFFE` | variables: globals, static locals, and the frames of the [naive code generator](/glossary#naive-code-generator) (57,343 bytes) |
 
-The byte at `$7E:FFFF` stays free, for the reason given under [Pointers](#pointers). Bank `$7F`,
-another 64 KB of RAM, is not used.
+The byte at `$7E:FFFF` stays free, for the reason given under [Pointers](#pointers).
 
 The pages of the interrupt contexts take the top of the frames' region, so the main code's
 frames end below them; [Interrupt handlers](#interrupt-handlers) gives the addresses. The data a
@@ -105,9 +109,96 @@ variables from `$2000`: an array of two copies of the game's struct, beside the 
 and three bytes, `sdevkit_publish_side` (16 bits), which says which copy interrupt code reads,
 and `sdevkit_publish_ready`. A game that does not publish has none of it.
 
-The linker sees RAM addresses without the bank: a variable is at `$2000`, not `$7E2000`, so
-16-bit address fixups fit. Code that needs the full 24-bit address of a variable, to build a
-pointer to it, adds the bank itself.
+The linker sees the addresses of bank `$7E` without the bank: a variable is at `$2000`, not
+`$7E2000`, so 16-bit address fixups fit. Code that needs the full 24-bit address of such a
+variable, to build a pointer to it, adds the bank itself. The addresses of bank `$7F` carry
+their bank, as those of ROM do (`$7F0000`), so a pointer to a variable there takes the bank
+from the variable's label.
+
+### Bank `$7F`
+
+While all variables fit into bank `$7E`, they all stay there, and the code is the same as if
+bank `$7F` did not exist. When they do not fit, dampf moves the largest variable to `$7F`,
+then the next largest, until the rest fits into `$7E`. A variable too large for what is left
+of `$7F` is passed over for the next smaller one, and among variables of equal size the
+program's order decides. Moving the largest first moves the fewest objects, and large arrays are
+mostly reached through an index or a pointer, where the bank costs least. The program cannot
+tell which bank a variable is in and writes nothing for it.
+
+Bank `$7F` is not mirrored anywhere, so its variables start at `$7F:0000`: first those without
+initial values (the segment `BSS7F`), then the others (`DATA7F`), up to `$7F:FFFE`, 65,535
+bytes. Its last byte stays free for the same reason as `$7E:FFFF`.
+
+Two kinds of variables always stay in `$7E`: those that a function written in assembly
+(`DAMPF_ASM` or `--replace`) names, because its 16-bit addresses reach only that bank, and the
+frames of the naive code generator.
+
+Because `DBR` stays `$7E`, a variable in `$7F` is reached with long addresses, as constant data
+in ROM is. That costs one CPU cycle more at a fixed address and none with an index (the
+absolute form pays a cycle for the 16-bit index, the long one does not), and the
+[timing report](/glossary#timing-report) counts it. Some instructions have no long form, so
+dampf avoids them for such a variable: it stores a zero with `lda #0` and `sta` instead of
+`stz`, puts an index into X rather than Y, and loads a value into A rather than X or Y. In this
+program the three arrays together need more than bank `$7E` holds, and `tiles`, the largest,
+goes to `$7F`:
+
+```c [banks.c]
+#include <stdint.h>
+
+uint8_t tiles[30000];
+uint8_t level[20000];
+uint16_t score;
+uint8_t map[12000];
+
+void main(void)
+{
+    for (uint16_t i = 0; i < 100; i++) {
+        tiles[i] = 0;
+        level[i] = 0;
+        map[i] = 0;
+    }
+    score = 0;
+    tiles[5] = 7;
+}
+```
+
+In the loop, the store of a zero into `tiles` takes 44 [master clocks](/glossary#master-clock)
+where the one into `level` takes 32, as `banks.s`, the assembly dampf writes, shows (the
+`.dbg` lines and MIR comments left out):
+
+```asm
+; banks.c:11   tiles[i] = 0;                                                    [ 44 mc ]
+        lda     #$00                ;                                                          12
+        sta     f:_tiles,x          ;                                                          32
+
+; banks.c:12   level[i] = 0;                                                    [ 32 mc ]
+        stz     _level,x            ;                                                          32
+```
+
+Variables that fit into neither bank are a compile error, at the largest variable left over.
+Of these four arrays of 30,000 bytes, two go to `$7F`, and `map` finds no room:
+
+```c [full.c]
+#include <stdint.h>
+
+uint8_t tiles[30000];
+uint8_t level[30000];
+uint8_t map[30000];
+uint8_t sound[30000];
+
+void main(void)
+{
+    tiles[0] = level[0];
+    map[0] = sound[0];
+}
+```
+
+```
+full.c:5:9: error: the variables need 120,000 bytes, more than RAM holds: 57,343 in bank $7E and 65,535 in bank $7F ('map', 30000 bytes, finds no room in either)
+```
+
+The linker also refuses a 16-bit address of a variable in `$7F`, which would reach `$7E`
+instead; only assembly written by hand can contain one.
 
 ## The direct page
 
@@ -138,13 +229,14 @@ this region it uses only the start, for the frame of a function written in assem
 ## Pointers
 
 A pointer is 4 bytes: the 16-bit address, the [bank](/glossary#bank), and a zero byte. A
-pointer to a variable has bank `$7E`, a pointer to constant data the bank of the ROM it is in.
+pointer to a variable has bank `$7E` or `$7F`, the bank of the variable, a pointer to constant
+data the bank of the ROM it is in.
 
 No object crosses a bank boundary, so pointer arithmetic only changes the low 16 bits. Objects
 are at most 32 KB, so every offset within an object fits a signed 16-bit number. The last byte
-of RAM and of every ROM bank from `$81` on stays free (bank `$80` ends with the vectors), so a
-pointer just past the end of an object never wraps to the start of its bank and still compares
-greater than every pointer into the object, as C requires.
+of both RAM banks and of every ROM bank from `$81` on stays free (bank `$80` ends with the
+vectors), so a pointer just past the end of an object never wraps to the start of its bank and
+still compares greater than every pointer into the object, as C requires.
 
 dampf can replace a pointer that always points into one global or frame object by a 16-bit
 offset into that object, see [pointer compression](/glossary#pointer-compression). The code
@@ -164,7 +256,7 @@ Both rely on C's rule that a pointer stays within its object or just past its en
 then between 0 and the object's size. A pointer that may point into several objects, or that is
 loaded from memory, stays 4 bytes.
 
-Pointers that always point into RAM could be 16 bits wide; this is not built yet, see
+Pointers that always point into bank `$7E` could be 16 bits wide; this is not built yet, see
 [Limits](/reference/limits).
 
 ## ROM
@@ -178,12 +270,14 @@ SlowROM cartridge, build with [`--slowrom`](/reference/command-line#slowrom), wh
 2.68 MHz and map mode `$20`.
 
 **Bank `$80`** holds the parts with fixed places: the start-up code with the entry stubs of
-interrupt handlers, the runtime's arithmetic routines, the initial values of variables (copied
-to RAM at start-up), the header at `$80:FFC0` and the vectors at `$80:FFE0`. The rest of the
-bank is filled like the others.
+interrupt handlers, the runtime's arithmetic routines, the initial values of variables in both
+RAM banks (copied to RAM at start-up), the header at `$80:FFC0` and the vectors at `$80:FFE0`.
+The rest of the bank is filled like the others.
 
 **Every function and every constant object** gets a segment of its own: `C_` and the function's
-name for code, `R_` and the object's name for constant data. No segment is split over banks, so
+name for code, `R_` and the object's name for constant data. A function that dampf has
+inlined at every call has no code of its own and no segment; it keeps its line in the timing
+report, marked `(inlined at every call, no code of its own)`. No segment is split over banks, so
 no function or constant object crosses a bank boundary. dampf packs the segments into banks,
 largest first, each into the first bank with room. Its own linker knows the size of every
 segment after assembling and links once. With
@@ -191,7 +285,8 @@ segment after assembling and links once. With
 cannot split a segment over banks either, and dampf links twice: once to measure every segment,
 then with a configuration that packs them in the same way. That configuration is written next
 to the ROM as `<name>.cfg`. For the execution test `compiler/src/test/resources/exec/calls.c`,
-built with `--entry test_main` and `--assembler ca65`, everything fits into bank `$80`:
+built with `--entry test_main` and `--assembler ca65`, everything fits into bank `$80`, and only
+`test_main` has a segment, because `add3`, `inc8` and `neg8` are inlined at every call:
 
 ```sh
 build/install/superdevkit/bin/dampf build --entry test_main --assembler ca65 -o build/calls.sfc compiler/src/test/resources/exec/calls.c
@@ -203,6 +298,7 @@ MEMORY {
     DP:    start = $0000, size = $0100, type = rw;   # direct page (D = 0)
     #      $0020-$1DFF the frames of the code from MIR (dampf_frame); $1E00-$1FFF stack
     RAM:   start = $2000, size = $DFFF, type = rw;   # bank $7E (DBR = $7E), see docs/memory-map.md; $FFFF stays free (one past the end)
+    RAM7F: start = $7F0000, size = $FFFF, type = rw; # the variables that do not fit into bank $7E
     ROM80: start = $808000, size = $8000, type = ro, fill = yes, fillval = $FF, file = %O;
 }
 SEGMENTS {
@@ -211,10 +307,9 @@ SEGMENTS {
     STARTUP:    load = ROM80, type = ro;
     DAMPF_CODE: load = ROM80, type = ro;
     DATA:       load = ROM80, run = RAM, type = rw, define = yes, optional = yes;
+    BSS7F:      load = RAM7F, type = bss, define = yes, optional = yes;
+    DATA7F:     load = ROM80, run = RAM7F, type = rw, define = yes, optional = yes;
     C_test_main: load = ROM80, type = ro;
-    C_inc8: load = ROM80, type = ro;
-    C_neg8: load = ROM80, type = ro;
-    C_add3: load = ROM80, type = ro;
     HEADER:     load = ROM80, type = ro, start = $80FFC0;
     VECTORS:    load = ROM80, type = ro, start = $80FFE0;
 }
@@ -273,9 +368,9 @@ void main(void) {
 The code generator from MIR addresses them directly: a pointer made from a constant becomes a
 long address, and the accumulator stays in 8-bit mode for the three accesses:
 
-```
-        lda     #$000F
+```asm
         sep     #$20
+        lda     #$0F
         sta     f:$002100
         lda     f:$004212
         sta     f:$002101
@@ -345,11 +440,12 @@ the IRQ would come again at once. It calls the handler with `JSL`, restores ever
 returns with `RTI`.
 
 The stub takes 66 CPU cycles from the interrupt to the handler's first instruction (71 for the
-NMI) and 31 from the handler's return to the end of `RTI`, so an interrupt costs 97 cycles (IRQ)
-or 102 (NMI) on top of its handler, plus the rest of the instruction it interrupted. The
-[timing report](/glossary#timing-report) gives each interrupt a line of its own with the stub's
-cycles and the handler's: for the program above, `dampf_irq` takes 156 to 666 cycles and
-`dampf_nmi` 123.
+NMI) and 31 from the handler's return to the end of `RTI`, so an interrupt costs 97 CPU cycles
+(IRQ) or 102 (NMI) on top of its handler, plus the rest of the instruction it interrupted. The
+[timing report](/glossary#timing-report), which counts master clocks, gives each interrupt a
+line of its own with the stub's cost and the handler's: for the program above, `dampf_irq`
+takes 1,056 to 4,436 master clocks, of which the stub takes 660, and `dampf_nmi` 830, of which
+the stub takes 690.
 
 Each context's direct page is made of whole pages right below the stack: the NMI's highest, then
 the IRQ's. The first 32 bytes of the page are the context's own copy of `dampf_regs` and
@@ -389,5 +485,5 @@ Code of an interrupt context never uses the CPU's multiplier: an interrupt betwe
 code's write of the factors and its read of the product would spoil the product, and the factors
 cannot be read back to save them. The runtime's `dampf_mul16_soft` and `dampf_mul32_soft`, which
 shift and add, take the place of `dampf_mul16`, `dampf_mul32` and the multiplication of two
-bytes without a call. They give the same results, but take longer: `dampf_mul16_soft` 22 to 532
-cycles against 108 for `dampf_mul16`.
+bytes without a call. They give the same results, but take longer: `dampf_mul16_soft` 146 to
+3,526 master clocks against 678 for `dampf_mul16`.

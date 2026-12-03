@@ -67,12 +67,14 @@ interrupts and no hardware registers, and in Mesen its ROM from MIR runs too, si
 interrupt can come at any instruction.
 
 The ROM of the code generator from MIR also checks dampf's static timing. dampf computes a best
-and a worst case in CPU cycles for every function, and in the emulator `test_main` as a whole,
-and every call of every function and runtime routine on the way, must take between the two
-(`Timing.check`). A call is measured from its first instruction to the instruction after the
-`JSL` that called it, without the cycles of interrupts that came meanwhile; each interrupt is
-measured against bounds of its own, from the moment it is taken to the end of its `RTI`. A
-third ROM from MIR lays the blocks out by arbitrary block counts (a
+and a worst case in [master cycles](/glossary#master-clock) for every function, and in the
+emulator `test_main` as a whole, and every call of every function and runtime routine on the
+way, must take between the two (`Timing.check`). The emulator counts the master cycles of the
+CPU alone for this, each access at the speed of its address, without DRAM refresh and DMA,
+which the static timing does not count either. A call is measured from its first instruction
+to the instruction after the `JSL` that called it, without the cycles of interrupts that came
+meanwhile; each interrupt is measured against bounds of its own, from the moment it is taken to
+the end of its `RTI`. A third ROM from MIR lays the blocks out by arbitrary block counts (a
 third of the blocks "never ran", as [`--block-counts`](/reference/command-line#block-counts)
 would take them from a profile); it must give the same globals and keep the timing too, since
 a profile may change only the order of the blocks.
@@ -127,9 +129,10 @@ its next picture depends on. The two lists must be the same, so dampf's code and
 `lib/snes` and Rachael computed the same game tick for tick; the test names the first tick that
 differs. On the SNES the call only writes the
 address and size of the memory to a port (`$21FC`), and the emulator reads and hashes it, so the
-check costs the game about 80 cycles a call. The sound is compared too: what `game_init`
-uploaded into the audio RAM, and every write to the sound chip's DSP that the kit's driver made
-in the emulator must be the one Rachael's DSP got, in the same tick.
+check costs the game about 80 cycles a call. The sound is compared too, in each side's
+`sound.txt`: what `game_init` uploaded into the audio RAM, and every write for the sound chip's
+DSP that the CPU sent the driver on the sound CPU in the emulator must be one Rachael's driver
+got, in the same tick.
 
 Where Emscripten's `emcc` runs, raylib was fetched for the web and Playwright is installed in
 `tools/web_check`, each example is also built for the web and its check played in headless
@@ -140,7 +143,7 @@ so emcc's WebAssembly, with its 32-bit pointers and `long`, computed the same ga
 dampf. The check has no window: the browser's frames and the clock that steps the game by them
 are not part of it. The web takes about two of the five minutes the examples take.
 
-Two programs of the kit's tests, not examples, are played the same way on all three.
+Three programs of the kit's tests, not examples, are played the same way on all three.
 `PublishedDataTest` plays `dev/publish_check`, whose tick publishes data for interrupt code
 (`sdevkit/publish.h`); on the SNES the kit's NMI and an IRQ that comes on every line of the
 vertical blank and the tick in turn read that data and check it. Its checksums name what the
@@ -152,6 +155,15 @@ Mesen and compares its pictures with the desktop's pixel for pixel: a register t
 writes too late shows a torn row on the SNES only. Two altered copies of the game must fail the
 desktop's check: one whose handler writes before `sdevkit_irq_wait_hblank`, and one whose
 vertical blank changes something when the NMI runs it again during a long tick.
+
+`MusicCheckTest` plays `dev/music_check`: a song exported from Krautrecker, played by
+Krautrecker's own driver, two sound effects through that driver, a stop, the same song again
+and a track the SNES does not play. The three `sound.txt` must be the same, with the loads,
+plays and stops in the ticks the check expects; where Mesen is, `dev/compare_example.sh`
+compares Mesen's too. Then it runs the ROM in dampf's emulator and reads the DSP's registers
+after tick 31: the song plays, the DSP reads its samples from the song's directory, and an
+effect's key on reached voice 6 with the effects' first directory entry, whose samples lie where
+the song leaves the audio RAM free.
 
 `ModesPictureTest` does the same for the example `examples/modes`, which shows every picture
 mode Rachael draws: modes 0, 2, 3 and 4, offsets per tile, direct colour, mosaic, mode 7's EXTBG,
@@ -290,8 +302,9 @@ dev kit's library, and checks their best and worst cases against the table in `l
 `lib/SNES_HARDWARE.md`, against `lib/snes` and against [Rachael](/glossary#rachael) in
 `lib/rachael`. `RachaelTest` checks that Rachael counts the register writes she does not draw
 and the writes the SNES would get while the picture is drawn, that her ports remap VRAM
-addresses and read VRAM, CGRAM and OAM back by DMA as the SNES does, and runs her renderer's
-tests in C: small scenes, rendered and checked pixel by pixel.
+addresses and read VRAM, CGRAM and OAM back by DMA as the SNES does, that on the IRQ's line she
+compares the HDMA that runs with what the handler declares (`SDEVKIT_IRQ_HDMA`), and runs her
+renderer's tests in C: small scenes, rendered and checked pixel by pixel.
 Like `StyleGuideTest`, each fails when its document is no longer true.
 
 `SplashTest` checks the course of the splash screen every game of the dev kit starts with, the
@@ -305,11 +318,11 @@ at full brightness, a press in frame 212, when the fade out has begun, changes n
 ## dampf's emulator and Mesen
 
 The SNES side of the tests runs in `dampf.emu`, a 65816 emulator in Java with LoROM and work
-RAM, the SPC700's boot protocol and the kit's sound driver, the time a DMA takes but not what
-it copies, and no graphics or sound output. Of the picture it has only the timing that the
-kit's main loop polls: the line counter, the vertical blank flag and the automatic joypad read,
-and it has the joypads. It has the interrupts: the NMI at the vertical blank and the timer IRQ
-at its line or dot, with their registers `NMITIMEN`, `HTIME`, `VTIME`, `RDNMI` and `TIMEUP`
+RAM, the sound CPU (the SPC700) with its boot protocol, its timers and its I/O registers, the
+time a DMA takes but not what it copies, and no graphics or sound output. Of the picture it has
+only the timing that the kit's main loop polls: the line counter, the vertical blank flag and
+the automatic joypad read, and it has the joypads. It has the interrupts: the NMI at the
+vertical blank and the timer IRQ at its line or dot, with their registers `NMITIMEN`, `HTIME`, `VTIME`, `RDNMI` and `TIMEUP`
 (`InterruptTest`). It counts the cycles spent inside interrupts apart, so the timing checks can
 leave them out. It also has the CPU's multiplier and divider. The multiplier adds one bit of
 its second factor per CPU cycle, lowest first, as on the console, so code that reads the product
@@ -329,6 +342,12 @@ ways:
   `CpuSingleStepTest` runs 300 of them per opcode in native mode and compares registers, flags,
   memory, the number of CPU cycles and the number of memory accesses. Emulation mode is modelled
   only as far as the start-up needs it.
+- **The SPC700 against the SingleStepTests SPC700 suite.** `Spc700SingleStepTest` runs the
+  same kind of tests for all 256 opcodes of the sound CPU, 300 per opcode, and with
+  `-PcpuTests=1000` every test in the first 200 KB of each opcode's file, 161,095 in all. The
+  registers, the flags, the memory and every bus cycle in order (a read or a write with its
+  address, or an idle cycle) must match. The boot ROM is modelled by what it does, since its code
+  is Nintendo's.
 - **The whole machine against Mesen.** On Blubber Blasen's benchmark, while the game's code was
   here, both gave the same checksums on all 3,610 ticks and the same master cycles per tick
   within a few cycles out of millions. On the check of every example they give the same
@@ -337,16 +356,33 @@ ways:
   line they run on, both take the interrupts on the same lines; Mesen showed that a write of
   `VTIME` that makes the current line the IRQ's fires it at once.
 
-In the Gradle tests, Mesen runs only for the execution tests and for the pictures of
-`IrqCheckTest` and `ModesPictureTest`, and only when it is there: when `.mesen/` in the
-repository holds one (it is not in git) or `-Pmesen` names one.
+Rachael's sound is checked the same way, since the desktop has to sound as the SNES does. Her
+SPC700 (`lib/rachael/spc700.c`, a port in C) passes the same suite (`RachaelSpc700Test` with
+`-PcpuTests`, 161,095 of 161,095 tests), and in every build runs 200 random states per opcode
+as dampf's emulator does: the registers, the memory and every bus cycle must be the same, and a
+half carry broken on purpose fails 26 opcodes. Small programs check her timers, the DSP's
+registers, the ports and the boot ROM's area. Her DSP (`lib/rachael/dsp.c`, a port of ares's)
+must play as blargg's accurate SPC_DSP from snes_spc 0.9.0, which `RachaelDspTest` fetches and
+builds with `-PdspTests`: 200 random scenarios of 3,000 samples, with random audio RAM, every
+register set and writes at random steps of a sample, must give every sample the same. Every
+build checks the hashes of 20 of them. And `RachaelDriverTest` starts the song of
+`examples/music` on her as a game starts it, with Krautrecker's driver uploaded and the song
+loaded and played through the ports: it must make the same 15,189 DSP writes in 3,112 ticks of
+the driver as Mesen did, each in the same tick, the loop back included. Mesen's writes are a
+recording in the repository, made by `dev/record_mesen_dsp.sh` from the song's `.spc` file,
+because Mesen hands the SPC700's writes to a script only when it plays a `.spc`, not in a ROM.
+
+In the Gradle tests, Mesen runs only for the execution tests, for the pictures of
+`IrqCheckTest` and `ModesPictureTest` and for the sound of `MusicCheckTest`, and only when it is
+there: when `.mesen/` in the repository holds one (it is not in git) or `-Pmesen` names one.
 `dev/fetch_mesen.sh` puts MesenCE there, the Linux build `Mesen` and the Windows build
 `Mesen.exe`, both portable and with the settings the tests need; Gradle takes `.mesen/Mesen`
 when it exists, else `.mesen/Mesen.exe`. `MesenRunner` starts it headless (`--testrunner`) with
 a Lua script that waits for the write to `$21FB`, reads the globals and writes them to a file.
 It works with the Linux build, whose libraries it takes from `.mesen/lib` when that folder
 exists, and from WSL with the Windows build. `IrqCheckTest` and `ModesPictureTest` play their
-ROMs there with `dev/check_example.sh`. On the SNES side, the random programs, the examples,
+ROMs there with `dev/check_example.sh`, `MusicCheckTest` with `dev/compare_example.sh`, which
+needs the desktop's build as well. On the SNES side, the random programs, the examples,
 their timing and reference functions, and the examples' benchmark run in dampf's emulator only.
 
 The scripts `dev/check_example.sh` and `dev/compare_example.sh` start Mesen themselves. Each
@@ -367,7 +403,7 @@ guides. The rest is switched on with Gradle properties:
 | `./gradlew test` | the default tests only |
 | `./gradlew test --tests dampf.exec.ExecutionTest` | one test class |
 | `./gradlew test --tests dampf.exec.ExecutionTest -Pexec=<name>` | only the execution test of `<name>.c` |
-| `./gradlew test -Pmesen=<path to Mesen>` | execution tests and the pictures of `IrqCheckTest` and `ModesPictureTest` also in this Mesen instead of the one in `.mesen/` |
+| `./gradlew test -Pmesen=<path to Mesen>` | execution tests, the pictures of `IrqCheckTest` and `ModesPictureTest` and the sound of `MusicCheckTest` also in this Mesen instead of the one in `.mesen/` |
 | `./gradlew test -Prandom=<N>` | N random programs of each generator instead of 50 |
 | `./gradlew test -PrandomSeed=<S>` | random programs of both generators from seed S on (default 1, and today's for `RandomLoopProgram`) |
 | `./gradlew test -PppRandom=<N>` | N random macro programs instead of 300 |
@@ -377,8 +413,10 @@ guides. The rest is switched on with Gradle properties:
 | `./gradlew test --tests '*BackendOutputTest' -PbackendOutput=update` | records new hashes of the back end's output and copies its assembly to `build/backend-output-ref/` |
 | `STYLE_GUIDE=update ./gradlew test --tests dampf.exec.StyleGuideTest` | writes today's measurements into the table of `lib/C_STYLE.md` |
 | `LIB_COSTS=update ./gradlew test --tests '*LibCostTest'` | writes today's best and worst cases into the table of `lib/README.md` |
-| `./gradlew test -PcpuTests` | also the emulator against SingleStepTests, 300 tests per opcode |
+| `./gradlew test -PcpuTests` | also the emulator's 65816 and SPC700 and Rachael's SPC700 against SingleStepTests, 300 tests per opcode |
 | `./gradlew test -PcpuTests=<N>` | the same with N tests per opcode |
+| `./gradlew test -PdspTests` | also Rachael's DSP against blargg's SPC_DSP, 200 scenarios |
+| `./gradlew test -PdspTests=update` | the same, and writes the hashes of the first 20 scenarios that every build checks to `compiler/src/test/resources/rachael/dsp-scenarios.txt` |
 | `./gradlew test -Pcoverage` | also measures code coverage with JaCoCo; the report is in `build/reports/jacoco/test/html/index.html` (and as XML), without the parser ANTLR generates |
 | `./gradlew pmdMain pmdTest` | PMD's checks with the rules in `config/pmd/ruleset.xml`; reports in `build/reports/pmd/`; findings do not fail the build |
 | `./gradlew cpd` | copied code in `compiler/src/main/java` (PMD's CPD), from 100 tokens on; report in `build/reports/cpd/main.txt` |
@@ -391,8 +429,11 @@ guides. The rest is switched on with Gradle properties:
 | `dev/compare_example.sh <name>` | an example in Mesen and on the desktop: checksums of every tick and screenshots compared |
 | `dev/replay_example.sh <name> <recording>` | a recording of the desktop on the SNES side, in dampf's emulator (`WITH_MESEN=1`: in Mesen too): the first tick whose checksum differs |
 
-The first run with `-PcpuTests` downloads the start of each opcode's file of the suite, about
-50 MB, into `~/.cache/dampf/65816-tests`; later runs use the copy. Without a property, the tests
+The first run with `-PcpuTests` downloads the start of each opcode's file of the 65816 suite,
+about 50 MB, into `~/.cache/dampf/65816-tests`, and the first 200 KB of each opcode's file of
+the SPC700 suite into `~/.cache/dampf/spc700-tests`; later runs use the copies. The first run
+with `-PdspTests` fetches blargg's DSP into `~/.cache/dampf/snes_spc`, and every run builds it
+with the PC's C++ compiler; it is never part of the kit. Without a property, the tests
 that need one are skipped, not failed. A random program that failed runs alone with the command
 its message names, such as
 `./gradlew :compiler:test --tests 'dampf.exec.RandomProgramTest.loopProgramsMatchGcc' -PrandomSeed=<S> -Prandom=1`.

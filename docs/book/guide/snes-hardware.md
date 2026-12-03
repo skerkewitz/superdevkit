@@ -42,12 +42,12 @@ of the register shadow `sdevkit_ppu`, the sprite list, the upload queue).
 | Mode 7's second layer (EXTBG): bit 7 of a pixel its priority, so sprites pass in front of and behind parts of mode 7; direct colour in mode 7 | built | built | [`sdevkit_reg_write`](/reference/console-api#sdevkit-reg-write), `SDEVKIT_PPU_SETINI`, `SDEVKIT_SETINI_EXTBG`, `SDEVKIT_CM_DIRECT_COLOR`; `sdevkit_ppu.setini` |
 | Mosaic, on every layer, mode 7's too | built | built | [`sdevkit_reg_write`](/reference/console-api#sdevkit-reg-write), `SDEVKIT_PPU_MOSAIC`, `SDEVKIT_MOSAIC`; `sdevkit_ppu.mosaic` |
 | High resolution, overscan (239 lines), interlace (`SETINI`) | not built | not built, reported | |
-| The game's IRQ at a row of the picture (the timer's H/V IRQ, timed by the kit): a split screen, a status bar, a second scroll; its register writes come after a wait for the horizontal blank, about 25 CPU cycles of them | built: the CPU's timer, the handler in C in a context of its own; a write too late shows a row torn, in Mesen (*measured*) | built: called before the row; a register written before the wait counts as written while the picture is drawn (*enforced*) | [`sdevkit_irq_line`](/reference/console-api#sdevkit-irq-line), [`sdevkit_irq_off`](/reference/console-api#sdevkit-irq-off), [`sdevkit_irq_wait_hblank`](/reference/console-api#sdevkit-irq-wait-hblank), `game_irq`, `SDEVKIT_PUBLISHED` |
+| The game's IRQ at a row of the picture (the timer's H/V IRQ, timed by the kit): a split screen, a status bar, a second scroll; its register writes come after a wait for the horizontal blank, 158 [master clocks](/glossary#master-clock) of them (about 25 CPU cycles) | built: the CPU's timer, the handler in C in a context of its own; writes after the wait too late for the blank fail the build, less the HDMA the handler declares for its line (*enforced*); a write too late shows a row torn, in Mesen (*measured*) | built: called before the row; a register written before the wait counts as written while the picture is drawn, and more HDMA on the IRQ's line than `SDEVKIT_IRQ_HDMA` declares fails the check (*enforced*) | [`sdevkit_irq_line`](/reference/console-api#sdevkit-irq-line), [`sdevkit_irq_off`](/reference/console-api#sdevkit-irq-off), [`sdevkit_irq_wait_hblank`](/reference/console-api#sdevkit-irq-wait-hblank), `SDEVKIT_IRQ_HDMA`, `game_irq`, `SDEVKIT_PUBLISHED` |
 | The timers at any dot, an IRQ in the middle of a row | not built: the kit owns the timer | not built | |
 | The game's vertical blank in the kit's NMI, in every vertical blank, also while a tick overruns (a game that publishes its data) | built: the NMI's handler that the macro defines, 118 to 140 CPU cycles beyond the game's code a frame | built: `game_vblank` runs it once a tick; the desktop's check runs it twice and counts what the second run changes (*enforced*) | `SDEVKIT_PUBLISH`, `SDEVKIT_PUBLISHED` |
-| Sound effects: samples (BRR) from a game's `sfx.json`, 1 to 8 voices with priorities, GAIN's direct envelope, volume | built: a forwarding driver on the SPC700, the logic in C | built: Rachael's DSP, through raylib's audio stream; the DSP writes compared with the SNES's | [`sdevkit_sfx_init`](/guide/graphics-and-sound#sound-effects), [`sdevkit_sfx_play`](/guide/graphics-and-sound#sound-effects) |
-| Music: tracks from files | not built: the calls do nothing | built: the file plays through raylib (OGG, MP3, WAV, QOA, XM, MOD) | [`sdevkit_music_play`](/guide/graphics-and-sound#music), [`sdevkit_music_stop`](/guide/graphics-and-sound#music) |
-| ADSR envelopes, echo, noise, pitch modulation, looped samples | not built | not built, reported | |
+| Sound effects: samples (BRR) from a game's `sfx.json`, 1 to 8 voices with priorities, GAIN's direct envelope, volume | built: a forwarding driver on the SPC700, the logic in C | built: the same driver on Rachael's SPC700 and DSP, through raylib's audio stream; what the CPU sends compared with the SNES's | [`sdevkit_sfx_init`](/guide/graphics-and-sound#sound-effects), [`sdevkit_sfx_play`](/guide/graphics-and-sound#sound-effects) |
+| Music: songs from Krautrecker, the tracker whose songs the SNES plays (zips it exports), and tracks from files | built for songs: Krautrecker's driver plays them, the effects through it; a file plays nothing | built: a song as on the SNES, Krautrecker's driver on Rachael's SPC700; files through raylib (OGG, MP3, WAV, QOA, XM, MOD) | [`sdevkit_music_init`](/guide/graphics-and-sound#music), [`sdevkit_music_play`](/guide/graphics-and-sound#music), [`sdevkit_music_stop`](/guide/graphics-and-sound#music) |
+| ADSR envelopes, echo, noise, pitch modulation, looped samples | not built for the effects; a song of Krautrecker's uses what its driver plays, its echo included | built: Rachael's DSP is the whole chip | |
 | Save RAM: battery-backed, up to 32 KB, kept while the console is off | built: the cartridge's RAM at `$70:0000`, announced in the header by `dampf --sram` | built: `<game>.srm` next to the program; checks and recordings start with the save RAM they name | [`sdevkit_sram`](/reference/superdevkit#sram) |
 | Mouse, multitap, Super Scope | not built | not built | |
 | The CPU's multiplier (`$4202`, `$4203`, `$4216`) | used by dampf for every multiplication of two variables: a game that uses it itself must not multiply between its write and its read | not needed: the game is compiled for the PC | |
@@ -73,12 +73,12 @@ first ([`sdevkit_dma`](/reference/console-api#sdevkit-dma)).
 of the PPU, the SNES's picture processing unit. Rachael counts every write she does not draw:
 modes 5 and 6, `SETINI` (`$2133`) for interlace, high resolution and overscan, and HDMA with
 indirect tables. Each of them would change the size of the picture in every frontend (512 pixels
-wide, 239 or 448 lines high), so they wait for a game that needs them. Every mode she draws is in
-the kit's example `modes`, which is compared with Mesen pixel for pixel. Her DSP counts in the
-same way every write that switches on what she does not play: ADSR, the other modes of GAIN,
-echo, noise, pitch modulation and a sample with a loop. The SNES would
-show or sound something else there, so the desktop check fails on such a write as it fails on a
-lost byte (*enforced*). The check runs the game without a window, with the input of a
+wide, 239 or 448 lines high), so they wait for a game that needs them. The SNES would show
+something else there, so the desktop check fails on such a write as it fails on a lost byte
+(*enforced*). Every mode she draws is in the kit's example `modes`, which is compared with Mesen
+pixel for pixel. Her DSP has nothing of the kind: it is the whole chip, ADSR, echo, noise, pitch
+modulation and looped samples included, so the check's count of the DSP writes she does not
+play, `unheard`, stays 0. The check runs the game without a window, with the input of a
 `check.txt`; for `examples/hello`, in its folder:
 
 ```sh
@@ -97,7 +97,10 @@ frames 400 ticks 400 lost 0 undrawn 0 unheard 0 sprites 0 drawing 0 unmarked 0 r
 ```
 
 It exits with 1 when one of `lost`, `undrawn`, `unheard`, `drawing`, `unmarked` and `repeated`
-is not zero; `sprites` and `refused` do not fail it. A game called `mode5` that calls
+is not zero; `sprites` and `refused` do not fail it. It also exits with 1, with a line of its
+own, when an IRQ's line has more HDMA than the game declares (see
+[CPU and memory](#cpu-and-memory)), and when the sound driver on Rachael's SPC700 does not
+answer or reads the boot ROM. A game called `mode5` that calls
 `sdevkit_reg_write(SDEVKIT_PPU_BGMODE, 5)` gets, before that line:
 
 ```
@@ -105,10 +108,7 @@ mode5: 1 register writes Rachael does not draw, the first $2105 = $05 (the SNES 
 frames 3 ticks 3 lost 0 undrawn 1 unheard 0 sprites 0 drawing 0 unmarked 0 refused 0 repeated 0
 ```
 
-A DSP write she does not play gives a line of the same kind, which starts
-`mode5: 1 DSP writes Rachael does not play, the first $RR = $VV` with the DSP's register and its
-value in hex. The file format and the other options of the check are on
-[The desktop](/guide/the-desktop).
+The file format and the other options of the check are on [The desktop](/guide/the-desktop).
 
 Rachael counts the same wherever she runs. The web runs the desktop's frontend, and the kit's
 tests play every example's `check.txt` in its web build in a headless browser, with the same
@@ -116,14 +116,14 @@ tests play every example's `check.txt` in its web build in a headless browser, w
 (F1) shows the lost bytes and the undrawn and unheard writes while the game runs, and the
 program prints them to the error output when you close it.
 
-Every function of the console API also has a cost on the SNES, in CPU cycles from best to worst
-case, calls included. The table *Built and stub, per function and platform* in `lib/README.md`
-lists them; `LibCostTest` fails when they are not what dampf gives today. `sdevkit_reg_write`
-costs 25 cycles, `sdevkit_vram_copy` 116, and `sdevkit_shadow_commit` of the optional register
-shadow 135 to 2,143, the most when it writes every group of registers and seven HDMA channels.
-A call with constants is often less: dampf inlines the small functions, and a register write
-with a constant register is one store. A DMA function also uses as many bytes of the vertical
-blank's budget as it copies.
+Every function of the console API also has a cost on the SNES, in master clocks from best to
+worst case, calls included. The table *Built and stub, per function and platform* in
+`lib/README.md` lists them; `LibCostTest` fails when they are not what dampf gives today.
+`sdevkit_reg_write` costs 156 to 162 master clocks, `sdevkit_vram_copy` 708, and
+`sdevkit_shadow_commit` of the optional register shadow 826 to 13,166, the most when it writes
+every group of registers and seven HDMA channels. A call with constants is often less: dampf
+inlines the small functions, and a register write with a constant register is one store. A DMA
+function also uses as many bytes of the vertical blank's budget as it copies.
 
 ## Video memory
 
@@ -184,6 +184,10 @@ blank's budget as it copies.
   3.58 MHz, WRAM at 2.68 MHz. dampf builds [FastROM](/glossary#fastrom-and-slowrom) and places
   the frames of functions in the [direct page](/glossary#direct-page), whose instructions are a
   byte shorter (*documented*; the cycles are in the [timing report](/glossary#timing-report)).
+- **WRAM is 128 KB, in banks `$7E` and `$7F`.** Variables live in `$7E`, which 16-bit addresses
+  reach (57,343 bytes from `$2000`). When they do not fit, dampf moves the largest of them to
+  `$7F`, where an access at a fixed address takes a cycle more. A game that fits into `$7E`
+  writes nothing for it and gets the same code (*documented*).
 - **A DMA does not cross a 64 KB bank**: the source address wraps inside its bank. dampf places
   no object across a bank boundary, so a copy of one object is safe; a copy that runs from one
   object into the next is not (*documented*).
@@ -196,8 +200,22 @@ blank's budget as it copies.
   registers: the PPU takes a register for a row only in the horizontal blank before it. Measured
   in Mesen, the handler has about 53 CPU cycles before the wait and about 25 after it, less about
   6 for each HDMA channel of a byte on the line. The desktop check fails on a register written
-  before the wait (*enforced*); a write after the blank shows a torn row, which only the Mesen
-  check sees (*measured*).
+  before the wait (*enforced*). dampf checks the time after the wait when it builds: the timing
+  report gives the master clocks from the wait to the last register write, and the build fails
+  above 158, less the HDMA the handler declares for its line with `SDEVKIT_IRQ_HDMA`; one
+  channel of one byte takes 42 of them (*enforced*). Without a declaration the line has no HDMA,
+  and the desktop check fails when more runs there than declared. A game called `split` whose
+  channel 1 writes `COLDATA` on row 100, where its IRQ runs, and whose `game_irq` declares
+  nothing, gets in a check of three ticks:
+
+  ```
+  split: 3 IRQ lines with more HDMA than game_irq declares, the first before row 100: declared channels $00 with 0 bytes, ran channels $02 with 1 bytes (sdevkit/irq.h, SDEVKIT_IRQ_HDMA: dampf takes the declared HDMA from the time after the wait)
+  frames 3 ticks 3 lost 0 undrawn 0 unheard 0 sprites 0 drawing 0 unmarked 0 refused 0 repeated 0
+  ```
+
+  With `SDEVKIT_IRQ_HDMA(SDEVKIT_HDMA_CHANNEL1, 1);` in `game_irq`, before the wait, the check
+  passes and the build counts the channel. A handler that reaches the wait too late, after the
+  blank has begun, still shows a torn row, which only the Mesen check sees (*measured*).
 - **The game's vertical blank in the kit's NMI.** A game that publishes its data
   (`SDEVKIT_PUBLISH`, `sdevkit/publish.h`) gets its vertical blank run by the kit's NMI, at the
   start of every vertical blank. It runs in the middle of the tick too, so the same holds: it
@@ -347,14 +365,25 @@ frame.
 
 ### What the kit has today
 
-The kit's sound player is a forwarder: 21 bytes on the SPC700 that write each value the CPU
+The kit's own sound player is a forwarder: 21 bytes on the SPC700 that write each value the CPU
 sends into the DSP register the CPU names. The logic is C in `lib/snes`, run in the game's tick,
 so whatever it plays follows the game's frames. With it a game plays the sound effects of its
 `sfx.json`: one sample each without a loop, at its own rate, priority and volume, on up to 8
-voices the file reserves. The samples are one set, loaded once in `game_init`. What else is
-built, on the SNES and on Rachael, is in the table of
-[What the dev kit has](#what-the-dev-kit-has); music plays only on the desktop and the web for
-now.
+voices the file reserves, the top ones (voice 7 alone, 6 and 7, and so on). The samples are one
+set, loaded once in `game_init`.
+
+Music on the SNES plays on a sound player of the kind the games of the time had: the driver of
+Krautrecker, the tracker whose songs the kit plays. A game with a song of Krautrecker's (a zip
+it exported) gets that driver instead of the forwarder from `sdevkit_music_init`: 1,323 bytes
+through the built-in loader, then a quarter of a second until the driver answers.
+`sdevkit_music_play` loads a song that is not in the audio RAM yet with the driver's own loader,
+about 246 bytes a frame while the CPU does nothing else, so a song of 24 KB takes about 2
+seconds. Then the driver plays it on its own timer. The effects play through the same driver, on
+the voices the song leaves to them, from voice 7 down; their samples are loaded with each song,
+so they sound once a song plays. Rachael runs the same driver on her SPC700, so a song sounds on
+the desktop and the web as on the SNES. What else is built, on the SNES and on Rachael, is in
+the table of [What the dev kit has](#what-the-dev-kit-has); a track that is a file plays only on
+the desktop and the web.
 
 ## The console is not the emulator
 
@@ -377,10 +406,10 @@ slower on PAL (*documented*).
 
 ## Not usable yet
 
-Music on the SNES and the mouse each wait until their feature is built in both columns of the
-table, and so do modes 5 and 6, high resolution, overscan, interlace and HDMA with indirect
-tables; [Limits](/reference/limits) says what is planned. A game can call the music functions
-already: they do nothing on the SNES, and dampf removes the calls. Raster effects work today
+Music from a file on the SNES and the mouse each wait until their feature is built in both
+columns of the table, and so do modes 5 and 6, high resolution, overscan, interlace and HDMA with
+indirect tables; [Limits](/reference/limits) says what is planned. Music on the SNES comes from
+songs of Krautrecker's: a track that is a file stops the music there. Raster effects work today
 with HDMA, which writes a value per line to a register (scrolling, colours and windows that
 change down the screen), and with the game's IRQ at a few rows of the picture; an effect in the
 middle of a row does not.

@@ -541,7 +541,7 @@ public final class Compiler {
                         + " master cycles, over its budget of " + budget + " (DAMPF_BUDGET); best case " + t[0]
                         + ", see the .timing.txt file"
                         + (t[1] <= OLD_UNIT * budget ? "; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to"
-                        + " dampf 0.10: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)" : "")));
+                        + " dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)" : "")));
             } else if (t[1] > budget * BUDGET_WARNING) {
                 warnings.add(at + ": warning: '" + f.name() + "' takes up to " + t[1] + " master cycles, "
                         + Math.round(100.0 * t[1] / budget) + " % of its budget of " + budget + " (DAMPF_BUDGET)");

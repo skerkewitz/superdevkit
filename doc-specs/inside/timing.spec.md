@@ -6,6 +6,8 @@ sources:
   - compiler/src/main/java/dampf/target/Cycles65816.java
   - compiler/src/main/java/dampf/mir/CountedLoops.java
   - compiler/src/main/java/dampf/backend/AsmWriter.java
+  - compiler/src/main/java/dampf/backend/IrqWindow.java
+  - dev/irq_check/src/*.c
   - compiler/src/main/java/dampf/Compiler.java
   - compiler/src/main/resources/dampf/include/dampf.h
   - compiler/src/test/java/dampf/BudgetTest.java
@@ -23,7 +25,7 @@ budgets it checks at build time.
 
 1. **Why the 65816 can be timed exactly** – fixed cycle counts per instruction and addressing
    mode, what changes them (8/16 bit, page crossing, direct page alignment), and that dampf
-   counts CPU cycles, not master cycles.
+   counts master cycles, each access at the speed of the memory it reaches.
 2. **Bounds for a function** – straight code within a block, loops and their bounds (the rules
    of the counted-loops analysis, `CountedLoops`, which `Timing` asks), calls, a function that
    never returns, a loop without a bound.
@@ -37,7 +39,7 @@ budgets it checks at build time.
 
 ## Pay attention to
 
-- Only what is built; what is not (master cycles, DMA, HDMA and interrupts at frame level,
+- Only what is built; what is not (DRAM refresh, DMA, HDMA and interrupts at frame level,
   `DAMPF_TRIPS`) in one sentence linking [Limits](/reference/limits).
 - Examples and figures produced by dampf, run.
 

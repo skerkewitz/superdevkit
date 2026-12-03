@@ -66,7 +66,7 @@ class BudgetTest {
 
     @Test
     void aBudgetInTheOldUnitSaysSo() throws Exception {
-        // a budget written in CPU cycles, as up to dampf 0.10: about a sixth of the master cycles
+        // a budget written in CPU cycles, as up to dampf 0.10.1: about a sixth of the master cycles
         long w = worst();
         CompileError old = assertThrows(CompileError.class,
                 () -> build(PROGRAM.replace("BUDGET", "DAMPF_BUDGET(" + (w / 7) + ")")));

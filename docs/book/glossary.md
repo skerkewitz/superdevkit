@@ -155,6 +155,13 @@ The SNES's controller: a cross, A, B, X, Y, L, R, Start and Select. A game gets 
 joypad once a [tick](#tick) as 16 bits, one per button (`SDEVKIT_KEY_*`); on the desktop the
 keyboard and a gamepad stand in for joypad 1.
 
+## Krautrecker
+
+A tracker for SNES music, a project of its own beside the dev kit, with the sound driver that
+plays its songs on the SNES's sound CPU. A song exported from it for the SNES is a zip, which a
+game lists as a track of music; the SNES plays it on Krautrecker's driver, and the desktop and
+the web on the same driver in [Rachael](#rachael).
+
 ## LIR
 
 dampf's low-level intermediate representation: each function as basic blocks of real 65816
@@ -171,7 +178,7 @@ The two bits of the 65816's processor status that set [8-bit or 16-bit mode](#_8
 
 The SNES's base clock. A CPU cycle takes several master clocks, more for slow memory, so the
 exact cost of code is counted in master clocks: one NTSC [frame](#frame) is 357,368 of them.
-dampf's cycle report counts CPU cycles; its benchmark measures master clocks.
+dampf's timing report, the cycles in its assembly and its benchmark count master clocks.
 
 ## Mesen
 
@@ -247,8 +254,10 @@ the game is compiled for the PC and calls the same console API, and gives the sa
 the SNES, pixel for pixel. Rachael is the same on every PC target; what a target adds (the
 window, the input, the frame rhythm) is its frontend: `lib/desktop`, and in the browser
 `lib/desktop` with `lib/web`. The desktop and the web builds run on it. It is to the SNES what Winelib is to Windows: the
-game's source is compiled against an implementation of its API on the PC, and nothing is
-emulated, so it runs at the PC's speed, not the console's. Named after the replicant of Blade
+game's source is compiled against an implementation of its API on the PC, and the game's code
+is not emulated, so it runs at the PC's speed, not the console's. Only the sound CPU is: Rachael
+has an SPC700 and an S-DSP of her own, which run [Krautrecker](#krautrecker)'s driver for a
+song as the SNES does. Named after the replicant of Blade
 Runner who can hardly be told from the real thing.
 
 ## Runtime
@@ -291,9 +300,9 @@ Blubber Blasen the goal was that the game logic of a tick fits in 60 % of a fram
 ## Timing report
 
 The file `<rom>.timing.txt` that `dampf build` writes next to the ROM: for every function, the
-best and the worst case from its entry to its return, in CPU cycles, calls included; a function
-whose worst case dampf cannot bound says `unbounded` and names the loop or call. A
-`DAMPF_BUDGET` is checked against it. See [Exact timing](/inside/timing).
+best and the worst case from its entry to its return, in [master clocks](#master-clock), calls
+included; a function whose worst case dampf cannot bound says `unbounded` and names the loop or
+call. A `DAMPF_BUDGET` is checked against it. See [Exact timing](/inside/timing).
 
 ## UBSan
 

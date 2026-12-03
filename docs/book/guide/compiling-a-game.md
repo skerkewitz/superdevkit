@@ -149,19 +149,25 @@ per line, or one source file or folder; `#` starts a comment. Relative paths in 
 from the file's folder, so the file works from any folder, and a folder stands for the `.c`
 files directly in it, not those in its subfolders.
 
-A function can be given a [budget](/reference/command-line#budgets) in CPU cycles with
-`DAMPF_BUDGET` from `<dampf.h>`. When its worst case comes above 90% of the budget, a warning
-line comes before dampf's `wrote` line; when it is over the budget, or has no worst case, the
-build fails.
+A function can be given a [budget](/reference/command-line#budgets) in
+[master clocks](/glossary#master-clock), the SNES's base clock (a CPU cycle takes 6, 8 or 12
+of them by the memory it reaches, a frame 357,368), with `DAMPF_BUDGET` from `<dampf.h>`. Up to
+dampf 0.10.1 the budget counted CPU cycles; a budget written then needs about 6.5 times its
+number, which the error points out when a function is over a budget that may be such an old
+one. When its worst case comes above
+90% of the budget, a warning line comes before dampf's `wrote` line; when it is over the
+budget, or has no worst case, the build fails.
 
-Next to the ROM, dampf writes the generated assembly (`ertuep_1.s`, `ertuep_2.s` and the
-runtime's `dampf_runtime.s`), the label file (`ertuep.lbl`, the address of every label), and
-the [timing report](/glossary#timing-report) `ertuep.timing.txt` with the best and worst case of
-each function in CPU cycles. dampf assembles and links with its own assembler and linker; with
-`--assembler ca65` it uses [ca65 and ld65](/glossary#ca65-and-ld65) instead, which build the
-same ROM and also write a map file. A function without a worst case is marked `unbounded`, with
-the loop or call that has no bound, such as `(loop at objects.c:877)`; a function that never
-returns, such as the `main` of the platform layer, has `never` as its best case. Every option of
+Next to the ROM, dampf writes the generated assembly (`ertuep.s` and the runtime's
+`dampf_runtime.s`), the label file (`ertuep.lbl`, the address of every label), and the
+[timing report](/glossary#timing-report) `ertuep.timing.txt` with the best and worst case of
+each function in master clocks. dampf assembles and links with its own assembler and linker;
+with `--assembler ca65` it uses [ca65 and ld65](/glossary#ca65-and-ld65) instead, which build
+the same ROM and also write a map file. A function without a worst case is marked `unbounded`,
+with the loop or call that has no bound, such as `(loop at objects.c:877)`; a function that
+never returns, such as the `main` of the platform layer, has `never` as its best case. A
+function that the code generator from MIR inlined at every call keeps its line, with
+`(inlined at every call, no code of its own)`, since the ROM has no code of it. Every option of
 `build` is on [Command line](/reference/command-line).
 
 ## Find what does not fit first
@@ -301,20 +307,20 @@ starts like this (each table cut, the path of the home's file cut to `.../lib/`)
 
 ```
 ticks 5700 to 5732: 1.000 frames per tick
-  64.4 %      230195  sdevkit__frame
+  66.3 %      236936  sdevkit__frame
    5.7 %       20488  kettle_update
-   4.8 %       17120  collide
-   3.0 %       10769  effects
-   3.0 %       10619  play
-   2.3 %        8184  draw_player
-   2.2 %        7777  player_update
+   4.2 %       14954  collide
+   3.0 %       10735  effects
+   2.9 %       10401  play
+   2.2 %        7806  draw_player
+   2.2 %        7772  player_update
 ...
 C lines:
-  63.2 %      225907  .../lib/snes/snes.c:203
-   2.4 %        8751  src/boss.c:333
-   1.2 %        4291  src/stage.c:340
-   1.0 %        3547  src/game.c:331
-   0.7 %        2545  src/draw.c:296
+  65.1 %      232808  .../lib/snes/snes.c:203
+   2.5 %        8835  src/boss.c:333
+   1.2 %        4352  src/stage.c:340
+   1.0 %        3604  src/game.c:331
+   0.7 %        2524  src/draw.c:296
 ...
 ```
 
@@ -351,10 +357,11 @@ are and how the function is called and returns; [Hints](/reference/hints) lists 
 
 In every build with the [code generator from MIR](/glossary#code-generator-from-mir), the
 default, dampf times the file and checks it against the C body. The function's line in the
-[timing report](/glossary#timing-report) says `assembly` and names the file:
+[timing report](/glossary#timing-report) gives its best and worst case in master clocks, says
+`assembly` and names the file:
 
 ```
-          68           68  _random16   (assembly, .../ertuep/src/asm/random16.s)
+         446          446  _random16   (assembly, .../ertuep/src/asm/random16.s)
 ```
 
 The check runs the assembly and the C body on 256 inputs in dampf's emulator, and a difference

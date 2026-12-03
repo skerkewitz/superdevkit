@@ -67,20 +67,25 @@ translates each statement as written. Its options are on
 ## Read the assembly beside it
 
 Every C line in the `.s` file starts with a header: the file name, the line number, the C
-source of the line and, for straight-line code, the sum of its CPU cycles in brackets. Then
-follow the `.dbg line` directive for Mesen, the instructions of the line and, in a column on
-the right, the CPU cycles of each instruction. A conditional branch shows two numbers, not
-taken and taken. A line with branches or jumps gets no sum, because its cost depends on the
-path; a line that calls a function gets the sum of its own instructions marked `+ calls`.
+source of the line and, for straight-line code, the sum of its master cycles in brackets, as
+`[ 44 mc ]`. Then follow the `.dbg line` directive for Mesen, the instructions of the line and,
+in a column on the right, the master cycles of each instruction. Master cycles are the ticks
+of the SNES's [master clock](/glossary#master-clock); an access to slow memory takes more of
+them, so dampf counts each instruction by the memory it reaches, with the code in FastROM by
+default ([FastROM and SlowROM](/glossary#fastrom-and-slowrom)); the first lines of the file say
+which. A conditional branch shows two numbers, not taken and taken, and an access through a
+pointer its best and worst case. A line with branches or jumps gets no sum, because its cost
+depends on the path; a line that calls a function gets the sum of its own instructions marked
+`+ calls`.
 
 This is line 30 of `calls.c` as the default build writes it:
 
 ```asm
-; calls.c:30   small_result = inc8(-1);                                         [ 7 cyc ]
+; calls.c:30   small_result = inc8(-1);                                         [ 44 mc ]
         .dbg    line, "../compiler/src/test/resources/exec/calls.c", 30
                                     ; store i8 @_small_result, 0
-        sep     #$20                ;                                                           3
-        stz     _small_result       ;                                                           4
+        sep     #$20                ;                                                          18
+        stz     _small_result       ;                                                          26
 ```
 
 The comment line `; store i8 @_small_result, 0` is the [MIR](/glossary#mir) instruction the
@@ -94,9 +99,9 @@ The processor state is stated once at the top of the file:
 accumulator in [8-bit mode](/glossary#_8-bit-and-16-bit-mode), as for the byte
 `small_result` above, `sep #$20` switches it, and the cycles of the instructions after it are
 counted for 8 bits. `rep #$20` switches back where code needs 16 bits again; dampf leaves it
-out as long as the following lines can stay in 8-bit mode, so here it comes at the start of
-line 31. The naive code generator also writes the state under every C header, as
-`; M=16 X=16`.
+out as long as the following lines can stay in 8-bit mode, so here it comes in line 32, the
+closing brace, before the function returns. The naive code generator also writes the state
+under every C header, as `; M=16 X=16`.
 
 ## When the PC and the SNES disagree
 

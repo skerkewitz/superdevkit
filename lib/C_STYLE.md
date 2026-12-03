@@ -109,7 +109,7 @@ call its own statement.
   cheaper than an array of structs (`objs[i].x`). The gain is small: keep the struct elsewhere.
 - **`fast-switch-table`** Dispatch on many values with a `switch`, not an `if`/`else if` chain:
   where the cases lie close together, dampf makes the switch a jump table, and every case costs the
-  same (the worst of 12 cases 33 cycles, the chain 90). That takes 6 cases from 0, 4 where the
+  same (the worst of 12 cases 212 master cycles, the chain 554). That takes 6 cases from 0, 4 where the
   value cannot leave the cases' range (`k & 7`), 7 where they start far from 0 or are negative
   (ADR-6FM7MWGX). Fewer cases, cases far apart and a switch in a loop whose counter dampf keeps in
   X are compared one after the other in the order written: put the common case first. A first

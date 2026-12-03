@@ -7,6 +7,7 @@ sources:
   - compiler/src/main/java/dampf/snes/RomBuilder.java
   - compiler/src/main/java/dampf/asm/DbgWriter.java
   - compiler/src/main/java/dampf/backend/AsmWriter.java
+  - compiler/src/main/java/dampf/target/MasterCycles.java
   - compiler/src/main/java/dampf/target/Cycles65816.java
   - cli/src/main/java/superdevkit/project/Build.java
 audience: Users who open the files dampf writes next to the ROM
@@ -26,7 +27,8 @@ the same files for a game.
    the processor state, the instruction comments, the cycle counts (and "not taken/taken" for a
    branch), the sum for straight-line code. Show a real excerpt for a few lines of
    `compiler/src/test/resources/exec/calls.c`.
-3. **Cycles** – what the numbers count (CPU cycles, not master cycles), and what is not built
+3. **Cycles** – what the numbers count (master cycles, each access at the speed of
+   the memory it reaches), and what is not built
    yet (best and worst case per line with branches).
 4. **The debug file** – what the `.dbg` file gives Mesen (dampf writes it in ld65's format), and
    the relative source paths.

@@ -49,7 +49,8 @@ public record Project(Path dir, String name, String version, String kit, int sra
 
     /** A track of music: its file and its name (MUSIC_ and the name in capitals). */
     public record Track(String file, String name) {
-        /** A song exported by Krautrecker, a zip (ADR-6G3HKN6P): the SNES plays it, the desktop not. */
+        /** A song exported by Krautrecker, a zip (ADR-6G3HKN6P): the SNES plays it on its driver,
+         *  the desktop and the web on Rachael's SPC700 (ADR-6G3QXFJ0). */
         public boolean krautrecker() {
             return file.toLowerCase(java.util.Locale.ROOT).endsWith(".zip");
         }
