@@ -171,9 +171,9 @@ guide/introduction docs/adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends
 guide/introduction docs/adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md 79a6e7b39d00
 guide/introduction docs/adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md afd477c4f87d
 guide/introduction docs/adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md f068efcd1b48
-guide/introduction docs/history.md f1625a8dcc9d
+guide/introduction docs/history.md 5254d0052b5a
 guide/introduction docs/optimizations.md 3cba4f4b95a4
-guide/introduction docs/roadmap.md 4f6ec92767ea
+guide/introduction docs/roadmap.md e441efc9e926
 guide/introduction lib/README.md d3b6284e1719
 guide/introduction lib/snes/README.md e5b1f9dbbc16
 guide/introduction tools/README.md 2b092319e95e
@@ -896,8 +896,8 @@ inside/roadmap docs/adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-
 inside/roadmap docs/adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md 79a6e7b39d00
 inside/roadmap docs/adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md afd477c4f87d
 inside/roadmap docs/adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md f068efcd1b48
-inside/roadmap docs/history.md f1625a8dcc9d
-inside/roadmap docs/roadmap.md 4f6ec92767ea
+inside/roadmap docs/history.md 5254d0052b5a
+inside/roadmap docs/roadmap.md e441efc9e926
 inside/roadmap lib/README.md d3b6284e1719
 inside/testing .github/workflows/build.yml 4529a07aa039
 inside/testing README.md e1630d2ff4ec
@@ -1370,7 +1370,7 @@ reference/limits docs/adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-runn
 reference/limits docs/adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md f068efcd1b48
 reference/limits docs/hints.md b7992131da33
 reference/limits docs/optimizations.md 3cba4f4b95a4
-reference/limits docs/roadmap.md 4f6ec92767ea
+reference/limits docs/roadmap.md e441efc9e926
 reference/limits docs/sound.md 60616e9772ce
 reference/limits docs/subset.md 095e6bcd1691
 reference/limits docs/timing.md 2143d6ac8273

@@ -22,7 +22,7 @@ interrupt handlers (the game's IRQ, and the kit's NMI for a game that publishes)
 assembly beside the optimized code, the subset decisions on `char` and enums, and a console API
 that is the hardware at once, with optional layers above it. 0.10.1 (2026-11-27) added picture
 modes 0, 2, 3 and 4, mosaic and mode 7's second layer to the desktop and the web
-([below](#built-after-m10-released-in-0101)). 0.10.2 (2026-12-02) brought music to the SNES on
+([below](#built-after-m10-released-in-0101)). 0.10.2 (2026-12-03) brought music to the SNES on
 Krautrecker's driver, which Rachael runs on an SPC700 and S-DSP of her own, variables in bank
 `$7F`, master cycles in the timing, and the first rows of M12
 ([below](#built-after-0101-released-in-0102)).
@@ -505,7 +505,7 @@ Built on 2026-11-26, after M10 and ahead of M11; released as 0.10.1 on 2026-11-2
 
 ## Built after 0.10.1, released in 0.10.2
 
-Built from 2026-11-27 to 2026-12-02, ahead of M11; released as 0.10.2 on 2026-12-02.
+Built from 2026-11-27 to 2026-12-02, ahead of M11; released as 0.10.2 on 2026-12-03.
 
 - **Inlined functions without code of their own**: a function inlined at every call keeps its
   line in the timing report and its budget, but no code in the ROM
