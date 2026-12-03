@@ -20,6 +20,8 @@ sources:
   - examples/ertuep/superdevkit.toml
   - examples/steinschlag/superdevkit.toml
   - examples/modes/superdevkit.toml
+  - examples/music/superdevkit.toml
+  - examples/music/src/*.c
   - examples/steinschlag/assets/sfx/sfx.json
   - examples/steinschlag/src/steinschlag.h
   - examples/steinschlag/src/game.c
@@ -82,9 +84,11 @@ game uploads the arrays with the console API.
    `tools/brr_lab.html` is for: the editor of `sfx.json`, which plays each sample as the SNES
    would and shows the total against the audio RAM before the build. Not its controls one by
    one. Last, music: `[sound] music`, the `MUSIC_*` names of `music.h`, `sdevkit_music_play`
-   and `sdevkit_music_stop`, the file formats; it plays from its file on the desktop and the
-   web, and on the SNES the calls do nothing yet, in one sentence linked to
-   [Limits](/reference/limits). The CatchMe example.
+   and `sdevkit_music_stop`, the file formats; a file plays on the desktop and the web only,
+   in one sentence linked to [Limits](/reference/limits). A song of Krautrecker's (a zip)
+   plays on every target: `sdevkit_music_init`, what the build reads from the zip, the load's
+   time on the SNES, the effects through the driver on the voices the song leaves. The CatchMe
+   example for a file, `examples/music` for a song.
 
 ## Pay attention to
 

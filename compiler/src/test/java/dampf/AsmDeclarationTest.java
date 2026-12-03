@@ -71,12 +71,13 @@ class AsmDeclarationTest {
     @Test
     void theAssemblyIsLinkedTimedAndCheckedAgainstItsBody() throws Exception {
         Compiler.Result r = build(PROGRAM, ASM, Compiler.Backend.MIR, Map.of());
-        // lda dp 4, and #imm 3, clc 2, adc dp 4, clc 2, adc dp 4, rtl 6
-        assertEquals(25, r.timing().get("_twice_plus")[0]);
-        assertEquals(25, r.timing().get("_twice_plus")[1]);
+        // lda dp 4, and #imm 3, clc 2, adc dp 4, clc 2, adc dp 4, rtl 6 CPU cycles: in master cycles
+        // the code's reads and internal operations 6, the direct page and the stack 8
+        assertEquals(168, r.timing().get("_twice_plus")[0]);
+        assertEquals(168, r.timing().get("_twice_plus")[1]);
         assertEquals(1, r.asmChecks().size());
         assertEquals(dampf.emu.AsmCheck.INPUTS, r.asmChecks().getFirst().inputs());
-        assertEquals(25, r.asmChecks().getFirst().asmWorst());
+        assertEquals(168, r.asmChecks().getFirst().asmWorst());
         String report = Files.readString(tmp.resolve("out/p.timing.txt"));
         assertTrue(report.contains("_twice_plus   (assembly, "), report);
     }
@@ -117,6 +118,61 @@ class AsmDeclarationTest {
                 """;
         CompileError e = assertThrows(CompileError.class, () -> build(c, asm, Compiler.Backend.MIR, Map.of()));
         assertTrue(message(e).contains("the C body leaves total"), message(e));
+    }
+
+    @Test
+    void variablesTheAssemblyNamesStayInBank7eAndTheCheckUsesWhat7fLeavesFree() throws Exception {
+        // big and other do not fit into bank $7E together; the assembly names big, so other goes
+        // to $7F (ADR-6FVM9QWS), and the check's pointer parameter points into the rest of $7F
+        String c = """
+                #include <stdint.h>
+                #include <dampf.h>
+                uint16_t total;
+                uint8_t big[30000];
+                uint8_t other[30000];
+                void add(const uint8_t *p, uint16_t x) DAMPF_ASM("asm/f.s")
+                {
+                    total = (uint16_t)(total + x + *p + big[5]);
+                }
+                void test_main(void)
+                {
+                    other[100] = 1;
+                    big[5] = 2;
+                    add(&other[100], 3);
+                    add(&big[0], 4);
+                }
+                """;
+        String asm = """
+                        .p816
+                        .smart  off
+                        .a16
+                        .i16
+                        .importzp _add__p, _add__x
+                        .import _total, _big
+                        .export _add
+                        .segment "C_add"
+                .proc _add
+                        ldy     #0
+                        lda     [_add__p],y
+                        and     #$00FF
+                        clc
+                        adc     z:_add__x
+                        clc
+                        adc     _total
+                        sta     _total
+                        lda     _big+5
+                        and     #$00FF
+                        clc
+                        adc     _total
+                        sta     _total
+                        rtl
+                .endproc
+                """;
+        Compiler.Result r = build(c, asm, Compiler.Backend.MIR, Map.of());
+        assertEquals(1, r.asmChecks().size());
+        String labels = Files.readString(r.rom().labels());
+        assertTrue(labels.contains("7F0000 ._other"), labels);
+        assertTrue(labels.matches("(?s).*00[0-9A-F]{4} \\._big\\R.*"), labels);
     }
 
     @Test
@@ -175,7 +231,7 @@ class AsmDeclarationTest {
         Files.writeString(other, ASM.replace("        clc\n        adc     z:_twice_plus__x\n        rtl",
                 "        clc\n        adc     z:_twice_plus__x\n        nop\n        rtl"));
         Compiler.Result r = build(PROGRAM, ASM, Compiler.Backend.MIR, Map.of("twice_plus", other));
-        assertEquals(27, r.timing().get("_twice_plus")[1]);
+        assertEquals(180, r.timing().get("_twice_plus")[1]);
     }
 
     @Test

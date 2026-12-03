@@ -13,8 +13,9 @@
  * play through raylib's audio stream; a check writes them to a WAV file with --wav file. The music
  * the game asks for (sdevkit_music_play) plays in the window from its file, music/<file> next to
  * the program (sdevkit__music_files, which the build writes), over and over; it pauses with the
- * run. A check plays no music, and --mute starts the window without sound (the game and its
- * checksums run the same).
+ * run. A song of Krautrecker's plays in Rachael's samples, as on the SNES: its driver runs on her
+ * SPC700 (ADR-6G3QXFJ0). A check plays no file, and --mute starts the window without sound (the
+ * game and its checksums run the same).
  * Before game_init, as on the SNES, the splash screen (lib/splash/splash.h): its frames are drawn
  * and shown like the game's, then the console is reset again.
  *
@@ -64,13 +65,18 @@
  * (sdevkit_dbg_hash: "tick hash" in hex, one a line) into hashes.txt there, and prints "frames N ticks N lost L
  * undrawn U unheard H sprites S drawing D unmarked M refused R repeated P"; the exit status is 1
  * when a byte was lost, a register write was one Rachael does not draw (sdevkit__undrawn), a
- * register was written while the picture was drawn, a group of sdevkit/shadow.h changed without
+ * register was written while the picture was drawn, an IRQ line had more HDMA than game_irq
+ * declares (SDEVKIT_IRQ_HDMA), a group of sdevkit/shadow.h changed without
  * its mark, a DSP write was one she does not play (sdevkit__sound.unheard), the vertical blank of a
  * game that publishes changed the picture when it ran a second time (repeat_vblank),
  * or the file is a recording and a tick's checksum is not the recorded one. sound.txt there has
- * the sound as dampf's emulator also writes it (dampf.emu.ExampleCheck): every DSP write, "init"
- * (in game_init) or the tick after which it was made, the register and the value in hex; after
- * game_init's writes the line "aram H": the FNV-1a of the bytes written into the audio RAM from $0200 on (each its address, low and high byte, then the value, in the order written). S counts the lines over the sprite limits (32 sprites,
+ * the sound as dampf's emulator also writes it (dampf.emu.ExampleCheck), what the CPU sends to the
+ * sound CPU (ADR-6G3E49C5): "init" (in game_init) or the tick after which it was sent, then every
+ * DSP write it sends the driver as the register and the value in hex, and a command of
+ * Krautrecker's driver as "play", "stop" or "load A N H" (the address and the byte count in hex, the
+ * FNV-1a of the bytes, each with its address); after game_init the line "aram H": the FNV-1a of
+ * the bytes uploaded through the boot code to $0200 and up (each its address, low and high byte,
+ * then the value, in the order sent). S counts the lines over the sprite limits (32 sprites,
  * 34 tiles); a game may mean that (flicker), so it does not fail the check.
  *
  * The web (superdevkit build web, emcc) builds this file too, with lib/web: the window is the
@@ -152,16 +158,16 @@ static uint32_t last_hash;                 /* the checksum of the last tick */
 static long sound_ticks;                   /* ticks whose samples were made */
 static long sound_rate = 600988;           /* frames per 10,000 seconds */
 static FILE *sound_log;                    /* a check's sound.txt */
-static long sound_tick = -1;               /* the tick a DSP write belongs to; -1 is game_init */
+static long sound_tick = -1;               /* the tick what is sent belongs to; -1 is game_init */
 static FILE *wav;                          /* --wav: the DSP's output */
 static unsigned long wav_frames;
 
-static void log_dsp(uint8_t reg, uint8_t value)
+static void log_sent(const char *sent)
 {
     if (sound_tick < 0) {
-        fprintf(sound_log, "init %02x %02x\n", reg, value);
+        fprintf(sound_log, "init %s\n", sent);
     } else {
-        fprintf(sound_log, "%ld %02x %02x\n", sound_tick, reg, value);
+        fprintf(sound_log, "%ld %s\n", sound_tick, sent);
     }
 }
 
@@ -206,7 +212,7 @@ static void sound_step(void)
     unsigned n = (unsigned)(b - a), i;
 
     sound_ticks++;
-    sdevkit__dsp_render(buf, n);
+    sdevkit__sound_render(buf, n);          /* the SPC700 and the DSP, a sample at a time */
     if (wav != NULL) {
         for (i = 0; i < n * 2; i++) {
             le(wav, (unsigned long)(uint16_t)buf[i], 2);
@@ -258,7 +264,7 @@ static void music_step(int paused)
             if (sdevkit__music.track >= sdevkit__music_count) {
                 fprintf(stderr, "%s: music track %d, but the project lists %d\n", GAME_NAME, sdevkit__music.track,
                         sdevkit__music_count);
-            } else {
+            } else if (sdevkit__music_files[sdevkit__music.track] != NULL) {   /* null: Krautrecker's, in Rachael's samples */
                 char path[1024];
                 snprintf(path, sizeof path, "%s%s", APP_DIR, sdevkit__music_files[sdevkit__music.track]);
                 music = LoadMusicStream(path);
@@ -980,6 +986,14 @@ static void report_timing(FILE *out)
                      "(sdevkit/shadow.h: the SNES does not commit them)\n",
                 GAME_NAME, sdevkit__rachael.unmarked, sdevkit__rachael.unmarked_group);
     }
+    if (sdevkit__rachael.irq_hdma > 0) {
+        fprintf(out, "%s: %u IRQ lines with more HDMA than game_irq declares, the first before row %u: "
+                     "declared channels $%02X with %u bytes, ran channels $%02X with %u bytes "
+                     "(sdevkit/irq.h, SDEVKIT_IRQ_HDMA: dampf takes the declared HDMA from the time after the wait)\n",
+                GAME_NAME, sdevkit__rachael.irq_hdma, sdevkit__rachael.irq_hdma_row,
+                sdevkit__rachael.irq_hdma_declared[0], sdevkit__rachael.irq_hdma_declared[1],
+                sdevkit__rachael.irq_hdma_actual[0], sdevkit__rachael.irq_hdma_actual[1]);
+    }
     if (repeated > 0) {
         fprintf(out, "%s: %u bytes the vertical blank changed when it ran again on the same published data, "
                      "the first a %s %u (sdevkit/publish.h: the SNES runs it again while a tick overruns, "
@@ -995,6 +1009,10 @@ static void report_unheard(FILE *out)
         fprintf(out, "%s: %u DSP writes Rachael does not play, the first $%02X = $%02X "
                      "(docs/sound.md: what Rachael's DSP plays)\n",
                 GAME_NAME, sdevkit__sound.unheard, sdevkit__sound.unheard_reg, sdevkit__sound.unheard_value);
+    }
+    if (sdevkit__apu.hangs > 0 || sdevkit__apu.boot_rom_reads > 0) {
+        fprintf(out, "%s: the sound driver on Rachael's SPC700 did not answer %u times and read the boot ROM %u times "
+                     "(lib/rachael/apu.c)\n", GAME_NAME, (unsigned)sdevkit__apu.hangs, (unsigned)sdevkit__apu.boot_rom_reads);
     }
 }
 
@@ -1409,7 +1427,7 @@ static int check(const char *path, const char *out, const char *record, const ch
             fprintf(stderr, "check: cannot write %s\n", name);
             return 2;
         }
-        sdevkit__sound.log = log_dsp;
+        sdevkit__sound.log = log_sent;
     }
     if (wav_file != NULL) {
         wav = fopen(wav_file, "wb");
@@ -1471,8 +1489,10 @@ static int check(const char *path, const char *out, const char *record, const ch
     printf("frames %ld ticks %ld lost %u undrawn %u unheard %u sprites %u drawing %u unmarked %u refused %u repeated %u\n",
            in.ticks, in.ticks, lost, sdevkit__rachael.undrawn, sdevkit__sound.unheard, sprite_lines,
            sdevkit__rachael.drawing, sdevkit__rachael.unmarked, sdevkit__queue_refused(), repeated);
-    return lost > 0 || sdevkit__rachael.undrawn > 0 || sdevkit__rachael.drawing > 0 || sdevkit__rachael.unmarked > 0
-           || sdevkit__sound.unheard > 0 || repeated > 0 || differs >= 0 ? 1 : 0;
+    return lost > 0 || sdevkit__rachael.undrawn > 0 || sdevkit__rachael.drawing > 0 || sdevkit__rachael.irq_hdma > 0
+            || sdevkit__rachael.unmarked > 0
+           || sdevkit__sound.unheard > 0 || sdevkit__apu.hangs > 0 || sdevkit__apu.boot_rom_reads > 0
+           || repeated > 0 || differs >= 0 ? 1 : 0;
 }
 
 /* The options, the same on the web, where the page passes none (Module.callMain takes them, after

@@ -39,8 +39,8 @@ scalar elements (`a[2]`, `s.x`), must have the same values on both sides. Pointe
 | Execution tests | `compiler/src/test/resources/exec/*.c` against clang | dampf's emulator, and Mesen when there is one | Seconds |
 | Random programs | Generated programs against clang | dampf's emulator | Minutes for many |
 | The preprocessor | dampf's preprocessor against `clang -E`: every C file dampf compiles in the repository, and random macro programs | JVM and clang | Seconds |
-| Examples | Each example's `check.txt` played on the SNES, on the desktop and on the web, a checksum per tick, and the same DSP writes in the same ticks ([docs/sound.md](sound.md#the-checks)) | dampf's emulator, Rachael, and Rachael in headless Chromium (Playwright) when installed; Mesen in `dev/compare_example.sh` | Five minutes, two of them the web |
-| The BRR Lab | Every use of `tools/brr_lab.html`, and its bytes against `superdevkit sfx` ([tools/lab_test](../tools/lab_test/README.md)) | Headless Chromium (Playwright), when installed | 10 seconds |
+| Examples | Each example's `check.txt` played on the SNES, on the desktop and on the web, a checksum per tick, and the same DSP writes sent in the same ticks ([docs/sound.md](sound.md#the-checks)) | dampf's emulator, Rachael, and Rachael in headless Chromium (Playwright) when installed; Mesen in `dev/compare_example.sh` | Five minutes, two of them the web |
+| The labs | Every use of `tools/brr_lab.html` and its bytes against `superdevkit sfx`; every setting of `tools/pixel_lab.html` and its PNG against `superdevkit png` ([tools/lab_test](../tools/lab_test/README.md)) | Headless Chromium (Playwright), when installed | 20 seconds |
 | Timing on the examples | Every call of every example against its static bounds | dampf's emulator | 20 seconds |
 
 **Unit tests** cover the front end (`PreprocessorTest`, `ParserTest`, `AstBuilderTest`;
@@ -168,6 +168,15 @@ check must fail on what the second run of the vertical blank changes (`repeated`
 show the first frame after each tick's vertical blank, not a frame the NMI repeated during an
 overrun; `exec/published.c` checks that the NMI runs the vertical blank in the middle of ticks. `dev/compare_example.sh dev/irq_check` does the Mesen part by hand.
 
+`MusicCheckTest` plays `dev/music_check` the same way: a song of Krautrecker's on its driver, two
+sound effects through it, a stop, the same song again and a track the SNES does not play
+([sound.md](sound.md#music), ADR-6G3HKN6P). The three `sound.txt` must be the same, with the
+loads, plays and stops in the ticks the check expects; where Mesen is, `dev/compare_example.sh`
+compares Mesen's too. And it runs the ROM in dampf's emulator and reads the DSP's registers after
+tick 31: the song plays, DIR is its directory, and the gem's key on reached voice 6 with the
+effects' first directory entry, whose samples lie where the song leaves the audio RAM free.
+`KrautreckerTest` checks what the build reads from a zip and what it refuses.
+
 `ModesPictureTest` does the Mesen part for `examples/modes`, which shows every picture mode
 Rachael draws (modes 0, 2, 3 and 4, offsets per tile, direct colour, mosaic, mode 7's EXTBG, and
 VRAM, CGRAM and OAM read back; ADR-6FSHCP06): where Mesen is, its eleven pictures must be the
@@ -224,7 +233,7 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
 
 ## Supporting pieces
 
-- **dampf's emulator** (`dampf.emu`: 65816 CPU, LoROM, WRAM, the SPC700's boot protocol and the kit's sound driver, the time a DMA takes but not what it copies, no graphics or sound output) runs the
+- **dampf's emulator** (`dampf.emu`: 65816 CPU, LoROM, WRAM, the SPC700's boot protocol, the SPC700 itself with its timers and I/O registers, the time a DMA takes but not what it copies, no graphics or sound output) runs the
   execution and random-program tests and the examples inside the JVM, and counts master cycles with the memory speeds of the SNES (WRAM and SlowROM 8, I/O 6,
   internal cycles 6, DRAM refresh 40 per scanline). Of the picture it has the timing the kit's
   main loop polls: the line counter, the vertical blank flag, the automatic joypad read and the
@@ -235,6 +244,29 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
     `CpuSingleStepTest`, `-PcpuTests`): native mode, all 256 opcodes, about 300 random tests
     each (76,059 in all); registers, flags, memory, CPU cycles and the number of memory accesses
     match. Emulation mode is only modelled as far as the start-up needs it;
+  - against the SingleStepTests SPC700 suite (github.com/SingleStepTests/spc700,
+    `Spc700SingleStepTest`, the same `-PcpuTests`): all 256 opcodes, 300 tests each by default,
+    and with `-PcpuTests=1000` every test in the first 200 KB of each opcode's file (161,095 in
+    all); registers, flags, memory and every bus cycle in order (read, write or idle, with its
+    address) match. The boot ROM stays behaviour, since its code is Nintendo's. Rachael's SPC700
+    (`lib/rachael/spc700.c`, a port in C for the desktop, ADR-6G3QXFJ0) passes the same suite
+    (`RachaelSpc700Test` with `-PcpuTests`, 161,095 of 161,095), and in every build runs 200 random
+    states per opcode as dampf's does, the registers, the memory and every bus cycle the same
+    (51,200 tests; a half carry broken on purpose fails 26 opcodes); her APU (`apu.c`) runs small
+    programs for the timers, the DSP's registers, the ports and the boot ROM's area;
+  - Rachael's S-DSP (`lib/rachael/dsp.c`, a port of ares's) against blargg's accurate SPC_DSP
+    (snes_spc 0.9.0, fetched and built by the test, `RachaelDspTest` with `-PdspTests`): 200
+    random scenarios of 3,000 samples, random audio RAM and every register, writes at random
+    steps of a sample, every sample the same; every build checks the hashes of 20 of them
+    (`compiler/src/test/resources/rachael/dsp-scenarios.txt`, written by `-PdspTests=update`);
+  - Krautrecker's driver on Rachael against Mesen (`RachaelDriverTest`, every build): the song
+    of `examples/music`, started through `lib/rachael/sfx.c` as a game starts it (the driver
+    uploaded, the song loaded with its LOAD and played with PLAY, all through the ports), makes
+    the same 15,189 DSP writes in 3,112 ticks of the driver as Mesen did, each in the same tick,
+    the loop back included; a write changed on purpose fails it, named. Mesen's writes are a
+    recording (`compiler/src/test/resources/rachael/sprite_run-mesen.txt`), which
+    `dev/record_mesen_dsp.sh` makes from the song's export with its `.spc` (`dev/mesen_dsp.lua`:
+    Mesen calls the script on the SPC700's writes only when it plays a `.spc`, not in a ROM);
   - against Mesen on Blubber Blasen's benchmark, while it was here: the same checksums on all
     3,610 ticks, and the same master cycles per tick within a few cycles out of millions
     (`dampf bench`); and on every example's check, the same checksums every tick; and on
@@ -244,7 +276,7 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   request (ADR-6FB9QJ3R), with JDK 25 on Ubuntu, the
   runner's cc (the desktop library's tests), clang, python3 and node, and Ubuntu's cc65 (ca65 and ld65 for `BackendOutputTest`). Mesen, raylib, Emscripten and Playwright are not there: the execution
   tests run in dampf's emulator only, `ExamplesTest` plays the SNES only, and `DesktopIsolationTest`, the symbol check of WebAssembly
-  objects (`ProjectTest`) and the BRR Lab's browser tests skip. A pull request is merged only when this build passes.
+  objects (`ProjectTest`) and the labs' browser tests skip. A pull request is merged only when this build passes.
 - **Parallel test JVMs.** The compiler's test classes run in several JVMs at once, one per core
   and at most 4 (`maxParallelForks`; `-PtestForks=n` sets the number, 1 runs them one after
   the other). So a test class that writes files writes them where no other class does: into

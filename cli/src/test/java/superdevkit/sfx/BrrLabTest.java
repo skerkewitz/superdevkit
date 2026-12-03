@@ -11,8 +11,9 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /**
- * The Lab (tools/brr_lab.html) in a real browser: runs the Playwright tests of tools/lab_test,
- * every use of the page and its bytes against the installed {@code superdevkit sfx}. Skipped
+ * The labs in a real browser: runs the Playwright tests of tools/lab_test, every use of the BRR
+ * Lab (tools/brr_lab.html) and its bytes against the installed {@code superdevkit sfx}, and the
+ * Pixel Lab (tools/pixel_lab.html) with its PNG against {@code superdevkit png}. Skipped
  * where Playwright is not installed (tools/lab_test/README.md: {@code npm ci} and the browser).
  */
 class BrrLabTest {

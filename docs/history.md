@@ -22,7 +22,10 @@ interrupt handlers (the game's IRQ, and the kit's NMI for a game that publishes)
 assembly beside the optimized code, the subset decisions on `char` and enums, and a console API
 that is the hardware at once, with optional layers above it. 0.10.1 (2026-11-27) added picture
 modes 0, 2, 3 and 4, mosaic and mode 7's second layer to the desktop and the web
-([below](#built-after-m10-released-in-0101)).
+([below](#built-after-m10-released-in-0101)). 0.10.2 (2026-12-03) brought music to the SNES on
+Krautrecker's driver, which Rachael runs on an SPC700 and S-DSP of her own, variables in bank
+`$7F`, master cycles in the timing, and the first rows of M12
+([below](#built-after-0101-released-in-0102)).
 
 dampf is the compiler of a development kit for SNES games, superdevkit; this repository is
 superdevkit's (ADR
@@ -111,6 +114,18 @@ free 0.6.0 ([ADR-6F60ZDMF](adr/6F60ZDMF-m5-is-concluded-as-060-and-a-version-bet
   measured (ADR-6FNPPCSX). C in interrupt handlers needed two steps the brainstorm had postponed
   or not foreseen: copies of a function per context (ADR-6FQ4NSHE), and two published copies,
   since a short tick on the SNES published before the IRQ's row (ADR-6FRDS030).
+
+- **M12 reworked** (2026-11-27). Blubber Blasen's three hottest functions in play were compared
+  with hand-written versions: dampf's code takes 2 to 2.5 times their cycles, no gap needed a
+  fact dampf cannot infer, and most of what a compiler could get was in rules M12 did not list
+  ([optimizations.md](optimizations.md#the-games-hottest-functions-by-hand-2026-11-27)). Rows
+  12 to 16 came in: signed comparisons through the subtraction's flags, a constant field offset
+  as an indexed access's displacement, pointer globals without a copy into the frame, more
+  loop-invariant code with unswitching, and jump threading over flags; small folds joined row 11.
+  The estimates of rows 3 (5-10 % to 3-5 %), 7 (1-3 % to below 1 %) and 8 (about 1 % to none:
+  the block layout by a profile made the game 0.7 % slower) were revised, and the table is
+  ordered by likely gain. Two open points came with it: the check of hand-written functions
+  that read globals, and the DRAM refresh in M11's level 3.
 
 ## M0 to M2
 
@@ -487,6 +502,97 @@ Built on 2026-11-26, after M10 and ahead of M11; released as 0.10.1 on 2026-11-2
   ([ADR-6FSHCP06](adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md), 2026-11-26).
   Left undrawn until a game needs them: modes 5 and 6, high resolution, overscan and interlace,
   and HDMA with indirect tables.
+
+## Built after 0.10.1, released in 0.10.2
+
+Built from 2026-11-27 to 2026-12-02, ahead of M11; released as 0.10.2 on 2026-12-03.
+
+- **Inlined functions without code of their own**: a function inlined at every call keeps its
+  line in the timing report and its budget, but no code in the ROM
+  ([ADR-6FVMCY48](adr/6FVMCY48-a-function-inlined-at-every-call-keeps-its-timing.md),
+  2026-11-27); the examples' code 25 to 35 % smaller, their work per tick unchanged.
+- **Bank `$7F` for variables**: when a program's variables do not fit into bank `$7E`, dampf
+  moves the largest of them to bank `$7F` until the rest fits, reaches them there with long
+  addresses and gives pointers to them bank `$7F`; the start-up clears and copies them, the
+  check of assembly functions uses only the part of `$7F` they leave free, and variables that
+  fit into neither bank are a compile error. A program that fits into `$7E` builds the same ROM
+  as before, byte for byte (the examples did); `exec/bank_7f.c` and `exec/bank_7f_pointers.c`
+  run with variables in both banks, and the new example `examples/gruft`, a dungeon of 160 x 128
+  cells whose maps take about 100 KB, plays with three of them in `$7F`
+  ([ADR-6FVM9QWS](adr/6FVM9QWS-variables-that-do-not-fit-into-bank-7e-go-to-bank.md), 2026-11-27).
+- **Master cycles instead of CPU cycles** (2026-11-27): the timing report, the cycles in the
+  assembly comments (`[ 72 mc ]`) and `DAMPF_BUDGET` count master cycles, each access at the
+  speed of the memory it reaches, from the same table as dampf's emulator, whose count of the
+  CPU's master cycles the tests now check every call against
+  ([ADR-6FVMDV79](adr/6FVMDV79-timing-assembly-comments-and-budgets-count-master.md)). A budget
+  written in CPU cycles fails with a message that says so. The code dampf writes is the same.
+- **The IRQ's window checked** (2026-11-27): the timing report gives the master cycles from the
+  end of the IRQ handler's wait for the horizontal blank to its last PPU register write, and the
+  build fails when they pass the 158 the blank leaves, less the HDMA the handler declares for its
+  line (`SDEVKIT_IRQ_HDMA`), which Rachael checks on the desktop
+  ([ADR-6FVWK4JE](adr/6FVWK4JE-the-build-checks-the-irq-s-writes-after-the-wait.md)). Mesen
+  agrees on `dev/irq_check` (102 of 116, clean) and on a handler that writes too late (186, row 72
+  torn).
+- **Signed comparisons by subtraction, and the absolute difference** (M12 row 12, 2026-11-28): a
+  signed comparison of two 16-bit variables is one `SBC` and the sign of the true difference (N
+  xor V), 86 to 98 master cycles before the branch instead of 148 for the biased form, and `CMP`
+  with N alone where the value ranges rule out an overflow, also against a constant. A function
+  keeps the biased form where it would have the smaller worst case. `a > b ? a - b : b - a` and
+  `v < 0 ? -v : v` are one MIR instruction, `abds` (`AbsDiff`), written as one subtraction and
+  a conditional negation. No worst case larger than before (139 smaller), as a speed rule of
+  dampf must keep it
+  ([ADR-6FXZQXQB](adr/6FXZQXQB-a-speed-rule-of-dampf-never-makes-a-function-s.md)); the examples' work
+  0.997 (geometric mean), the code 0.3 % smaller; in Blubber Blasen `evaluate` 23 % less a
+  call and the work per tick with the CPU partner 3.0 % less, solo 0.8 %
+  ([log](optimizations-log.md#signed-comparisons-by-subtraction-2026-11-28-on-the-examples-and-blubber-blasen)).
+- **Comparisons with 0 where the flags are set** (M12, 2026-11-28): `CMP #0`, `CPX #0` and
+  `CPY #0` go where N and Z describe that register on every way there, followed over the blocks,
+  and loads of X and Y that stand between a mask and its test move above the mask. 156 of them
+  were left in the examples' code, 54 now (none follows the load in `SDEVKIT_PUBLISHED`, which the roadmap had
+  named); the examples' work 0.999, Blubber Blasen's 0.10 % less
+  ([log](optimizations-log.md#comparisons-with-0-where-n-and-z-describe-the-value-already-2026-11-28-on-the-examples-and-blubber-blasen)).
+- **`x * 256` as `XBA`** (M12 row 11, 2026-11-28): eight shifts or more in a row of a
+  multiplication by a constant are `XBA / AND #$FF00` and the rest, as `x << 8` is: 36 master
+  cycles for `x * 256` instead of 96; Schach 0.4 % less work
+  ([log](optimizations-log.md#multiplication-by-256-as-xba-2026-11-28-on-the-examples-and-blubber-blasen)).
+- **Constant arrays' elements folded** (M12 row 11, 2026-11-28): a load from a `const` object
+  with an initializer at a constant place, also one that inlining makes constant, is the value
+  of its initializer there (`ConstLoads`, from inlining on, so that it does not change what is
+  inlined); code 37 bytes smaller, the examples' work the same
+  ([log](optimizations-log.md#elements-of-constant-arrays-folded-2026-11-28-on-the-examples-and-blubber-blasen)).
+- **The accumulator's width across blocks** (M12 row 3, 2026-11-28): the LIR pass `Widths`
+  takes out every `REP #$20`/`SEP #$20` of a function and places them again by a minimum cut
+  over the blocks' weighted cycles, so byte code stays in 8 bits across branches and loops, and
+  a load or logic whose low byte is the same in 8 bits joins it where nothing reads the high
+  byte or the flags; a function keeps its old switches where its worst case would grow
+  ([ADR-6FXZQXQB](adr/6FXZQXQB-a-speed-rule-of-dampf-never-makes-a-function-s.md)). Then
+  `HighByteZero` runs 16-bit stretches between 8-bit code in 8 bits where the high byte of A is
+  known to be 0, which takes the `AND #$00FF` off a byte before `TAX`, a compare or a 16-bit
+  store. Against `develop` with the peepholes above: 674 worst cases smaller, none larger; the
+  examples' work 0.990 (geometric mean), the code 2.7 % smaller; Blubber Blasen's work per tick 1.0 % less with the CPU partner, 1.1 % solo
+  ([log](optimizations-log.md#the-accumulators-width-placed-across-blocks-2026-11-28-on-the-examples-and-blubber-blasen),
+  [log](optimizations-log.md#the-high-byte-of-a-kept-at-zero-in-8-bit-code-2026-11-28-on-the-examples-and-blubber-blasen)).
+- **Music on the SNES** (2026-11-30): dampf's emulator got a complete SPC700 with its timers
+  (all 256 opcodes, checked against the SingleStepTests suite); `sound.txt` records what the CPU
+  sends to the sound CPU
+  ([ADR-6G3E49C5](adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-the.md)); and a
+  track that is a zip exported by Krautrecker plays on the SNES on Krautrecker's driver, with
+  the effects through it, after `sdevkit_music_init`
+  ([ADR-6G3HKN6P](adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md),
+  [sound.md](sound.md#music), `dev/music_check`); `examples/music` plays Sprite Run on a title
+  screen.
+- **Music on the desktop and the web** (2026-11-30 to 2026-12-02): Rachael plays a song of
+  Krautrecker's as the SNES does, by running Krautrecker's driver on an SPC700 and an S-DSP of
+  her own, not from the preview's WAVs
+  ([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)). The
+  SPC700 in C (`lib/rachael/spc700.c`, `apu.c`) is checked against the SingleStepTests suite and
+  dampf's (`RachaelSpc700Test`); the DSP (`lib/rachael/dsp.c`) is a port of ares's and plays as
+  blargg's SPC_DSP sample for sample
+  ([ADR-6G426G3P](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md),
+  `RachaelDspTest`); the library reaches the driver through the ports
+  ([sound.md](sound.md#on-rachael)), and the driver makes the same DSP writes in the same ticks
+  as in Mesen, 15,189 of them to past the song's loop (`RachaelDriverTest`). `examples/music` is
+  in the site's gallery since 2026-12-02.
 
 ## Publishing
 

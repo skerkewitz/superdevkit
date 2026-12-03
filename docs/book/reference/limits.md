@@ -1,7 +1,7 @@
 <!-- GENERATED from doc-specs/reference/limits.spec.md by /docs-gen. Do not edit; change the spec or its sources. -->
 # Limits
 
-superdevkit, and dampf with it, is at version 0.10.1: milestones M0 to M10 are concluded. dampf
+superdevkit, and dampf with it, is at version 0.10.2: milestones M0 to M10 are concluded. dampf
 is the compiler of superdevkit, a [development kit](/glossary#dev-kit) for SNES games. The
 milestones named on this page are the open ones: M11 for timing and debugging, and M12 for fine
 tuning.
@@ -12,14 +12,23 @@ writes may change from one version to the next.
 
 ## Not built yet
 
-**Music on the SNES.** Every example of the kit builds into a ROM you can play. The kit's
-library on the SNES, `lib/snes`, is written in C and implements the console API of
-`sdevkit/snes.h` ([Console API](/reference/console-api)) and the main loop. Sound effects and
-save RAM are built on every [target](/glossary#target) ([Graphics and
-sound](/guide/graphics-and-sound)); music is not built on the SNES. There `sdevkit_music_play`
-and `sdevkit_music_stop` do nothing, and dampf removes the calls, while the desktop and the web
-play the track from its file. Music on the SNES needs a driver of its own on the SPC700, which
-plays a sequence of notes beside the effects; it is not scheduled.
+**Music from a file on the SNES.** Every example of the kit builds into a ROM you can play. The
+kit's library on the SNES, `lib/snes`, is written in C and implements the console API of
+`sdevkit/snes.h` ([Console API](/reference/console-api)) and the main loop. Sound effects, save
+RAM and music are built on every [target](/glossary#target) ([Graphics and
+sound](/guide/graphics-and-sound)), but on the SNES music plays on a driver on the SPC700, the
+sound CPU, which plays a sequence of notes beside the effects, not a file. That driver lives in
+Krautrecker, the tracker whose songs it plays, so the SNES plays songs exported from Krautrecker.
+A track that is a sound file (OGG, MP3, WAV, QOA, XM or MOD) plays nothing there:
+`sdevkit_music_play` with it stops the music, while the desktop and the web play the track from
+its file. Music from a file on the SNES has no milestone; meanwhile a game that wants music on
+the SNES uses a song from Krautrecker.
+
+A game with songs has two more limits, neither with a milestone. Its sound effects play through
+Krautrecker's driver, and their samples are loaded with each song, so they stay silent until the
+first song plays. And loading a song stops the game: the driver's loader moves about 246 bytes a
+frame, so Krautrecker's demo song Sprite Run, 24 KB, takes about 2 seconds, in which the CPU does
+nothing else. A faster loader is a matter for Krautrecker, which owns the driver.
 
 **More of the sound effects.** The effects have no ADSR envelopes and no echo, and
 `sdevkit_sfx_play` takes no volume or pan per call: an effect plays at the volume its sample has
@@ -64,14 +73,13 @@ subset](/reference/c-subset)). Four things are not built:
   because Rachael draws the picture row by row and has no time inside a row. A handler writes
   after `sdevkit_irq_wait_hblank`, and its writes show from the row it was set for. No milestone
   adds a horizontal position.
-- **dampf's check of the IRQ's window.** After the wait a handler has about 25 CPU cycles for
-  its register writes, about 19 with one HDMA channel of one byte on the line; a scroll register
-  takes 17. A handler that takes longer writes late and may tear the row, and Rachael has no
-  time to see it, so today only a run in [Mesen](/glossary#mesen) shows it. M11 is to find the
-  cycles from the wait to the handler's last register write and fail the build when they exceed
-  that budget, and M12 is to give more room with faster code for a register write (7 cycles
-  less in `sdevkit_reg_write_twice`). Meanwhile, what does not fit after the wait goes into HDMA
-  or into a second IRQ row.
+- **A check of every write in the IRQ's window, and more room in it.** After the wait a handler
+  has 158 [master clocks](/glossary#master-clock) for its register writes, less what the HDMA it
+  declares with `SDEVKIT_IRQ_HDMA` takes, and the build fails when its last write to a PPU
+  register can come later ([Exact timing](/inside/timing)). Only writes at a fixed address
+  count: a write through a pointer is not seen, and no milestone changes that. M12 is to give
+  more room with faster code for a register write (in `sdevkit_reg_write_twice`). Meanwhile, what
+  does not fit after the wait goes into HDMA or into a second IRQ row.
 - **The optional layers in the kit's NMI.** A game on the optional layers (`sdevkit_commit`, the
   queue, the shadow registers, the sprite list) keeps its `game_vblank` in the main loop, since
   their state is the tick's, so nothing writes its picture while a [tick](/glossary#tick)
@@ -113,32 +121,30 @@ divider is not used yet. M12 is to use it, chosen by dampf, for a division by a 
 divisor its value ranges prove to fit a byte, once a measured program divides by variables
 on a hot path.
 
-**Timing in master clocks and outside the CPU.** dampf computes a best and a worst case for
-every function, writes them to the [timing report](/glossary#timing-report) and checks
-`DAMPF_BUDGET` at build time ([Exact timing](/inside/timing)), but it counts in CPU cycles only.
-[Master clocks](/glossary#master-clock), the unit that includes the speed of each memory region
-([FastROM, SlowROM](/glossary#fastrom-and-slowrom), WRAM, I/O), are not counted yet. Nor does
-dampf account for the time lost outside the CPU: DRAM refresh, HDMA and interrupts. The report
-gives each interrupt a line of its own, its entry stub and handler, but a function's bounds leave
-out the interrupts that come while it runs, and budgets for a whole frame, which would add the
-cost of the handlers, are not built; how such a budget learns which HDMA channels a game has on
-is open, since a game turns them on at run time. Nor is a check of the measured cycles of
-budgeted functions in the emulator built. The comments of
-the generated assembly carry the CPU cycles of each instruction, and each straight-line C line
+**Timing outside the CPU.** dampf computes a best and a worst case for every function, writes
+them to the [timing report](/glossary#timing-report) and checks `DAMPF_BUDGET` at build time
+([Exact timing](/inside/timing)), in [master clocks](/glossary#master-clock), the unit that
+includes the speed of each memory region ([FastROM, SlowROM](/glossary#fastrom-and-slowrom),
+WRAM, I/O). It does not account for the time lost outside the CPU: DRAM refresh, DMA, HDMA and
+interrupts. The refresh alone makes a function's measured cycles about 3 % more than its cycle
+comments add up to. The report gives each interrupt a line of its own, its entry stub and
+handler, but a function's bounds leave out the interrupts that come while it runs, and budgets
+for a whole frame, which would add the cost of the handlers, are not built; how such a budget
+learns which HDMA channels a game has on is open, since a game turns them on at run time. Nor is
+a check of the measured cycles of budgeted functions in the emulator built. The comments of the
+generated assembly carry the master clocks of each instruction, and each straight-line C line
 their sum; a line with branches does not show its best and worst case yet, and neither the
 report nor a budget error shows the costliest path line by line. A loop whose bound dampf cannot
 find in the code makes a worst case "unbounded", which was so for 37 functions of [Blubber
 Blasen](/glossary#blubber-blasen) when it was last measured (2026-11-18); such a loop needs a
 hint, as described above. A loop over pairs of objects gets a worst case far above what play
 takes, because a path that is rare in every pair, such as a hit that kills or drops an item, is
-counted in every pair: the `collide` function of Er-Tüp, one of the kit's examples, is 5.4
-million CPU cycles at worst and a few thousand in play, so a `DAMPF_BUDGET` is of no use there.
-Er-Tüp guards that frame with a budget measured in its check instead. All of this is M11: master
-clocks in the report, the comments and the budgets, the costliest path per C line, bounds for
-more loops, a hint for how often a path runs or a bound per call chain for pair loops, the
-measured cycles checked, the IRQ's window checked (see above), and DRAM refresh, HDMA and
-interrupts at frame level. For measured
-cycles per function, use `dampf profile` ([Command line](/reference/command-line)).
+counted in every pair, so a `DAMPF_BUDGET` is of no use there: Er-Tüp, one of the kit's
+examples, guards the frame of its `collide` function with a budget measured in its check
+instead. All of this is M11: the costliest path per C line, bounds for more loops, a hint for how
+often a path runs or a bound per call chain for pair loops, the measured cycles checked, and DRAM
+refresh, HDMA and interrupts at frame level. For measured cycles per function, use
+`dampf profile` ([Command line](/reference/command-line)), which counts CPU cycles.
 
 **The preprocessor's subset.** dampf preprocesses the C source with a preprocessor of its own,
 so building for the SNES needs nothing besides a release zip, which brings its own Java; from
@@ -193,16 +199,21 @@ expect:
   subset notes they are easy to add.
 - **Pointers** stored in a struct field, a global or an array take 4 bytes. Within a function
   and through parameters, dampf already turns a pointer into one object into a 16-bit offset
-  (pointer compression). 16-bit pointers into RAM, decision 3 of the subset, belong to M12: a pointer that provably points only into
-  bank `$7E` could take 2 bytes, with cheaper loads. A program cannot see the size, so this is
-  an optimization, decided and built when a measured program shows the gain.
+  (pointer compression). 16-bit pointers into RAM, decision 3 of the subset, belong to M12: a
+  pointer that provably points only into bank `$7E` could take 2 bytes, with cheaper loads.
+  Since variables that do not fit into bank `$7E` go to bank `$7F`, such a pointer needs a proof
+  of its bank, not only that it points into RAM. A program cannot see the size, so this is an
+  optimization, decided and built when a measured program shows the gain.
 - **Hand-written assembly** in place of a function's body (`DAMPF_ASM`, see
   [Hints](/reference/hints)) works with both code generators and keeps the timing exact, but the
   function must be a leaf: it calls nothing, its parameters and result are integers and
   pointers, and `MVN` and `MVP` are rejected in it, since dampf does not follow them yet. dampf
   runs the assembly against the C body in every build, but that check does not see writes to
   I/O registers, and with the [naive code generator](/glossary#naive-code-generator) it does not
-  run. None of this has a milestone.
+  run. For a function that works on globals the check is weak: it keeps the globals that hold
+  pointers as they are after start-up and fills the others with random bytes, which rarely form
+  a state the program has, so it can pass a wrong function and fail a correct one. None of this
+  has a milestone.
 - **Warnings.** dampf is to warn where gcc warns by default, and goes on with the build; it has
   one such warning so far: gcc's `-Woverflow` on a constant that does not fit the type it is
   converted to, such as `uint8_t w[] = { 420 }`. gcc's warning about an overflow while it folds
@@ -215,28 +226,36 @@ expect:
   Mesen is planned for M11: dampf first fills what the debug format has, then a small patch is
   to teach Mesen to read it.
 - **Speed.** The goal is that the game logic of a tick fits in 60 % of a frame. On the dev
-  kit's examples, measured on 2026-11-20, the work per tick, FastROM, averages 150,410
-  [master clocks](/glossary#master-clock) in Er-Tüp (a frame is 357,368), 286,177 in its
-  busiest 60 ticks, and 416,847 in Schach. Until 2026-11-19 dampf was measured
-  on Blubber Blasen, which has not reached the goal; its last figures are from 2026-11-18.
-  During play (the ticks of the game's benchmark in which a round is played) it took 0.79
-  frames per tick with dampf, FastROM, and on the console, during a minute of play of the
-  playable ROM, 1.16 frames per tick. That figure is not comparable with the benchmark's: a
-  tick that needs more than one frame waits for the next vertical blank, and the benchmark
-  leaves out what `video.c` costs on the hardware. Your code may gain less from an optimization
+  kit's examples, measured on 2026-11-28, the work per tick, FastROM, averages 127,288
+  [master clocks](/glossary#master-clock) in Er-Tüp (a frame is 357,368), 248,627 in its
+  busiest 60 ticks, and 359,938 in Schach. Blubber Blasen has not reached the goal: on
+  2026-11-27 a copy of it on the kit's console API, played in dampf's emulator, took 0.594
+  frames of work per play tick alone and 0.932 with the [CPU partner](/glossary#cpu-partner),
+  1.48 and 2.11 in its busiest tick. Until 2026-11-19 dampf was measured on the game's own
+  benchmark, which ran older code of the game with another input and every PVSnesLib call
+  stubbed out, so its last figures, from 2026-11-18, are not comparable with these. During
+  play (the ticks of that benchmark in which a round is played) it took 0.79 frames per tick
+  with dampf, FastROM, and on the console, during a minute of play of the playable ROM, 1.16
+  frames per tick. That figure is not comparable with the benchmark's either: a tick that needs
+  more than one frame waits for the next vertical blank, and the benchmark leaves out what
+  `video.c` costs on the hardware. Your code may gain less from an optimization
   than the game did: the optimizations that made Blubber Blasen's play 13 % faster made the
   execution tests only 0.9 % faster, and the block order, chosen on the game, is still to be
   checked on the examples. The optimizer goes on in M12,
   the fine tuning. Register allocation is built in part (values go to the X or Y register by
-  cost); left are the [`M` flag](/glossary#m-and-x-flags) followed across blocks in general,
-  arrays of structs stored as one array per field once a measured loop gains from it, 8-bit
-  index registers with arrays aligned to pages, a calling convention with the first argument
-  in A, and 32-bit arithmetic and ordered comparisons, which still go through frame slots;
-  [Writing fast C](/guide/writing-fast-c) measures that gap and says how to write around it.
-  Also in M12 are the layout of blocks by a profile by default (it is built, but opt-in), a
-  superoptimizer for short hot sequences, `MVN` for copies, profile-guided inlining, a tuning
-  option that tries the inlining limit and the block order on your own workload, and bank `$7F`
-  for variables.
+  cost, also for the common part of a loop), and so is the [`M` flag](/glossary#m-and-x-flags)
+  followed across blocks; left are the switches between 8-bit and 16-bit mode placed where the
+  high byte of A is known to be 0, arrays of structs stored as one array per field once a
+  measured loop gains from it, 8-bit index registers with arrays aligned to pages, a calling
+  convention with the first argument in A, and 32-bit arithmetic and ordered comparisons, which
+  still go through frame slots; [Writing fast C](/guide/writing-fast-c) measures that gap and
+  says how to write around it. Also in M12 are global pointers read without a copy into the
+  frame, loop-invariant code across a loop nest, jump threading over flags that are tested after
+  other work, a constant field offset as the displacement of an indexed access, the layout of
+  blocks by a profile by default (it is built, but opt-in, and made the game's play with the
+  CPU partner 0.7 % slower, which is to be understood first), a superoptimizer for short hot
+  sequences, `MVN` for copies, profile-guided inlining, and a tuning option that tries the
+  inlining limit and the block order on your own workload.
 
 ## Never planned
 

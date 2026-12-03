@@ -434,6 +434,7 @@ void sdevkit__reset(void)
     }
     sdevkit__rachael.tick_hash = SDEVKIT__HASH_START;
     sdevkit__sound_reset();
+    sdevkit__apu_reset();
     sdevkit__layers_reset();
 }
 

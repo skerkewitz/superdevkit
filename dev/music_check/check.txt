@@ -1,0 +1,8 @@
+ticks 350
+shot 20
+press 120 121 start
+press 160 161 select
+press 200 201 a
+press 240 241 select
+press 280 281 a
+shot 340

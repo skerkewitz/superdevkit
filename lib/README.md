@@ -16,10 +16,10 @@ name it can use starts with `sdevkit_` or `SDEVKIT_`
 | `doxygen/` | The HTML reference of the public headers: `doxygen lib/doxygen/Doxyfile` from the repository's top folder writes `build/doxygen/html/index.html` (the `Doxyfile` and the main page, `mainpage.md`). |
 | `layers/` | The optional layers' logic, the same on both platforms (`layers.h`, included by `snes/layers.c` and `rachael/layers.c`), written against the core; each platform adds the queue's commit, and Rachael the check of the marks. |
 | `snes/` | The SNES: the core in C with registers as `volatile` pointers (`snes.c`, `hw.h`), the layers (`layers.c`) and the main loop (`main.c`), compiled by dampf with the game. See its [README](snes/README.md). |
-| `rachael/` | The desktop and the web: [Rachael](#rachael), the SNES rebuilt in portable C (`ppu.c`: memories, ports, registers and the core; `render.c`; `layers.c`). `rachael.h` is its interface to the frontends (`sdevkit__vblank`, `sdevkit__render`, ...), not for games. Taken over from Blubber Blasen's `src/snes`; new against the game's copy: 16 x 16 background tiles, the ports of VRAM, CGRAM and OAM (both ways, with VMAIN's remapping), modes 0 to 4 and 7 with EXTBG, 256-colour tiles and direct colour, offsets per tile, mosaic ([ADR-6FSHCP06](../docs/adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md); `examples/modes` shows them all), and row y of the picture is scanline y + 1 as on the SNES. |
+| `rachael/` | The desktop and the web: [Rachael](#rachael), the SNES rebuilt in portable C (`ppu.c`: memories, ports, registers and the core; `render.c`; `layers.c`; the sound: `dsp.c`, `sfx.c`, `music.c`, and `spc700.c` with `apu.c`, the sound CPU, which runs Krautrecker's driver for a song). `rachael.h` is its interface to the frontends (`sdevkit__vblank`, `sdevkit__render`, ...), not for games. Taken over from Blubber Blasen's `src/snes`; new against the game's copy: 16 x 16 background tiles, the ports of VRAM, CGRAM and OAM (both ways, with VMAIN's remapping), modes 0 to 4 and 7 with EXTBG, 256-colour tiles and direct colour, offsets per tile, mosaic ([ADR-6FSHCP06](../docs/adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md); `examples/modes` shows them all), and row y of the picture is scanline y + 1 as on the SNES. |
 | `sound/` | The sound effects' logic, the same on both (`sfx_voices.h`, included by `snes/sfx.c` and `rachael/sfx.c`; [docs/sound.md](../docs/sound.md)): the upload of the driver, the sample directory and the samples, the voices counted down in frames, the priorities, one key on per frame. The SNES sends the bytes through the ports to the SPC700, Rachael puts them into her audio RAM and her DSP (`rachael/dsp.c`). |
-| `desktop/` | The desktop's frontend (`main.c`, Linux and Windows): a window with raylib and the retro TV filter (`crt.c`, [RETRO-EFFECT.md](desktop/RETRO-EFFECT.md); Tab, `--no-crt`), `--mute` for a window without sound, `--seed N` for `game_init` and `--set name=value` for what the game registered with the debug view, before the first tick (a recording keeps both, and dampf's emulator refuses such a recording, since the SNES has neither), the keyboard and a gamepad as the joypad, the frame rhythm of `loop.h`; `--check check.txt` plays without a window and writes screenshots, the checksums and the sound (`sound.txt`: every DSP write; `--wav file`: the DSP's output); for a game that publishes it runs the vertical blank a second time after each tick and counts what that changes (`repeated`, `sdevkit/publish.h`). The window plays the sound through raylib's audio stream. Every session in the window is recorded (the joypad and the checksum of every tick): F11 flags the moment and saves it as `<game>_rec_<n>.txt`, in the format of `check.txt`; `--replay file` plays it in the window, pausing at its marks and at the first tick whose checksum differs, with F5 (pause), F6 (a tick) and F7 (fast); `--jump T` plays fast to tick T and pauses, and Shift+F6 goes a tick back (the program starts again and replays up to the tick before, so not on the web); `dev/replay.sh <rom> <recording>` plays it on the SNES side, in dampf's emulator. F1 opens the debug view beside the picture (`view.c`, ADR-6F3CK03Z): the run (pause, a tick, slow motion with F8, fast), what the game registered with `sdevkit_dbg_toggle`, `_range`, `_color` and `_action` to change while it runs, its boxes (`sdevkit_dbg_box`) over the picture, CGRAM, VRAM's tiles and the sprites; a change made there is noted in the recording, whose replay plays another game from there. `--view-shot file.png` draws the view after a check, in a hidden window. Save RAM (`sdevkit_sram`) is `<game>.srm` next to the program. Built by `superdevkit build linux` and `win64` (MSVC), and for the web by `superdevkit build web` (emcc) with `web/`. |
-| `web/` | What the web adds to the desktop's frontend ([ADR-6FCVAA30](../docs/adr/6FCVAA30-the-web-runs-the-desktop-s-frontend-which-waits.md)): the page (`shell.html`: the canvas fills the browser's window, a click starts the game, since the browser plays sound and gives the page the keyboard only after one, and the keys of the game and the debug view stay with it), and `web.c`: `desktop/main.c`'s loops wait there for the browser's frames (Asyncify), a clock of 60 ticks a second says how many ticks each frame runs; the save RAM is `/save/<game>.srm` in IndexedDB; F11's recording and F12's screenshot become downloads. The debug view (F1) and its run keys (F5 to F8) are only in `superdevkit build web --debug`, which also defines `SDEVKIT_WEB_DEBUG` for the game ([ADR-6FD7KEJV](../docs/adr/6FD7KEJV-on-the-web-the-debug-view-is-only-in-a-build-with.md)); a page built without it is ready to put online. `main` takes the desktop's options on the web too (not `--view-shot`): the page passes none, and the examples' test hands it a `--check` ([tools/web_check](../tools/web_check/README.md)). `superdevkit build web` writes `build/web/index.html` (with `index.js`, `index.wasm`, and `index.data` with the music), `superdevkit run web` serves it on this machine and opens the browser. |
+| `desktop/` | The desktop's frontend (`main.c`, Linux and Windows): a window with raylib and the retro TV filter (`crt.c`, [RETRO-EFFECT.md](desktop/RETRO-EFFECT.md); Tab, `--no-crt`), `--mute` for a window without sound, `--seed N` for `game_init` and `--set name=value` for what the game registered with the debug view, before the first tick (a recording keeps both, and dampf's emulator refuses such a recording, since the SNES has neither), the keyboard and a gamepad as the joypad, the frame rhythm of `loop.h`; `--check check.txt` plays without a window and writes screenshots, the checksums and the sound (`sound.txt`: every DSP write the game sends; `--wav file`: the DSP's output); for a game that publishes it runs the vertical blank a second time after each tick and counts what that changes (`repeated`, `sdevkit/publish.h`). The window plays the sound through raylib's audio stream. Every session in the window is recorded (the joypad and the checksum of every tick): F11 flags the moment and saves it as `<game>_rec_<n>.txt`, in the format of `check.txt`; `--replay file` plays it in the window, pausing at its marks and at the first tick whose checksum differs, with F5 (pause), F6 (a tick) and F7 (fast); `--jump T` plays fast to tick T and pauses, and Shift+F6 goes a tick back (the program starts again and replays up to the tick before, so not on the web); `dev/replay.sh <rom> <recording>` plays it on the SNES side, in dampf's emulator. F1 opens the debug view beside the picture (`view.c`, ADR-6F3CK03Z): the run (pause, a tick, slow motion with F8, fast), what the game registered with `sdevkit_dbg_toggle`, `_range`, `_color` and `_action` to change while it runs, its boxes (`sdevkit_dbg_box`) over the picture, CGRAM, VRAM's tiles and the sprites; a change made there is noted in the recording, whose replay plays another game from there. `--view-shot file.png` draws the view after a check, in a hidden window. Save RAM (`sdevkit_sram`) is `<game>.srm` next to the program. Built by `superdevkit build linux` and `win64` (MSVC), and for the web by `superdevkit build web` (emcc) with `web/`. |
+| `web/` | What the web adds to the desktop's frontend ([ADR-6FCVAA30](../docs/adr/6FCVAA30-the-web-runs-the-desktop-s-frontend-which-waits.md)): the page (`shell.html`: the canvas fills the browser's window, a click starts the game, since the browser plays sound and gives the page the keyboard only after one, and the keys of the game and the debug view stay with it), and `web.c`: `desktop/main.c`'s loops wait there for the browser's frames (Asyncify), a clock of 60 ticks a second says how many ticks each frame runs; the save RAM is `/save/<game>.srm` in IndexedDB; F11's recording and F12's screenshot become downloads. The debug view (F1) and its run keys (F5 to F8) are only in `superdevkit build web --debug`, which also defines `SDEVKIT_WEB_DEBUG` for the game ([ADR-6FD7KEJV](../docs/adr/6FD7KEJV-on-the-web-the-debug-view-is-only-in-a-build-with.md)); a page built without it is ready to put online. `main` takes the desktop's options on the web too (not `--view-shot`): the page passes none, and the examples' test hands it a `--check` ([tools/web_check](../tools/web_check/README.md)). `superdevkit build web` writes `build/web/index.html` (with `index.js`, `index.wasm`, and `index.data` with the music files, if the game has any besides songs of Krautrecker's), `superdevkit run web` serves it on this machine and opens the browser. |
 | `splash/` | The splash screen every game starts with (ADR-6F60Z5JJ and ADR-6F60ZA6T): its course (`splash.h`, included by both main loops) and the logo (`splash_logo.h`: BG1 tiles and the stars as sprites, made by `dev/art/splash.py` from the parts that `dev/art/splash_parts.py` cuts from `dev/art/splash/logo_source.png`). |
 | `C_STYLE.md` | How to write a game's C for dampf: rejected, allowed, slow, fast, no difference; its speed rules are measurements (`StyleGuideTest`). |
 | `SNES_HARDWARE.md` | What the SNES allows and punishes, which of it the kit has, and how each rule is checked. |
@@ -90,8 +90,7 @@ long Voight-Kampff test gives her away; the name is [ADR-6F60Z3ZB](../docs/adr/6
   platform yet is a stub there, which does nothing; the table below says which.
 - Game code contains no platform `#ifdef`s. A game that must know whether a feature works asks
   for the feature (`#if SDEVKIT_HAS_SOUND`, say), never for the platform. There is no such
-  macro yet: every function can be called everywhere, and a stub (music on the SNES) does
-  nothing. `SDEVKIT_WEB_DEBUG` names a build, not a platform: a web build made for debugging
+  macro yet: every function can be called everywhere, and a stub does nothing. `SDEVKIT_WEB_DEBUG` names a build, not a platform: a web build made for debugging
   ([ADR-6FD7KEJV](../docs/adr/6FD7KEJV-on-the-web-the-debug-view-is-only-in-a-build-with.md)).
 - The library's own names are `static`, or `sdevkit__` (two underscores) when files share them,
   declared outside `include/`. No name of the kit starts with `game_`.
@@ -109,60 +108,62 @@ prefix, and every external name in `lib/` is `sdevkit_*`, `sdevkit__*` or `main`
 ## Built and stub, per function and platform
 
 Desktop means `rachael/` with `desktop/` (Linux, Windows, and with `web/` the browser). The last column is what a call costs on the
-SNES: best to worst case in CPU cycles, calls included, from the timing report of a program that
+SNES: best to worst case in master cycles, calls included, from the timing report of a program that
 calls every function (`LibCostTest` writes it with `LIB_COSTS=update`, and fails when it is not
 today's). A call with constants is often less: dampf inlines the small ones, and a register
 write with a constant register is one store. The layers' commits are in the next section.
 
-| Function | SNES | desktop | CPU cycles on the SNES |
+| Function | SNES | desktop | master cycles on the SNES |
 | --- | --- | --- | ---: |
-| `sdevkit_reg_write` | built | built | 25 |
-| `sdevkit_reg_write_twice` | built | built | 43 |
-| `sdevkit_dma` | built | built (VRAM, CGRAM, OAM and the registers by their ports, both ways: from the PPU to memory VRAM, CGRAM and OAM read back) | 94 |
-| `sdevkit_vram_copy` | built | built | 116 |
-| `sdevkit_vram_column_copy` | built | built | 116 |
-| `sdevkit_vram_fill` | built | built | 120 |
-| `sdevkit_cgram_copy` | built | built | 100 |
-| `sdevkit_cgram_set` | built | built | 47 |
-| `sdevkit_oam_copy` | built | built | 104 |
-| `sdevkit_mode7_map_copy` | built | built | 116 |
-| `sdevkit_mode7_tiles_copy` | built | built | 116 |
-| `sdevkit_dma_fits` | built (from the line the picture is at) | built (from the bytes copied in this vertical blank) | 81 to 86 |
-| `sdevkit_hdma_set` | built | built (the direct modes; another is counted as undrawn) | 84 |
-| `sdevkit_hdma_enable` | built | built | 21 |
-| `sdevkit_irq_line` | built (the CPU's timer: VTIME, HTIME, NMITIMEN) | built (Rachael calls `game_irq` before the row) | 57 |
-| `sdevkit_irq_off` | built | built | 35 |
-| `sdevkit_irq_wait_hblank` | built (polls HVBJOY's horizontal blank) | built (notes that the handler waited: its register writes are free from then on) | 17 to unbounded |
-| `sdevkit_shadow_commit` | built | built (and counts a group changed without its mark) | 135 to 2,143 |
-| `sdevkit_sprite` | built | built | 21 to 133 |
-| `sdevkit_sprites_commit` | built | built | 60 to 560 |
-| `sdevkit_queue_dma` | built | built | 59 to 198 |
-| `sdevkit_queue_vram` | built | built | 29 |
-| `sdevkit_queue_vram_column` | built | built | 29 |
-| `sdevkit_queue_cgram` | built | built | 29 |
-| `sdevkit_queue_color` | built | built | 79 to 246 |
-| `sdevkit_queue_mode7_map` | built | built | 29 |
-| `sdevkit_queue_mode7_tiles` | built | built | 29 |
-| `sdevkit_queue_room` | built | built | 42 to 53 |
-| `sdevkit_queue_commit` | built | built | 48 to 3,672 |
-| `sdevkit_input_update` | built | built | 86 |
-| `sdevkit_commit` | built | built | 249 to 6,381 |
-| `sdevkit_sfx_init` | built | built | 51 to unbounded |
-| `sdevkit_sfx_play` | built | built | 39 to 158 |
-| `sdevkit_music_play` | empty, not built yet: dampf removes the calls (`DebugCallsTest`) | built (the track's file, over and over, in the window) | 6 |
-| `sdevkit_music_stop` | empty, not built yet: dampf removes the calls | built | 6 |
-| `sdevkit_sram` | built (the cartridge's battery RAM at $70:0000, `dampf --sram`) | built (`<game>.srm` next to the program) | 11 |
-| `sdevkit_dbg_vram` | built (a single zero word: the SNES cannot read VRAM) | built | 14 |
-| `sdevkit_dbg_hash` | built (the address and size to a port; the checker hashes) | built | 79 |
-| `sdevkit_dbg_toggle` | empty: dampf removes the calls (`DebugCallsTest`) | built (the debug view, F1) | 6 |
-| `sdevkit_dbg_range` | empty: dampf removes the calls | built (the debug view) | 6 |
-| `sdevkit_dbg_color` | empty: dampf removes the calls | built (the debug view) | 6 |
-| `sdevkit_dbg_action` | empty: dampf removes the calls | built (the debug view) | 6 |
-| `sdevkit_dbg_text` | empty: dampf removes the calls | built (a line the debug view shows) | 6 |
-| `sdevkit_dbg_value` | empty: dampf removes the calls | built (a value the debug view shows) | 6 |
-| `sdevkit_dbg_box` | empty: dampf removes the calls, and the loops left empty | built (over the picture in the debug view) | 6 |
-| `sdevkit_dbg_fill` | empty: dampf removes the calls, and the loops left empty | built (a filled box in the debug view) | 6 |
-| `sdevkit_dbg_arrow` | empty: dampf removes the calls, and the loops left empty | built (an arrow in the debug view) | 6 |
+| `sdevkit_reg_write` | built | built | 156 to 162 |
+| `sdevkit_reg_write_twice` | built | built | 268 to 280 |
+| `sdevkit_dma` | built | built (VRAM, CGRAM, OAM and the registers by their ports, both ways: from the PPU to memory VRAM, CGRAM and OAM read back) | 582 |
+| `sdevkit_vram_copy` | built | built | 708 |
+| `sdevkit_vram_column_copy` | built | built | 708 |
+| `sdevkit_vram_fill` | built | built | 724 |
+| `sdevkit_cgram_copy` | built | built | 616 |
+| `sdevkit_cgram_set` | built | built | 290 |
+| `sdevkit_oam_copy` | built | built | 642 |
+| `sdevkit_mode7_map_copy` | built | built | 708 |
+| `sdevkit_mode7_tiles_copy` | built | built | 708 |
+| `sdevkit_dma_fits` | built (from the line the picture is at) | built (from the bytes copied in this vertical blank) | 500 to 530 |
+| `sdevkit_hdma_set` | built | built (the direct modes; another is counted as undrawn) | 528 to 538 |
+| `sdevkit_hdma_enable` | built | built | 128 |
+| `sdevkit_irq_line` | built (the CPU's timer: VTIME, HTIME, NMITIMEN) | built (Rachael calls `game_irq` before the row) | 302 |
+| `sdevkit_irq_off` | built | built | 172 |
+| `sdevkit_irq_hdma` | built (does nothing: dampf reads the macro `SDEVKIT_IRQ_HDMA` and takes the declared HDMA from the IRQ's window) | built (compares the HDMA on the IRQ's line with the declaration: more fails the check) | 42 |
+| `sdevkit_irq_wait_hblank` | built (polls HVBJOY's horizontal blank) | built (notes that the handler waited: its register writes are free from then on) | 108 to unbounded |
+| `sdevkit_shadow_commit` | built | built (and counts a group changed without its mark) | 826 to 13,166 |
+| `sdevkit_sprite` | built | built | 136 to 808 |
+| `sdevkit_sprites_commit` | built | built | 398 to 3,452 |
+| `sdevkit_queue_dma` | built | built | 368 to 1,272 |
+| `sdevkit_queue_vram` | built | built | 172 |
+| `sdevkit_queue_vram_column` | built | built | 172 |
+| `sdevkit_queue_cgram` | built | built | 172 |
+| `sdevkit_queue_color` | built | built | 488 to 1,560 |
+| `sdevkit_queue_mode7_map` | built | built | 172 |
+| `sdevkit_queue_mode7_tiles` | built | built | 172 |
+| `sdevkit_queue_room` | built | built | 274 to 340 |
+| `sdevkit_queue_commit` | built | built | 306 to 22,098 |
+| `sdevkit_input_update` | built | built | 582 to 590 |
+| `sdevkit_commit` | built | built | 1,610 to 38,796 |
+| `sdevkit_sfx_init` | built | built | 348 to unbounded |
+| `sdevkit_sfx_play` | built | built | 264 to 996 |
+| `sdevkit_music_init` | built (a zip: Krautrecker's driver through the boot code, [docs/sound.md](../docs/sound.md#music)) | built (the same driver on Rachael's SPC700) | 332 to unbounded |
+| `sdevkit_music_play` | built (a zip: the song loaded if it is not in the audio RAM, then played; a file stops the music) | built (a zip as on the SNES; a file over and over in the window) | 254 to unbounded |
+| `sdevkit_music_stop` | built | built | 112 to unbounded |
+| `sdevkit_sram` | built (the cartridge's battery RAM at $70:0000, `dampf --sram`) | built (`<game>.srm` next to the program) | 72 |
+| `sdevkit_dbg_vram` | built (a single zero word: the SNES cannot read VRAM) | built | 90 |
+| `sdevkit_dbg_hash` | built (the address and size to a port; the checker hashes) | built | 502 |
+| `sdevkit_dbg_toggle` | empty: dampf removes the calls (`DebugCallsTest`) | built (the debug view, F1) | 42 |
+| `sdevkit_dbg_range` | empty: dampf removes the calls | built (the debug view) | 42 |
+| `sdevkit_dbg_color` | empty: dampf removes the calls | built (the debug view) | 42 |
+| `sdevkit_dbg_action` | empty: dampf removes the calls | built (the debug view) | 42 |
+| `sdevkit_dbg_text` | empty: dampf removes the calls | built (a line the debug view shows) | 42 |
+| `sdevkit_dbg_value` | empty: dampf removes the calls | built (a value the debug view shows) | 42 |
+| `sdevkit_dbg_box` | empty: dampf removes the calls, and the loops left empty | built (over the picture in the debug view) | 42 |
+| `sdevkit_dbg_fill` | empty: dampf removes the calls, and the loops left empty | built (a filled box in the debug view) | 42 |
+| `sdevkit_dbg_arrow` | empty: dampf removes the calls, and the loops left empty | built (an arrow in the debug view) | 42 |
 
 ## The commit's time
 

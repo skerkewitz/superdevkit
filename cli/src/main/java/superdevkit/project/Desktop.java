@@ -78,7 +78,10 @@ final class Desktop {
         return all;
     }
 
-    /** The music's files into build/TARGET/music/, and music_files.c: their paths for the frontend. */
+    /**
+     * The music's files into build/TARGET/music/, and music_files.c: their paths for the frontend; a
+     * song of Krautrecker's (a zip) is a null path: Rachael plays it on her SPC700 (ADR-6G3QXFJ0).
+     */
     static Build.Step music(Project p, String target, Path musicFiles) {
         Path dir = p.dir().resolve("build").resolve(target).resolve("music");
         return new Build.Step("music", p.music().size() + " tracks into " + Build.rel(p, dir) + ", their list "
@@ -88,6 +91,10 @@ final class Desktop {
                             + "const char *const sdevkit__music_files[] = {");
                     for (Project.Track t : p.music()) {
                         Path src = p.path(t.file());
+                        if (t.krautrecker()) {
+                            c.append(" 0,");
+                            continue;
+                        }
                         Files.createDirectories(dir);
                         Files.copy(src, dir.resolve(src.getFileName()));
                         c.append(" \"music/").append(src.getFileName().toString().replace("\\", "/").replace("\"", ""))

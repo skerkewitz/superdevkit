@@ -187,6 +187,7 @@ from the table, after `%n =` if it produces a value:
 | Group | Instruction | What it does |
 | --- | --- | --- |
 | Arithmetic | `add`, `sub`, `mul`, `udiv`, `sdiv`, `urem`, `srem` | both operands and the result have one type |
+| | `abds` | the absolute difference of two signed values, as above |
 | Bits | `and`, `or`, `xor`, `shl`, `lshr`, `ashr` | as above; `lshr` shifts in zeros, `ashr` the sign |
 | Comparison | `cmp` with `eq`, `ne`, `ult`, `ule`, `ugt`, `uge`, `slt`, `sle`, `sgt`, `sge` | compares two integers or two pointers; the result is `i1` |
 | Conversion | `zext`, `sext`, `trunc` | widens with zeros or the sign, or cuts to a narrower type |
@@ -206,6 +207,14 @@ There is no negation and no `not`: the lowering writes `-x` as `sub 0, x` and `~
 `xor x, -1`. A comparison used as a value in C, `a < b` as an `int`, is a `cmp` followed by a
 `zext` to `i32`. Pointer subtraction converts both pointers with `ptrtoint`, subtracts and
 divides by the element size with `sdiv`.
+
+One instruction has no C operator, so the lowering never writes it: `abds a, b` is
+`a > b ? a - b : b - a` with `a` and `b` read as signed numbers and the difference wrapped to
+the type. A pass makes it in 16 bits from a φ that picks one of the two differences after a signed
+comparison, and from `v < 0 ? -v : v` as `abds v, 0`; the code generator writes it as one
+subtraction and a conditional negation. With `-O`, the distance between two `int16_t` globals,
+`player_x > enemy_x ? player_x - enemy_x : enemy_x - player_x`, becomes one line between the two
+loads and the store, `%2 = abds i16 %1, %0`.
 
 A [hint](/glossary#hint) such as `DAMPF_RANGE` becomes ordinary comparisons and branches. Each
 bound the type does not already guarantee is a `cmp` and a `br`; when the hint is wrong, the

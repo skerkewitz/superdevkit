@@ -63,7 +63,24 @@ call its own statement.
   (`&a[list[k]]`), unless most slots are free: dampf steps a counter's element offset by the
   element's size, where an index loaded from a list is multiplied by the size on every element.
   Measured in Blubber Blasen's pair loop too, where the list cost three times as much a line. If
-  you need a list, let it hold byte offsets (`same-list-of-offsets`).
+  you need a list, let it hold byte offsets (`same-list-of-offsets`). The measurement is a worst
+  case, every slot in use, which is what the timing report and a `DAMPF_BUDGET` see. Where most
+  slots are free most of the time, a list does less work on average and more at worst:
+  Blubber Blasen's bubble pair loop with a list of the floating bubbles took 10 % less a call in
+  play, a 30 % larger worst case and 23 % more where many bubbles touch. Choose by what counts
+  for the function, its budget or its average.
+- **`slow-word-offsets`** Keep a list of byte offsets (`same-list-of-offsets`) in `uint8_t`: as
+  `uint16_t` dampf reaches each element through a 24-bit pointer instead of indexing the array
+  with X. An array whose offsets do not fit a byte is better walked with a counter.
+- **`slow-field-array-offset`** Put an array field that a loop indexes by a variable first in
+  its struct, and two of them into one (`int16_t xy[10]`, x at `xy[k]`, y at `xy[5 + k]`), not
+  `x[5]` and `y[5]`: dampf indexes such a field with X only at offset 0 in the struct, and
+  builds a 24-bit pointer to the element for every access at any other offset. Measured in Blubber
+  Blasen's CPU partner too, where one array instead of two took 14 % off the function.
+- **`slow-pointer-global`** Keep which row of one table is current as an offset into the table
+  (`frame_off`, read `(&frames[0][0])[frame_off + i]`), not as a global pointer (`frame_row[i]`):
+  a function that reads through a global pointer copies its 4 bytes into its frame at every
+  call and reads with a 24-bit address.
 - **`slow-multiply-variable`** Multiply by a constant where the factor is one: `va * vb` calls
   the runtime, `va * 40` is shifts and adds.
 - **`slow-divide-variable`** Divide by a constant power of two where you can: `va / vb` calls the
@@ -92,11 +109,18 @@ call its own statement.
   cheaper than an array of structs (`objs[i].x`). The gain is small: keep the struct elsewhere.
 - **`fast-switch-table`** Dispatch on many values with a `switch`, not an `if`/`else if` chain:
   where the cases lie close together, dampf makes the switch a jump table, and every case costs the
-  same (the worst of 12 cases 33 cycles, the chain 90). That takes 6 cases from 0, 4 where the
+  same (the worst of 12 cases 212 master cycles, the chain 554). That takes 6 cases from 0, 4 where the
   value cannot leave the cases' range (`k & 7`), 7 where they start far from 0 or are negative
   (ADR-6FM7MWGX). Fewer cases, cases far apart and a switch in a loop whose counter dampf keeps in
   X are compared one after the other in the order written: put the common case first. A first
   `case 0` is tested before the table too, so the empty slots of an object array stay cheap.
+- **`fast-const-table`** Choose among constants by a small value with a `const` table
+  (`cls = classes[pal]`), not with tests that return constants one after the other: the table is
+  one indexed load from ROM.
+- **`fast-pointer-walk-bound`** Walk the first `n` elements of a global array with a pointer up to
+  `&items[n]` where the worst case matters: the timing report bounds the walk by the array's
+  length, a counter `i < n` only by its type (255 rounds for a `uint8_t`). With a constant bound
+  both are the same (`same-pointer-walk`).
 - A multiplication or an unsigned division by a constant is cheap (`slow-multiply-variable`,
   `slow-divide-variable`): write it as such, in the clear form.
 
@@ -111,7 +135,11 @@ Write whichever reads better; these cost the same:
 - **`same-pointer-walk`** an array walked with a pointer beside the loop's counter (`o->x; o++`)
   or indexed (`a[i].x`);
 - **`same-list-of-offsets`** a counter over all slots, or a list of the used slots that holds their
-  byte offsets (`(Ball *)((uint8_t *)balls + list[k])`), as long as the offsets fit its type;
+  byte offsets (`(Ball *)((uint8_t *)balls + list[k])`), as long as the offsets fit a `uint8_t`
+  (`slow-word-offsets`). Take an offset from a pointer difference,
+  `(uint8_t)((const uint8_t *)&balls[i] - (const uint8_t *)balls)`, which is right on the SNES
+  and on the PC; `i * sizeof(Ball)` is rejected for a struct whose size differs between them
+  (the PC pads it, dampf does not);
 - **`same-named-temporary`** a named temporary or the expression written inline: a value used
   once stays in the accumulator either way;
 - **`same-enum-object`** a state kept in an enum object or in a `uint8_t` with the enumerators as
@@ -124,8 +152,8 @@ Write whichever reads better; these cost the same:
 `<dampf.h>` has three (the book's page "Hints" and [docs/hints.md](../docs/hints.md) have the details):
 
 - **`DAMPF_BUDGET(n)`** in front of every function called each frame whose time matters, at
-  least `game_tick` and `game_vblank` with their callees: a worst case above `n` CPU cycles is a
-  build error, above 90 % a warning, so a slower change is found when it is made.
+  least `game_tick` and `game_vblank` with their callees: a worst case above `n` master cycles
+  (a frame has 357,368) is a build error, above 90 % a warning, so a slower change is found when it is made.
 - **`DAMPF_RANGE(v, lo, hi)`** only where a measurement shows it changes the code. Today that is
   a loop the timing report calls unbounded (a hint on its counter gives it a bound) and a value
   whose range saves work: a signed division, a comparison with a sum, a multiplication of two
@@ -140,31 +168,36 @@ Write whichever reads better; these cost the same:
 
 ## Measurements
 
-The worst case of each function in CPU cycles, from the timing report; "is" is the claim the
+The worst case of each function in master cycles, from the timing report; "is" is the claim the
 test checks ("same": within 5 %).
 
 <!-- measurements: written by StyleGuideTest -->
-Measured 2026-11-24 (worst case of the timing report, code generator from MIR).
+Measured 2026-11-28 (worst case of the timing report, code generator from MIR).
 
-| Rule | This | CPU cycles | is | than this | CPU cycles |
+| Rule | This | master cycles | is | than this | master cycles |
 | --- | --- | ---: | --- | --- | ---: |
-| `fast-array-per-field` | `move_array_per_field` | 1,361 | faster | `move_array_of_structs` | 1,521 |
-| `fast-multiply-bytes` | `multiply_bytes` | 62 | faster | `multiply_words` | 140 |
-| `fast-switch-table` | `dispatch_switch` | 33 | faster | `dispatch_if_chain` | 90 |
-| `same-32-bit-bits` | `xor_32` | 36 | same | `xor_16_halves` | 36 |
-| `same-declaration-place` | `declared_at_top` | 5,025 | same | `declared_where_used` | 5,025 |
-| `same-enum-object` | `step_enum` | 2,774 | same | `step_uint8` | 2,774 |
-| `same-increment-form` | `count_postfix` | 5,025 | same | `count_prefix` | 5,025 |
-| `same-index-form` | `read_indexed` | 5,025 | same | `read_pointer_arithmetic` | 5,025 |
-| `same-list-of-offsets` | `pairs_by_offsets` | 15,385 | same | `pairs_by_counter` | 15,493 |
-| `same-loop-form` | `loop_for` | 5,025 | same | `loop_while` | 5,025 |
-| `same-named-temporary` | `with_temporary` | 45 | same | `inline_expression` | 45 |
-| `same-pointer-walk` | `move_by_pointer` | 1,521 | same | `move_by_index` | 1,521 |
-| `slow-32-bit` | `add_32` | 86 | slower | `add_16` | 31 |
-| `slow-compare-sum` | `compare_sum` | 104 | slower | `compare_sum_narrowed` | 86 |
-| `slow-divide-variable` | `divide_variables` | 804 | slower | `divide_constant` | 17 |
-| `slow-hand-shifts` | `times_40_by_shifts` | 41 | slower | `times_40` | 31 |
-| `slow-index-list` | `pairs_by_list` | 17,505 | slower | `pairs_by_counter` | 15,493 |
-| `slow-multiply-variable` | `multiply_variables` | 140 | slower | `multiply_constant` | 31 |
-| `slow-signed-divide` | `divide_signed` | 101 | slower | `divide_unsigned` | 17 |
+| `fast-array-per-field` | `move_array_per_field` | 8,684 | faster | `move_array_of_structs` | 9,644 |
+| `fast-const-table` | `classify_by_table` | 304 | faster | `classify_by_chain` | 694 |
+| `fast-multiply-bytes` | `multiply_bytes` | 398 | faster | `multiply_words` | 894 |
+| `fast-pointer-walk-bound` | `nearest_by_pointer` | 11,214 | faster | `nearest_by_index` | 86,618 |
+| `fast-switch-table` | `dispatch_switch` | 212 | faster | `dispatch_if_chain` | 554 |
+| `same-32-bit-bits` | `xor_32` | 246 | same | `xor_16_halves` | 246 |
+| `same-declaration-place` | `declared_at_top` | 32,564 | same | `declared_where_used` | 32,564 |
+| `same-enum-object` | `step_enum` | 17,348 | same | `step_uint8` | 17,348 |
+| `same-increment-form` | `count_postfix` | 32,564 | same | `count_prefix` | 32,564 |
+| `same-index-form` | `read_indexed` | 32,564 | same | `read_pointer_arithmetic` | 32,564 |
+| `same-list-of-offsets` | `pairs_by_offsets` | 100,972 | same | `pairs_by_counter` | 99,740 |
+| `same-loop-form` | `loop_for` | 32,564 | same | `loop_while` | 32,564 |
+| `same-named-temporary` | `with_temporary` | 304 | same | `inline_expression` | 304 |
+| `same-pointer-walk` | `move_by_pointer` | 9,644 | same | `move_by_index` | 9,644 |
+| `slow-32-bit` | `add_32` | 594 | slower | `add_16` | 212 |
+| `slow-compare-sum` | `compare_sum` | 588 | slower | `compare_sum_narrowed` | 480 |
+| `slow-divide-variable` | `divide_variables` | 5,442 | slower | `divide_constant` | 112 |
+| `slow-field-array-offset` | `sum_two_fields` | 23,532 | slower | `sum_one_field` | 15,806 |
+| `slow-hand-shifts` | `times_40_by_shifts` | 264 | slower | `times_40` | 204 |
+| `slow-index-list` | `pairs_by_list` | 113,412 | slower | `pairs_by_counter` | 99,116 |
+| `slow-multiply-variable` | `multiply_variables` | 894 | slower | `multiply_constant` | 204 |
+| `slow-pointer-global` | `show_by_pointer` | 438 | slower | `show_by_offset` | 388 |
+| `slow-signed-divide` | `divide_signed` | 624 | slower | `divide_unsigned` | 112 |
+| `slow-word-offsets` | `pairs_by_word_offsets` | 127,542 | slower | `pairs_by_byte_offsets` | 100,972 |
 <!-- end of measurements -->

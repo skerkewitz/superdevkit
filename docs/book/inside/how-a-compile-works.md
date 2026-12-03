@@ -43,9 +43,10 @@ flowchart TD
   [passes](/glossary#pass) rewrite the MIR until nothing changes.
 - **Instruction selection**: each function of the MIR becomes [LIR](/glossary#lir), 65816 code in
   basic blocks.
-- **LIR passes**: loads and stores nobody needs are removed, branch forms are chosen, and the
-  LIR is printed as [ca65](/glossary#ca65-and-ld65) assembly; the naive path writes that
-  assembly straight from the AST.
+- **LIR passes**: loads and stores nobody needs are removed, the switches of the accumulator's
+  width are placed, branch forms are chosen, and the LIR is printed as
+  [ca65](/glossary#ca65-and-ld65) assembly; the naive path writes that assembly straight from
+  the AST.
 - **Assembling and linking**: the assembly is assembled, packed into ROM
   [banks](/glossary#bank) and linked.
 
@@ -99,11 +100,14 @@ allows is the element count `sizeof a / sizeof a[0]`, whose quotient is the same
 The class `AstBuilder` also reads the [hints](/glossary#hint) of `<dampf.h>`, macros that tell
 dampf what it cannot infer. A `DAMPF_RANGE` statement gives the lowest and highest value of a
 local variable or parameter of an integer type, with constant bounds, and becomes a statement of
-its own in the AST. `DAMPF_BUDGET` in front of a function definition gives the most CPU cycles
-the function may take. `DAMPF_ASM("file.s")` after the parameter list of a definition names a
-file of hand-written assembly that dampf links in place of the compiled body. Besides the
-hints, `DAMPF_INTERRUPT(nmi)` or `DAMPF_INTERRUPT(irq)` in front of a definition makes the
-function an interrupt handler, which must be `void name(void)`.
+its own in the AST. `DAMPF_BUDGET` in front of a function definition gives the most
+[master cycles](/glossary#master-clock) the function may take. `DAMPF_ASM("file.s")` after the
+parameter list of a definition names a file of hand-written assembly that dampf links in place
+of the compiled body. Besides the hints, `DAMPF_INTERRUPT(nmi)` or `DAMPF_INTERRUPT(irq)` in
+front of a definition makes the function an interrupt handler, which must be
+`void name(void)`. In the IRQ handler, the kit's `SDEVKIT_IRQ_HDMA(channels, bytes)` declares
+with two constants the [HDMA](/glossary#hdma) that may run on the handler's line, for the check
+of its writes described under code generation; anywhere else it is an error.
 
 The subset is enforced here, not in the grammar. A construct outside the subset parses, and
 then gets a message that says what is not supported, with the position of the C source. Where
@@ -164,32 +168,38 @@ under another label, for the check described under the linking below.
 First, `Reachable` drops the functions that neither the entry function, the interrupt handlers
 nor the assembly functions reach through calls and taken addresses, with the globals only they
 used: a library's function the program does not call takes no ROM, and its variables no RAM. It
-runs before inlining, so a function that is called keeps its body, and its line in the
-[timing report](/glossary#timing-report), even where every call of it is inlined.
+runs before inlining, so a function that is called stays in the MIR, and keeps its line in the
+[timing report](/glossary#timing-report), even where every call of it is inlined. After the
+optimizer, `Reachable.needCode` finds the functions that no call and no assembly reaches any
+more; the code generator compiles and times them but leaves their code out of the ROM.
 
 Then `Optimizer` runs the passes. On each function it repeats, until nothing changes or at
 most 20 times:
 
-1. simplification (`Simplify`),
+1. simplification (`Simplify`), and after inlining loads from constant objects (`ConstLoads`),
 2. tests against neighbouring constants as one range check (`RangeChecks`),
 3. a bit chosen by a bit without a branch (`BitSelect`),
-4. byte loads (`ByteLoads`),
-5. width narrowing (`Narrow`), and narrowing with value ranges (`RangeNarrow`),
-6. loop-invariant code moved before the loop (`Licm`),
-7. induction variables (`Induction`),
-8. pointer compression (`PointerOffsets`),
-9. multiplication and division by constants (`StrengthReduce`),
-10. common subexpressions and redundant loads (`Gvn`),
-11. dead code and loops that do nothing removed (`DeadCode`, `DeadLoops`),
-12. two loops over the rows of a table as one loop (`Collapse`).
+4. the absolute difference of signed values as one instruction, `abds` (`AbsDiff`),
+5. byte loads (`ByteLoads`),
+6. width narrowing (`Narrow`), and narrowing with value ranges (`RangeNarrow`),
+7. loop-invariant code moved before the loop (`Licm`),
+8. induction variables (`Induction`),
+9. pointer compression (`PointerOffsets`),
+10. multiplication and division by constants (`StrengthReduce`),
+11. common subexpressions and redundant loads (`Gvn`),
+12. dead code and loops that do nothing removed (`DeadCode`, `DeadLoops`),
+13. two loops over the rows of a table as one loop (`Collapse`).
 
 After that round, `ParamRanges` narrows the ranges of parameters across the whole program, and
 if it did, the round runs again. Then small functions are inlined (`Inline`); `Optimizer` hands
 it the passes, so that it can run them on a function again before that function's callers
 decide whether to inline it. Pointer parameters are compressed (`PointerParams`), and a byte
 parameter that a function uses only as an index into an array of structs becomes the index
-times the struct's size, which the callers compute (`IndexParams`); if any of the three changed
-something, the passes run again.
+times the struct's size, which the callers compute (`IndexParams`). Then `ConstLoads` replaces
+loads from constant objects at constant places by their values, and from here on it runs in
+every round, after `Simplify`; it waits until after inlining because a callee it makes smaller
+would change which functions are inlined. If any of the four changed something, the passes run
+again.
 Pointers that became offsets in the callers may then reach more callees, so `PointerParams` runs
 once more, and `ParamRanges` after it, each followed by the passes if it changed something.
 Two passes for 32-bit values come next, and the passes run again on every function they change.
@@ -216,28 +226,41 @@ instruction and `FrameLayout` for the places): it sets the processor modes with 
 and gives every value a place in a frame or in A, X or Y. Once every function is selected,
 `RegisterChoice` moves some of the places to X or Y where that saves cycles, and
 `PlaceColouring` gives the others their addresses on the code, a function's frame above the
-frames of all it calls. A `switch` on an 8- or 16-bit value becomes a jump table where its
-dispatch costs fewer cycles than the chain of compares does on average over the cases, counted
-with the cycle table; the table lies in the function's segment after its code. For a function
-written in assembly, `MirCodeGen` writes no code: it reserves the function's frame from
-`dampf_frame` and exports the places of its parameters, which the assembly file imports.
+frames of all it calls. A speed rule of dampf may not make any function's worst case larger, so
+where that shows only on the finished code, dampf writes the function both ways and keeps the
+one with the smaller worst case: the signed comparisons of 16-bit values, which selection also
+writes in a biased form, and the parts of loops that `RegisterChoice` keeps in registers.
+A `switch` on an 8- or 16-bit value becomes a jump table where its dispatch costs fewer cycles
+than the chain of compares does on average over the cases, counted with the cycle table; the
+table lies in the function's segment after its code. For a function written in assembly,
+`MirCodeGen` writes no code: it reserves the function's frame from `dampf_frame` and exports
+the places of its parameters, which the assembly file imports.
 
 What instruction selection writes is LIR, the low-level intermediate representation: 65816
 instructions in basic blocks, each with the accumulator width it runs in. Its text is the ca65
 assembly file dampf writes, so the `.s` file next to the ROM is the LIR as the passes left it.
-The LIR passes remove loads of a value a register already holds (`RedundantLoads`),
-apply peephole rules (`Peephole`), run short 16-bit stretches between byte stores in 8 bits
-(`ByteStretches`), run loops over bytes in 8 bits from entry to exit (`ByteLoops`), drop a
-`CLC` or `SEC` where the carry is known (`KnownCarry`), remove stores nobody reads
-(`DeadStores`), choose the branch forms (`BranchRelax`) and number the local labels
-(`LocalLabels`). On the finished LIR, `Timing` computes the best and worst case of every
-function in CPU cycles, which `dampf build` writes to a `.timing.txt` file next to the ROM. An
-assembly function gets the bounds dampf computes from its machine code, and each interrupt a
-line of its own, such as `dampf_irq`: its entry stub and its handler, from the interrupt to the
-end of its `RTI`.
+The LIR passes remove loads of a value a register already holds or turn them into transfers
+where another register holds it (`RedundantLoads`), apply peephole rules (`Peephole`), run
+short 16-bit stretches between byte stores in 8 bits (`ByteStretches`), run loops over bytes in
+8 bits from entry to exit (`ByteLoops`), place the accumulator's width switches across the
+blocks (`Widths`, callees first, kept only where no worst case grows), run 16-bit stretches in
+8 bits where the high byte of A is known to be 0 (`HighByteZero`), drop a `CLC` or `SEC` where
+the carry is known (`KnownCarry`), remove stores nobody reads and move a store that only some
+ways read onto those ways (`DeadStores`), choose the branch forms (`BranchRelax`) and number the
+local labels (`LocalLabels`). On the finished LIR, `Timing` computes the best and worst case of
+every function in master cycles, by the memory each access reaches
+and with the code in FastROM or SlowROM, which `dampf build` writes to a `.timing.txt` file next
+to the ROM. A function inlined at every call keeps its line there, marked
+`(inlined at every call, no code of its own)`. An assembly function gets the bounds dampf
+computes from its machine code, and each interrupt a line of its own, such as `dampf_irq`: its
+entry stub and its handler, from the interrupt to the end of its `RTI`.
 `Compiler` then checks every function with a `DAMPF_BUDGET` against its worst case: a function
 above its budget, or one without a worst case, stops the build with an error, and one above
-90 % of its budget gets a warning that does not.
+90 % of its budget gets a warning that does not. It checks the IRQ handler as well: the master
+cycles from the end of its wait for the horizontal blank to the end of its last PPU register
+write must fit into 158, less the HDMA the handler declares for its line with
+`SDEVKIT_IRQ_HDMA`; a handler that may write later, or has a loop on that way, stops the build,
+and the report gets a line with the worst case and the room.
 
 The [naive code generator](/glossary#naive-code-generator), `NaiveCodeGen`, translates the AST
 directly, almost everything in 32-bit `int` as C's promotions say. It stays as an independent
@@ -249,9 +272,17 @@ hand-written assembly in place of the compiled one, whether `DAMPF_ASM` declares
 The SNES facts the code generators need come from `SnesTarget` in the package `dampf.target`:
 the banks of RAM, where the frames, the direct page, the stack and the variables lie, and the
 multiplier's registers. The optimizer, the linker and the checks of assembly functions ask it
-as well. In a program with interrupt handlers, each interrupt's context gets a direct page of
-its own below the stack, the NMI's highest, then the IRQ's, placed by `ContextAreas` in the
-same package. Its first 32 bytes are the context's copy of the runtime's scratch registers. The
+as well. While the variables fit into bank `$7E`, all of them stay there. When they do not,
+`Compiler` moves the largest to bank `$7F`, then the next largest, until the rest fits, before
+the code is written: the code reaches a variable in `$7F` with long addresses, and a pointer to
+it carries bank `$7F`. Variables that an assembly function names stay in `$7E`, where its 16-bit
+addresses reach them, and so do the naive code generator's static frames; since the naive code
+generator knows their size only once it has written the code, it writes the program a second
+time when variables move. Variables that fit into neither bank are an error.
+
+In a program with interrupt handlers, each interrupt's context gets a direct page of its own
+below the stack, the NMI's highest, then the IRQ's, placed by `ContextAreas` in the same
+package. Its first 32 bytes are the context's copy of the runtime's scratch registers. The
 code generator from MIR lays out the context's frames after them, with absolute addresses
 written through the context's symbol, such as `dampf_frame_irq`; the naive code generator keeps
 no frames there, so its contexts take one page each. In both, code of an interrupt context
@@ -307,12 +338,16 @@ The segments and where they go:
 | `ZEROPAGE` | the [direct page](/glossary#direct-page), `$0000`–`$00FF` |
 | `BSS` | RAM in bank `$7E` from `$2000` |
 | `DATA` | initial values: stored in bank `$80`, copied to RAM |
+| `BSS7F`, `DATA7F` | the same for the variables in bank `$7F`, from `$7F:0000` |
 | `STARTUP`, `DAMPF_CODE` | the runtime, in bank `$80` |
 | `C_…`, `R_…` | functions and constant objects, packed into banks `$80` and up |
 | `HEADER`, `VECTORS` | bank `$80` at `$FFC0` and `$FFE0` |
 
-The runtime and the initial values must fit into bank `$80` together, and no function or
-constant object may be larger than 32 KB; dampf stops with a message if either is not so.
+The runtime and the initial values of both banks must fit into bank `$80` together, and no
+function or constant object may be larger than 32 KB; dampf stops with a message if either is
+not so. The start-up clears and copies the variables in bank `$7F` only when the program has
+some, and the linker refuses a 16-bit address of one, since with the data bank at `$7E` it would
+reach the wrong bank.
 
 All files go into the directory of the ROM, which dampf creates if it is missing. For
 `-o build/calls.sfc` they are:

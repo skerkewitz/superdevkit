@@ -3,8 +3,9 @@
 # in dampf's emulator (dampf.emu.ExampleCheck), and compares the checksum of every tick with the
 # one recorded. Names the first tick that differs; the exit status is then 1.
 #   dev/replay.sh build/mygame.sfc mygame_rec_0.txt [hashes.txt [sound.txt]]
-# hashes.txt and sound.txt get the ROM's checksums and DSP writes, in the formats of the desktop's
-# --check, so a game can compare them with its desktop build using the kit alone.
+# hashes.txt and sound.txt get the ROM's checksums and the DSP writes its CPU sends, in the
+# formats of the desktop's --check, so a game can compare them with its desktop build using the
+# kit alone.
 # Works in a superdevkit home (the jars in java/) and in the kit's repository (its installation).
 # The ROM must be the build of the same source as the desktop program that recorded the file.
 # The Java is the one bin/dampf takes: a release's own in jre/, else JAVA_HOME, else the PATH's.

@@ -1,0 +1,11 @@
+{
+  "voices": 2,
+  "sounds": [
+    { "id": "gem", "priority": 1, "samples": [
+        { "file": "../../../../examples/steinschlag/assets/sfx/gem.wav", "active": true,
+          "rate": 22000, "treble": 6, "gain": -6, "trim": true, "volume": 90 } ] },
+    { "id": "land", "priority": 0, "samples": [
+        { "file": "../../../../examples/steinschlag/assets/sfx/land.wav", "active": true,
+          "rate": 11000, "treble": 0, "gain": 0, "trim": true, "volume": 110 } ] }
+  ]
+}

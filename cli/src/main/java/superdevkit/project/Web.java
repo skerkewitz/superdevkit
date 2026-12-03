@@ -17,8 +17,9 @@ import java.util.List;
  * and raylib's web build.
  *
  * <p>build/web/index.html is the page (lib/web/shell.html), with index.js and index.wasm beside it,
- * and index.data with the music when the project has any. The frontend's loops wait for the
- * browser's frames with Asyncify (lib/web/web.h); the save RAM is kept in IndexedDB (-lidbfs.js).
+ * and index.data with the music files when the project has any (not its Krautrecker songs). The
+ * frontend's loops wait for the browser's frames with Asyncify (lib/web/web.h); the save RAM is
+ * kept in IndexedDB (-lidbfs.js).
  * The debug view is only in a build with --debug (ADR-6FD7KEJV), which is compiled with -O0 -g
  * and -DSDEVKIT_WEB_DEBUG, the game's files too, so a game can keep its own debug code to it.
  * The page must come from a web server (superdevkit run web), not from a file.
@@ -110,7 +111,7 @@ final class Web {
                 "-sEXPORTED_RUNTIME_METHODS=callMain,FS,HEAPF32",
                 "-lidbfs.js",                   // the save RAM in IndexedDB
                 "--shell-file", shell.toString()));
-        if (!p.music().isEmpty()) {
+        if (p.music().stream().anyMatch(t -> !t.krautrecker())) {   // a song of Krautrecker's has no file here
             link.addAll(List.of("--preload-file", music + "@/music"));
         }
         link.addAll(List.of("-o", page.toString()));

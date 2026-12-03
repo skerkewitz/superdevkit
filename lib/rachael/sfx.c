@@ -1,18 +1,60 @@
 /*
- * Sound effects on Rachael (docs/sound.md): the logic of lib/sound/sfx_voices.h, the same as on
- * the SNES, with the bytes going straight into her audio RAM and the writes into her DSP
- * (dsp.c), where the SNES sends them through the ports to the SPC700. The audio RAM ends up with
- * the same bytes from $0200 on: the driver (which Rachael does not run), the directory and the
- * samples.
+ * The sound on Rachael (docs/sound.md): the logic of lib/sound/sfx_voices.h, the same as on the
+ * SNES. The uploads go straight into her audio RAM (she has no boot ROM), then her SPC700 (apu.c)
+ * jumps to the driver, and everything after goes through the ports to it, as on the SNES: the DSP
+ * writes, and with Krautrecker's songs its commands and its loads, three bytes an exchange
+ * (ADR-6G3QXFJ0). The driver on her SPC700 writes her DSP, the kit's forwarding driver or
+ * Krautrecker's, the same bytes as on the SNES. What the SNES sends is told to the frontend's check
+ * (sdevkit__sound.log) as the lines of sound.txt (ADR-6G3E49C5).
  */
+#include <stdio.h>
 #include "rachael.h"
 #include "../sound/sfx_voices.h"
 
-static uint16_t sfx_at;   /* where the next uploaded byte goes */
+static uint16_t sfx_at;         /* where the next uploaded or loaded byte goes */
+static uint8_t  sfx_kick;       /* port 0's last value: the jump's, then a count of the exchanges */
+static uint16_t snd_from;       /* the LOAD's address */
+static uint16_t snd_count;      /* its bytes */
+static uint32_t snd_hash;       /* their FNV-1a, each with its address */
+static uint8_t  snd_three[3];   /* the bytes of a LOAD's next exchange */
+static uint8_t  snd_fill;       /* how many of them are there */
 
+static void sent(const char *what)
+{
+    if (sdevkit__sound.log != 0) {
+        sdevkit__sound.log(what);
+    }
+}
+
+static uint32_t hash_byte(uint32_t h, uint16_t address, uint8_t value)
+{
+    h = (h ^ (uint8_t)address) * 16777619u;
+    h = (h ^ (uint8_t)(address >> 8)) * 16777619u;
+    return (h ^ value) * 16777619u;
+}
+
+/* One exchange with the driver on her SPC700: ports 1 to 3, then a new value on port 0, which the
+ * driver echoes when it is done. */
+static void exchange(uint8_t p1, uint8_t p2, uint8_t p3)
+{
+    sdevkit__apu_port_write(1, p1);
+    sdevkit__apu_port_write(2, p2);
+    sdevkit__apu_port_write(3, p3);
+    sfx_kick++;
+    sdevkit__apu_port_write(0, sfx_kick);
+    sdevkit__apu_wait(0, sfx_kick);
+}
+
+/* What the SNES sends the driver as a message, port 1 the register and port 2 the value. */
 static void sfx_dsp(uint8_t reg, uint8_t value)
 {
-    sdevkit__dsp_write(reg, value);
+    char line[8];
+
+    if (reg < 0x80) {
+        snprintf(line, sizeof line, "%02x %02x", reg, value);
+        sent(line);
+    }
+    exchange(reg, value, 0);
 }
 
 static void sfx_upload_begin(uint16_t address)
@@ -25,17 +67,84 @@ static void sfx_upload(const uint8_t *data, uint16_t size)
     uint16_t k;
 
     for (k = 0; k < size; k++) {
-        uint32_t h = sdevkit__sound.upload_hash;
         sdevkit__sound.aram[sfx_at] = data[k];
-        h = (h ^ (uint8_t)sfx_at) * 16777619u;
-        h = (h ^ (uint8_t)(sfx_at >> 8)) * 16777619u;
-        sdevkit__sound.upload_hash = (h ^ data[k]) * 16777619u;
+        if (sfx_at >= 0x0200) {
+            sdevkit__sound.upload_hash = hash_byte(sdevkit__sound.upload_hash, sfx_at, data[k]);
+        }
         sfx_at++;
     }
 }
 
+/* The jump to the driver, as the boot ROM jumps, and its answer: $5D on port 1, after Krautrecker's
+ * has waited 256 ms for the echo to settle. */
 static void sfx_upload_end(void)
 {
+    sfx_kick = 0xCC;
+    sdevkit__apu_port_write(0, sfx_kick);
+    sdevkit__apu_jump(SFX_DRIVER);
+    sdevkit__apu_wait(1, SFX_READY);
+}
+
+/* A command of Krautrecker's driver, told to the check; the address of a LOAD is kept here for the
+ * line and the hash of its bytes. */
+static void snd_command(uint8_t command, uint16_t arg)
+{
+    char line[16];
+
+    switch (command) {
+    case SND_PLAY:
+        sent("play");
+        break;
+    case SND_STOP:
+        sent("stop");
+        break;
+    case SND_ADDRESS:
+        sfx_at = arg;
+        break;
+    case SND_LOAD:
+        snd_from = sfx_at;
+        snd_count = arg;
+        snd_hash = SDEVKIT__HASH_START;
+        break;
+    default:
+        snprintf(line, sizeof line, "command %02x", command);
+        sent(line);
+        break;
+    }
+    exchange(command, (uint8_t)arg, (uint8_t)(arg >> 8));
+    snd_fill = 0;
+}
+
+static void snd_load(const uint8_t *data, uint16_t size)
+{
+    uint16_t k;
+    uint8_t b;
+
+    for (k = 0; k < size; k++) {
+        b = data != 0 ? data[k] : 0;
+        snd_hash = hash_byte(snd_hash, sfx_at, b);
+        sfx_at++;
+        snd_three[snd_fill] = b;
+        snd_fill++;
+        if (snd_fill == 3) {
+            exchange(snd_three[0], snd_three[1], snd_three[2]);
+            snd_fill = 0;
+        }
+    }
+}
+
+static void snd_load_end(void)
+{
+    char line[40];
+
+    if (snd_fill == 1) {
+        exchange(snd_three[0], 0, 0);
+    } else if (snd_fill == 2) {
+        exchange(snd_three[0], snd_three[1], 0);
+    }
+    snd_fill = 0;
+    snprintf(line, sizeof line, "load %04x %04x %08x", snd_from, snd_count, (unsigned)snd_hash);
+    sent(line);
 }
 
 void sdevkit_sfx_init(const sdevkit_sfx_bank *bank)
@@ -51,4 +160,28 @@ void sdevkit_sfx_play(uint8_t id)
 void sdevkit__sfx_frame(void)
 {
     sfx_voices_frame();
+}
+
+/* The music: what the SNES would send, and the track for the frontend, which plays a file. */
+void sdevkit_music_init(const sdevkit_music_bank *bank)
+{
+    music_init(bank);
+}
+
+void sdevkit_music_play(uint8_t track)
+{
+    music_play(track);
+    if (sdevkit__music.track != track) {
+        sdevkit__music.track = track;
+        sdevkit__music.changed = 1;
+    }
+}
+
+void sdevkit_music_stop(void)
+{
+    music_stop();
+    if (sdevkit__music.track >= 0) {
+        sdevkit__music.track = -1;
+        sdevkit__music.changed = 1;
+    }
 }

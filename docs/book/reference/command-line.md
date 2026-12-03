@@ -26,7 +26,7 @@ Use `dampf --version`, or `dampf version`, to see which dampf you have. It print
 the standard output and exits with status 0:
 
 ```
-dampf 0.10.1
+dampf 0.10.2
 ```
 
 The commands `build`, `check` and `parse` print everything on the standard error stream;
@@ -65,10 +65,11 @@ wrote /…/build/calls.sfc and /…/build/calls.dbg
 ```
 
 With the [code generator from MIR](/glossary#code-generator-from-mir), the default, dampf also
-writes `calls.timing.txt` next to the ROM, with the best and worst case of every function in CPU
-cycles; [Exact timing](/inside/timing) explains how they are computed. The other files dampf
-writes next to the ROM are described in [The generated files](/reference/output-files). If the
-program has errors, dampf prints a [message](#messages) for each and exits with status 1.
+writes `calls.timing.txt` next to the ROM, with the best and worst case of every function in
+[master clocks](/glossary#master-clock); [Exact timing](/inside/timing) explains how they are
+computed. The other files dampf writes next to the ROM are described in
+[The generated files](/reference/output-files). If the program has errors, dampf prints a
+[message](#messages) for each and exits with status 1.
 
 ### -I {#option-i}
 
@@ -218,7 +219,8 @@ dampf: pass limit 3 reached in calls; the last application: Narrow on _inc8
 
 Without the option the environment variable `DAMPF_OPT_LIMIT` sets the limit; without either
 there is none. Under a limit, a [cycle budget](#budgets) that is not kept is a warning instead
-of an error, because the passes that prove a loop's bound may not have run. Give the option on
+of an error, and so is an interrupt handler's register write that may end after the horizontal
+blank, because the passes that prove a loop's bound may not have run. Give the option on
 the command line: an argument file does not take it. For a negative value or one that is not a
 number, dampf prints this line, then its usage, and exits with status 2:
 
@@ -296,8 +298,9 @@ without a line number, `no argument file bb.args`,
 
 With the code generator from MIR, dampf checks the cycle budgets that functions declare with the
 [hint](/glossary#hint) `DAMPF_BUDGET` from `<dampf.h>`, against the worst case in the
-`.timing.txt` file, calls included. A function whose worst case is above 90 % of its budget gets
-a warning, printed before the `wrote` line; the build still succeeds. For this file:
+`.timing.txt` file, calls included. A budget counts master clocks, as the file does. A function
+whose worst case is above 90 % of its budget gets a warning, printed before the `wrote` line;
+the build still succeeds. For this file:
 
 ```c [budget.c]
 #include <stdint.h>
@@ -305,7 +308,7 @@ a warning, printed before the `wrote` line; the build still succeeds. For this f
 
 uint16_t score;
 
-DAMPF_BUDGET(24)
+DAMPF_BUDGET(160)
 void add_points(uint16_t points)
 {
     score += points;
@@ -320,20 +323,25 @@ void main(void)
 `dampf build -o build/budget.sfc budget.c` prints:
 
 ```
-budget.c:7:6: warning: 'add_points' takes up to 22 CPU cycles, 92 % of its budget of 24 (DAMPF_BUDGET)
+budget.c:7:6: warning: 'add_points' takes up to 150 master cycles, 94 % of its budget of 160 (DAMPF_BUDGET)
 wrote /…/build/budget.sfc and /…/build/budget.dbg
 ```
 
 A function whose worst case is above its budget stops the build with an error at its definition,
-and dampf exits with status 1. With `DAMPF_BUDGET(20)` in the file above:
+and dampf exits with status 1. With `DAMPF_BUDGET(140)` in the file above:
 
 ```
-budget.c:7:6: error: 'add_points' takes up to 22 CPU cycles, over its budget of 20 (DAMPF_BUDGET); best case 22, see the .timing.txt file
+budget.c:7:6: error: 'add_points' takes up to 150 master cycles, over its budget of 140 (DAMPF_BUDGET); best case 150, see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
 ```
 
 So does a function with a budget but no worst case, such as one with a loop that has no known
 bound: the message says it `has no worst case` and names the loop, as the `.timing.txt` file
 does. The naive code generator computes no timing, so it checks no budgets.
+
+Earlier versions of dampf counted budgets in CPU cycles. So when the worst case is at most 8
+times the budget, which an old budget may be, the error adds the part from
+`DAMPF_BUDGET counts master cycles now` on; with a budget further off, such as
+`DAMPF_BUDGET(16)`, the message ends after `see the .timing.txt file`.
 
 ## check
 

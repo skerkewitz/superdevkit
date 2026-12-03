@@ -15,7 +15,8 @@ them. dampf's own [naive code generator](/glossary#naive-code-generator) does 3.
 work of the code from MIR on the geometric mean of all seven examples, from 1.26 times for
 Mandelbrot, whose time went to the runtime's 32-bit multiplication, to 6.4 times for Er-Tüp.
 These figures were measured on 2026-11-20, before the runtime's multiplication moved to the
-CPU's multiplier; those of each example are under [The measurements](#the-measurements).
+CPU's multiplier; the current figures of each example are under
+[The measurements](#the-measurements).
 
 Before that, every step was measured on the game's benchmark, which ran the same game code with
 a fixed input for 3,610 ticks and measured every tick. Most figures on this page are from
@@ -35,6 +36,14 @@ The steps of 2026-11-18 were measured in master clocks per tick, all with FastRO
 master-clock figures from before them say so where they appear. The steps from 2026-11-19 on
 were measured on the examples, as a change in percent of their work per tick against the code
 before.
+
+Since 2026-11-27 the game is measured once more, the way the examples are: dampf 0.10.1 built a
+copy of it on the kit's [console API](/glossary#console-api), and two scripted inputs played it
+in dampf's emulator. During play, its work took 0.594 frames per tick on average (busiest tick
+1.48), and 0.932 (busiest 2.11) with the [CPU partner](/glossary#cpu-partner), the game's
+computer-controlled second player. These figures are not comparable with the benchmark's: the
+game's code has changed since, nothing is stubbed out, and the inputs differ. The steps of
+2026-11-28 were measured on this copy, in master clocks per tick.
 
 ## Why the 65816 needs a different optimizer
 
@@ -71,7 +80,9 @@ the ranges their arguments have at every call and, if that narrowed any, runs th
 Then it inlines small functions, running the rounds on a function as soon as something was
 inlined into it, compresses pointer parameters
 ([pointer compression](/glossary#pointer-compression)) and turns index parameters into the
-offsets they stand for; if any of these changed anything, it runs the rounds again, followed by
+offsets they stand for. From then on it folds loads from constant objects (`ConstLoads`), once
+over every function and after that in every round. If any of these changed anything, it runs
+the rounds again, followed by
 the pointer parameters and the parameter ranges once more. Then `SplitWords` and after it
 `CompareSum` run on each function, and the rounds follow on a function they changed. Last, once
 per function, comparisons are copied next to the branches that use them, and the instructions
@@ -82,7 +93,11 @@ Before the optimizer, `Reachable` drops the functions that neither the
 assembly reach, with the globals only they used: a library's functions that a program does not
 call take no ROM and their variables no RAM. It runs before the passes, so a function that is
 called keeps its body even where every call is inlined, and the
-[timing report](/glossary#timing-report) keeps its entry. A function written in assembly
+[timing report](/glossary#timing-report) keeps its entry. After the passes, dampf looks again
+for the functions that no call and no assembly reaches any more, because the inliner has copied
+them into every caller: the code generator still compiles and times them, so their line in the
+timing report and their `DAMPF_BUDGET` stay, but leaves their code out of the ROM. That made the
+examples' code 25 % to 35 % smaller, with the same work per tick. A function written in assembly
 (`DAMPF_ASM`) is a stand-in in MIR that the passes do not look into: it is never inlined, its
 parameters keep their convention, and a call of it counts as writing any memory.
 
@@ -103,20 +118,20 @@ optimization with a letter. The letters map to this page as follows:
 
 | Letter | Optimization | Where it is built |
 | --- | --- | --- |
-| A | Static frames in the direct page | code generator: frames, places shared within a function, values not stored |
-| B | Width analysis (8/16 bit) | `Narrow`, `RangeNarrow`, switches on bytes in 16 bits, 8 bit kept between byte load and byte store, `ByteStretches`, `ByteLoops`; full `REP`/`SEP` tracking not built |
+| A | Static frames in the direct page | code generator: frames, places shared within a function, values not stored, stores moved onto the ways that read them |
+| B | Width analysis (8/16 bit) | `Narrow`, `RangeNarrow`, switches on bytes in 16 bits, 8 bit kept between byte load and byte store, `ByteStretches`, `ByteLoops`, `Widths`, `HighByteZero` |
 | C | Inlining and calling convention | `Inline`, arguments in place, returns copied into each path; parameters in registers and tail calls not built |
 | D | Data layout (one array per field) | not built |
 | E | 8.8 fixed point as byte accesses | `ByteLoads`; `<<8` not built |
 | F | Loops | `Induction`, `Licm`, `Collapse`, loop counters in X, `INC`/`DEC` steps, loop rotation; unrolling not built |
-| G | Branches | compare and branch, jump threading, `BitSelect`, `RangeChecks`, block layout (also by a profile), short branches, `BRA` |
-| H | Standard optimizations | `Simplify`, `Gvn`, `DeadCode`, `DeadLoops`, `SinkCompares`, `IndexParams`; loop-invariant code under F |
-| I | Multiply and divide | `StrengthReduce`, multiplication in A, two variables on the CPU's multiplier; the divider and Mode 7's multiplier not built |
+| G | Branches | compare and branch, signed comparisons by subtraction, `AbsDiff`, jump threading, `BitSelect`, `RangeChecks`, block layout (also by a profile), short branches, `BRA` |
+| H | Standard optimizations | `Simplify`, `ConstLoads`, `Gvn`, `DeadCode`, `DeadLoops`, `SinkCompares`, `IndexParams`; loop-invariant code under F |
+| I | Multiply and divide | `StrengthReduce`, multiplication in A (`XBA` for eight shifts), two variables on the CPU's multiplier; the divider and Mode 7's multiplier not built |
 | J | Banks and placement | FastROM for all code and constant data, registers at constant addresses |
-| K | Peephole | A remembers every place it equals, `INC`/`DEC`, `STZ`, no `CMP #0` where the flags are set, `Peephole`, `KnownCarry` |
+| K | Peephole | A remembers every place it equals, `INC`/`DEC`, `STZ`, no `CMP #0`, `CPX #0` or `CPY #0` where the flags are set, `Peephole`, `KnownCarry` |
 | L | `switch` as jump table | `SwitchSelection`, where the table costs fewer cycles than the compares |
 | M | Copy and fill with `MVN`/`MVP` or DMA | not built |
-| N | Values in X/Y | loop counters in X, a second index in Y, loop-invariant indexes in Y, an index through a pointer in Y, what A, X and Y hold across blocks, `RegisterChoice` |
+| N | Values in X/Y | loop counters in X, a second index in Y, loop-invariant indexes in Y, an index through a pointer in Y, what A, X and Y hold across blocks, loads as transfers, `RegisterChoice` (also for part of a loop) |
 
 The optimizations not built yet (milestone M12) are on the [Roadmap](/inside/roadmap).
 
@@ -233,12 +248,12 @@ high byte of the 16-bit load, so the `SEC`, the `SBC` and the byte mask go.
 
 ### BitSelect
 
-Game code builds bytes of flags bit by bit: Blubber Blasen's sprite code writes
-`((attr & SPR_ATTR_FLIP_Y) ? 0x80u : 0u) | ...` for the attribute byte of a sprite. Each such
-choice is a branch and a φ of two constants. When the test is a single bit (`x & M`, with `M` a
-power of two) and the φ chooses between one bit `K` and 0, the φ is the masked bit itself,
-shifted from the place of `M` to the place of `K`. `(x & M) ? 0 : K` is the same with the bit
-inverted. The branch then has nothing left to decide, and `Simplify` removes it.
+Game code builds bytes of flags bit by bit: Blubber Blasen's sprite code puts together the
+attribute byte of a sprite from one choice of a bit per flag. Each such choice is a branch and a
+φ of two constants. When the test is a single bit (`x & M`, with `M` a power of two) and the φ
+chooses between one bit `K` and 0, the φ is the masked bit itself, shifted from the place of `M`
+to the place of `K`. `(x & M) ? 0 : K` is the same with the bit inverted. The branch then has
+nothing left to decide, and `Simplify` removes it.
 
 ```c
 #include <stdint.h>
@@ -276,6 +291,53 @@ b0_entry:
 ```
 
 Play went from 1.41 to 1.39 frames per tick.
+
+### AbsDiff
+
+The distance between two positions, `a > b ? a - b : b - a`, is a signed comparison, a branch
+and a subtraction on each way. `AbsDiff` makes such a φ one MIR instruction, `abds a, b`, the
+absolute difference of signed values (LLVM's name for it), with the difference wrapped to the
+type. It finds every relation and either order of the operands, and `v < 0 ? -v : v` as
+`abds v, 0`. Where `a` and `b` are equal, both ways give 0, so whether the comparison includes
+equality does not matter; in 16 bits both differences wrap as the conversion of the `int` result
+to `int16_t` does, so the result matches gcc's bit for bit. The pass works on 16-bit values only,
+which [Narrow](#narrow) has made of such code by then. The branch, left with nothing to decide,
+goes in `Simplify`.
+
+```c
+#include <stdint.h>
+
+int16_t distance_x(int16_t player_x, int16_t enemy_x) {
+    return player_x > enemy_x ? player_x - enemy_x : enemy_x - player_x;
+}
+```
+
+Before the passes, a branch and two subtractions in 32 bits:
+
+```
+b0_entry:
+    %0 = sext i16 %player_x to i32              ; distance.c:4
+    %1 = sext i16 %enemy_x to i32               ; distance.c:4
+    %2 = cmp sgt i32 %0, %1                     ; distance.c:4
+    br %2, b1_then, b2_else                     ; distance.c:4
+; ...
+b3_cond:                    ; from b1_then, b2_else
+    %9 = phi i32 [b1_then, %5], [b2_else, %8]   ; distance.c:4
+```
+
+After them, one instruction:
+
+```
+b0_entry:
+    %0 = abds i16 %player_x, %enemy_x           ; distance.c:4
+    ret i16 %0                                  ; distance.c:4
+```
+
+The code generator writes it as one subtraction and a negation where the difference is negative
+(see [In the code generator](#in-the-code-generator)). Together with the signed comparisons by
+subtraction, it took 0.3 % off the geometric mean of the examples' work (Er-Tüp 0.9 %). In
+Blubber Blasen it took a call of `evaluate`, the CPU partner's look-ahead, from 29,409 to 22,581
+master clocks on average, and the work per tick 3.0 % down with the CPU partner and 0.8 % solo.
 
 ### ByteLoads
 
@@ -819,6 +881,41 @@ counted pair loop or a list sorted by x, over an array of 23-byte structs or one
 `IndexParams` took 19.3 % off its counted loop over the struct array. The examples stayed the
 same: none passes an index into an array of structs to a function that is not inlined.
 
+### ConstLoads
+
+A load from a `const` global or static local with an initializer, at a constant place within it,
+is the value of the initializer there: `tab[3]`, a field of `things[1]`, or `grid[r][c]` once
+inlining has made `r` and `c` constants. gcc folds the same loads: C forbids a store to such an
+object, and it lies in ROM. `ConstLoads` takes loads of 8, 16 and 32 bits, with the bytes laid
+out as the interpreter lays them out, and leaves alone a volatile load, a place outside the
+object, bytes that hold an address and a load of a pointer.
+
+```c
+#include <stdint.h>
+
+static const uint8_t speed_of_level[4] = {2, 3, 4, 6};
+
+uint8_t level_speed(uint8_t level) {
+    return speed_of_level[level];
+}
+
+uint8_t start_speed(void) {
+    return level_speed(1);
+}
+```
+
+Before the passes, `start_speed` calls `level_speed`, which loads the element. After them, the
+call is inlined and the load folded:
+
+```
+b0_entry:
+    ret i8 3                                    ; speeds.c:10
+```
+
+The pass runs only from inlining on. Run from the start, it made a callee small enough to be
+inlined, which changed what else was inlined, and Blubber Blasen did 0.05 % more work. The
+examples' work stayed the same to the master clock, and their code got 37 bytes smaller.
+
 ### SplitWords
 
 An AND, OR or XOR never carries from one half of a value to the other, so `hash ^= key` on two
@@ -968,31 +1065,45 @@ again where their value is needed (`PointerRemat`) and takes out the checks of t
 (`Hints`). Selection names each place in the frame by the value that owns it; once a function
 is written, its places go to X or Y where that saves cycles (`RegisterChoice`), and the rest get
 their addresses on the code (`PlaceColouring`). Passes on the LIR (`dampf.lir`) then remove
-loads of what a register holds (`RedundantLoads`), apply peephole rules
+loads of what a register holds and turn loads of what another register holds into transfers
+(`RedundantLoads`), apply peephole rules
 (`Peephole`), run short 16-bit stretches between byte stores in 8 bits (`ByteStretches`) and
-loops over bytes in 8 bits from entry to exit (`ByteLoops`), drop a `CLC` or `SEC` where the
-carry is known (`KnownCarry`), remove stores nobody reads (`DeadStores`), choose the branch forms
+loops over bytes in 8 bits from entry to exit (`ByteLoops`), place the switches of the
+accumulator's width across the blocks (`Widths`), run 16-bit stretches in 8 bits where the high
+byte of A is known to be 0 (`HighByteZero`), drop a `CLC` or `SEC` where the
+carry is known (`KnownCarry`), remove stores nobody reads and move a store that only some ways
+read onto those ways (`DeadStores`), choose the branch forms
 (`BranchRelax`) and number the local labels (`LocalLabels`). The loop of the
-[Induction](#induction) example comes out like this, without the comment and debug lines:
+[Induction](#induction) example comes out like this, without the comment and debug lines; the
+column on the right gives each instruction's [master clocks](/glossary#master-clock), with the
+code in FastROM (a branch: not taken/taken):
 
 ```asm
 b2_body:
-        lda     _bubbles,x          ;                                                           6
-        adc     #$0001              ;                                                           3
-        sta     _bubbles,x          ;                                                           6
-        txa                         ;                                                           2
-        clc                         ;                                                           2
-        adc     #$0006              ;                                                           3
-        tax                         ;                                                           2
+        lda     _bubbles,x          ;                                                          40
+        adc     #$0001              ;                                                          18
+        sta     _bubbles,x          ;                                                          40
+        txa                         ;                                                          12
+        clc                         ;                                                          12
+        adc     #$0006              ;                                                          18
+        tax                         ;                                                          12
 b1_for:
-        cpx     #$005B              ;                                                           3
-        bcc     b2_body             ;                                                         2/3
+        cpx     #$005B              ;                                                          18
+        bcc     b2_body             ;                                                       12/18
 ```
 
 The offset lives in X for the whole loop and is all that is left of the counter, the comparison
 branches on the flags, and the loop test sits after the body. The first `ADC` has no `CLC`:
-the body is reached only by the `BCC`, so the carry is clear there. What each of these is, with
-what it brought during play:
+the body is reached only by the `BCC`, so the carry is clear there.
+
+Some of these rules gain on average and lose on the worst path: a register for the common part
+of a loop makes the rare part pay a store and a load, and a signed comparison by subtraction
+needs an operand in memory that the older form could keep in X or Y. A `DAMPF_BUDGET` checks a
+function's worst case from the timing report, and a tick drops a frame when its worst path runs,
+so no such rule may make any function's worst case larger (ADR-6FXZQXQB). Where that cannot be
+told before the code is finished, dampf finishes the function both ways and keeps the code with
+the smaller worst case; the functions are written callees first, so that a caller's worst case
+includes its callees' code. What each rule is, with what it brought during play:
 
 - **Frames in the direct page.** dampf has no recursion, so the frames form a compiled stack: a
   function's frame starts after the frames of all the functions it calls. The leaves of the call
@@ -1034,7 +1145,11 @@ what it brought during play:
   play from 1.08 to 1.06 frames per tick; as a pass on LIR, on top of what was left out already,
   it took play from 326,592 to 325,572 master clocks per tick. Measured on 2026-11-22 without
   selection's own plan for results handed on in A, the examples did 1.6 % more work, so the plan
-  stays although the LIR passes now remove many such loads and stores themselves.
+  stays although the LIR passes now remove many such loads and stores themselves. A store at the
+  end of a block that only some of its successors read moves to the start of those successors,
+  where nothing else enters them and nothing between the store and the block's end touches the
+  place or the stored register: it then runs on fewer ways, never on more. That took 0.4 % off
+  the geometric mean of the examples' work (Steinschlag 2.9 %), and no worst case grew.
 - **What A, X and Y hold where a block starts.** A block starts with what every way into it
   brings: the branches and jumps to it, and the code that falls through. Selection assumes
   nothing there; `RedundantLoads` finds what holds by a data flow analysis over the LIR
@@ -1046,7 +1161,12 @@ what it brought during play:
   test to the entry, where the test leaves A alone and A is not read after the loop: a constant
   stored in every round is loaded once. Knowing what the registers hold where a block starts
   first took play from 1.36 to 1.34 frames per tick; as a pass on LIR it took play from 325,572
-  to 324,897 master clocks per tick.
+  to 324,897 master clocks per tick. Since 2026-11-27 the analysis follows what X and Y hold as
+  it does for A (`TAX` gives X what A holds, `STX p` adds `p`), and `RedundantLoads` turns a load
+  of what another register holds into a transfer, which sets N and Z the same: `LDA p` becomes
+  `TXA` or `TYA` (2 CPU cycles instead of 4 or 5), `LDX p` becomes `TAX` or `TYX`, `LDY p`
+  becomes `TAY` or `TXY`. That took 0.5 % off the geometric mean of the examples' work (Er-Tüp
+  1.0 %).
 - **Returns copied into each path.** A function that returns the value of an inlined function
   that returns from several places ends in a block holding only φs and a `ret`. Just before
   code generation (`Returns`), that block is copied into each predecessor: one that jumps there
@@ -1067,7 +1187,55 @@ what it brought during play:
   call or a label clears it), and writes `cmp #0` only if not. Play 1.10 to 1.08 frames per
   tick. The `Peephole` pass on LIR also removes a `CMP #0` right after an instruction that set N
   and Z from A in the same width, where the carry it sets is not read: mostly the case `0` of a
-  `switch` after a load. Play 284,286 to 283,728 master clocks per tick.
+  `switch` after a load. Play 284,286 to 283,728 master clocks per tick. Since 2026-11-28 it
+  follows over the blocks which register, in which width, N and Z describe, and removes a
+  `CMP #0`, `CPX #0` or `CPY #0` where they describe that register on every way there; loads of
+  X and Y that stand between a mask and its test move above the mask first. The comparisons with
+  0 in the examples' code went from 156 to 54, and Blubber Blasen's work fell by 0.1 %.
+- **Signed comparisons by subtraction.** A signed comparison of two 16-bit values used the biased
+  form: both operands with `EOR #$8000`, one of them stored, and an unsigned `CMP`, 148 master
+  clocks before the branch with both operands in the direct page. Now it is one subtraction, and
+  the sign of the true difference, N xor V, decides: 86 master clocks before the branch, 98
+  where the difference overflows.
+
+  ```c
+  #include <stdint.h>
+
+  int16_t player_x;
+  int16_t enemy_x;
+  uint8_t behind;
+
+  void check_order(void) {
+      if (player_x < enemy_x) {
+          behind = 1;
+      }
+  }
+  ```
+
+  The comparison, without the comment and debug lines:
+
+  ```asm
+          lda     _enemy_x            ;                                                          34
+          sta     z:dampf_frame+0     ;                                                          28
+          lda     _player_x           ;                                                          34
+          sec                         ;                                                          12
+          sbc     z:dampf_frame+0     ;                                                          28
+          bvc     @L0                 ;                                                       12/18
+          eor     #$8000              ;                                                          18
+  @L0:
+          bpl     b2_endif            ;                                                       12/18
+  ```
+
+  Where the subtraction overflowed, N is the opposite of the sign, and the `EOR` turns it round.
+  Where the value ranges show that the difference cannot overflow, `CMP` and N alone decide,
+  also against a constant; otherwise a constant keeps the biased form, which costs nothing there.
+  Comparisons of two bytes stay biased, since a subtraction in 8 bits would need `SEP` and `REP`
+  around it. The biased form can keep both operands in X and Y, so dampf writes every function
+  with such a comparison both ways and keeps the biased one where its worst case is smaller. The
+  absolute difference `abds` of [AbsDiff](#absdiff) is the same subtraction and a negation where
+  the true difference is negative, at most 60 master clocks after the subtraction. The
+  comparisons alone took 0.2 % off the geometric mean of the examples' work (Er-Tüp 0.7 %) and
+  1.6 % off Blubber Blasen's with the CPU partner.
 - **X and Y for indices.** A load or store at a global plus a 16-bit index that the value ranges
   show to be non-negative is `ldx` and `lda symbol+constant,x`: no pointer is computed. A
   negative index would carry into the bank, because X adds as an unsigned number. Since
@@ -1114,6 +1282,17 @@ what it brought during play:
   of the loop depth. A group may also take a register for one loop only, loaded where the loop is
   entered and stored where it is left. The steps of 2026-11-21 that built this took 1.9 %, 1.5 %,
   0.5 %, 0.2 % and 0.1 % off the geometric mean of the examples, each against the code before.
+  Since 2026-11-27 a group may also take a register for the part of a loop that leaves it alone:
+  the loop without the blocks where something else uses the register (a `switch`'s jump table, a
+  call, another index), and without the blocks that run less than a quarter as often as the
+  loop's head. The rare blocks find the value in its place, stored where they start and loaded
+  where they end. Telling the common way from the rare one needs other weights: `Weights`
+  estimates how often each block runs per call, a loop's head 8 times per entry and the ways of
+  a branch sharing equally. The parts are taken one at a time, each undone where the function's
+  worst case grows, and kept only where the finished code's worst case is not larger either.
+  Together with the transfers, the new weights and the stores moved onto rare ways, this took
+  1.4 % off the geometric mean of the examples' work (Steinschlag 4.5 %, Er-Tüp 2.9 %), where
+  the parts without the check would have taken 1.8 % and made 40 worst cases larger.
   Selection's patterns for the index registers stay, and the register choice takes what they
   leave: nine versions that left X and Y to `RegisterChoice` alone, tried on 2026-11-23, were no
   better on the pair loops and the worst cases, because the choice is greedy and counts cycles
@@ -1128,7 +1307,9 @@ what it brought during play:
   for the counter in the example. Play 1.57 to 1.56 frames per tick.
 - **Multiplication in A.** A multiplication by a constant in 8 or 16 bits is done in A, Horner's
   way over the non-adjacent form: a shift per digit, an add or subtract where the digit is ±1.
-  Together with indexed addressing, play went from 2.35 to 2.07 frames per tick.
+  Together with indexed addressing, play went from 2.35 to 2.07 frames per tick. Eight or more
+  shifts in a row are `XBA` and `AND #$FF00` and the rest, as `x << 8` is: `x * 256` takes 36
+  master clocks instead of 96. Schach does 0.4 % less work.
 - **Multiplication on the CPU's multiplier.** A multiplication of two variables that is an 8-bit
   one, or a 16-bit one whose factors are below 256 by their ranges, goes to the multiplier
   without a call: `sep #$20`, the factors into `$4202` and `$4203`, two `nop` while the hardware
@@ -1170,15 +1351,15 @@ what it brought during play:
   block, not only at its end, and a `switch` that stays a chain of compares writes its jumps the
   same way: a matching case is a taken `BEQ` (3 cycles) instead of a `BNE` not taken and a `JMP`
   (5). Play 322,222 to 321,043 master clocks per tick.
-- **Jump tables for `switch`.** A chain of compares costs 5 cycles for every case before the one
-  taken, so the last cases of a state machine pay for all the others. `SwitchSelection` makes a
-  `switch` on an 8- or 16-bit value a jump table where the table's dispatch costs fewer cycles
-  than the chain does on average over the cases, and the table has at most four entries per
-  case; values that are no case go to `default`. The dispatch is `ASL A`, `TAX` and
-  `JMP (table,X)`, 10 cycles. A range check in front costs 5 cycles per end and is left out
+- **Jump tables for `switch`.** A chain of compares costs 5 CPU cycles for every case before the
+  one taken, so the last cases of a state machine pay for all the others. `SwitchSelection`
+  makes a `switch` on an 8- or 16-bit value a jump table where the table's dispatch costs fewer
+  cycles than the chain does on average over the cases, and the table has at most four entries
+  per case; values that are no case go to `default`. The dispatch is `ASL A`, `TAX` and
+  `JMP (table,X)`, 10 CPU cycles. A range check in front costs 5 cycles per end and is left out
   where the value's range lies within the table, and a first case 0 is tested before the table
-  with a `BEQ`, which costs the other ways 2 cycles. The table lies in the function's own segment
-  after its code, where `JMP (abs,X)` reads it from the bank of the code.
+  with a `BEQ`, which costs the other ways 2 cycles. The table lies in the function's own
+  segment after its code, where `JMP (abs,X)` reads it from the bank of the code.
 
   ```c
   #include <stdint.h>
@@ -1203,14 +1384,14 @@ what it brought during play:
 
   ```asm
   b0_entry:
-          lda     _state              ;                                                           5
-          and     #$00FF              ;                                                           3
-          beq     b2_case             ;                                                         2/3
-          cmp     #$0007              ;                                                           3
-          bcs     b1_endswitch        ;                                                         2/3
-          asl     a                   ;                                                           2
-          tax                         ;                                                           2
-          jmp     (.loword(b0_entry_table),x) ;                                                   6
+          lda     _state              ;                                                          34
+          and     #$00FF              ;                                                          18
+          beq     b2_case             ;                                                       12/18
+          cmp     #$0007              ;                                                          18
+          bcs     b1_endswitch        ;                                                       12/18
+          asl     a                   ;                                                          12
+          tax                         ;                                                          12
+          jmp     (.loword(b0_entry_table),x) ;                                                  36
   ; ...
   b0_entry_table:
           .word   .loword(b2_case), .loword(b3_case), .loword(b4_case), .loword(b5_case)
@@ -1241,9 +1422,9 @@ what it brought during play:
   ones. `STA p` followed by `LDX p` becomes `STA p` and `TAX` (and `LDY` becomes `TAY`), 2 cycles
   instead of 3 or 4; if nothing reads `p` afterwards, `DeadStores` removes the store. Play
   321,043 to 318,591 master clocks per tick. `LSR A` k times and then `ASL A` m times, m > k,
-  becomes an `AND` with a mask and m - k shifts (`(slot >> 3) << 5` in `build_sprites`, the
-  game's function that builds the sprite table: 7 cycles instead of 16); `REP #$20` and
-  `SEP #$20` where A was 8 bit before both go; `LDA x`, `XBA`, `AND #$00FF` becomes `LDA x+1`,
+  becomes an `AND` with a mask and m - k shifts (in `build_sprites`, the game's function that
+  builds the sprite table, 7 cycles instead of 16); `REP #$20` and `SEP #$20` where A was 8 bit
+  before both go; `LDA x`, `XBA`, `AND #$00FF` becomes `LDA x+1`,
   `AND #$00FF`. Play 318,591 to 316,639 master clocks per tick.
 - **The carry where it is known.** `KnownCarry` follows the carry over the blocks: a branch on
   the carry tells it on both ways, `CLC` and `SEC` set it, arithmetic, compares, shifts and
@@ -1264,9 +1445,35 @@ what it brought during play:
   its other instructions either do not care for the width or give the same low byte in 8 bits,
   and nothing reads the high byte of A or the flags they set. Er-Tüp's work went down 0.8 %, the
   geometric mean of the examples 0.1 %.
-- **Pointer sums where they are needed.** `Item *it = &g_items[i]` in a loop is a sum of a
-  global and an index; its loads and stores are addressed with the index in X or Y, and the sum
-  itself is never computed. But one call that takes `&it->x`, on a rare way through the loop,
+- **The accumulator's width across blocks.** Until 2026-11-28 every block boundary ran with 16
+  bits, apart from the loops of `ByteLoops`, and `ByteStretches` joined stretches inside a block
+  only. `Widths` takes every `REP #$20` and `SEP #$20` of a function out and places them again
+  over all its blocks, by a minimum cut: each instruction that depends on the width runs in 16 or
+  8 bits, a switch between two neighbours of different widths costs its 18 master clocks times
+  the weight of its block (the estimate under *X and Y chosen by cost*), and a block ends in the
+  width the blocks it goes to start in. A load, logic or arithmetic whose low byte is the same in
+  8 bits may join 8-bit code where nothing reads its flags or the high byte of A before A is
+  loaded again; calls, returns and the start of a function run in 16 bits. So byte stores on both
+  ways of an `if` share one switch, and a `SEP` goes before a loop instead of into it. A function
+  keeps its old switches where the new ones would make its worst case larger. This took 0.7 % off
+  the geometric mean of the examples' work (Gruft 2.4 %) and 1.7 % off their code; the console
+  API's IRQ write of a scroll register went from 138 to 102 master clocks after the wait for the
+  horizontal blank, since both bytes are now stored in 8 bits.
+- **Bytes without a mask where the high byte is 0.** In 8 bits an instruction leaves B, the high
+  byte of A, as it is. Where B is 0 and the 16-bit code would leave a high byte of 0 too, A holds
+  the same value in both widths, so `LDA b`, `AND #$00FF`, `TAX` becomes `LDA b`, `TAX` in 8
+  bits: `TAX` copies B too. `HighByteZero` follows over the blocks where the high bytes of A, X
+  and Y are known to be 0 (after an `AND` with a constant below 256, a 16-bit load of a byte's
+  place, `LSR A`), and runs a 16-bit stretch between 8-bit code in 8 bits where that holds; an
+  `AND #$00FF` whose flags nothing reads goes. No path gets a cycle more. Together with `Widths`
+  it took 1.0 % off the geometric mean of the examples' work (Gruft 2.5 %) and 2.7 % off their
+  code, made 674 worst cases smaller and none larger, and took 1.0 % off Blubber Blasen's work
+  with the CPU partner and 1.1 % solo. Most of the masks left are in loops over arrays of structs
+  whose index is stepped in 16 bits, where a pair of switches would cost more than the mask.
+- **Pointer sums where they are needed.** A pointer to an element of a global array, taken in a
+  loop, is a sum of the global and an index; its loads and stores are addressed with the index
+  in X or Y, and the sum itself is never computed. But one call that takes the address of a field
+  through it, on a rare way through the loop,
   made the code generator compute the whole pointer, bank word included, in every round. Just
   before code generation, `PointerRemat` gives each use of such a sum's value its own copy of
   the sum, right before the use; never in a loop the original is not in, and never for a φ. The
@@ -1331,7 +1538,8 @@ Several parts of dampf use the ranges:
   shows that it lies inside its array), leaves out byte
   masks where a sum stays below 256, keeps an 8-bit loop counter in X only when it cannot
   wrap, puts a constant added to an index into the operand only where the sum cannot pass
-  `$FFFF`, and leaves out the range check of a jump table where the value stays within the table.
+  `$FFFF`, leaves out the range check of a jump table where the value stays within the table,
+  and compares two signed 16-bit values with `CMP` alone where their difference cannot overflow.
 - **The timing analysis** takes loop bounds from them ([Exact timing](/inside/timing)).
 
 A wrong range would give wrong code without any sign. The tests therefore check the analysis
@@ -1473,28 +1681,34 @@ the end of the function needs to know which are rare, which block counts from a 
 
 Since 2026-11-19 the examples are the benchmark. `dev/bench_examples.sh` measures the work per
 tick of each, in master clocks without the main loop's waiting, and compares a change with a
-baseline on all of them. Code from MIR, FastROM, measured on 2026-11-20:
+baseline on all of them. Code from MIR, FastROM, measured on 2026-11-28:
 
 | Example | Work per tick, average | Busiest 60 ticks | In dampf's runtime |
 | --- | --- | --- | --- |
-| Er-Tüp | 150,410 | 286,177 | 2.6 % |
-| Schach | 416,847 | 593,472 | 1.0 % |
-| Steinschlag | 97,505 | 176,840 | 1.1 % |
-| Mandelbrot | 247,517 | 317,590 | 81.3 % |
-| Catch Me | 52,189 | 160,087 | 18.8 % |
-| Hello | 60,916 | 62,016 | 65.9 % |
-| Mode 7 | 27,211 | 27,462 | 68.0 % |
+| Er-Tüp | 127,288 | 248,627 | 1.1 % |
+| Schach | 359,938 | 507,249 | 1.2 % |
+| Steinschlag | 71,017 | 131,403 | 1.5 % |
+| Mandelbrot | 74,389 | 87,262 | 62.9 % |
+| Catch Me | 45,526 | 142,665 | 20.5 % |
+| Hello | 79,854 | 80,856 | 50.3 % |
+| Mode 7 | 10,401 | 10,419 | 50.2 % |
+| Modes | 52,977 | 120,828 | 3.4 % |
+| Gruft | 127,110 | 399,048 | 7.5 % |
 
-The naive code generator does 3.0 times the work on the geometric mean of all seven examples,
-from 1.26 times for Mandelbrot to 6.4 times for Er-Tüp. On that date Mandelbrot spent its time
-in the runtime's 32-bit multiplication, which neither code generator changes; Hello and Mode 7
-also spent most of their work in the runtime. The CPU's multiplier came on 2026-11-22 and cut
-Mandelbrot's work to a third and Mode 7's to less than half, so the table is older than that.
+Mandelbrot, Hello and Mode 7 spend half their work or more in the runtime, which neither code
+generator changes. The naive code generator was last compared on 2026-11-20, before the runtime
+used the CPU's multiplier: it did 3.0 times the work on the geometric mean of the seven examples
+of that day, from 1.26 times for Mandelbrot, which then spent its time in the runtime's 32-bit
+multiplication, to 6.4 times for Er-Tüp. The multiplier came on 2026-11-22 and cut Mandelbrot's
+work to a third and Mode 7's to less than half.
 
-Each step since then was measured against the code before it, as the change of the examples'
-work per tick on their geometric mean, with the example that changed most. The steps are in
-the order they were made; those from 2026-11-21 on came after the table above was measured, so
-its figures do not include them.
+Blubber Blasen's own figures of 2026-11-27 are at the top of this page. The steps of 2026-11-28
+took its work over the whole scripted run from 302,068 to 289,705 master clocks per tick with
+the CPU partner, and from 206,380 to 202,201 solo.
+
+Each step since 2026-11-19 was measured against the code before it, as the change of the
+examples' work per tick on their geometric mean, with the example that changed most. The steps
+are in the order they were made.
 
 | Step | Date | Geometric mean | Most changed |
 | --- | --- | --- | --- |
@@ -1523,15 +1737,21 @@ its figures do not include them.
 | the register choice keeps its weights | 2026-11-23 | −0.1 % | Hello −0.5 % |
 | a constant on an index into the operand | 2026-11-25 | −0.7 % | Catch Me −4.6 % |
 | two byte loads for a value written in halves | 2026-11-25 | −0.6 % | Mode 7 −3.4 % |
+| transfers, block weights, registers for parts of loops, stores moved onto rare ways, with no worst case larger | 2026-11-27 | −1.4 % | Steinschlag −4.5 % |
+| signed comparisons by subtraction, the absolute difference (`AbsDiff`) | 2026-11-28 | −0.3 % | Er-Tüp −0.9 % |
+| comparisons with 0 where N and Z are set, over the blocks | 2026-11-28 | −0.1 % | Gruft −0.3 % |
+| the accumulator's width across blocks (`Widths`), bytes in 8 bits where B is 0 (`HighByteZero`) | 2026-11-28 | −1.0 % | Gruft −2.5 % |
 
 The other steps of these days left the geometric mean where it was: `DeadLoops` (Catch Me
 −0.8 %), `IndexParams`, `Collapse`, the canonical form, the ranges in two readings and from
 `CountedLoops`, colouring the places on the code, `SplitWords` (Catch Me −0.2 %), the loaded
 value right before a store through a pointer, the signed division of a value known not to be
 negative, taking `IndexInY` out, the jump tables of `switch` (Steinschlag +0.4 %, Er-Tüp's
-busiest tick −0.9 %) and leaving out the functions a program cannot reach, which made the
-examples' code 4 % to 48 % smaller. Several of them were made for loops the examples do not
-have, and were measured on the pair loops and on small test functions instead.
+busiest tick −0.9 %), leaving out the functions a program cannot reach, which made the
+examples' code 4 % to 48 % smaller, leaving out the code of functions inlined at every call
+(25 % to 35 % smaller), `x * 256` as `XBA` (Schach −0.4 %) and `ConstLoads`. Several of them
+were made for loops the examples do not have, and were measured on the pair loops and on small
+test functions instead.
 
 ## How far it can go
 
@@ -1560,6 +1780,21 @@ above it as the convention allows. Within Er-Tüp the code from MIR inlines both
 references linked, Er-Tüp does 131,922 master clocks of work a tick against 131,906 for dampf
 alone. Against the naive code generator the hand-written versions were 2.3 and 1.4 times as
 fast.
+
+On larger hot code the gap is wider. On 2026-11-27 three of Blubber Blasen's hottest functions
+during play were written by hand in 65816 assembly, with everything dampf inlines into them, and
+played with the same results as dampf's code in every tick: `oam_add`, which packs one sprite
+into the game's sprite table, `separate`, the pair loop over the bubbles, and `evaluate`, the
+CPU partner's look-ahead. The code of dampf 0.10.1 took 2.13, 1.96 and 2.48 times the master
+clocks of the hand-written code per call, far from the 1.14 of `level_solid_px`. The
+hand-written versions of all three together would take about 14 % off the game's work per tick
+with the CPU partner and 13 % solo. No part of the gap needed a fact dampf cannot infer from the
+C: of each gap, the compiler with what it knows could close 49 %, 34 % and all of it, a better C
+spelling 42 % and 53 % of the first two, and only 10 % and 13 % need a person. Most of what a
+compiler could get lay in rules that were not planned yet, and the plan for the optimizations
+not built was reworked from it. The signed comparisons by subtraction and [AbsDiff](#absdiff)
+came from `evaluate`, where the biased signed comparisons of two variables were the largest part
+of what the compiler could close.
 
 A gap remains because a skilled assembly programmer knows things about the program that are not
 in the C code:

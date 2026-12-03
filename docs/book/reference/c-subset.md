@@ -518,8 +518,9 @@ has its own parameters and locals in its context's frames, and the functions of 
 that context's copies. The original belongs to the first context that reaches it, in the order
 main code, NMI, IRQ, and keeps its name. A copy is named after its context: `clamp@irq` in
 messages, `__irq_clamp` in the [timing report](/glossary#timing-report) and in Mesen. Each copy
-takes ROM, but no cycles of its own. A program whose contexts share no function compiles as if
-there were no copies.
+takes ROM, unless every call of it is inlined (see [Whole program](#whole-program)), but no
+cycles of its own. A program whose contexts share no function compiles as if there were no
+copies.
 
 Globals, `static` locals and string literals are not copied: a `static` local of `clamp` is one
 variable for all its copies. A global that several contexts write is the program's to guard,
@@ -644,11 +645,16 @@ and at `dampf build`.
 Because dampf sees every call, the code generator from MIR, dampf's default, leaves out the
 functions the program never reaches: those that the entry function, the interrupt handlers and
 the functions written in assembly do not reach through calls. A library's functions that a game
-does not call cost it no ROM, and a test or a debugger that calls a function by its label finds
-it only if the program calls it. A global goes with the dropped functions only when they used it
+does not call cost it no ROM. A global goes with the dropped functions only when they used it
 and nothing kept does; a global that no function names stays, so a debugger can still read it by
-name. A function that is called keeps its body even where every call is inlined, so it keeps its
-line in the timing report.
+name.
+
+A function whose every call is inlined needs no code of its own either: its copies in the callers
+are what runs. dampf leaves its code out of the ROM but keeps its line in the timing report,
+marked `(inlined at every call, no code of its own)`, and checks its `DAMPF_BUDGET`. A function
+keeps its code where a call of it is left, because the inliner found it or its caller too large,
+and where assembly names it. A test or a debugger that calls a function by its label therefore
+finds it only if a call of it is left in the program.
 
 The header `<dampf.h>` defines three [hints](/glossary#hint), which tell dampf what it cannot
 infer: `DAMPF_RANGE(v, lo, hi)`, a statement of its own for a local variable or parameter,
@@ -666,7 +672,10 @@ One question about the subset is not settled. Until it is, dampf does what was r
 - **Pointer width.** Some pointers must be 24 bit, because data in ROM spans more than one bank.
   dampf makes every pointer 4 bytes today (address, bank, zero byte). Narrower pointers are an
   optimization of the code generator from MIR, such as
-  [pointer compression](/glossary#pointer-compression); they do not change `sizeof`.
+  [pointer compression](/glossary#pointer-compression); they do not change `sizeof`. A 16-bit
+  pointer into RAM is not built: variables that do not fit into bank `$7E` go to bank `$7F`,
+  which dampf chooses and the program cannot see, so such a pointer needs a proof that what it
+  points to stays in `$7E`.
 
 The other questions are decided: plain `char` is text (see
 [Plain char is text](#plain-char-is-text)), enum objects take only values of their enum (see

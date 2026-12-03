@@ -22,7 +22,7 @@ Linux and Windows and as a page in the browser. The kit holds:
 - the **book** ([online](https://skerkewitz.github.io/superdevkit/book/) from version 0.9.1,
   [docs/book](docs/book)): the user guide and the reference.
 
-Status: version 0.10.1. Milestones
+Status: version 0.10.2. Milestones
 M0 to M10 are done: M6 is dampf's own assembler and
 linker; with M5 Blubber Blasen (the kit's first user, a game in its own repository) builds its
 ROM with the kit and plays its recordings with the PC's checksums; with M7 a game builds and runs
@@ -54,7 +54,7 @@ game took 0.79 frames per tick ([docs/optimizations.md](docs/optimizations.md#wh
 2026-11-19 the kit's own examples (`examples/`) are dampf's test cases and its benchmark
 (`dev/bench_examples.sh`), and the game's code is no longer in this repository
 ([ADR-6F60Z819](docs/adr/6F60Z819-the-examples-replace-blubber-blasen-s-snapshot-as.md)). dampf computes a best and a
-worst case in CPU cycles for every function, and a function over its cycle budget
+worst case in master cycles for every function, and a function over its cycle budget
 (`DAMPF_BUDGET`) fails the build ([docs/timing.md](docs/timing.md)). The naive code generator,
 straight from the AST, stays as an independent reference (`--backend naive`): every test program
 is built with both and compared with the PC (clang).
@@ -139,7 +139,7 @@ From the repository, also JDK 25 or newer. To develop the kit, also clang, ca65 
 as well and compares the ROMs) and Python 3; clang is the tests' reference on the PC and is used
 by `dev/subset_scan.py`. Doxygen is optional (`doxygen lib/doxygen/Doxyfile` makes the console
 API's HTML reference, and `LibDocTest` then checks it has no warning). Mesen (MesenCE) is optional (the tests then also run there),
-Node.js only for the book and the browser tests (the BRR Lab's,
+Node.js only for the book and the browser tests (the BRR Lab's and the Pixel Lab's,
 [tools/lab_test](tools/lab_test/README.md), and the examples' on the web,
 [tools/web_check](tools/web_check/README.md), with Playwright; the web's also with Emscripten). Gradle comes with the wrapper. The book's
 [getting started](docs/book/guide/getting-started.md) page has what a user needs.
@@ -254,14 +254,18 @@ developing it. `./gradlew installDist` writes the distribution in that shape to
 `build/install/superdevkit`: a superdevkit home with all a game needs (`bin/`, `java/`,
 `include/`, `lib/`, `tools/`, `examples/`, `dev/replay.sh`), so a game outside this
 repository points at it. The book's [Getting started](docs/book/guide/getting-started.md) shows how;
-jre/ and raylib/ come with the release zips.
+jre/ and raylib/ come with the release zips. The home keeps the SHA-256 of the sources its jars
+were built from (`sources.stamp`): when its `superdevkit` builds a project whose kit is this
+repository (the examples, `kit = "../.."`) and the sources have changed since, it stops and asks
+for `./gradlew installDist` again, instead of compiling today's library and examples with an
+older dampf.
 
 ```
 compiler/      dampf, the compiler, with its emulator and the tests of the whole kit (Gradle subproject)
 cli/           the superdevkit command: init, build, run, and the converters png and sfx (Gradle subproject)
 lib/           the dev kit's library: the console API (include/), the SNES (snes/), Rachael, the
                desktop; see its README.md
-tools/         tools for game developers: brr_lab.html, web_check (the converters are in cli/)
+tools/         tools for game developers: brr_lab.html, pixel_lab.html, web_check (the converters are in cli/)
 examples/      the dev kit's examples: test cases and the benchmark (each has its README.md)
 reference/     hand-written assembly of the examples' functions, the yardstick for dampf's code
 dev/           scripts for developing the kit: benchmark, checks in Mesen, art

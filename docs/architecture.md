@@ -16,11 +16,14 @@ default of `dampf build`) selects instructions once per function (`Selection` an
 kind of instruction, with `FrameLayout` proposing the places); some places go to X or Y where
 that saves cycles (`RegisterChoice`), and the others get their addresses on the code
 (`PlaceColouring`, checked by `PlaceCheck`, ADR-6F8NBG4P); the LIR passes then remove loads of what a
-register holds or move them out of a loop (`RedundantLoads`, on `RegContents`), apply peephole rules
+register holds, turn loads of what another register holds into transfers or move them out of a loop (`RedundantLoads`, on `RegContents`), apply peephole rules
 (`Peephole`), run short 16-bit stretches between byte stores in 8 bits (`ByteStretches`) and
-loops over bytes in 8 bits from entry to exit (`ByteLoops`), drop a
-`CLC` or `SEC` where the carry is known (`KnownCarry`) and remove stores nobody
-reads (`DeadStores`), choose the branch forms (`BranchRelax`) and number the local labels
+loops over bytes in 8 bits from entry to exit (`ByteLoops`), place the accumulator's width
+switches across the blocks by a minimum cut (`Widths`, callees first, kept only where no worst
+case grows), run 16-bit stretches in 8 bits where the high byte of A is known to be 0
+(`HighByteZero`), drop a
+`CLC` or `SEC` where the carry is known (`KnownCarry`), remove stores nobody
+reads and move a store only some ways read onto those ways (`DeadStores`), choose the branch forms (`BranchRelax`) and number the local labels
 (`LocalLabels`); `Timing` gives the best and worst case on the LIR. The way there is in
 [archive/transition-to-lir.md](archive/transition-to-lir.md). The naive code generator works on the AST and stays the reference for optimized
 builds (`--backend naive`; see [testing.md](testing.md)).
@@ -37,22 +40,25 @@ under another label, and `dampf.emu.AsmCheck` runs it against the assembly in a 
 
 The MIR passes (`dampf.mir.Optimizer`): simplification (`Simplify`), tests against neighbouring
 constants as one range check (`RangeChecks`), a bit chosen by a bit
-(`BitSelect`), 8.8 values and values written in halves read as bytes (`ByteLoads`), width narrowing (`Narrow`, and
+(`BitSelect`), the absolute difference of signed values as one instruction, `abds` (`AbsDiff`), 8.8 values and values written in halves read as bytes (`ByteLoads`), width narrowing (`Narrow`, and
 `RangeNarrow` with the value ranges of `Ranges`), loop-invariant code (`Licm`), induction
 variables (`Induction`), pointer compression (`PointerOffsets`), multiplication and division by
 constants (`StrengthReduce`), common subexpressions and redundant loads (`Gvn`), dead code
 removal (`DeadCode`, `DeadLoops`) and two loops over the rows of a table as one (`Collapse`),
 repeated until nothing changes; then parameter ranges from the calls
 (`ParamRanges`), inlining (`Inline`), pointer parameters as offsets (`PointerParams`) and scaled
-index parameters as their product (`IndexParams`), and the passes once more; then 32-bit values
+index parameters as their product (`IndexParams`), loads from constant objects at constant
+places as their values (`ConstLoads`, from here on in every round), and the passes once more; then 32-bit values
 only combined bit by bit as two 16-bit values (`SplitWords`) and a 32-bit comparison with a sum
 of 16-bit values as a 16-bit one (`CompareSum`), each followed by the passes on what it changed;
 last, comparisons next to the branches that use them (`SinkCompares`) and the order of the
 instructions for the code generator (`Schedule`). Before all of them, the functions that neither
 the entry, the interrupt handlers nor the assembly functions reach are dropped, with the globals
 only they used (`Reachable`, ADR-6FNWEJAA): a library's functions a program does not call take no
-ROM and their variables no RAM; a function that is called keeps its body even where it is inlined,
-so the timing report keeps it. The
+ROM and their variables no RAM. A function that is called stays in the MIR even where it is
+inlined, so the timing report keeps it; after the optimizer, `Reachable.needCode` finds the ones
+no call and no assembly reaches any more, and the code generator compiles and times them but
+leaves their code out of the ROM (ADR-6FVMCY48). The
 code generator itself first gives loop exits their own blocks (`ExitEdges`), copies return blocks
 into their predecessors (`Returns`), computes pointer sums again where their value is needed
 (`PointerRemat`) and takes out the checks of the hints (`Hints`). How values
@@ -124,8 +130,8 @@ not LLVM's machine IR; dampf's LIR plays the role of LLVM's machine IR.
 | Level | Comparable to | What it represents | What happens there |
 | --- | --- | --- | --- |
 | **HIR** (high-level) | Rust MIR, Swift SIL | A control flow graph that still has struct fields, array indexing, calls and intrinsics. C's integer promotions are made explicit here, so the meaning of every operation is unambiguous. *Not built: the typed AST makes the conversions explicit.* | Call graph and recursion check; inlining; recognising loops; `DAMPF_SPLIT` (arrays of structs into one array per field); `DAMPF_TABLE` (evaluating functions at compile time). *As built: the recursion check runs on the AST (`dampf.check.CallGraph`), inlining and loops on MIR (`Inline`, `Loops`); `DAMPF_SPLIT` and `DAMPF_TABLE` are not built.* |
-| **MIR** (mid-level) | LLVM IR | SSA form (every value is assigned exactly once). Types `i8`, `i16`, `i24`; pointers as `ptr16` (within the current data bank) or `ptr24` (any bank). Memory as symbol plus offset. *As built: `i1`, `i8`, `i16`, `i32` (C's int) and one `ptr` type; signedness in the operations (sdiv/udiv, ashr/lshr, slt/ult, sext/zext); memory through `load`/`store`/`copy` on addresses from `ptradd`; locals whose address is taken, and arrays and structs, in frame slots.* | Constant propagation, dead code removal, common subexpressions, hoisting invariant code out of loops, **narrowing widths** using value ranges (16 → 8 bit where provably identical), recognising 8.8 fixed-point patterns as byte accesses. *As built: all of these (constants in `Simplify`), plus the other passes listed above.* |
-| **LIR** (low-level) | LLVM machine IR | Real 65816 instructions on virtual locations, with the processor state (M, X, D, DB) as part of the representation | Instruction selection; placing `REP`/`SEP` optimally; direct page slot allocation; assigning A, X and Y; peephole optimization; branch distances; **counting cycles and computing bounds** ([timing.md](timing.md)). *Built (`dampf.lir`): instruction selection (`MirCodeGen`), branch distances, redundant loads and dead stores, peephole rules, 8-bit stretches, cycles and bounds; `REP`/`SEP` across blocks comes next.* |
+| **MIR** (mid-level) | LLVM IR | SSA form (every value is assigned exactly once). Types `i8`, `i16`, `i24`; pointers as `ptr16` (within the current data bank) or `ptr24` (any bank). Memory as symbol plus offset. *As built: `i1`, `i8`, `i16`, `i32` (C's int) and one `ptr` type; signedness in the operations (sdiv/udiv, ashr/lshr, slt/ult, sext/zext, and abds, the absolute difference of signed values); memory through `load`/`store`/`copy` on addresses from `ptradd`; locals whose address is taken, and arrays and structs, in frame slots.* | Constant propagation, dead code removal, common subexpressions, hoisting invariant code out of loops, **narrowing widths** using value ranges (16 → 8 bit where provably identical), recognising 8.8 fixed-point patterns as byte accesses. *As built: all of these (constants in `Simplify`), plus the other passes listed above.* |
+| **LIR** (low-level) | LLVM machine IR | Real 65816 instructions on virtual locations, with the processor state (M, X, D, DB) as part of the representation | Instruction selection; placing `REP`/`SEP` optimally; direct page slot allocation; assigning A, X and Y; peephole optimization; branch distances; **counting cycles and computing bounds** ([timing.md](timing.md)). *Built (`dampf.lir`): instruction selection (`MirCodeGen`), branch distances, redundant loads and dead stores, peephole rules, 8-bit stretches, `REP`/`SEP` placed across blocks, cycles and bounds.* |
 
 ### What runs through all levels
 
@@ -172,7 +178,8 @@ and booleans and knows none of the compiler's types. Outside it, on the SNES sid
 runtime `compiler/src/main/resources/dampf/snes/runtime.s` (start-up, arithmetic routines,
 header, vectors, and the entry stubs of interrupt handlers in C), whose data bank, stack and
 multiplier registers `SnesTargetTest` checks against `SnesTarget`. Of the list above, the cost
-model counts CPU cycles only; the multiplier is used for a product of two bytes and in the
+model counts master cycles by the memory each access reaches (`dampf.target.MasterCycles`,
+ADR-6FVMDV79); the multiplier is used for a product of two bytes and in the
 runtime's multiplication, division is a software routine (the hardware divider is planned in
 M12 of the [roadmap](roadmap.md)), and there are no intrinsics.
 
@@ -204,14 +211,15 @@ design and not dampf's current output (dampf runs X and Y at 16 bit with D = 0):
 ```
 
 The naive code generator writes all of this: the source line, the processor state, a comment per
-instruction, and the CPU cycles of every instruction (from `dampf.target.Cycles65816`; a
-conditional branch shows "not taken/taken"). The code generator from MIR writes the source line,
+instruction, and the master cycles of every instruction (from `dampf.target.MasterCycles`, with
+the CPU cycles of `dampf.target.Cycles65816`; a conditional branch shows "not taken/taken", an
+access through a pointer "best-worst"). The code generator from MIR writes the source line,
 the cycles, and a comment per MIR instruction (`; %0 = add i16 %a, %b`) above the instructions it
 became; it writes no processor state line. Both share `dampf.backend.AsmWriter`. A C line of
 straight-line code gets the sum in its header; a line with branches gets none. The static timing
 analysis gives the best and worst case per function, not per line (`<rom>.timing.txt`, code from
-MIR only). The cycles are CPU cycles; master cycles, which depend on the memory each access
-touches, are not computed yet ([timing.md](timing.md)).
+MIR only). The cycles are master cycles, by the memory each access touches
+([timing.md](timing.md#master-cycles)).
 
 ## Implementation
 

@@ -24,7 +24,7 @@ A game lists its effects in `assets/sfx/sfx.json`, next to their WAV files:
 
 | Member | Of | Values | What |
 | --- | --- | --- | --- |
-| `voices` | the file | 1 to 8, default 1 | how many of the DSP's 8 voices the effects use |
+| `voices` | the file | 1 to 8, default 1 | how many of the DSP's 8 voices the effects use, the top ones: 7 alone, 6 and 7, and so on |
 | `id` | an effect | small letters, digits, `_` | its name in the header: `SFX_` and the id in capitals |
 | `priority` | an effect | 0 to 255, default 0 | which effect gives way when the voices are busy: the higher wins |
 | `samples` | an effect | a list, may be empty | the variants to choose from; at most one is `active` |
@@ -132,9 +132,12 @@ void game_init(uint16_t seed)
 A project names its file in `superdevkit.toml` (`[sound] sfx = "assets/sfx/sfx.json"`), and
 `superdevkit build` converts it into `build/gen/sfx.c` and `sfx.h` before it compiles (Schach and
 Steinschlag do). An effect asked for in a tick starts after the tick, when the main
-loop has run `game_vblank`: a free voice takes it; if all of the file's voices are busy, it
-replaces the voice of the lowest priority not above its own, the older of equal ones; if every
-playing effect has a higher priority, it is dropped. A voice is free when the effect's length in
+loop has run `game_vblank`: a free voice takes it (the file's voices are the top ones, from 8
+minus their number to 7, since music will play on Krautrecker's driver and a song leaves those
+to the effects,
+[ADR-6FYT4Z4T](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md)); if all of
+them are busy, it replaces the voice of the lowest priority not above its own, the older of
+equal ones; if every playing effect has a higher priority, it is dropped. A voice is free when the effect's length in
 frames has counted down. All effects of a tick start with one key on. More than 8 requests in a
 tick are dropped. This logic is C shared by both platforms, `lib/sound/sfx_voices.h`, so the
 choice is the same on the SNES and on Rachael, frame by frame.
@@ -179,34 +182,60 @@ with no byte lost and the same checksums and sound over 1,700 ticks.
 
 ## On Rachael
 
-`lib/rachael/sfx.c` puts the same bytes into Rachael's audio RAM, and the DSP writes go to her
-DSP, `lib/rachael/dsp.c`. Per voice it decodes BRR from the audio RAM as the S-DSP does, steps
-by the pitch, interpolates with the chip's Gaussian table, applies GAIN's direct envelope (key
-off: the release, 8 steps a sample) and the volumes, then the main volume and the mute of FLG.
-Integers only. A voice of the Lab is a voice of hers at the main volume `$7F`, sample for sample
-(`RachaelSoundTest` runs both).
+`lib/rachael/sfx.c` puts the same bytes into Rachael's audio RAM (she has no boot ROM: they go
+there at once), then her SPC700 (`lib/rachael/spc700.c` and `apu.c`, a port of dampf's, with the
+I/O registers, the timers and the ports) jumps to the driver, and everything after goes through
+the ports to it, as on the SNES: the DSP writes, and in a game with songs of Krautrecker's its
+commands and its loads, three bytes an exchange. The driver is the same as on the SNES, the kit's
+forwarding driver or Krautrecker's, and it writes her DSP, `lib/rachael/dsp.c`
+([ADR-6G3QXFJ0](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md)). So the songs
+play on the desktop as on the SNES, and the effects pass through Krautrecker's driver there too.
 
-Not modelled: ADSR, the other modes of GAIN, echo, noise, pitch modulation, looped samples, and
-the five samples of delay after key on. A write that switches one of them on is counted
-(`sdevkit__sound.unheard`, the first with its value), as a register write she does not draw is,
-and the desktop's check fails on it.
+Her DSP is the whole chip, a port of ares's S-DSP
+([ADR-6G426G3P](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md)): the chip's
+32 steps a sample, one after every cycle of her SPC700, each doing what the chip does at that
+point. Per voice: BRR decoded from the audio RAM through the sample directory, with its loops;
+the pitch and pitch modulation; the Gaussian interpolation with the chip's table; noise; ADSR and
+all of GAIN's modes on the shared rate counter; the five samples of the key-on delay; the
+volumes. Then the main volume, the echo (its buffer in the audio RAM, the FIR filter, the
+feedback, the write enable) and FLG's mute and soft reset. Integers only. It plays as blargg's
+accurate SPC_DSP, sample for sample (`RachaelDspTest`, [testing.md](testing.md)). A voice of the
+BRR Lab runs the same steps, so the Lab plays what she plays at the main volume `$7F`
+(`RachaelSoundTest`). Since she plays every feature, nothing is counted as unheard any more; the
+desktop's check line keeps the count, always 0.
 
 The desktop's frontend makes a frame's samples after every tick: in the window 32000 / 60 of them
 into raylib's audio stream (the window runs at 60 frames a second), in a check 32000 / 60.0988,
-the NTSC frame's, and with `--wav file` it writes them as a WAV file.
+the NTSC frame's, and with `--wav file` it writes them as a WAV file. The SPC700 and the DSP run
+together, 32 cycles of the SPC700 a sample (`sdevkit__sound_render`), so a write lands on the
+sample it would on the SNES. While the library waits for the driver's answer they run on, and the
+next frame plays what they made first; of a long wait, a song's load, more than 2,048 samples are
+skipped, since the desktop does not stand still for it as the SNES does. A driver that does not
+answer within ten seconds of its time, or reads the boot ROM, fails the desktop's check. An
+effect starts after the driver's exchanges and the chip's key-on delay, as on the SNES.
 
 ## The checks
 
-The sound is compared as the picture is. dampf's emulator (`dampf.emu.Apu`: the boot code's
-protocol as behaviour, since Nintendo's 64 bytes are not part of the kit, and an SPC700 that runs
-the opcodes of the kit's driver and stops on any other), the desktop's check and Mesen's
-(`dev/example_check.lua`) each write the sound of a run as `sound.txt`: every write the DSP gets,
-`init` or the tick after which it came, the register and the value; after `game_init`'s writes
-the line `aram H`, the FNV-1a of the bytes uploaded from `$0200` on, each with its address.
-`ExamplesTest` compares the emulator's with the desktop's for every example, and
-`dev/compare_example.sh` Mesen's with the desktop's. So dampf's compiled library, the upload
-protocol and the driver's bytes are checked against the real SPC700 (Mesen) and against Rachael.
-What the DSP makes of the writes is not compared with Mesen yet.
+The sound is compared as the picture is, by what the CPU sends to the sound CPU (ADR-6G3E49C5).
+dampf's emulator (`dampf.emu.Apu`: the boot code's protocol as behaviour, since Nintendo's 64
+bytes are not part of the kit, and a complete SPC700 with its timers), the desktop's check and
+Mesen's (`dev/example_check.lua`) each write the sound of a run as `sound.txt`: every message to
+the driver whose port 1 is below `$80`, a DSP write it passes on, as `init` or the tick after
+which it came, the register and the value (and the commands of Krautrecker's driver,
+[Music](#music)); after `game_init` the line `aram H`, the FNV-1a of
+the bytes uploaded through the boot code to `$0200` and up, each with its address. The emulator
+and Mesen's script take both from the CPU's writes to the ports, the desktop where
+`sfx_voices.h` hands Rachael a write. `ExamplesTest` compares the emulator's with the desktop's
+for every example, and `dev/compare_example.sh` Mesen's with the desktop's. So dampf's compiled
+library and the upload protocol are checked on the SNES (Mesen) and against Rachael. What the
+SPC700 does with the messages is not part of this check, since a music driver writes the DSP on
+its own timer. `RachaelDriverTest` checks that: Krautrecker's driver, started on Rachael through
+the library as a game starts it (the upload, the LOAD, the PLAY, all through the ports), makes
+the same DSP writes, each in the same tick of the driver, as in Mesen, to 40 ticks past the end
+of the song. Mesen's are a recording (`dev/record_mesen_dsp.sh`), made from the song's `.spc`,
+since Mesen calls a Lua script on the SPC700's writes only when it plays a `.spc`
+([testing.md](testing.md)). Rachael's SPC700 is checked against the SingleStepTests suite and her
+DSP against blargg's, so the same writes make the same sound.
 
 ## Music
 
@@ -229,13 +258,57 @@ track plays there the same way. Any format raylib reads: OGG, MP3, WAV, QOA, and
 MOD. CatchMe plays a chase loop (`dev/art/music.py` made it) from a level's start to the game's
 end.
 
-On the SNES the calls do nothing yet (and dampf removes them, `DebugCallsTest`): music there
-needs a driver of its own on the SPC700, which plays a sequence (notes of samples, as a tracker
-does) beside the effects, not a file. The checks play no music on the desktop either, so the
-sound they compare is the effects', which both have.
+On the SNES music needs a driver of its own on the SPC700, which plays a sequence (notes of
+samples, as a tracker does) beside the effects, not a file. That driver is our own and lives in
+[Krautrecker](https://github.com/skerkewitz/krautrecker), the tracker whose songs it plays
+([ADR-6FYT4Z4T](adr/6FYT4Z4T-snes-music-plays-on-a-driver-of-our-own-that-lives.md)). A track
+that is a zip is a song Krautrecker exported ("Export for SNES"), and the SNES plays it
+([ADR-6G3HKN6P](adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md)):
+
+```toml
+music = [{ file = "assets/music/level.zip", name = "level" }, "assets/music/title.ogg"]
+```
+
+```c
+sdevkit_music_init(&music_bank);   /* in game_init, before or after sdevkit_sfx_init */
+sdevkit_music_play(MUSIC_LEVEL);
+```
+
+The build reads the zip's `manifest.json` and the bytes for the audio RAM (`driver.bin`,
+`song.bin`, `directory.bin`, `samples.bin`; not the preview's WAVs or the `.spc`) and writes them
+into `build/gen/music.c` as `music_bank`, split at 32 KB. It refuses a zip made for another port
+interface than 1 (Krautrecker 0.4.0, driver release 1), one whose manifest has an error, and
+songs whose drivers differ; it prints the manifest's warnings and each song's size.
+`sdevkit_music_init` uploads Krautrecker's driver through the boot code instead of the kit's
+(1,323 bytes, then a quarter of a second until it answers). `sdevkit_music_play` loads a song
+that is not in the audio RAM with the driver's loader, one LOAD from `$0800` on, and starts it;
+the same song again only starts it, the playing one goes on, and a file's track stops the music.
+The loader takes three bytes an exchange and waits a quarter of a second for the echo first;
+with the CPU gathering the next three bytes while the driver stores the last, it moves about
+246 bytes a frame, so Sprite Run's 24 KB take about 2 seconds, and the CPU does nothing else
+meanwhile.
+
+The effects play through the same driver, on the voices the song leaves to them (Krautrecker's
+`reservedSfxVoices`, from voice 7 down): `sfx.json`'s `voices` must not be more in any of the
+game's songs. Their samples go after the samples of every song, their directory entries after
+every song's own, and both are loaded with each song, so the effects sound once a song plays.
+The build checks that they fit below the echo buffer of every song, and says which song leaves
+the least. The driver owns the global registers; the effects' init only sets their voices'
+envelopes.
+
+The desktop and the web play a zip as the SNES does, with Krautrecker's driver on Rachael's
+SPC700 ([On Rachael](#on-rachael)); the load does not stop the game there, as it does on the SNES.
+The checks compare what the CPU sends
+([ADR-6G3E49C5](adr/6G3E49C5-the-sound-check-compares-what-the-cpu-sends-to-the.md)):
+`sound.txt` has `play`, `stop` and `load A N H` (the address and the byte count in hex, the
+FNV-1a of the bytes, each with its address) besides the DSP writes. `dev/music_check` is the
+kit's check: Krautrecker 0.4.0's demo Sprite Run with two voices for two effects
+(`MusicCheckTest`). `examples/music` is a title screen with Sprite Run and two effects on the
+buttons. A game that ships a song ships Krautrecker's driver in its ROM, under
+Krautrecker's MIT licence.
 
 ## Not built
 
-Music on the SNES; ADSR envelopes; echo; a volume or a pan per call of `sdevkit_sfx_play` (the file's
+Music from a file on the SNES; the effects before a song plays, in a game with songs; ADSR envelopes and echo for the effects; a volume or a pan per call of `sdevkit_sfx_play` (the file's
 volume is the one); a jingle with the splash screen; comparing Rachael's DSP output with Mesen's
 recording sample for sample; a faster upload.

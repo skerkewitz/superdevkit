@@ -105,7 +105,9 @@ above `hi`).
   `v` is outside the range (the role of LLVM's `llvm.assume`). The range analysis treats them
   like any condition: `v` has the range in every block the hint dominates, so
   `while (s[n]) { DAMPF_RANGE(n, 0, 10); n++; }` gives the loop a bound for the timing analysis
-  and the counter a range for the narrowing.
+  and the counter a range for the narrowing. A signed comparison of two values whose ranges keep
+  their difference within 16 bits becomes a plain `CMP` and `BMI`, without the test for an
+  overflow.
 - **The MIR interpreter** fails at `unreachable` ("a hint does not hold"), so the tests check
   every hint on the MIR level as well.
 - **The code generator** computes the ranges first and then takes the checks out
@@ -146,7 +148,9 @@ generators:
   32-bit one or a pointer with the high word in X;
 - it is called with `JSL` and returns with `RTL`, with A, X and Y 16 bit, DBR = $7E and D = 0 on
   entry and exit, the interrupt flag as it was and nothing left on the stack. A, X, Y, the flags
-  and the runtime's scratch registers (`dampf_regs`, `dampf_ptr`) may change.
+  and the runtime's scratch registers (`dampf_regs`, `dampf_ptr`) may change;
+- a global it names (`_total`) stays in bank $7E, so a 16-bit address reaches it, also in a
+  program whose variables do not all fit there ([memory-map.md](memory-map.md#bank-7f)).
 
 dampf assembles the file with its own assembler, which reads the part of ca65 dampf writes:
 instructions; labels, also cheap local (`@x`) and unnamed ones (`:`, `:+`); a label and an
@@ -171,7 +175,7 @@ on, dampf follows the machine code and rejects, each with the line:
   `; dampf: at most N`: the loop that starts at the branch's target runs at most N rounds each
   time it is entered. Loops nest and are entered at their first instruction.
 
-The same walk gives the best and the worst case in CPU cycles ([timing.md](timing.md)), so the
+The same walk gives the best and the worst case in master cycles ([timing.md](timing.md)), so the
 timing report lists the function (`(assembly, file.s)`), a caller's bounds include it, and
 `DAMPF_BUDGET` works on it.
 
@@ -182,9 +186,10 @@ the state after the program's start-up, it calls the body and the assembly on 25
 function (64 for a function without parameters): the edge values of each parameter, then random
 values from a fixed seed, within the range of a `DAMPF_RANGE` on the parameter at the start of
 the body; the globals the body reads (also in the functions it calls) as after start-up, then all
-zero, all ones and random, except those that hold pointers; pointer parameters pointing into bank
-$7F, which programs do not use and the check fills with random bytes; and the byte above an 8-bit
-parameter not 0. The result (its bytes) and all of RAM from $7E:2000 to $7F:FFFF must be the
+zero, all ones and random, except those that hold pointers; pointer parameters pointing into the
+part of bank $7F the program's variables leave free (all of it, unless they do not fit into
+$7E: [memory-map.md](memory-map.md#bank-7f)), which the check fills with random bytes and of
+which it needs 4 KB; and the byte above an 8-bit parameter not 0. The result (its bytes) and all of RAM from $7E:2000 to $7F:FFFF must be the
 same after both, and the assembly's cycles must lie within the bounds dampf computed, so a bound
 comment set too low fails as well. A difference stops the build with the inputs and both
 results:
@@ -201,6 +206,22 @@ The check takes about 0.1 s for a small program and 0.4 s for Er-Tüp with two a
 functions (most of it linking the second ROM), against 13 s for the whole build, so it runs in
 every build and not only in `dampf check`. It does not see writes to I/O registers. The naive
 code generator links the same file and does not run the check.
+
+For a function that works on globals the check is weak, as hand-written versions of three of
+Blubber Blasen's functions showed (2026-11-27,
+[optimizations-log.md](optimizations-log.md#the-games-three-hottest-functions-by-hand-2026-11-27-on-blubber-blasen)):
+
+- A global that holds a pointer keeps its value after start-up, `NULL` for one the program sets
+  later, so the C body reads through it from the direct page, which holds the frames and is not
+  the same for the two calls: a correct assembly failed.
+- Globals filled with random bytes rarely form the states the program has: a slot of an object
+  array was "in use" with a chance of 2 in 256, so a pair loop's check saw almost no pair, and a
+  version with a wrong threshold passed.
+- All of RAM from `$7E:2000` is compared, so a hand-written function's own variables (its BSS)
+  must hold after the call what they held before it, which the C body leaves alone.
+
+Such a function needs a harness of its own for now, as `ReferenceFunctionsTest` plays the
+example's `check.txt` with the reference linked ([roadmap](roadmap.md#open-without-a-milestone)).
 
 The MIR passes treat an assembly function as unknown code: calls of it are not inlined, its
 parameters are not rewritten (`PointerParams`, `IndexParams`) and get no ranges from the callers,

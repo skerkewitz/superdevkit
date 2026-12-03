@@ -95,6 +95,9 @@ tasks.test {
     providers.gradleProperty("backendOutput").orNull?.let { systemProperty("dampf.backendOutput", it) }
     // The 65816 emulator against the SingleStepTests suite (downloads ~50 MB once): -PcpuTests
     providers.gradleProperty("cpuTests").orNull?.let { systemProperty("dampf.cpuTests", it.ifEmpty { "300" }) }
+    // Rachael's S-DSP against blargg's (snes_spc, fetched once): -PdspTests, or -PdspTests=update
+    // to write the outputs' hashes the build checks (RachaelDspTest)
+    providers.gradleProperty("dspTests").orNull?.let { systemProperty("dampf.dspTests", it.ifEmpty { "check" }) }
     // Code coverage (JaCoCo): -Pcoverage, report in build/reports/jacoco/test/html/index.html.
     // Off by default: the agent slows down the tests that run the emulator.
     extensions.configure<JacocoTaskExtension> { isEnabled = coverage }

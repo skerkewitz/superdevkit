@@ -1,22 +1,31 @@
 /*
- * The sound effects' logic, the same on the SNES and on Rachael (docs/sound.md): included by
- * lib/snes/sfx.c and lib/rachael/sfx.c, which define the four functions declared here, how the
- * bytes reach the sound chip:
+ * The sound's logic, the effects and the music, the same on the SNES and on Rachael
+ * (docs/sound.md): included by lib/snes/sfx.c and lib/rachael/sfx.c, which define the functions
+ * declared here, how the bytes reach the sound chip:
  *
- *   sfx_dsp(reg, value)        one write to a DSP register
+ *   sfx_dsp(reg, value)        one write to a DSP register, passed on by the driver
  *   sfx_upload_begin(address)  the bytes that follow go to this address (never an empty block)
  *   sfx_upload(data, size)     bytes of the audio RAM, one after the other
- *   sfx_upload_end()           the uploads are done: the driver starts
+ *   sfx_upload_end()           the uploads are done: the driver starts and answers
+ *   snd_command(command, arg)  a command of Krautrecker's driver (SND_PLAY, ...), arg on ports 2-3
+ *   snd_load(data, size)       bytes of a LOAD, three an exchange; data 0: zeros
+ *   snd_load_end()             the last, short exchange of a LOAD
  *
  * On the SNES these go through the ports $2140-$2143 to the SPC700 (its boot code for the
- * uploads, the forwarding driver for the DSP writes); on Rachael straight into her audio RAM and
- * her DSP. Everything else is here, so the choice of the voice is the same on both, frame by
- * frame: the length of each effect in frames comes from the build, and a voice is free when it
- * has counted down, without asking the sound CPU.
+ * uploads, then the driver); on Rachael the uploads go straight into her audio RAM, the rest
+ * through the ports to the same driver on her SPC700. Everything else is here, so the choice of the voice
+ * is the same on both, frame by frame: the length of each effect in frames comes from the build,
+ * and a voice is free when it has counted down, without asking the sound CPU.
  *
- * The audio RAM: the driver at $0200, the sample directory at $0300 (4 bytes a sample: start and
- * loop address), the samples from $0400 on, one after the other, up to $FFC0 (superdevkit sfx
- * checks that they fit).
+ * Without music the kit's forwarding driver runs. The audio RAM: the driver at $0200, the sample
+ * directory at $0300 (4 bytes a sample: start and loop address), the samples from $0400 on, one
+ * after the other, up to $FFC0 (superdevkit sfx checks that they fit).
+ *
+ * With a song of Krautrecker's (ADR-6G3HKN6P) its driver runs instead, at $0200, and takes the
+ * effects' DSP writes as the forwarding driver does. A song is loaded from $0800 on with one LOAD:
+ * its data, its sample directory with the effects' entries after its own (from the bank's
+ * sfx_entry), its samples, and the effects' samples (from the bank's sfx_samples, after every
+ * song's). The driver owns the global registers and DIR, so the effects sound once a song plays.
  */
 #ifndef SDEVKIT__SFX_VOICES_H
 #define SDEVKIT__SFX_VOICES_H
@@ -50,10 +59,26 @@
 #define DSP_DIR    0x5D
 #define DSP_EDL    0x7D
 
+/* Krautrecker's driver, port interface 1 */
+#define SND_PLAY    0x80
+#define SND_STOP    0x81
+#define SND_ADDRESS 0x82
+#define SND_LOAD    0x83
+
+/* What runs on the sound CPU */
+#define SND_NONE    0     /* the boot code */
+#define SND_FORWARD 1     /* the kit's forwarding driver */
+#define SND_MUSIC   2     /* Krautrecker's driver */
+
+#define MUSIC_NONE  0xFF  /* no song in the audio RAM */
+
 static void sfx_dsp(uint8_t reg, uint8_t value);
 static void sfx_upload_begin(uint16_t address);
 static void sfx_upload(const uint8_t *data, uint16_t size);
 static void sfx_upload_end(void);
+static void snd_command(uint8_t command, uint16_t arg);
+static void snd_load(const uint8_t *data, uint16_t size);
+static void snd_load_end(void);
 
 /*
  * The driver, SPC700 code at $0200. It waits until the CPU changes port 0, then writes the value
@@ -80,6 +105,125 @@ static uint16_t sfx_left[8];      /* frames until the voice is free */
 static uint8_t  sfx_prio[8];      /* the priority of what it plays */
 static uint16_t sfx_start[8];     /* the frame it started in */
 static uint16_t sfx_clock;        /* frames since sdevkit_sfx_init */
+static uint8_t  sfx_entry;        /* the effects' first entry in the sample directory */
+
+static uint8_t  snd_driver;       /* SND_NONE, SND_FORWARD, SND_MUSIC */
+static const sdevkit_music_bank *snd_music;
+static uint8_t  music_track = MUSIC_NONE;   /* the song in the audio RAM */
+static uint8_t  music_playing;
+
+/* Krautrecker's driver through the boot code, in place of the forwarding driver. */
+static void snd_start_music(const sdevkit_music_bank *m)
+{
+    if (snd_driver != SND_NONE || m == 0 || m->driver == 0) {
+        return;
+    }
+    snd_driver = SND_MUSIC;
+    snd_music = m;
+    sfx_upload_begin(SFX_DRIVER);
+    sfx_upload(m->driver, m->driver_size);
+    sfx_upload_end();
+}
+
+/* The effects' directory entries, from the address of their first sample on; the bytes after. */
+static uint16_t sfx_entries(uint16_t address)
+{
+    uint8_t i;
+
+    for (i = 0; i < sfx_bank->samples; i++) {
+        sfx_directory[i * 4] = (uint8_t)address;
+        sfx_directory[i * 4 + 1] = (uint8_t)(address >> 8);
+        sfx_directory[i * 4 + 2] = (uint8_t)address;      /* the loop address: never used, no loop flag */
+        sfx_directory[i * 4 + 3] = (uint8_t)(address >> 8);
+        address += sfx_bank->brr_size[i];
+    }
+    return address;
+}
+
+/* The song of the track into the audio RAM with one LOAD, the gaps between its parts as zeros,
+ * and with the effects: their entries after the song's in its directory, their samples at the
+ * bank's sfx_samples. */
+static void music_load(uint8_t track)
+{
+    const sdevkit_music_song *s = &snd_music->song[track];
+    const sdevkit_music_part *p;
+    uint16_t at, end, entries;
+    uint8_t i, n;
+
+    n = 0;
+    if (sfx_bank != 0 && sfx_bank->samples <= 64) {
+        n = sfx_bank->samples;
+    }
+    p = &s->part[s->parts - 1];
+    end = (uint16_t)(p->address + p->size);
+    if (n != 0) {
+        end = sfx_entries(snd_music->sfx_samples);
+    }
+    entries = (uint16_t)(s->directory + snd_music->sfx_entry * 4);
+    at = s->part[0].address;
+    snd_command(SND_ADDRESS, at);
+    snd_command(SND_LOAD, (uint16_t)(end - at));
+    for (i = 0; i < s->parts; i++) {
+        p = &s->part[i];
+        snd_load(0, (uint16_t)(p->address - at));
+        snd_load(p->data, p->size);
+        at = (uint16_t)(p->address + p->size);
+        if (p->address == s->directory && n != 0) {
+            snd_load(0, (uint16_t)(entries - at));
+            snd_load(sfx_directory, (uint16_t)(n * 4));
+            at = (uint16_t)(entries + n * 4);
+        }
+    }
+    if (n != 0) {
+        snd_load(0, (uint16_t)(snd_music->sfx_samples - at));
+        for (i = 0; i < n; i++) {
+            snd_load(sfx_bank->brr[i], sfx_bank->brr_size[i]);
+        }
+    }
+    snd_load_end();
+    music_track = track;
+}
+
+static void music_start(void)
+{
+    snd_command(SND_PLAY, 0);
+    music_playing = 1;
+}
+
+static void music_init(const sdevkit_music_bank *bank)
+{
+    snd_start_music(bank);
+}
+
+static void music_stop(void)
+{
+    if (music_playing) {
+        snd_command(SND_STOP, 0);
+        music_playing = 0;
+    }
+}
+
+/* A song of Krautrecker's plays, loaded first if it is not in the audio RAM; a track the SNES
+ * does not play (a file for the desktop) stops the music. */
+static void music_play(uint8_t track)
+{
+    const sdevkit_music_bank *m = snd_music;
+
+    if (snd_driver != SND_MUSIC || track >= m->tracks) {
+        return;
+    }
+    if (m->song[track].parts == 0) {
+        music_stop();
+        return;
+    }
+    if (track == music_track && music_playing) {
+        return;
+    }
+    if (track != music_track) {
+        music_load(track);
+    }
+    music_start();
+}
 
 /* The samples into the audio RAM, the DSP set up: the driver's job starts. */
 static void sfx_voices_init(const sdevkit_sfx_bank *bank)
@@ -88,6 +232,33 @@ static void sfx_voices_init(const sdevkit_sfx_bank *bank)
     uint8_t i, v;
 
     if (bank == 0 || sfx_bank != 0) {
+        return;
+    }
+    if (bank->music != 0) {
+        snd_start_music(bank->music);
+    }
+    if (snd_driver == SND_MUSIC) {
+        /* Krautrecker's driver owns the global registers and drops writes to the song's voices:
+         * only the effects' voices get their envelope. Their samples come with the song. */
+        sfx_entry = snd_music->sfx_entry;
+        for (v = (uint8_t)(8 - bank->voices); v < 8; v++) {
+            sfx_dsp((uint8_t)(v << 4 | DSP_ADSR1), 0);
+            sfx_dsp((uint8_t)(v << 4 | DSP_GAIN), 0x7F);
+            sfx_left[v] = 0;
+        }
+        sfx_queued = 0;
+        sfx_clock = 0;
+        sfx_bank = bank;
+        if (music_track != MUSIC_NONE) {          /* a song came first: load it again, with the effects */
+            i = music_track;
+            music_load(i);
+            if (music_playing) {
+                music_start();
+            }
+        }
+        return;
+    }
+    if (snd_driver != SND_NONE) {
         return;
     }
     sfx_upload_begin(SFX_DRIVER);
@@ -128,6 +299,7 @@ static void sfx_voices_init(const sdevkit_sfx_bank *bank)
     sfx_queued = 0;
     sfx_clock = 0;
     sfx_bank = bank;
+    snd_driver = SND_FORWARD;
 }
 
 static void sfx_voices_play(uint8_t id)
@@ -142,22 +314,24 @@ static void sfx_voices_play(uint8_t id)
 }
 
 /* The voice for an effect of this priority: the first free one; else the one of the lowest
- * priority not above it, the older of equal ones; else none (0xFF). */
+ * priority not above it, the older of equal ones; else none (0xFF). The effects' n voices are
+ * the top ones, 8 - n to 7, which a song of Krautrecker leaves to them (ADR-6FYT4Z4T). */
 static uint8_t sfx_voice(uint8_t prio)
 {
-    uint8_t v, n, best;
+    uint8_t v, n, low, best;
 
     n = sfx_bank->voices;
     if (n > 8) {             /* never more (superdevkit sfx checks it); tells dampf the bound */
         n = 8;
     }
-    for (v = 0; v < n; v++) {
+    low = (uint8_t)(8 - n);
+    for (v = low; v < 8; v++) {
         if (sfx_left[v] == 0) {
             return v;
         }
     }
     best = 0xFF;
-    for (v = 0; v < n; v++) {
+    for (v = low; v < 8; v++) {
         if (sfx_prio[v] > prio) {
             continue;
         }
@@ -197,7 +371,7 @@ static void sfx_voices_frame(void)
         sfx_start[v] = sfx_clock;
         base = (uint8_t)(v << 4);
         pitch = b->pitch[id];
-        sfx_dsp((uint8_t)(base | DSP_SRCN), b->sample[id]);
+        sfx_dsp((uint8_t)(base | DSP_SRCN), (uint8_t)(b->sample[id] + sfx_entry));
         sfx_dsp((uint8_t)(base | DSP_PITCHL), (uint8_t)pitch);
         sfx_dsp((uint8_t)(base | DSP_PITCHH), (uint8_t)(pitch >> 8));
         sfx_dsp((uint8_t)(base | DSP_VOLL), b->volume[id]);

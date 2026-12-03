@@ -6,7 +6,8 @@ A game reaches the console only through the console API of the
 [platform layer](/glossary#platform-layer), compiled by dampf with the game) implements every
 function, and on the desktop and the web [Rachael](/glossary#rachael) implements the same
 functions. Every function exists on both, so a game needs no `#ifdef` for the platform; the few
-that do nothing on the SNES yet (music, the debug view) say so in their entries. The desktop and
+that do nothing on the SNES (the debug view's, and `sdevkit_irq_hdma`, whose work dampf does
+at build time) say so in their entries. The desktop and
 the web builds check that a game calls nothing else, since Rachael cannot see a write that goes
 around her. A game includes `sdevkit/loop.h` for the frame rhythm and `sdevkit/snes.h` for the
 core, and `sdevkit/easy.h` or one of the layers' headers for a layer:
@@ -38,16 +39,19 @@ leaves out the functions a program cannot reach" (ADR-6FNWEJAA). Why the API has
 and the shadow state that was tried before it and measured, is in the decision record "The
 console API is the hardware at once, with optional layers above it" (ADR-6FNPPCSX).
 
-The cost of each function is given in CPU cycles on the SNES, with the calls it makes, from the
-[timing report](/glossary#timing-report) of a program that calls every function once with zero
-for each argument. Where an entry gives a range, such as 21 to 133, it is the best and the worst
-path the timing report finds through the function's code, not a cost for particular arguments;
-"unbounded" means a wait whose end the timing report cannot see. A call with a constant is often
-cheaper, since dampf inlines the small functions: a register write with a constant register is
-one store. dampf compiles the library together with the game as a
-[whole program](/glossary#whole-program), so the figures in your own game's timing report can
-differ a little. On Rachael none of this applies: she has no time of her own, and the game runs
-at the PC's speed.
+The cost of each function is given in [master cycles](/glossary#master-clock) on the SNES, the
+unit of the [timing report](/glossary#timing-report), with the calls it makes, from the timing
+report of a program that calls every function once with zero for each argument. Where an entry
+gives a range, such as 136 to 808, it is the best and the worst path the timing report finds
+through the function's code, not a cost for particular arguments; "unbounded" means a wait whose
+end the timing report cannot see. A call with a constant is often cheaper, since dampf inlines
+the small functions: a register write with a constant register is one store. dampf compiles the
+library together with the game as a [whole program](/glossary#whole-program), so the figures in
+your own game's timing report can differ a little. A few figures were measured on their own and
+are in CPU cycles, and say so: the layers' commit, the published data and the time of the IRQ. A
+CPU cycle takes 6 master cycles for code from [FastROM](/glossary#fastrom-and-slowrom) and 8 for
+data from the console's work RAM. On Rachael none of this applies: she has no time of her own,
+and the game runs at the PC's speed.
 
 ## The frame rhythm
 
@@ -309,7 +313,7 @@ Writes `value` to the PPU register `$21xx` whose low byte is `reg`, an `SDEVKIT_
 it is one store on the SNES. Rachael does not draw everything a register can switch on: modes 5
 and 6, and `SETINI`'s high resolution, overscan and interlace, which would make the picture 512
 pixels wide or 239 or 448 lines high. She counts such a write (`undrawn`), and the desktop check
-fails on it, because the SNES would show something else there. Cost: 25 cycles.
+fails on it, because the SNES would show something else there. Cost: 156 to 162 master cycles.
 
 ### `sdevkit_reg_write_twice`
 
@@ -319,8 +323,8 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
 
 Writes a register that takes two bytes in a row, low byte then high byte: the scroll registers
 and mode 7's, marked "twice" in the table below. A single write would set only half of the value.
-Like `sdevkit_reg_write`, it writes at once, in `game_vblank` or with the screen off. Cost: 43
-cycles.
+Like `sdevkit_reg_write`, it writes at once, in `game_vblank` or with the screen off. Cost: 268
+to 280 master cycles.
 
 The names of the registers, with the address each stands for; the value of a name is the low
 byte of its address.
@@ -624,8 +628,8 @@ never pass 0 by accident.
 
 DMA moves a byte every 8 master cycles while the CPU waits. A vertical blank has room for about
 6,300 bytes when the game does nothing else in it, and the setup of each copy costs about 100
-cycles more. Rachael counts every byte the SNES would lose, written outside a vertical blank or
-over a budget of 6,244 bytes a vertical blank, and the desktop check fails on it. The rules
+CPU cycles more. Rachael counts every byte the SNES would lose, written outside a vertical blank
+or over a budget of 6,244 bytes a vertical blank, and the desktop check fails on it. The rules
 behind this are in [The SNES hardware](/guide/snes-hardware#video-memory).
 
 ### `sdevkit_dma`
@@ -642,8 +646,8 @@ transfer mode: `0x00` sends every byte to `bbad`, `0x01` to `bbad` and `bbad + 1
 two ports), `0x02` every byte to `bbad` for a register written twice, and `0x08` joined to one
 of them keeps the source from stepping, for a fill. Joined with `SDEVKIT_DMA_FROM_PPU` (bit 7),
 the bytes go the other way, from a port of the PPU into `src`: VRAM, CGRAM or OAM read back,
-in the vertical blank as a copy to them. Rachael reads them back as the SNES does. Cost: 94
-cycles, and `bytes` bytes of the vertical blank.
+in the vertical blank as a copy to them. Rachael reads them back as the SNES does. Cost: 582
+master cycles, and `bytes` bytes of the vertical blank.
 
 | Name | Address | What |
 | --- | --- | --- |
@@ -676,8 +680,8 @@ void sdevkit_vram_copy(uint16_t a, const void *src, uint16_t bytes);
 ```
 
 Copies words to VRAM from word address `a` on, one after the other: tiles or a map. `src` holds
-the words low byte first, as C keeps a `uint16_t`, and `bytes` is even. Cost: 116 cycles, and
-`bytes` bytes of the vertical blank.
+the words low byte first, as C keeps a `uint16_t`, and `bytes` is even. Cost: 708 master cycles,
+and `bytes` bytes of the vertical blank.
 
 ### `sdevkit_vram_column_copy`
 
@@ -688,7 +692,7 @@ void sdevkit_vram_column_copy(uint16_t a, const void *src, uint16_t bytes);
 Like `sdevkit_vram_copy`, but the VRAM address steps by 32 words after each word, so the words go
 down a column of a map 32 entries wide, from its first entry at `a`. A game that scrolls sideways
 brings in one column of a map per step this way. `bytes` is 2 per entry, at most 64 for a 32 x 32
-map. Cost: 116 cycles, and `bytes` bytes of the vertical blank.
+map. Cost: 708 master cycles, and `bytes` bytes of the vertical blank.
 
 ### `sdevkit_vram_fill`
 
@@ -698,7 +702,7 @@ void sdevkit_vram_fill(uint16_t a, uint8_t value, uint16_t bytes);
 
 Fills VRAM from word address `a` with `value`, in both bytes of each word; 0 clears. With
 `bytes` 0 it fills 64 KB, all of VRAM, which takes far more than a vertical blank: with the
-screen off. Cost: 120 cycles, and `bytes` bytes of the vertical blank.
+screen off. Cost: 724 master cycles, and `bytes` bytes of the vertical blank.
 
 ### `sdevkit_cgram_copy`
 
@@ -707,8 +711,8 @@ void sdevkit_cgram_copy(uint8_t i, const void *src, uint16_t bytes);
 ```
 
 Copies colours to CGRAM from colour `i` on. `src` holds colours made with `SDEVKIT_RGB5`, two
-bytes each, so a palette of 16 colours is 32 bytes. Cost: 100 cycles, and `bytes` bytes of the
-vertical blank.
+bytes each, so a palette of 16 colours is 32 bytes. Cost: 616 master cycles, and `bytes` bytes
+of the vertical blank.
 
 ### `sdevkit_cgram_set`
 
@@ -718,7 +722,7 @@ void sdevkit_cgram_set(uint8_t i, uint16_t bgr);
 
 Writes one colour into CGRAM, colour `i`, by the CPU through the port (`CGADD`, `CGDATA`), which
 is cheaper than a DMA for one or two colours. Like a copy, it belongs in `game_vblank` or into a
-time when the screen is off. Cost: 47 cycles.
+time when the screen is off. Cost: 290 master cycles.
 
 ### `sdevkit_oam_copy`
 
@@ -729,7 +733,7 @@ void sdevkit_oam_copy(uint16_t o, const void *src, uint16_t bytes);
 Copies bytes of a sprite table, in the hardware's format ([Sprites](#sprites)), into OAM from byte
 `o` on. `o` is even, 0 to 542, since OAM's address counts words. A game that uses the first n
 sprites copies `4 * n` bytes from 0 and the `(n + 3) / 4` bytes of their high table from 512, not
-all 544. Cost: 104 cycles, and `bytes` bytes of the vertical blank.
+all 544. Cost: 642 master cycles, and `bytes` bytes of the vertical blank.
 
 ### `sdevkit_mode7_map_copy`
 
@@ -739,7 +743,7 @@ void sdevkit_mode7_map_copy(uint16_t e, const void *src, uint16_t bytes);
 
 Copies mode 7 map entries, one byte each, the tile 0 to 255, into the low byte of VRAM's words
 from entry `e` on; the entry of a tile is `row * 128 + column`. `bytes` is the number of entries.
-Cost: 116 cycles, and `bytes` bytes of the vertical blank.
+Cost: 708 master cycles, and `bytes` bytes of the vertical blank.
 
 ### `sdevkit_mode7_tiles_copy`
 
@@ -749,7 +753,7 @@ void sdevkit_mode7_tiles_copy(uint16_t b, const void *src, uint16_t bytes);
 
 Copies mode 7 tile pixels, one byte each, the colour 0 to 255, into the high byte of VRAM's words
 from pixel `b` on; pixel (column, row) of tile t is `t * 64 + row * 8 + column`, so a tile is 64
-bytes. Cost: 116 cycles, and `bytes` bytes of the vertical blank.
+bytes. Cost: 708 master cycles, and `bytes` bytes of the vertical blank.
 
 ### `sdevkit_dma_fits`
 
@@ -766,7 +770,7 @@ of 8 lines for the setup of the copy. Rachael counts the bytes copied in this ve
 against her budget instead. The two can answer differently for the same game, so a game whose
 state depends on the answer gets other checksums on each; the
 [queue](#the-sprite-list-and-the-queue) decides the same on both. With the screen off there is
-nothing to ask. Cost: 81 to 86 cycles.
+nothing to ask. Cost: 500 to 530 master cycles.
 
 ## Sprites
 
@@ -891,7 +895,7 @@ Sets up channel `channel`, a number from 1 to 7, to write from `table` into the 
 [`sdevkit_hdma_enable`](#sdevkit-hdma-enable) switches it on. Like a register write, it belongs in
 `game_vblank` or into a time when the screen is off; the desktop counts it while the picture is
 drawn. Rachael draws the three direct modes above; another mode, or indirect HDMA, she counts as a
-write she does not draw. Cost: 84 cycles.
+write she does not draw. Cost: 528 to 538 master cycles.
 
 ### `sdevkit_hdma_enable`
 
@@ -903,8 +907,8 @@ Says which channels run from the next frame on, writing `HDMAEN` at once, in `ga
 with the screen off. Where `sdevkit_hdma_set` takes the
 channel's number, this function takes a mask, an `|` of `SDEVKIT_HDMA_CHANNEL1` to
 `SDEVKIT_HDMA_CHANNEL7`: channel 3 is `sdevkit_hdma_set(3, ...)` and `SDEVKIT_HDMA_CHANNEL3`. Each
-call replaces the mask, so it names every channel that is to run, and 0 stops them all. Cost: 21
-cycles.
+call replaces the mask, so it names every channel that is to run, and 0 stops them all. Cost:
+128 master cycles.
 
 The program below fills BG1 with vertical stripes, four pixels white and four black, and shifts
 a band of them 4 pixels to the side, from line 32 to line 63, so that in the band the white and
@@ -1020,9 +1024,9 @@ void sdevkit_shadow_commit(void);
 
 Writes the shadow into the hardware, in `game_vblank`, or in `game_init` with the screen off. A
 screen to be switched off goes off first; then the registers of the groups marked; then
-`INIDISP`, which may switch the screen on. Cost: 135 to 2,143 cycles, depending on the groups
-marked; the worst case, every group and seven HDMA channels, is 2,143 cycles in the timing
-report of a program that asks for it in every tick.
+`INIDISP`, which may switch the screen on. Cost: 826 to 13,166 master cycles, depending on the
+groups marked; the worst case, every group and seven HDMA channels, is 2,143 CPU cycles in the
+timing report of a program that asks for it in every tick.
 
 The program below scrolls BG1 with the joypad through the shadow:
 
@@ -1082,7 +1086,7 @@ world position minus the scroll lines up with the background it moves on. The li
 itself, since the SNES draws a sprite one line lower. `tile` is the sprite's top left tile, 0 to
 511, `attr` is made with `SDEVKIT_OAM_ATTR`, and `large` is 0 for `OBSEL`'s small size and 1 for
 its large one. A sprite out of the picture is left out (for sprites up to 64 pixels), as is the
-129th. Cost: 21 to 133 cycles.
+129th. Cost: 136 to 808 master cycles.
 
 ### `sdevkit_sprites_commit`
 
@@ -1093,7 +1097,7 @@ void sdevkit_sprites_commit(void);
 In `game_vblank`: copies the list into OAM and empties it for the next tick. It makes up to four
 DMAs, 544 bytes at most: the entries filled (4 bytes each) and their bytes of the high table,
 then the entries of the tick before to hide and theirs, zero. A tick that appends nothing hides
-what the tick before showed. Cost: 60 to 560 cycles besides the DMAs.
+what the tick before showed. Cost: 398 to 3,452 master cycles besides the DMAs.
 
 The upload queue (`sdevkit/queue.h`) is for copies into VRAM and CGRAM that a tick asks for
 where it knows what changed. The commit makes them in `game_vblank`, in the order queued. Each
@@ -1110,11 +1114,11 @@ buffer reused for the next copy in the same tick needs a copy of its own.
 | `SDEVKIT_QUEUE_ENTRIES` | 24 | the copies a vertical blank takes at most |
 
 The budget comes from the worst case of the layers' commit. The vertical blank is 37 lines of
-1,364 master cycles, less 40 a line for the RAM's refresh: 48,988. The commit's worst case without
-the queue takes 18,865 of them, the sprites' DMA 4,352: 25,771 are left, 3,221 bytes of DMA. A
-copy's setup of 153 cycles is as long as 134 bytes. Hence the 3,072 bytes and 136 a copy, with
-149 bytes to spare. The numbers hold when the commit starts `game_vblank`, after at most the other
-layers' commits; a game that does its own copies before it has less.
+1,364 master cycles, less 40 a line for the RAM's refresh: 48,988. The commit's worst case
+without the queue takes 18,865 of them, the sprites' DMA 4,352: 25,771 are left, 3,221 bytes of
+DMA. A copy's setup of 153 CPU cycles is as long as 134 bytes. Hence the 3,072 bytes and 136 a
+copy, with 149 bytes to spare. The numbers hold when the commit starts `game_vblank`, after at
+most the other layers' commits; a game that does its own copies before it has less.
 
 ### `sdevkit_queue_dma`
 
@@ -1126,8 +1130,8 @@ Queues a copy in its raw form; the functions below fill it in with half the para
 is the register it writes, the low byte of `$21xx`: `0x18` or `0x19` for VRAM, `0x22` for CGRAM.
 `dmap` is the transfer mode of [`sdevkit_dma`](#sdevkit-dma), `vmain` how the VRAM address steps
 (0 for CGRAM), `dest` a VRAM word address or a CGRAM colour, and `bytes` 1 to
-`SDEVKIT_QUEUE_BYTES`; 0 is refused. Returns 1 if queued, 0 if it does not fit. Cost: 59 to 198
-cycles.
+`SDEVKIT_QUEUE_BYTES`; 0 is refused. Returns 1 if queued, 0 if it does not fit. Cost: 368 to
+1,272 master cycles.
 
 ### `sdevkit_queue_vram`
 
@@ -1136,7 +1140,7 @@ uint8_t  sdevkit_queue_vram(uint16_t a, const void *src, uint16_t bytes);
 ```
 
 Queues words to VRAM from word address `a`, as [`sdevkit_vram_copy`](#sdevkit-vram-copy) copies
-them. Returns 1 if queued, 0 if refused. Cost: 29 cycles.
+them. Returns 1 if queued, 0 if refused. Cost: 172 master cycles.
 
 ### `sdevkit_queue_vram_column`
 
@@ -1146,7 +1150,7 @@ uint8_t  sdevkit_queue_vram_column(uint16_t a, const void *src, uint16_t bytes);
 
 Queues words down a column of a map 32 entries wide, as
 [`sdevkit_vram_column_copy`](#sdevkit-vram-column-copy) copies them; `bytes` is 2 per entry, at
-most 64. Returns 1 if queued, 0 if refused. Cost: 29 cycles.
+most 64. Returns 1 if queued, 0 if refused. Cost: 172 master cycles.
 
 ### `sdevkit_queue_cgram`
 
@@ -1155,7 +1159,7 @@ uint8_t  sdevkit_queue_cgram(uint8_t i, const void *src, uint16_t bytes);
 ```
 
 Queues colours to CGRAM from colour `i`, as [`sdevkit_cgram_copy`](#sdevkit-cgram-copy) copies
-them. Returns 1 if queued, 0 if refused. Cost: 29 cycles.
+them. Returns 1 if queued, 0 if refused. Cost: 172 master cycles.
 
 ### `sdevkit_queue_color`
 
@@ -1164,7 +1168,7 @@ uint8_t  sdevkit_queue_color(uint8_t i, uint16_t bgr);
 ```
 
 Queues one colour, `bgr` for colour `i`. The queue keeps the value, so it needs no source that
-stays. Returns 1 if queued, 0 if refused. Cost: 79 to 246 cycles.
+stays. Returns 1 if queued, 0 if refused. Cost: 488 to 1,560 master cycles.
 
 ### `sdevkit_queue_mode7_map`
 
@@ -1174,7 +1178,7 @@ uint8_t  sdevkit_queue_mode7_map(uint16_t e, const void *src, uint16_t bytes);
 
 Queues mode 7 map entries from entry `e`, as
 [`sdevkit_mode7_map_copy`](#sdevkit-mode7-map-copy) copies them. Returns 1 if queued, 0 if
-refused. Cost: 29 cycles.
+refused. Cost: 172 master cycles.
 
 ### `sdevkit_queue_mode7_tiles`
 
@@ -1184,7 +1188,7 @@ uint8_t  sdevkit_queue_mode7_tiles(uint16_t b, const void *src, uint16_t bytes);
 
 Queues mode 7 tile pixels from pixel `b`, as
 [`sdevkit_mode7_tiles_copy`](#sdevkit-mode7-tiles-copy) copies them. Returns 1 if queued, 0 if
-refused. Cost: 29 cycles.
+refused. Cost: 172 master cycles.
 
 ### `sdevkit_queue_room`
 
@@ -1192,7 +1196,8 @@ refused. Cost: 29 cycles.
 uint16_t sdevkit_queue_room(void);
 ```
 
-Returns how many bytes one more copy may have now, or 0 when none fits. Cost: 42 to 53 cycles.
+Returns how many bytes one more copy may have now, or 0 when none fits. Cost: 274 to 340 master
+cycles.
 
 ### `sdevkit_queue_commit`
 
@@ -1203,8 +1208,8 @@ void sdevkit_queue_commit(void);
 In `game_vblank`: makes the queued copies, in the order queued, and empties the queue for the
 next tick. On the SNES it writes the registers of channel 0 itself rather than through the core's
 copies, since the vertical blank pays for every cycle of the setup. A copy's setup takes about
-150 cycles besides the DMA itself (153 in the timing report of `dev/commit_stress`). Cost: 48 to
-3,672 cycles besides the DMAs.
+150 CPU cycles besides the DMA itself (153 in the timing report of `dev/commit_stress`). Cost:
+306 to 22,098 master cycles besides the DMAs.
 
 The second program under [The frame rhythm](#the-frame-rhythm) queues its map: `map_changed`
 stays set when the queue refuses the copy, so the copy is asked for again in the next tick.
@@ -1230,7 +1235,7 @@ void sdevkit_input_update(const uint16_t pad[SDEVKIT_PADS]);
 ```
 
 Takes `game_tick`'s `pad`, at the start of `game_tick`, and fills `sdevkit_input`: the buttons
-held, and the ones pressed since the last call. Cost: 86 cycles.
+held, and the ones pressed since the last call. Cost: 582 to 590 master cycles.
 
 ```c
 void game_tick(const uint16_t pad[SDEVKIT_PADS])
@@ -1256,8 +1261,8 @@ void sdevkit_commit(void);
 Commits all layers, in `game_vblank` as its first call. A screen to be switched off goes off
 first; then the sprite list, the registers of the groups marked, the queue; then `INIDISP`, which
 may switch the screen on. It is also allowed in `game_init`, where the screen is off, for a
-picture before a long job such as [`sdevkit_sfx_init`](#sdevkit-sfx-init). Cost: 249 to 6,381
-cycles.
+picture before a long job such as [`sdevkit_sfx_init`](#sdevkit-sfx-init). Cost: 1,610 to 38,796
+master cycles.
 
 The commit is the one piece of the kit that runs in the vertical blank when a game calls it. In
 CPU cycles on the SNES, from the timing report of `dev/commit_stress` (2026-11-25):
@@ -1335,6 +1340,7 @@ typedef struct {
     const uint16_t        *frames;        /**< Per effect: how long it plays, in frames, plus one. */
     const uint8_t *const  *brr;           /**< Per sample: its BRR blocks. */
     const uint16_t        *brr_size;      /**< Per sample: their bytes. */
+    const sdevkit_music_bank *music;      /**< The game's music when it has a song of Krautrecker's, else null. */
 } sdevkit_sfx_bank;
 ```
 
@@ -1354,8 +1360,15 @@ the SPC700 and sends every byte through it, about 350 bytes a frame: Schach's 13
 frames after the splash screen. The CPU does nothing else meanwhile, so the pads are not read,
 but the PPU keeps showing its picture. A game that draws its title and switches the screen on
 before this call, as the last thing in `game_init`, shows the title during the upload instead of
-a black screen. On Rachael the same bytes go straight into her audio RAM. Cost: 51 cycles to
-unbounded, since the wait for the sound CPU has no bound the timing report can see.
+a black screen. On Rachael the same bytes go straight into her audio RAM, and her own SPC700
+runs the same driver as the SNES.
+
+In a game with a song of Krautrecker's (see [Music](#music)) the effects play through
+Krautrecker's driver instead of the kit's: this call starts that driver if
+[`sdevkit_music_init`](#sdevkit-music-init) has not, and sets up only the effects' voices. Their
+samples are loaded with each song, after the song's own, so the effects sound only once a song
+plays. Cost: 348 master cycles to unbounded, since the wait for the sound CPU has no bound the
+timing report can see.
 
 ### `sdevkit_sfx_play`
 
@@ -1364,13 +1377,15 @@ void sdevkit_sfx_play(uint8_t id);
 ```
 
 Asks for the effect `id`, one of the `SFX_*` names, in `game_tick`. It starts after the tick,
-once the main loop has run `game_vblank`: a free voice takes it; when all of the bank's voices are
-busy, it takes the voice of the lowest priority that is not above its own, of two equal ones the
-older; when every playing effect has a higher priority, it is dropped. A voice is free again when
-its effect's length in frames has counted down. All effects of one tick start together, and more
-than 8 requests in one tick are dropped. An effect without an active sample, or a call before
-`sdevkit_sfx_init`, does nothing. This choice is the same C code on the SNES and on Rachael, so
-the same voice plays the same effect on both, frame by frame. Cost: 39 to 158 cycles.
+once the main loop has run `game_vblank`: a free voice takes it. The bank's voices are the top
+ones of the 8: one voice is voice 7, two are 6 and 7, and so on, since a song of Krautrecker's
+leaves those to the effects. When all of the bank's voices are busy, it takes the voice of the
+lowest priority that is not above its own, of two equal ones the older; when every playing
+effect has a higher priority, it is dropped. A voice is free again when its effect's length in
+frames has counted down. All effects of one tick start together, and more than 8 requests in one
+tick are dropped. An effect without an active sample, or a call before `sdevkit_sfx_init`, does
+nothing. This choice is the same C code on the SNES and on Rachael, so the same voice plays the
+same effect on both, frame by frame. Cost: 264 to 996 master cycles.
 
 ## Music
 
@@ -1378,17 +1393,49 @@ A game lists its tracks in its project file:
 
 ```toml
 [sound]
-music = ["assets/music/title.ogg", { file = "assets/music/boss-2.xm", name = "boss" }]
+music = ["assets/music/title.ogg", { file = "assets/music/level.zip", name = "level" }]
 ```
 
 The build writes `build/gen/music.h` with a number per track, its place in the list:
-`MUSIC_TITLE` is 0, `MUSIC_BOSS` 1 and `MUSIC_COUNT` 2. A track's name is its file's name
+`MUSIC_TITLE` is 0, `MUSIC_LEVEL` 1 and `MUSIC_COUNT` 2. A track's name is its file's name
 without the extension, unless `name` gives one. The game names a track by its number, never by a
-file name. On the desktop and the web the track plays from its file, which may be OGG, MP3, WAV,
-QOA, XM or MOD, over and over, until another track or `sdevkit_music_stop`, and it pauses with
-the run. On the SNES music is not built yet: both functions do nothing, and dampf removes the
-calls, so a game can call them already and keeps them in its SNES build
-([Limits](/reference/limits)). The checks play no music.
+file name. The header also declares `music_bank`, the game's music, which the build writes into
+`build/gen/music.c` and the game passes to [`sdevkit_music_init`](#sdevkit-music-init). Its type,
+`sdevkit_music_bank`, and the types of its parts are declared in `sdevkit/snes.h`; the build
+fills in every field.
+
+A track is one of two kinds. A zip is a song exported by Krautrecker, a tracker for the SNES
+whose own driver on the SPC700 plays it as a sequence of notes of samples. The SNES plays such a
+song, and so do the desktop and the web, where Rachael runs the same driver on an SPC700 of her
+own. Any other file plays only on the desktop and the web, from its file, which may be OGG, MP3,
+WAV, QOA, XM or MOD, and it pauses with the run. On the SNES a file's track stops the music:
+music from a file is not built there ([Limits](/reference/limits)). How a song is made and what
+the build checks in it is in [Graphics and sound](/guide/graphics-and-sound#music).
+
+In a game with a song of Krautrecker's the sound effects play through the same driver, on the
+top voices, which the song leaves to them: `sfx.json`'s `voices` must not be more than any of the
+game's songs leaves. The effects' samples are loaded with each song, so the effects sound only
+once a song plays. A game that ships a song ships Krautrecker's driver in its ROM, under
+Krautrecker's MIT licence. The checks play no file; they compare what the CPU sends to the sound
+CPU, the songs' commands and loads included.
+
+```c
+sdevkit_music_init(&music_bank);   /* in game_init, before or after sdevkit_sfx_init */
+sdevkit_music_play(MUSIC_LEVEL);
+```
+
+### `sdevkit_music_init`
+
+```c
+void sdevkit_music_init(const sdevkit_music_bank *bank);
+```
+
+Hands the game's music to the library: once, in `game_init`, before or after
+[`sdevkit_sfx_init`](#sdevkit-sfx-init); a null `bank` does nothing. On the SNES, when the game
+has a song of Krautrecker's, it uploads Krautrecker's driver through the boot code of the SPC700
+instead of the kit's: about 4 frames, then a quarter of a second until the driver answers, with
+the CPU doing nothing else. Without a zip it does nothing there. Cost: 332 master cycles to
+unbounded, since the wait for the sound CPU has no bound the timing report can see.
 
 ### `sdevkit_music_play`
 
@@ -1396,9 +1443,13 @@ calls, so a game can call them already and keeps them in its SNES build
 void sdevkit_music_play(uint8_t track);
 ```
 
-Plays the track `track`, a `MUSIC_*` number, in place of the one playing. The track that is
-already playing goes on playing; it does not start again. Cost: 6 cycles for the empty function
-on the SNES; in a game dampf removes the call.
+Plays the track `track`, a `MUSIC_*` number, in place of the one playing, over and over, until
+another track or `sdevkit_music_stop`. The track that is already playing goes on playing; it does
+not start again. A song of Krautrecker's plays after `sdevkit_music_init`. One that is not in
+the audio RAM yet is loaded first, with the effects' samples, by the driver's loader: on the SNES
+a quarter of a second, then about 250 bytes a frame, the CPU doing nothing else, so 24 KB take
+two seconds. On the desktop and the web the load does not stop the game. Cost: 254 master cycles
+to unbounded, since it waits for the sound CPU.
 
 ### `sdevkit_music_stop`
 
@@ -1406,8 +1457,7 @@ on the SNES; in a game dampf removes the call.
 void sdevkit_music_stop(void);
 ```
 
-Stops the music. Cost: 6 cycles for the empty function on the SNES; in a game dampf removes the
-call.
+Stops the music. Cost: 112 master cycles to unbounded, since it waits for the driver's answer.
 
 ## Save RAM
 
@@ -1433,7 +1483,7 @@ web it is `/save/<game>.srm`, kept in the browser's IndexedDB. The first time, t
 zeros on the desktop and in the checks, but on a cartridge whatever the RAM held. So a game marks
 its data as valid, with a magic number or a checksum, and clears the block when the mark is
 missing. A recording starts with the save RAM of its start, so that a replay plays the same
-game. Cost: 11 cycles.
+game. Cost: 72 master cycles.
 
 The program below keeps a high score in five bytes, so its project file has `sram = 5`. The
 mark is the letters `HS` and a check byte, the sum of the four bytes before it:
@@ -1502,7 +1552,7 @@ const uint16_t *sdevkit_dbg_vram(void);
 
 On Rachael, returns VRAM as 32,768 words, for a debug check of the maps. The SNES cannot read
 VRAM like memory, so there it returns a single zero word, and a check that uses it runs only on
-the desktop. Cost: 14 cycles.
+the desktop. Cost: 90 master cycles.
 
 ### `sdevkit_dbg_hash`
 
@@ -1533,7 +1583,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
 ```
 
 On the SNES it writes the address and the size to port `$21FC`, which no hardware uses, and the
-checker reads and hashes the memory itself; on Rachael it hashes. Cost: 79 cycles.
+checker reads and hashes the memory itself; on Rachael it hashes. Cost: 502 master cycles.
 
 ### `sdevkit_dbg_toggle`
 
@@ -1541,8 +1591,8 @@ checker reads and hashes the memory itself; on Rachael it hashes. Cost: 79 cycle
 void sdevkit_dbg_toggle(const char *name, uint8_t *flag);
 ```
 
-Registers `*flag` as a switch in the debug view, 0 or 1. Cost: 6 cycles for the empty function
-on the SNES; in a game dampf removes the call.
+Registers `*flag` as a switch in the debug view, 0 or 1. Cost: 42 master cycles for the empty
+function on the SNES; in a game dampf removes the call.
 
 ### `sdevkit_dbg_range`
 
@@ -1550,8 +1600,8 @@ on the SNES; in a game dampf removes the call.
 void sdevkit_dbg_range(const char *name, int16_t *value, int16_t lo, int16_t hi);
 ```
 
-Registers `*value` as a number the view changes between `lo` and `hi`. Cost: 6 cycles for the
-empty function on the SNES; in a game dampf removes the call.
+Registers `*value` as a number the view changes between `lo` and `hi`. Cost: 42 master cycles
+for the empty function on the SNES; in a game dampf removes the call.
 
 ### `sdevkit_dbg_color`
 
@@ -1560,8 +1610,8 @@ void sdevkit_dbg_color(const char *name, uint16_t *colour);
 ```
 
 Registers `*colour` as a colour the view changes, in the format of `SDEVKIT_RGB5`: 5 bits each
-of red, green and blue, blue in the high bits. Cost: 6 cycles for the empty function on the
-SNES; in a game dampf removes the call.
+of red, green and blue, blue in the high bits. Cost: 42 master cycles for the empty function on
+the SNES; in a game dampf removes the call.
 
 ### `sdevkit_dbg_action`
 
@@ -1570,8 +1620,8 @@ void sdevkit_dbg_action(const char *name, uint8_t *pressed);
 ```
 
 Registers a button. The view sets `*pressed` to 1; the game does what the button means in its
-next `game_tick` and sets it back to 0. Cost: 6 cycles for the empty function on the SNES; in a
-game dampf removes the call.
+next `game_tick` and sets it back to 0. Cost: 42 master cycles for the empty function on the
+SNES; in a game dampf removes the call.
 
 ### `sdevkit_dbg_text`
 
@@ -1581,8 +1631,8 @@ void sdevkit_dbg_text(const char *name, const char *text);
 
 Registers a line of text that the view shows and reads again every frame, such as why a life was
 lost. The game keeps `text` up to date: a string ending in a zero byte, in memory that stays, so
-not a local variable. The line changes nothing in the game, so a recording stays valid. Cost: 6
-cycles for the empty function on the SNES; in a game dampf removes the call.
+not a local variable. The line changes nothing in the game, so a recording stays valid. Cost: 42
+master cycles for the empty function on the SNES; in a game dampf removes the call.
 
 ### `sdevkit_dbg_value`
 
@@ -1592,7 +1642,7 @@ void sdevkit_dbg_value(const char *name, const uint16_t *value);
 
 Registers a value that the view shows in decimal and in hexadecimal and reads again every frame.
 Like a line of `sdevkit_dbg_text`, it changes nothing in the game, so a recording stays valid.
-Cost: 6 cycles for the empty function on the SNES; in a game dampf removes the call.
+Cost: 42 master cycles for the empty function on the SNES; in a game dampf removes the call.
 
 ### `sdevkit_dbg_box`
 
@@ -1603,8 +1653,8 @@ void sdevkit_dbg_box(int16_t x, int16_t y, uint8_t w, uint8_t h, uint8_t kind);
 Draws a box of `w` by `h` pixels at screen position (`x`, `y`) over the picture in the debug
 view, a collision box or a target, in the colour of `kind`, 0 to 7. The box is for this tick
 only: the list is cleared before each `game_tick`, and it holds at most 256 shapes a tick, boxes,
-filled boxes and arrows together. Cost: 6 cycles for the empty function on the SNES; in a game
-dampf removes the call, and the loops left empty by it.
+filled boxes and arrows together. Cost: 42 master cycles for the empty function on the SNES; in
+a game dampf removes the call, and the loops left empty by it.
 
 ### `sdevkit_dbg_fill`
 
@@ -1614,8 +1664,8 @@ void sdevkit_dbg_fill(int16_t x, int16_t y, uint8_t w, uint8_t h, uint8_t kind);
 
 Draws the same box as `sdevkit_dbg_box`, filled, with the picture showing through it, for a
 danger zone for example. It is for this tick only and counts among the tick's 256 shapes. Cost:
-6 cycles for the empty function on the SNES; in a game dampf removes the call, and the loops
-left empty by it.
+42 master cycles for the empty function on the SNES; in a game dampf removes the call, and the
+loops left empty by it.
 
 ### `sdevkit_dbg_arrow`
 
@@ -1625,8 +1675,8 @@ void sdevkit_dbg_arrow(int16_t x, int16_t y, int8_t dx, int8_t dy, uint8_t kind)
 
 Draws an arrow from screen position (`x`, `y`) by (`dx`, `dy`) pixels over the picture in the
 debug view, in the colour of `kind`, 0 to 7, to show a direction or an air current. It is for
-this tick only and counts among the tick's 256 shapes. Cost: 6 cycles for the empty function on
-the SNES; in a game dampf removes the call, and the loops left empty by it.
+this tick only and counts among the tick's 256 shapes. Cost: 42 master cycles for the empty
+function on the SNES; in a game dampf removes the call, and the loops left empty by it.
 
 ## Interrupts
 
@@ -1708,16 +1758,16 @@ describes it. `vblank` is interrupt code then, and keeps these rules:
   HDMA, and calls `sdevkit_irq_line`. Sound effects stay in the tick.
 
 The cost on the SNES comes after every tick and in every vertical blank. The copy after each
-tick takes about 75 cycles and 10.5 a byte, from the timing report of a tick that changes one
+tick takes about 75 CPU cycles and 10.5 a byte, from the timing report of a tick that changes one
 word, against the same game without the header (2026-11-26):
 
-| Struct | Cycles after the tick |
+| Struct | CPU cycles after the tick |
 | --- | ---: |
 | 32 bytes | 411 |
 | 128 bytes | 1,419 |
 | 512 bytes | 5,451 |
 
-A frame has about 50,000. In every vertical blank the NMI takes 118 to 140 cycles beyond
+A frame has about 50,000. In every vertical blank the NMI takes 118 to 140 CPU cycles beyond
 `vblank`: the entry stub's 102, the switch, 16 cycles when there is nothing to switch and 38 when
 there is, and the call. The RAM is two copies of the struct and three bytes, and a page for the
 NMI's [direct page](/glossary#direct-page) and frames, which the main code's frames lose. A game
@@ -1741,8 +1791,8 @@ copies, as `SDEVKIT_PUBLISH` defines them.
 Gives a pointer to the current copy, the data of the tick whose vertical blank came last, for
 interrupt code: the game's IRQ and `vblank`. Read it once at the start of the handler and keep
 the pointer; the copy does not change while the handler runs. In the tick it gives the data of
-the tick before. Finding the current copy takes about 15 cycles, and each access through the
-pointer a cycle more than to a global.
+the tick before. Finding the current copy takes about 15 CPU cycles, and each access through
+the pointer a cycle more than to a global.
 
 The game's IRQ runs C code at the rows of the picture the game chooses: a status bar below a
 scrolling playfield, a second scroll for the lower half, a fade that starts in the middle of the
@@ -1766,27 +1816,34 @@ The game's IRQ handler. A game that has one includes `<dampf.h>` and defines it 
 `DAMPF_INTERRUPT(irq) void game_irq(void)`. The hardware calls it at the row `sdevkit_irq_line`
 sets; C code never does. It runs in a context of its own: it and every function it calls have
 their own frames. The name is the game's, so it keeps the `game_` prefix. The IRQ costs the entry
-stub's 97 cycles and the handler's, each time it comes, and the main code's frames have a page
-less RAM. A game that does not include `sdevkit/irq.h` and defines no `game_irq` pays nothing.
+stub's 97 CPU cycles (660 master cycles) and the handler's, each time it comes, and the main
+code's frames have a page less RAM. A game that does not include `sdevkit/irq.h` and defines no
+`game_irq` pays nothing.
 
-The time the handler has, measured in Mesen, in CPU cycles as the timing report counts them:
+The time the handler has, measured in Mesen, in CPU cycles; the timing report counts master
+cycles, about 6.3 a CPU cycle here:
 
 - **Before the wait**: about 53 cycles from the handler's first instruction to the start of the
   blank. Reading a value from the published data takes about 33. What the handler does before
   the wait that it does not need for its writes belongs after them.
 - **After the wait**: its register writes must end within about 25 cycles of the wait's return,
-  less about 6 for each HDMA channel of one byte on that line, more for more bytes. The wait
-  returns up to 12 cycles after the blank has begun, a round of its loop. A scroll register
-  written with `sdevkit_reg_write_twice` takes 17 cycles, a register of one byte about 10: one
-  scroll register, or two registers of a byte. More goes in HDMA, or in an IRQ at another row.
+  158 master cycles, less about 6 for each HDMA channel of one byte on that line, more for more
+  bytes. dampf checks it: the timing report gives the master cycles from the wait to the last
+  register write, and the build fails above 158 less the HDMA the handler declares for its line
+  with [`SDEVKIT_IRQ_HDMA`](#sdevkit-irq-hdma). The wait returns up to 12 cycles after the blank
+  has begun, a round of its loop. A scroll register written with `sdevkit_reg_write_twice` takes
+  17 cycles, a register of one byte about 10: one scroll register, or two registers of a byte.
+  More goes in HDMA, or in an IRQ at another row.
 - **After the last write**: the handler may go on, up to the next IRQ. The timing report has a
-  line for the IRQ, `dampf_irq`, with the entry stub's 97 cycles. While the handler waits, the
-  tick does not run: the IRQ takes about 60 cycles of the tick's time beyond its code.
+  line for the IRQ, `dampf_irq`, with the entry stub's 97 cycles (660 master cycles). While the
+  handler waits, the tick does not run: the IRQ takes about 60 cycles of the tick's time beyond
+  its code.
 - **Too long before the wait**: the handler reaches the wait inside the blank, and the wait
   returns at once; its writes come late and may tear the row's left edge. Later still, after the
   blank, the wait waits for the next row's blank, and the writes show a row lower. The wait cannot
   tell either from a handler in time, and Rachael, who has no time, cannot either. Keep the code
-  before the wait short and look at the timing report.
+  before the wait short and look at the timing report. Writes too late after the wait fail the
+  build.
 
 The handler may call `sdevkit_irq_line` itself, for the next split of the same frame: a row below
 the one it runs at comes in this frame, a row at or above it in the next one. So a handler with
@@ -1826,7 +1883,7 @@ Runs `game_irq` right before picture row `row`, 0 to 223, in every frame from no
 anywhere: in `game_init`, where the IRQ then comes from the first frame on, in `game_vblank`, and
 in `game_irq` itself for the next row. On the SNES it writes the CPU's timer registers (`VTIME`,
 `HTIME`) and switches the timer's IRQ on in `NMITIMEN`, which is the kit's: a game does not write
-`$4200` to `$420A` itself. Cost: 57 cycles.
+`$4200` to `$420A` itself. Cost: 302 master cycles.
 
 ### `sdevkit_irq_off`
 
@@ -1834,8 +1891,8 @@ in `game_irq` itself for the next row. On the SNES it writes the CPU's timer reg
 void sdevkit_irq_off(void);
 ```
 
-Switches the IRQ off: `game_irq` runs no more until the next `sdevkit_irq_line`. Cost: 35
-cycles.
+Switches the IRQ off: `game_irq` runs no more until the next `sdevkit_irq_line`. Cost: 172
+master cycles.
 
 ### `sdevkit_irq_wait_hblank`
 
@@ -1847,7 +1904,48 @@ In `game_irq`, once, before its register writes: waits for the horizontal blank 
 row. On the SNES it waits until the blank begins (bit 6 of `HVBJOY`); the writes after it then
 land in the blank, within the time given above. Call it once in each call of the handler: a
 second call waits for the next row's blank. On Rachael it does nothing but note that the handler
-waited. Cost: 17 cycles to unbounded.
+waited. Cost: 108 master cycles to unbounded.
+
+### `SDEVKIT_IRQ_HDMA`
+
+```c
+#define SDEVKIT_IRQ_HDMA(channels, bytes)
+void sdevkit_irq_hdma(uint8_t channels, uint8_t bytes);
+```
+
+In `game_irq`, before the wait, as a statement of its own: declares the HDMA that runs on the
+IRQ's line. HDMA runs at the start of the horizontal blank, the one the handler waits for, and
+stops the CPU meanwhile, so it takes from the time the handler's writes have after the wait.
+`channels` are the channels that may run on the line, `SDEVKIT_HDMA_CHANNELn` joined with `|`;
+`bytes` is the most bytes they write on it together, 1 for a channel of `SDEVKIT_HDMA_ONE` and 2
+for one of `SDEVKIT_HDMA_TWO_REGS` or `SDEVKIT_HDMA_TWICE`. Both are constants.
+
+dampf reads the macro at build time and takes the declared HDMA from the 158 master cycles after
+the wait: 18 once for the line, 16 for each channel and 8 for each byte. One channel of one byte
+takes 42, which leaves 116. Without a declaration dampf takes the line to have no HDMA. Declared
+more than once, the channels of all and the most bytes count. The timing report shows the room
+and the handler's worst case under "The IRQ's window", and the build fails when the writes end
+later.
+
+On the desktop and the web the macro calls `sdevkit_irq_hdma`, and Rachael compares the
+declaration with the HDMA that runs on the line: the desktop's check fails when more channels run
+there, or they write more bytes, than declared. Write the macro, not the function: dampf does not
+see a call of the function at build time. The declaration changes no HDMA, so it is not one of
+the HDMA calls a handler must not make. Cost: the function is empty on the SNES, 42 master cycles
+when it is called.
+
+The handler below is cut from the repository's `dev/irq_check`, where channel 1 writes
+`INIDISP`, one byte on every line, the IRQ's lines too:
+
+```c
+DAMPF_INTERRUPT(irq) void game_irq(void)
+{
+    SDEVKIT_IRQ_HDMA(SDEVKIT_HDMA_CHANNEL1, 1);   /* the brightness, one byte on every line */
+    uint16_t x = SDEVKIT_PUBLISHED(split)->mid_x;
+    sdevkit_irq_wait_hblank();
+    sdevkit_reg_write_twice(SDEVKIT_PPU_BG1HOFS, x);
+}
+```
 
 The program below, cut down from the repository's `dev/irq_check`, scrolls a field of stripes
 with the joypad and keeps a status bar under it still. The tick publishes the scroll, `vblank`

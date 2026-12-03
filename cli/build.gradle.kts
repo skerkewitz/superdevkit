@@ -29,9 +29,9 @@ tasks.test {
     useJUnitPlatform()
     workingDir = rootProject.projectDir   // the tests read tools/ and write their files as the compiler's do
     environment("SFX_GOLDEN", System.getenv("SFX_GOLDEN") ?: "")
-    inputs.file(rootProject.file("tools/brr_lab.html"))
+    inputs.files(rootProject.file("tools/brr_lab.html"), rootProject.file("tools/pixel_lab.html"))
     inputs.files(rootProject.fileTree("tools/lab_test") { include("*.js", "package*.json") })
-    dependsOn(tasks.installDist)   // BrrLabTest compares the Lab with the installed superdevkit sfx
+    dependsOn(tasks.installDist)   // BrrLabTest compares the labs with the installed superdevkit sfx and png
     filter { isFailOnNoMatchingTests = false }   // `./gradlew test --tests X`: X may be the compiler's
     timeout.set(Duration.ofMinutes(10))
 }
@@ -41,6 +41,19 @@ application {
     applicationName = "superdevkit"
     // dampf runs in the same Java, and finds its headers in the installation's include/
     applicationDefaultJvmArgs = listOf("-Ddampf.include=__APP_HOME__/include")
+}
+
+// The stamp of the sources the installation is built from (superdevkit.project.SourceStamp):
+// superdevkit compares it with the repository a project builds with, and stops when they differ.
+val sourceStamp = tasks.register<JavaExec>("sourceStamp") {
+    description = "Writes the SHA-256 of the sources that go into the jars"
+    val out = layout.buildDirectory.file("stamp/sources.stamp")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass = "superdevkit.project.SourceStamp"
+    args(rootProject.projectDir.path, out.get().asFile.path)
+    inputs.files(rootProject.files("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts", "compiler/build.gradle.kts"))
+    inputs.files(rootProject.fileTree("cli/src/main"), rootProject.fileTree("compiler/src/main"))
+    outputs.file(out)
 }
 
 distributions {
@@ -59,6 +72,7 @@ distributions {
                 include("replay.sh")
             }
             from(rootProject.file("LICENSE"), rootProject.file("NOTICE"))
+            from(sourceStamp)
             // the book as Markdown: its links (/glossary#x, VitePress's) become relative .md links,
             // which work in an editor, on GitHub and for an AI reading the files
             from(rootProject.file("docs/book")) {

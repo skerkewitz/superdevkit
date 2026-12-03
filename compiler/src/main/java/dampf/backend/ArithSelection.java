@@ -200,7 +200,38 @@ final class ArithSelection {
                 }
             }
             case SHL, LSHR, ASHR -> shift(b);
+            case ABDS -> absDiff(b);
         }
+    }
+
+    /**
+     * The absolute difference of signed 16-bit values (made by {@link dampf.mir.AbsDiff}): x - y
+     * once, negated where the true difference is negative, which is where N xor V is set; |x|
+     * against 0, which cannot overflow. 60 master cycles at most after the subtraction.
+     */
+    private void absDiff(Instr.Bin b) {
+        if (b.type() != MType.I16) {
+            throw new IllegalStateException("abds of " + b.type() + ": only i16 is made");
+        }
+        String negate = sel.label();
+        String done = sel.label();
+        if (b.op(1) instanceof Value.Const k && k.bits() == 0) {
+            sel.flagsOf(sel.operand(b.op(0), 0));
+            sel.ins("bpl", done);
+        } else {
+            sel.branch.difference(b.op(0), b.op(1));
+            String noOverflow = sel.label();
+            sel.ins("bvc", noOverflow);
+            sel.ins("bpl", negate);   // overflow: the true difference has the opposite sign of N
+            sel.ins("bra", done);
+            sel.place(noOverflow);
+            sel.ins("bpl", done);
+        }
+        sel.place(negate);
+        sel.ins("eor", Selection.imm(0xFFFF));
+        sel.ins("inc", "a");
+        sel.place(done);
+        sel.result(b, 0);
     }
 
     private static final LOperand.Mem WRMPYA = Selection.number(SnesTarget.WRMPYA);
@@ -239,7 +270,9 @@ final class ArithSelection {
     /**
      * A = x * c (low 16 bits): the constant in non-adjacent form, worked through from the top
      * digit down (Horner): shift A left one place per digit, add or subtract x where the digit is
-     * +1 or -1. A run of ones such as 15 costs one subtraction: 16 - 1.
+     * +1 or -1. A run of ones such as 15 costs one subtraction: 16 - 1. Eight or more shifts in a
+     * row are {@code XBA / AND #$FF00} and the rest, as {@code x << 8} is ({@link #shiftA}): 36
+     * master cycles for x * 256 instead of 96.
      */
     void multiplyBy(Value x, long c, MType t) {
         List<long[]> digits = dampf.mir.StrengthReduce.naf(t.wrap(c), 16);
@@ -256,9 +289,12 @@ final class ArithSelection {
             sel.ins("inc", "a");
         }
         int k = digits.size() - 2;
+        int shifts = 0;   // the ASLs not written yet: eight or more in a row are an XBA and a mask
         for (int pos = top - 1; pos >= 0; pos--) {
-            sel.ins("asl", "a");
+            shifts++;
             if (k >= 0 && digits.get(k)[0] == pos) {
+                shiftA(Instr.BinOp.SHL, shifts);
+                shifts = 0;
                 if (digits.get(k)[1] > 0) {
                     sel.ins("clc");
                     sel.ins("adc", xs);
@@ -269,6 +305,7 @@ final class ArithSelection {
                 k--;
             }
         }
+        shiftA(Instr.BinOp.SHL, shifts);
     }
 
     void to32(Value v, LOperand lo, LOperand hi) {

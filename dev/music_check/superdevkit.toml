@@ -1,0 +1,16 @@
+# The kit's check of SNES music (ADR-6G3HKN6P): a song of Krautrecker's and two sound effects that
+# play through its driver. dev/compare_example.sh dev/music_check compares it with Mesen;
+# MusicCheckTest plays it in dampf's emulator and on the desktop.
+name = "music_check"
+kit = "../.."
+sources = ["src"]
+
+[graphics]
+tiles = ["assets/font_gfx.png"]
+
+[sound]
+sfx = "assets/sfx/sfx.json"
+# sprite_run.zip: Krautrecker 0.4.0's demo song Sprite Run, exported with 2 voices for the effects
+# (reservedSfxVoices 2), without the preview's WAVs and the .spc, which the build does not read.
+music = [{ file = "assets/sprite_run.zip", name = "sprite_run" },
+         { file = "../../examples/catchme/assets/music/chase.wav", name = "chase" }]

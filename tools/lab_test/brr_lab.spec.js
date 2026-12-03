@@ -578,7 +578,7 @@ test.describe("playing", () => {
     expect(p[0].length).toBe(Math.round(0.3 * 22050));
     const expected = await page.evaluate(() => {
       const x = bank.sounds[0].samples[0], r = conversion(x);
-      return voicePlay(r.decoded, r.pitch, x.volume).length;
+      return voicePlay(r.brr, r.pitch, x.volume).length;
     });
     expect(p[1].length).toBe(expected);
   });
@@ -599,12 +599,12 @@ test.describe("playing", () => {
     });
     const view = page.locator("#voicesView");
     await page.click("#pads button:has-text('jump (0)')");
-    await expect(view.locator("span").first()).toHaveText("voice 0: jump");
+    await expect(view.locator("span").first()).toHaveText("voice 7: jump");
     await page.click("#pads button:has-text('hurry (2)')");
-    await expect(view.locator("span").first()).toHaveText("voice 0: hurry");
+    await expect(view.locator("span").first()).toHaveText("voice 7: hurry");
     await page.click("#pads button:has-text('jump (0)')");
     await expect(view.locator("span.warn")).toHaveText("dropped jump");
-    await expect(view.locator("span").first()).toHaveText("voice 0: hurry");
+    await expect(view.locator("span").first()).toHaveText("voice 7: hurry");
   });
 });
 

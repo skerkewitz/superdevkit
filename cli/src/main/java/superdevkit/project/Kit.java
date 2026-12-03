@@ -40,7 +40,34 @@ public record Kit(Path home) {
         if (!Files.isRegularFile(k.lib().resolve("include/sdevkit/snes.h"))) {
             throw new Project.Error("no superdevkit at " + home + " (its lib/include/sdevkit/snes.h is missing)");
         }
+        checkInstalledFrom(home, installation());
         return k;
+    }
+
+    /**
+     * An installed command that builds with a repository must be built from that repository's
+     * sources as they are: one installed before the last changes would compile with an older dampf
+     * and an older build than its library and examples need, and fail on them with errors that
+     * name the game's code. Its stamp says what it was built from (SourceStamp); an installation
+     * without one, and a kit folder that is no repository (an installation, a release), are not
+     * checked.
+     */
+    static void checkInstalledFrom(Path home, Path installation) throws Project.Error {
+        if (installation == null || !SourceStamp.isRepository(home)) {
+            return;
+        }
+        Path stamp = installation.resolve(SourceStamp.FILE);
+        if (!Files.isRegularFile(stamp)) {
+            return;
+        }
+        try {
+            if (!Files.readString(stamp).strip().equals(SourceStamp.of(home))) {
+                throw new Project.Error("this superdevkit (" + installation + ") was installed from other sources than the kit "
+                        + "it builds with (" + home + "): run ./gradlew installDist in " + home);
+            }
+        } catch (java.io.IOException e) {
+            throw new Project.Error("cannot read the sources of " + home + ": " + e.getMessage());
+        }
     }
 
     public Path lib() {

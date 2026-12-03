@@ -83,6 +83,11 @@ typedef struct {
     uint8_t        irq_on, irq_row;        /* sdevkit/irq.h: the game's IRQ runs before picture row irq_row */
     uint8_t        in_irq;                 /* game_irq is running */
     uint8_t        irq_waited;             /* ... and has called sdevkit_irq_wait_hblank: its register writes are free */
+    uint8_t        irq_hdma_channels;      /* SDEVKIT_IRQ_HDMA in this call of game_irq: the channels it declared, */
+    uint8_t        irq_hdma_bytes;         /* and their bytes on the line (none: no HDMA on the IRQ's line) */
+    uint16_t       irq_hdma;               /* IRQ lines with more HDMA than declared, since power on */
+    uint8_t        irq_hdma_row;           /* the first of them: its row, the declared channels and bytes, */
+    uint8_t        irq_hdma_declared[2], irq_hdma_actual[2];   /* and those that ran */
     uint8_t        undrawn_reg, undrawn_value;   /* the first of them */
     sdevkit__frame_stats stats;
     uint32_t       tick_hash;              /* sdevkit_dbg_hash: FNV-1a of the bytes named this tick */
@@ -109,16 +114,22 @@ typedef struct {
     uint8_t  aram[65536];          /* the audio RAM: driver, sample directory, samples (sfx.c) */
     uint8_t  regs[128];            /* the DSP's registers, as last written */
     uint32_t upload_hash;          /* FNV-1a of the bytes uploaded, each with its address (sound.txt's "aram") */
-    uint16_t unheard;              /* writes that switch on what Rachael does not play, since power on */
-    uint8_t  unheard_reg, unheard_value;   /* the first of them ($FF: a sample with a loop) */
-    void   (*log)(uint8_t reg, uint8_t value);   /* the frontend's check: told of every DSP write */
+    uint16_t unheard;              /* writes that switch on what Rachael does not play: none since her DSP is complete */
+    uint8_t  unheard_reg, unheard_value;   /* the first of them */
+    void   (*log)(const char *sent);   /* the frontend's check: what the CPU sends, as a line of sound.txt
+                                          without its tick: "RR VV", "play", "stop", "load AAAA NNNN H" (ADR-6G3E49C5) */
 } sdevkit__sound_state;
 
 extern sdevkit__sound_state sdevkit__sound;
 
 void sdevkit__sound_reset(void);                       /* power on: silent, the registers as after reset */
 void sdevkit__dsp_write(uint8_t reg, uint8_t value);   /* what the SPC700's driver does on the SNES */
-/* The DSP's next samples at 32 kHz, left and right after each other: frames * 2 values. */
+/* One of the DSP's 32 steps of a sample: the APU runs one after every SPC700 cycle. */
+void sdevkit__dsp_step(void);
+/* The last sample the DSP made, left and right. */
+void sdevkit__dsp_sample(int16_t *stereo);
+/* The DSP's next samples at 32 kHz without the SPC700 (32 steps each), left and right after each
+ * other: frames * 2 values. */
 void sdevkit__dsp_render(int16_t *stereo, unsigned frames);
 /* After each game_vblank (the frontend, as lib/snes/main.c): the effects the tick asked for start. */
 void sdevkit__sfx_frame(void);
@@ -129,10 +140,72 @@ void sdevkit__sfx_frame(void);
  * Counted in sdevkit__rachael.undrawn; the frontends report it as they report lost bytes. */
 uint8_t sdevkit__undrawn(uint8_t reg, uint8_t value);
 
-/* --- Music (music.c; ADR-6F3CK03Z) --------------------------------------------------------- */
+/* --- The SPC700 and its APU (spc700.c, apu.c; ADR-6G3QXFJ0) -------------------------------- */
+/* What the SPC700 is connected to: 16-bit addresses, one cycle per call. */
+typedef struct {
+    uint8_t (*read)(void *ctx, uint16_t address);
+    void    (*write)(void *ctx, uint16_t address, uint8_t value);
+    void    (*idle)(void *ctx);             /* a cycle without a memory access */
+    void    *ctx;
+} sdevkit__spc_bus;
+
+/* The SNES's sound CPU, a port of dampf's (dampf.emu.Spc700): its registers, PSW's flags one a
+ * byte (0 or 1), whether SLEEP or STOP stopped it, and the cycles it has run. */
+typedef struct {
+    uint8_t  a, x, y, sp;
+    uint16_t pc;
+    uint8_t  c, z, i, h, b, p, v, n;
+    uint8_t  stopped;
+    uint64_t cycles;
+    sdevkit__spc_bus bus;
+} sdevkit__spc700;
+
+uint8_t sdevkit__spc700_psw(const sdevkit__spc700 *s);
+void    sdevkit__spc700_set_psw(sdevkit__spc700 *s, uint8_t psw);
+void    sdevkit__spc700_step(sdevkit__spc700 *s);   /* one instruction, every cycle on the bus */
+
+/* The APU around it (apu.c, as dampf.emu.Apu): the SPC700 on the audio RAM (sdevkit__sound.aram),
+ * the I/O registers at $F0-$FF (CONTROL, the DSP's address and data, the ports, the timers' targets
+ * and counters), the three timers (0 and 1 at 8 kHz, 2 at 64 kHz) and the four ports. A write to
+ * $F3 goes to Rachael's DSP (sdevkit__dsp_write), a read of $F3 gives its register as last
+ * written. The boot ROM is not here: the kit loads the audio RAM itself and jumps
+ * (sdevkit__apu_jump); a read at $FFC0 and up while CONTROL maps the boot ROM is counted in
+ * boot_rom_reads, and reads 0. */
+typedef struct {
+    sdevkit__spc700 spc;
+    uint8_t  from_cpu[4];           /* what the CPU wrote, the SPC700 reads at $F4-$F7 */
+    uint8_t  to_cpu[4];             /* what the SPC700 wrote, the CPU reads */
+    uint8_t  control;               /* $F1; $B0 after reset: the boot ROM mapped, the timers off */
+    uint8_t  dsp_addr;              /* $F2 */
+    uint8_t  prescale;              /* SPC700 cycles, modulo 128 */
+    uint8_t  timer_target[3];       /* $FA-$FC */
+    uint16_t timer_stage[3];
+    uint8_t  timer_out[3];          /* $FD-$FF, cleared by a read */
+    uint32_t boot_rom_reads;
+    uint32_t skipped;               /* samples made while the library waited, beyond what is kept */
+    uint32_t hangs;                 /* waits for the driver that gave up after ten seconds */
+    void   (*dsp_written)(uint8_t reg, uint8_t value);   /* each DSP write of the SPC700, for a test; null */
+} sdevkit__apu_state;
+
+extern sdevkit__apu_state sdevkit__apu;
+
+void    sdevkit__apu_reset(void);                         /* power on: the ports $AA $BB, CONTROL $B0 */
+void    sdevkit__apu_jump(uint16_t pc);                   /* as the boot ROM jumps: SP $EF, A X Y 0, PSW Z, $00-$01 the address */
+void    sdevkit__apu_run(uint64_t cycles);                /* runs the SPC700 until it has run this many cycles in all */
+void    sdevkit__apu_port_write(uint8_t port, uint8_t value);   /* the CPU writes $2140 + port */
+uint8_t sdevkit__apu_port_read(uint8_t port);             /* the CPU reads $2140 + port */
+/* Runs the SPC700 and the DSP until the port says the value (the driver's answer), keeping the
+ * samples they make for the next sdevkit__sound_render; 0 if it gave up (hangs). */
+int     sdevkit__apu_wait(uint8_t port, uint8_t value);
+/* The sound's next samples at 32 kHz, left and right after each other: frames * 2 values. The
+ * SPC700 runs 32 cycles a sample, the DSP makes it; the frontends take a tick's samples here. */
+void    sdevkit__sound_render(int16_t *stereo, unsigned frames);
+
+/* --- Music (music.c, sfx.c; ADR-6F3CK03Z, ADR-6G3HKN6P) ----------------------------------- */
 /* The track the game asked for (-1: none), and whether it changed since the frontend looked. The
  * frontend plays it from sdevkit__music_files, which the build writes (music_files.c next to the
- * program): the files of superdevkit.toml's [sound] music, in their order. */
+ * program): the files of superdevkit.toml's [sound] music, in their order, null for a song of
+ * Krautrecker's, which her SPC700 plays (sfx.c). */
 typedef struct {
     int16_t track;
     uint8_t changed;

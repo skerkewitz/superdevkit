@@ -3,8 +3,10 @@ package dampf;
 import dampf.ast.Function;
 import dampf.ast.Program;
 import dampf.ast.Type;
+import dampf.ast.Variable;
 import dampf.backend.MirCodeGen;
 import dampf.backend.NaiveCodeGen;
+import dampf.backend.VariableBanks;
 import dampf.mir.Lower;
 import dampf.check.CallGraph;
 import dampf.frontend.AstBuilder;
@@ -45,11 +47,13 @@ public final class Compiler {
      *                     else none
      * @param library      the sources (among {@code sources}) of a library ({@code --lib}): compiled
      *                     without {@code defines}, which are for the program's own files (ADR-6FEWEE95, ADR-6FKYXP8C)
+     * @param inlinedCode  a function inlined at every call keeps its code in the ROM, as before
+     *                     ADR-6FVMCY48 (for tests that read a function's own code); false by default
      */
     public record Options(List<Path> sources, List<Path> includeDirs, List<String> defines, String entry, Path output,
                           Map<String, Path> replacements, Backend backend,
                           java.util.function.BiFunction<String, String, Long> blockCounts, boolean fastRom, boolean ca65,
-                          int sram, long optLimit, java.util.Set<Path> library) {
+                          int sram, long optLimit, java.util.Set<Path> library, boolean inlinedCode) {
         /** The largest save RAM of a LoROM cartridge that dampf announces: 32 KB at $70:0000. */
         public static final int MAX_SRAM = 32 * 1024;
 
@@ -58,7 +62,7 @@ public final class Compiler {
                        java.util.function.BiFunction<String, String, Long> blockCounts, boolean fastRom, boolean ca65,
                        int sram, long optLimit) {
             this(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, ca65, sram, optLimit,
-                    java.util.Set.of());
+                    java.util.Set.of(), false);
         }
 
         public Options(List<Path> sources, List<Path> includeDirs, List<String> defines, String entry, Path output,
@@ -95,20 +99,20 @@ public final class Compiler {
         }
 
         public Options withBackend(Backend b) {
-            return new Options(sources, includeDirs, defines, entry, output, replacements, b, blockCounts, fastRom, ca65, sram, optLimit, library);
+            return new Options(sources, includeDirs, defines, entry, output, replacements, b, blockCounts, fastRom, ca65, sram, optLimit, library, inlinedCode);
         }
 
         public Options withBlockCounts(java.util.function.BiFunction<String, String, Long> counts) {
-            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, counts, fastRom, ca65, sram, optLimit, library);
+            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, counts, fastRom, ca65, sram, optLimit, library, inlinedCode);
         }
 
         public Options withFastRom(boolean fast) {
-            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fast, ca65, sram, optLimit, library);
+            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fast, ca65, sram, optLimit, library, inlinedCode);
         }
 
         /** {@code true}: assemble and link with ca65 and ld65. */
         public Options withCa65(boolean useCa65) {
-            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, useCa65, sram, optLimit, library);
+            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, useCa65, sram, optLimit, library, inlinedCode);
         }
 
         /** With this many bytes of save RAM (0: none). */
@@ -116,18 +120,27 @@ public final class Compiler {
             if (bytes < 0 || bytes > MAX_SRAM) {
                 throw new IllegalArgumentException("save RAM of " + bytes + " bytes: 0 to " + MAX_SRAM);
             }
-            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, ca65, bytes, optLimit, library);
+            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, ca65, bytes, optLimit, library, inlinedCode);
         }
 
         /** With at most this many pass applications (negative: the limit the environment sets, else none). */
         public Options withOptLimit(long limit) {
-            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, ca65, sram, limit, library);
+            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, ca65, sram, limit, library, inlinedCode);
         }
 
         /** With these of the sources as a library's ({@code --lib}): compiled without {@code defines}. */
         public Options withLibrary(java.util.Collection<Path> files) {
             return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, ca65, sram, optLimit,
-                    java.util.Set.copyOf(files));
+                    java.util.Set.copyOf(files), inlinedCode);
+        }
+
+        /**
+         * {@code true}: a function inlined at every call keeps its code in the ROM, as before
+         * ADR-6FVMCY48 (for tests that read a function's own code).
+         */
+        public Options withInlinedCode(boolean keep) {
+            return new Options(sources, includeDirs, defines, entry, output, replacements, backend, blockCounts, fastRom, ca65, sram, optLimit,
+                    library, keep);
         }
 
         /** The defines the preprocessor gets: the user's, and SDEVKIT_SRAM_SIZE with save RAM. */
@@ -166,7 +179,7 @@ public final class Compiler {
 
     /**
      * What a compilation produced. {@code timing}: per function (by label) the best and worst case
-     * in CPU cycles, worst -1 if unbounded (the code generator from MIR only; empty otherwise).
+     * in master cycles, worst -1 if unbounded (the code generator from MIR only; empty otherwise).
      * {@code warnings}: messages that do not stop the build (a constant that does not fit the type
      * it is converted to, as gcc warns; a function close to its budget).
      */
@@ -247,9 +260,24 @@ public final class Compiler {
             dampf.mir.MModule mir = Lower.lower(program, locals, true);
             dampf.util.PassLimit limit = new dampf.util.PassLimit(
                     o.optLimit() >= 0 ? o.optLimit() : dampf.util.PassLimit.configured(), baseName);
-            dampf.mir.Reachable.run(mir, roots(entry, handlers.values(), asmFunctions.values()));
+            java.util.Set<String> roots = roots(entry, handlers.values(), asmFunctions.values());
+            dampf.mir.Reachable.run(mir, roots);
             dampf.mir.Optimizer.run(mir, false, true, limit);
-            gen = new MirCodeGen(mir, entry.label(), debugName, o.blockCounts(), limit).interrupts(contextByLabel, handlers);
+            // a function inlined at every call keeps its entry in the timing report, not its code
+            java.util.Set<String> needCode = dampf.mir.Reachable.needCode(mir, roots);
+            java.util.Set<String> withoutCode = new java.util.HashSet<>();
+            mir.functions().stream().filter(f -> !o.inlinedCode() && !f.isAsm() && f.checkOf() == null && !needCode.contains(f.name()))
+                    .forEach(f -> withoutCode.add(f.name()));
+            gen = new MirCodeGen(mir, entry.label(), debugName, o.blockCounts(), limit).fastRom(o.fastRom())
+                    .interrupts(contextByLabel, handlers).withoutCode(withoutCode);
+            List<VariableBanks.Item> items = new java.util.ArrayList<>();
+            java.util.Set<String> named = asmSymbols(asmFunctions.values());
+            for (dampf.mir.MModule.Global g : mir.globals()) {
+                if (!g.readOnly()) {
+                    items.add(new VariableBanks.Item(g.symbol(), Math.max(1, g.size()), named.contains(g.symbol())));
+                }
+            }
+            gen.secondBank(secondBank(items, program));
             for (AsmFunctions.Asm a : asmFunctions.values()) {
                 gen.asm(a.function().label(), a.paramSymbols(), a.result().best(), a.result().worst());
             }
@@ -257,15 +285,36 @@ public final class Compiler {
             timing = gen.timing();
             Map<String, String> why = gen.unboundedWhy();
             Map<String, String> notes = new java.util.HashMap<>(why);
+            withoutCode.forEach(label -> notes.merge(label, INLINED_EVERYWHERE, (x, y) -> x + "; " + y));
             handlers.forEach((c, label) -> notes.merge("dampf_" + c.key, "the " + c + " from the interrupt to the end of its RTI: entry stub and "
                     + label, (x, y) -> y + "; " + x));
-            writeTiming(timing, notes, asmFunctions, outDir.resolve(baseName + ".timing.txt"));
+            Map<String, dampf.backend.IrqWindow.Result> windows = new java.util.HashMap<>(gen.irqWindows());
+            for (Function f : program.functions()) {
+                windows.computeIfPresent(f.label(), (k, w) -> w.withHdma(f.irqHdmaChannels(), f.irqHdmaBytes()));
+            }
+            writeTiming(timing, notes, asmFunctions, windows, outDir.resolve(baseName + ".timing.txt"));
             // with a pass limit, the passes that prove a loop's bound may not have run: a budget
             // that cannot be guaranteed is then a warning, so the program can still be bisected
             checkBudgets(program, timing, why, warnings, limit.limited());
+            checkIrqWindow(program, windows, warnings, limit.limited());
         } else {
-            asm = new java.util.ArrayList<>(new NaiveCodeGen(program, entry, asmFunctions.keySet(), debugName)
-                    .interrupts(contexts).generate());
+            NaiveCodeGen naive = new NaiveCodeGen(program, entry, asmFunctions.keySet(), debugName).interrupts(contexts);
+            asm = new java.util.ArrayList<>(naive.generate());
+            // the variables' banks need the static frames' bytes, which the code knows once
+            // generated: when the variables do not fit into bank $7E, once more with some in $7F
+            List<VariableBanks.Item> items = new java.util.ArrayList<>();
+            java.util.Set<String> named = asmSymbols(asmFunctions.values());
+            for (Variable v : program.globals()) {
+                if (!v.inRom()) {
+                    items.add(new VariableBanks.Item(v.label(), Math.max(1, v.type().size()), named.contains(v.label())));
+                }
+            }
+            items.add(new VariableBanks.Item("(the static frames)", naive.frameBytes(), true));
+            java.util.Set<String> second = secondBank(items, program);
+            if (!second.isEmpty()) {
+                asm = new java.util.ArrayList<>(new NaiveCodeGen(program, entry, asmFunctions.keySet(), debugName)
+                        .interrupts(contexts).secondBank(second).generate());
+            }
         }
         for (AsmFunctions.Asm a : asmFunctions.values()) {
             if (a.text() != null) {
@@ -282,6 +331,36 @@ public final class Compiler {
             checks = checkAsm(program, asm, gen, asmFunctions, o.fastRom(), handlers.keySet());
         }
         return new Result(program, asm, rom, timing, warnings, checks);
+    }
+
+    /** The C symbols the assembly functions' files name: those variables stay in bank $7E, where 16-bit addresses reach. */
+    private static java.util.Set<String> asmSymbols(java.util.Collection<AsmFunctions.Asm> asmFunctions) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        java.util.regex.Pattern symbol = java.util.regex.Pattern.compile("\\b_[A-Za-z_]\\w*");
+        for (AsmFunctions.Asm a : asmFunctions) {
+            if (a.text() != null) {
+                java.util.regex.Matcher m = symbol.matcher(a.text());
+                while (m.find()) {
+                    out.add(m.group());
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The variables that go to bank $7F ({@link VariableBanks}, ADR-6FVM9QWS); the variables
+     * that do not fit into both banks are a compile error, at the largest one left over.
+     */
+    private static java.util.Set<String> secondBank(List<VariableBanks.Item> items, Program program) throws CompileError {
+        try {
+            return VariableBanks.secondBank(items);
+        } catch (VariableBanks.Overflow e) {
+            Variable at = program.globals().stream().filter(v -> v.label().equals(e.symbol())).findFirst()
+                    .orElse(program.globals().stream().filter(v -> !v.inRom()).findFirst().orElseThrow());
+            String which = e.symbol() == null ? "" : " ('" + at.name() + "', " + at.type().size() + " bytes, finds no room in either)";
+            throw new CompileError(at.pos(), e.getMessage() + which);
+        }
     }
 
     /**
@@ -325,8 +404,12 @@ public final class Compiler {
         List<dampf.emu.AsmCheck.Global> globals = new java.util.ArrayList<>();
         for (dampf.ast.Variable v : program.globals()) {
             Long address = at.get(v.label());
-            if (!v.inRom() && address != null && address >= dampf.target.SnesTarget.VARIABLES_START && address + v.type().size() <= 0x10000) {
-                globals.add(new dampf.emu.AsmCheck.Global(v.name(), (int) (long) address, v.type().size(),
+            if (v.inRom() || address == null) {
+                continue;
+            }
+            int wram = dampf.target.SnesTarget.wramIndex(address);
+            if (wram >= dampf.target.SnesTarget.VARIABLES_START && wram + v.type().size() <= 0x20000) {
+                globals.add(new dampf.emu.AsmCheck.Global(v.name(), wram, v.type().size(),
                         read.contains(v) && !AsmFunctions.holdsPointer(v.type())));
             }
         }
@@ -348,8 +431,15 @@ public final class Compiler {
                     r instanceof Type.Pointer, a.result().best(), a.result().worst()));
         }
         try {
+            // the free part of bank $7F, after the variables there (ADR-6FVM9QWS)
+            int scratch = (int) (at.getOrDefault("__BSS7F_SIZE__", 0L) + at.getOrDefault("__DATA7F_SIZE__", 0L));
+            if (scratch > 0x10000 - dampf.emu.AsmCheck.SCRATCH) {
+                throw new CompileError(asmFunctions.values().iterator().next().function().definitionPos(),
+                        "the check of the assembly functions needs " + dampf.emu.AsmCheck.SCRATCH
+                                + " bytes of bank $7F, which the variables take (DAMPF_ASM)");
+            }
             return dampf.emu.AsmCheck.run(image.rom(), (int) (long) at.get("dampf_entry"), functions, globals,
-                    dampf.emu.AsmCheck.INPUTS);
+                    dampf.emu.AsmCheck.INPUTS, scratch);
         } catch (dampf.emu.AsmCheck.Failure e) {
             AsmFunctions.Asm a = asmFunctions.get(e.function());
             throw new CompileError(a.function().definitionPos(), e.getMessage() + " (" + a.name() + ", DAMPF_ASM)");
@@ -377,13 +467,60 @@ public final class Compiler {
         }
     }
 
-    /** Above this share of its budget, a function gets a warning. */
-    static final double BUDGET_WARNING = 0.9;
+    /** The timing report's note on a function that has no code of its own in the ROM. */
+    static final String INLINED_EVERYWHERE = "inlined at every call, no code of its own";
 
     /**
-     * DAMPF_BUDGET: a function's worst case (CPU cycles, calls included) must not be above its
+     * The IRQ's window (ADR-6FRX1GYC, ADR-6FVWK4JE): the handler's last PPU register write after
+     * its wait for the horizontal blank must end within {@link dampf.backend.IrqWindow#WINDOW}
+     * master cycles of the wait's end, less the HDMA it declares for its line (SDEVKIT_IRQ_HDMA).
+     */
+    private static void checkIrqWindow(Program program, Map<String, dampf.backend.IrqWindow.Result> windows,
+                                       List<String> warnings, boolean onlyWarn) throws CompileError {
+        List<dampf.frontend.Diagnostic> errors = new java.util.ArrayList<>();
+        for (Function f : program.functions()) {
+            dampf.backend.IrqWindow.Result w = windows.get(f.label());
+            if (w == null || !w.waits() || w.worst() == dampf.backend.IrqWindow.NONE) {
+                continue;
+            }
+            long window = w.room();
+            String hdma = w.hdmaChannels() == 0 ? "; without HDMA on the line, which SDEVKIT_IRQ_HDMA would declare (sdevkit/irq.h)"
+                    : "; " + dampf.backend.IrqWindow.WINDOW + " less the " + dampf.backend.IrqWindow.hdma(w.hdmaChannels(), w.hdmaBytes())
+                    + " of the HDMA it declares (SDEVKIT_IRQ_HDMA: channels $" + String.format("%02X", w.hdmaChannels())
+                    + ", " + w.hdmaBytes() + " bytes)";
+            if (!w.bounded()) {
+                errors.add(new dampf.frontend.Diagnostic(dampf.frontend.Diagnostic.Severity.ERROR, f.definitionPos(), "'"
+                        + f.name() + "' has a loop between sdevkit_irq_wait_hblank and a register write, so its writes"
+                        + " cannot be shown to land in the horizontal blank's " + window + " master cycles" + hdma));
+            } else if (w.worst() > window) {
+                errors.add(new dampf.frontend.Diagnostic(dampf.frontend.Diagnostic.Severity.ERROR, f.definitionPos(), "'"
+                        + f.name() + "' ends its last register write up to " + w.worst() + " master cycles after"
+                        + " sdevkit_irq_wait_hblank returns, over the " + window + " the horizontal blank leaves: the row"
+                        + " may tear; move work before the wait" + hdma));
+            }
+        }
+        if (onlyWarn) {
+            errors.forEach(d -> warnings.add(new dampf.frontend.Diagnostic(dampf.frontend.Diagnostic.Severity.WARNING,
+                    d.pos(), d.message() + "; an error without the pass limit").toString()));
+        } else if (!errors.isEmpty()) {
+            throw new CompileError(errors);
+        }
+    }
+
+    /** Above this share of its budget, a function gets a warning. */
+    static final double BUDGET_WARNING = 0.9;
+    /**
+     * The most master cycles a CPU cycle of dampf's code takes outside the old joypad registers:
+     * a budget the worst case exceeds by at most this factor may have been written in CPU cycles.
+     */
+    static final int OLD_UNIT = 8;
+
+    /**
+     * DAMPF_BUDGET: a function's worst case (master cycles, calls included) must not be above its
      * budget, and must exist. Checked on the function as compiled on its own; a copy inlined
-     * into a caller is part of the caller's bound.
+     * into a caller is part of the caller's bound. Budgets counted CPU cycles until they counted
+     * master cycles (ADR-6FVMDV79): when the worst case is over the budget by at most
+     * {@link #OLD_UNIT} times, the error says so, since such a budget may be one in the old unit.
      */
     private static void checkBudgets(Program program, Map<String, long[]> timing, Map<String, String> why,
                                      List<String> warnings, boolean onlyWarn) throws CompileError {
@@ -398,13 +535,15 @@ public final class Compiler {
             if (t[1] < 0) {
                 errors.add(new dampf.frontend.Diagnostic(dampf.frontend.Diagnostic.Severity.ERROR, at, "'" + f.name() + "' has no worst case ("
                         + why.getOrDefault(f.label(), "a loop without a bound") + "), so its budget of " + budget
-                        + " cycles cannot be guaranteed (DAMPF_BUDGET)"));
+                        + " master cycles cannot be guaranteed (DAMPF_BUDGET)"));
             } else if (t[1] > budget) {
                 errors.add(new dampf.frontend.Diagnostic(dampf.frontend.Diagnostic.Severity.ERROR, at, "'" + f.name() + "' takes up to " + t[1]
-                        + " CPU cycles, over its budget of " + budget + " (DAMPF_BUDGET); best case " + t[0]
-                        + ", see the .timing.txt file"));
+                        + " master cycles, over its budget of " + budget + " (DAMPF_BUDGET); best case " + t[0]
+                        + ", see the .timing.txt file"
+                        + (t[1] <= OLD_UNIT * budget ? "; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to"
+                        + " dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)" : "")));
             } else if (t[1] > budget * BUDGET_WARNING) {
-                warnings.add(at + ": warning: '" + f.name() + "' takes up to " + t[1] + " CPU cycles, "
+                warnings.add(at + ": warning: '" + f.name() + "' takes up to " + t[1] + " master cycles, "
                         + Math.round(100.0 * t[1] / budget) + " % of its budget of " + budget + " (DAMPF_BUDGET)");
             }
         }
@@ -418,14 +557,16 @@ public final class Compiler {
 
     /** The timing report: every function's best and worst case, the most expensive first. */
     private static void writeTiming(Map<String, long[]> timing, Map<String, String> why, Map<String, AsmFunctions.Asm> asm,
-                                    Path file) throws IOException {
+                                    Map<String, dampf.backend.IrqWindow.Result> windows, Path file) throws IOException {
         Map<String, String> notes = new java.util.HashMap<>(why);
         asm.values().forEach(a -> notes.put(a.function().label(), "assembly, " + a.name()));
         StringBuilder out = new StringBuilder("""
-                # dampf timing: best and worst case per function in CPU cycles, from entry to return,
-                # calls included, interrupts and DMA not (docs/timing.md). "unbounded": a loop without
-                # a known bound on the way; the first such loop in the function, or the first call
-                # of a function without a bound, is named after it. "never": the function never returns.
+                # dampf timing: best and worst case per function in master cycles (a CPU cycle is 6, 8
+                # or 12 of them by the memory it reaches; a frame has 357,368), from entry to return,
+                # calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
+                # a loop without a known bound on the way; the first such loop in the function, or the
+                # first call of a function without a bound, is named after it. "never": the function
+                # never returns.
                 """);
         out.append(String.format("%12s %12s  %s%n", "best", "worst", "function"));
         timing.entrySet().stream()
@@ -437,6 +578,16 @@ public final class Compiler {
                             e.getValue()[1] < 0 ? "unbounded" : Long.toString(e.getValue()[1]), e.getKey(),
                             reason == null ? "" : "   (" + reason + ")"));
                 });
+        windows.forEach((label, w) -> {
+            if (!w.waits()) {
+                return;
+            }
+            out.append(String.format("%n# The IRQ's window (ADR-6FRX1GYC, ADR-6FVWK4JE): master cycles from the end of the wait%n"
+                    + "# for the horizontal blank to the end of the last PPU register write, and the room:%n"
+                    + "# %d less the HDMA the handler declares for its line (SDEVKIT_IRQ_HDMA).%n", dampf.backend.IrqWindow.WINDOW));
+            out.append(String.format("%12d %12s  %s%n", w.room(), w.worst() == dampf.backend.IrqWindow.NONE ? "no write"
+                    : w.bounded() ? Long.toString(w.worst()) : "unbounded", label + "   (after the wait; room, worst)"));
+        });
         Files.writeString(file, out);
     }
 }

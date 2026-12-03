@@ -1,9 +1,9 @@
 package dampf.emu;
 
 /**
- * The SNES's sound side as far as the kit's sound effects need it (docs/sound.md): the four ports
- * between the CPU and the SPC700, its 64 KB of audio RAM, the DSP's registers, and the SPC700
- * itself in two parts.
+ * The SNES's sound side (docs/sound.md): the four ports between the CPU and the SPC700, its 64 KB
+ * of audio RAM, its I/O registers and timers, the DSP's registers, and the SPC700 itself in two
+ * parts.
  *
  * <ul>
  * <li>Its boot code (the IPL ROM) as behaviour, not as code: Nintendo's 64 bytes are not part of
@@ -11,19 +11,30 @@ package dampf.emu;
  * Communication Port"): $BBAA on ports 0 and 1; a block begins with its address on ports 2 and 3, a
  * non-zero byte on port 1 and a kick on port 0, which it echoes; then byte n arrives with n on
  * port 0 (the low 8 bits), echoed; a value on port 0 that is ahead of the next index by 1 to 127
- * starts the next block (or, with 0 on port 1, jumps to the address). It answers at once.
- * <li>After the jump, an SPC700 that runs the code in the audio RAM, at 1.024 MHz against the
- * CPU's master clock, with the opcodes the kit's driver uses (lib/sound/sfx_voices.h); any other
- * opcode stops with its address, so a changed driver cannot pass unnoticed.
+ * starts the next block (or, with 0 on port 1, jumps to the address). It answers at once, and
+ * jumps with the registers its code leaves: SP $EF, A, X and Y 0, the address in $00-$01.
+ * <li>After the jump, the {@link Spc700} runs the code in the audio RAM, at 1.024 MHz against the
+ * CPU's master clock: the kit's forwarding driver (lib/sound/sfx_voices.h) or a music driver.
  * </ul>
  *
- * The DSP is its registers: a write to $F3 goes to the register $F2 names, and to the
- * {@link DspListener}. No sound is made here; Rachael's DSP (lib/rachael/dsp.c) makes it.
+ * The I/O registers at $F0-$FF: CONTROL ($F1: the three timers on or off, the ports from the CPU
+ * cleared, the boot ROM mapped at $FFC0), the DSP's address and data ($F2, $F3), the ports
+ * ($F4-$F7), the timers' targets ($FA-$FC) and their 4-bit counters ($FD-$FF, cleared by a read).
+ * Timers 0 and 1 step at 8 kHz (every 128 SPC700 cycles), timer 2 at 64 kHz (every 16); switching a
+ * timer on resets it. Every write lands in the RAM too, as on the chip. A read of the boot ROM
+ * stops the emulation: its code is not here.
+ *
+ * <p>The DSP is its registers: a write to $F3 goes to the register $F2 names. No sound is made here, and the registers the DSP itself changes (ENDX,
+ * ENVX, OUTX) read as last written; Rachael's DSP (lib/rachael/dsp.c) makes the sound.
+ *
+ * <p>What the CPU sends is reported as the sound check records it (ADR-6G3E49C5): the bytes it
+ * uploads through the boot code, in {@link #uploadHash}, and every message to the code that runs
+ * after the jump, a write to port 0 with ports 1 to 3, to the {@link MessageListener}.
  */
 public final class Apu {
-    /** Told of every write the SPC700 makes to a DSP register. */
-    public interface DspListener {
-        void write(int reg, int value);
+    /** Told of every message the CPU sends to the driver: a write to port 0, after the jump. */
+    public interface MessageListener {
+        void message(int port1, int port2, int port3);
     }
 
     private static final long MASTER_HZ = 21_477_272L;
@@ -33,7 +44,7 @@ public final class Apu {
     private final int[] dsp = new int[128];
     private final int[] fromCpu = new int[4];   /* what the CPU wrote, the SPC700 reads at $F4-$F7 */
     private final int[] toCpu = new int[4];     /* what the SPC700 wrote, the CPU reads at $2140-$2143 */
-    private DspListener listener = (r, v) -> { };
+    private MessageListener listener = (p1, p2, p3) -> { };
     private long uploadHash = 2166136261L;
 
     // the boot code's state
@@ -44,23 +55,38 @@ public final class Apu {
     private int count;          /* bytes of the block so far */
 
     // the SPC700 (after the jump)
-    private int pc;
-    private int a;
-    private int x;
-    private int y;
-    private boolean n;
-    private boolean z;
-    private boolean c;
-    private long cycles;        /* SPC700 cycles run since the jump */
+    private final Spc700 spc = new Spc700(new Spc700.SpcBus() {
+        @Override
+        public int read(int address) {
+            tick();
+            return Apu.this.read(address);
+        }
+
+        @Override
+        public void write(int address, int value) {
+            tick();
+            Apu.this.write(address, value);
+        }
+
+        @Override
+        public void idle() {
+            tick();
+        }
+    });
     private long startMaster;   /* the master clock at the jump */
     private int dspAddr;
+    private int control = 0xB0; /* after reset: the boot ROM mapped, the timers off */
+    private int prescale;       /* SPC700 cycles, modulo 128 */
+    private final int[] timerTarget = new int[3];
+    private final int[] timerStage = new int[3];
+    private final int[] timerOut = new int[3];
 
     public Apu() {
         toCpu[0] = 0xAA;
         toCpu[1] = 0xBB;
     }
 
-    public void onDspWrite(DspListener l) {
+    public void onMessage(MessageListener l) {
         this.listener = l;
     }
 
@@ -70,8 +96,8 @@ public final class Apu {
     }
 
     /**
-     * The FNV-1a of every byte written into the audio RAM from $0200 on, each as its address (low
-     * byte, high byte) and its value, in the order written: what the uploads brought.
+     * The FNV-1a of every byte the CPU sent through the boot code to $0200 and up, each as its
+     * address (low byte, high byte) and its value, in the order sent: what the uploads brought.
      */
     public long uploadHash() {
         return uploadHash;
@@ -101,8 +127,12 @@ public final class Apu {
     public void cpuWrite(int p, int value, long master) {
         catchUp(master);
         fromCpu[p & 3] = value & 0xFF;
-        if (!booted && (p & 3) == 0) {
-            boot(value & 0xFF, master);
+        if ((p & 3) == 0) {
+            if (booted) {
+                listener.message(fromCpu[1], fromCpu[2], fromCpu[3]);
+            } else {
+                boot(value & 0xFF, master);
+            }
         }
     }
 
@@ -136,9 +166,17 @@ public final class Apu {
         if (fromCpu[1] == 0) {
             booted = true;
             inBlock = false;
-            pc = address;
+            // the boot code jumps with jmp [$0000+x], after movw $00,ya and mov x,a with A = 0
+            aram[0] = (byte) address;
+            aram[1] = (byte) (address >> 8);
+            spc.pc = address;
+            spc.sp = 0xEF;
+            spc.a = 0;
+            spc.x = 0;
+            spc.y = 0;
+            spc.setPsw(0x02);
+            spc.cycles = 0;
             startMaster = master;
-            cycles = 0;
             return;
         }
         inBlock = true;
@@ -155,137 +193,89 @@ public final class Apu {
             return;
         }
         long target = (master - startMaster) * SPC_HZ / MASTER_HZ;
-        while (cycles < target) {
-            step();
+        while (spc.cycles < target) {
+            spc.step();
+        }
+    }
+
+    /** One SPC700 cycle for the timers. */
+    private void tick() {
+        prescale = (prescale + 1) & 127;
+        if ((prescale & 15) == 0) {
+            timerStep(2);
+            if (prescale == 0) {
+                timerStep(0);
+                timerStep(1);
+            }
+        }
+    }
+
+    private void timerStep(int t) {
+        if ((control >> t & 1) == 0) {
+            return;
+        }
+        int target = timerTarget[t] == 0 ? 256 : timerTarget[t];
+        if (++timerStage[t] >= target) {
+            timerStage[t] = 0;
+            timerOut[t] = (timerOut[t] + 1) & 15;
         }
     }
 
     private int read(int address) {
-        address &= 0xFFFF;
-        if (address >= 0xF4 && address <= 0xF7) {
-            return fromCpu[address - 0xF4];
+        if (address >= 0xF0 && address <= 0xFF) {
+            return switch (address) {
+                case 0xF2 -> dspAddr;
+                case 0xF3 -> dsp[dspAddr & 0x7F];
+                case 0xF4, 0xF5, 0xF6, 0xF7 -> fromCpu[address - 0xF4];
+                case 0xF8, 0xF9 -> aram[address] & 0xFF;
+                case 0xFD, 0xFE, 0xFF -> {
+                    int v = timerOut[address - 0xFD];
+                    timerOut[address - 0xFD] = 0;
+                    yield v;
+                }
+                default -> 0;   // $F0, $F1, $FA-$FC are write-only
+            };
         }
-        if (address == 0xF2) {
-            return dspAddr;
-        }
-        if (address == 0xF3) {
-            return dsp[dspAddr & 0x7F];
+        if (address >= 0xFFC0 && (control & 0x80) != 0) {
+            throw new IllegalStateException(String.format(
+                    "the SPC700 read $%04X in the boot ROM, which dampf's emulator does not have "
+                            + "(a driver maps it out with bit 7 of CONTROL, $F1)", address));
         }
         return aram[address] & 0xFF;
     }
 
     private void write(int address, int value) {
-        address &= 0xFFFF;
-        value &= 0xFF;
         aram[address] = (byte) value;       /* the RAM under the registers takes the write too */
-        hashWrite(address, value);
-        if (address >= 0xF4 && address <= 0xF7) {
-            toCpu[address - 0xF4] = value;
-        } else if (address == 0xF2) {
-            dspAddr = value;
-        } else if (address == 0xF3) {
-            if (dspAddr < 0x80) {
-                dsp[dspAddr] = value;
-                listener.write(dspAddr, value);
-            }
+        if (address < 0xF0 || address > 0xFF) {
+            return;
         }
-    }
-
-    private int fetch() {
-        int v = aram[pc] & 0xFF;
-        pc = (pc + 1) & 0xFFFF;
-        return v;
-    }
-
-    private void compare(int reg, int value) {
-        int r = reg - value;
-        c = r >= 0;
-        n = (r & 0x80) != 0;
-        z = (r & 0xFF) == 0;
-    }
-
-    private void flags(int v) {
-        n = (v & 0x80) != 0;
-        z = (v & 0xFF) == 0;
-    }
-
-    private void branch(boolean take) {
-        int rel = (byte) fetch();
-        cycles += 2;
-        if (take) {
-            pc = (pc + rel) & 0xFFFF;
-            cycles += 2;
-        }
-    }
-
-    /** One instruction: the opcodes of the kit's driver; any other stops the emulation. */
-    private void step() {
-        int at = pc;
-        int op = fetch();
-        switch (op) {
-            case 0xF8 -> {          // mov x,dp
-                x = read(fetch());
-                flags(x);
-                cycles += 3;
+        switch (address) {
+            case 0xF1 -> {
+                for (int t = 0; t < 3; t++) {
+                    if ((value >> t & 1) != 0 && (control >> t & 1) == 0) {
+                        timerStage[t] = 0;
+                        timerOut[t] = 0;
+                    }
+                }
+                if ((value & 0x10) != 0) {
+                    fromCpu[0] = 0;
+                    fromCpu[1] = 0;
+                }
+                if ((value & 0x20) != 0) {
+                    fromCpu[2] = 0;
+                    fromCpu[3] = 0;
+                }
+                control = value;
             }
-            case 0xE4 -> {          // mov a,dp
-                a = read(fetch());
-                flags(a);
-                cycles += 3;
+            case 0xF2 -> dspAddr = value;
+            case 0xF3 -> {
+                if (dspAddr < 0x80) {
+                    dsp[dspAddr] = value;
+                }
             }
-            case 0xEB -> {          // mov y,dp
-                y = read(fetch());
-                flags(y);
-                cycles += 3;
-            }
-            case 0x8F -> {          // mov dp,#imm
-                int imm = fetch();
-                write(fetch(), imm);
-                cycles += 5;
-            }
-            case 0xFA -> {          // mov dp,dp (source first)
-                int src = fetch();
-                int v = read(src);
-                write(fetch(), v);
-                cycles += 5;
-            }
-            case 0xD8 -> {          // mov dp,x
-                write(fetch(), x);
-                cycles += 4;
-            }
-            case 0xC4 -> {          // mov dp,a
-                write(fetch(), a);
-                cycles += 4;
-            }
-            case 0xCB -> {          // mov dp,y
-                write(fetch(), y);
-                cycles += 4;
-            }
-            case 0x3E -> {          // cmp x,dp
-                compare(x, read(fetch()));
-                cycles += 3;
-            }
-            case 0x64 -> {          // cmp a,dp
-                compare(a, read(fetch()));
-                cycles += 3;
-            }
-            case 0x7E -> {          // cmp y,dp
-                compare(y, read(fetch()));
-                cycles += 3;
-            }
-            case 0xF0 -> branch(z);         // beq
-            case 0xD0 -> branch(!z);        // bne
-            case 0x10 -> branch(!n);        // bpl
-            case 0x30 -> branch(n);         // bmi
-            case 0x2F -> {                  // bra
-                int rel = (byte) fetch();
-                pc = (pc + rel) & 0xFFFF;
-                cycles += 4;
-            }
-            case 0x00 -> cycles += 2;       // nop
-            default -> throw new IllegalStateException(String.format(
-                    "the SPC700 met opcode $%02X at $%04X, which dampf's emulator does not run "
-                            + "(it runs the opcodes of the kit's sound driver, lib/sound/sfx_voices.h)", op, at));
+            case 0xF4, 0xF5, 0xF6, 0xF7 -> toCpu[address - 0xF4] = value;
+            case 0xFA, 0xFB, 0xFC -> timerTarget[address - 0xFA] = value;
+            default -> { }
         }
     }
 }

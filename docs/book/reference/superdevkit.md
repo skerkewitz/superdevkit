@@ -20,7 +20,7 @@ Use `superdevkit --version`, or `superdevkit version`, to see which kit you have
 line on the standard output and exits with status 0:
 
 ```
-superdevkit 0.10.1
+superdevkit 0.10.2
 ```
 
 The command is the one in `bin/` of the [superdevkit home](/glossary#superdevkit-home), next to
@@ -144,8 +144,9 @@ the game defines `game_irq`, its handler of the interrupt at a picture row, and
 interrupt that `SDEVKIT_PUBLISH` defines. C has no optional symbol that gcc, MSVC and `emcc` all
 take, so the build looks for them in the objects. Last, the objects and that file are linked
 with `lib/rachael`, the desktop's frontend `lib/desktop` and raylib into `build/linux/NAME`. The
-objects go to `build/linux/obj/`, which each build empties first, and the project's music to
-`build/linux/music/`, next to the program. The target builds on Linux and under
+objects go to `build/linux/obj/`, which each build empties first, and the project's music files
+to `build/linux/music/`, next to the program; a song of Krautrecker's is part of the program
+([`[sound]`](#sound)). The target builds on Linux and under
 [WSL](/glossary#wsl), not on Windows.
 
 ### win64
@@ -173,7 +174,8 @@ error: vswhere: no Visual Studio with the C++ tools for x64 (vswhere found none)
 The same three steps with `emcc`, with WebAssembly objects and the macros of the
 [`[web]`](#snes-desktop-and-web) table, and a link that adds the web's part of the frontend,
 `lib/web`. The page is `build/web/index.html`, with `index.js` and
-`index.wasm` beside it, and `index.data` holding the music when the project has any. A browser
+`index.wasm` beside it, and `index.data` holding the music files when the project has any
+besides songs of Krautrecker's. A browser
 loads the page only from a web server, not from a file: [run](#run) serves it.
 [The web](/guide/the-web) has the rest.
 
@@ -267,10 +269,11 @@ superdevkit gen            # the game in the current folder
 superdevkit gen ../chess   # the game in the folder ../chess
 ```
 
-The files in `build/gen/` are the ones a build writes there. A project with music also gets its
-tracks in `build/gen/music/`, with `music_files.c`, the list of their paths for the desktop's
-frontend. The list has a folder of its own because a build compiles the `.c` files directly in
-`build/gen/` and must not take it.
+The files in `build/gen/` are the ones a build writes there, `music.h` and `music.c` included. A
+project with music also gets its music files in `build/gen/music/`, with `music_files.c`, the
+list of their paths for the desktop's frontend (a song of Krautrecker's has none). The list has a
+folder of its own because a build compiles the `.c` files directly in `build/gen/` and must not
+take it.
 
 It ends with `generated build/gen`, or with `nothing to generate` for a project without pictures
 and sounds. The options `--verbose`, `--plan` and `--dry-run` work as for [build](#options);
@@ -329,7 +332,8 @@ superdevkit sfx: out/sfx.c and .h
 A mistake in the file, an effect with two active samples, a sound file it cannot read, or
 samples that do not fit into the audio RAM stop it with status 1, and each message names
 `sfx.json` and, where there is one, the line. A build runs the same conversion with the name
-`sfx` for the project file's [`[sound]`](#sound) `sfx` into `build/gen/`.
+`sfx` for the project file's [`[sound]`](#sound) `sfx` into `build/gen/`; with songs of
+Krautrecker's it puts the samples after theirs ([`[sound]`](#sound)).
 [Graphics and sound](/guide/graphics-and-sound) describes the effects and the BRR Lab.
 
 ## The project file
@@ -388,7 +392,7 @@ A string: the version of the kit the game needs, of two or three numbers. Two nu
 that one. The command checks it against its own version and stops when they differ:
 
 ```
-error: the project needs superdevkit 0.8, this is 0.10.1 (<home>); install that version, or name a kit folder in superdevkit.toml: kit = "path"
+error: the project needs superdevkit 0.8, this is 0.10.2 (<home>); install that version, or name a kit folder in superdevkit.toml: kit = "path"
 ```
 
 Either `superdevkit` or `kit` is required.
@@ -399,6 +403,20 @@ A string: the path of a kit's folder to build with, instead of the home the comm
 The examples name the kit's repository this way, which lets you work on the kit and a game at
 once. With `kit`, `superdevkit` is not checked. The folder must have the kit's
 `lib/include/sdevkit/snes.h`.
+
+When `kit` names a repository of the kit, the command checks that it was installed from that
+repository's sources as they are now: `./gradlew installDist` writes the SHA-256 of the sources
+of its jars into the home as `sources.stamp`, and the command compares it with the
+repository's. When they differ, as after a change to the repository that was not installed
+yet, it stops before the build, instead of compiling the library and the examples with an older
+dampf:
+
+```
+error: this superdevkit (<home>) was installed from other sources than the kit it builds with (<kit>): run ./gradlew installDist in <kit>
+```
+
+A kit folder that is no repository (a home, a release) and a home without `sources.stamp` are
+not checked.
 
 ### sram
 
@@ -450,12 +468,54 @@ A table with two keys, both optional:
   `build/gen/sfx.c` and `sfx.h`.
 - **`music`** is an array of the music's tracks. An entry is the path of a file, or an inline
   table `{ file = "...", name = "..." }`; the name defaults to the file name without its
-  extension and must be a C name. The build writes `build/gen/music.h`, with `MUSIC_` and the
-  name in capitals for each track, numbered from 0, and `MUSIC_COUNT`. The desktop and web
-  builds take the files along: next to the program in `build/<target>/music/`, on the web in
-  `index.data`. So two tracks may not have the same file name, even in different folders, nor
-  the same name; a game has at most 255 tracks. On the SNES the music calls do nothing yet
-  ([Limits](/reference/limits)).
+  extension and must be a C name. Two tracks may not have the same file name, even in different
+  folders, nor the same name; a game has at most 255 tracks. The build writes
+  `build/gen/music.h`, with `MUSIC_` and the name in capitals for each track, numbered from 0,
+  `MUSIC_COUNT` and the declaration of `music_bank`, and `build/gen/music.c`, which defines
+  `music_bank` and is compiled with the game for every target. The game hands it to
+  `sdevkit_music_init(&music_bank)` in `game_init`.
+
+A track is one of two kinds:
+
+- **A song of Krautrecker's**, a file ending in `.zip`, as Krautrecker's *Export for SNES*
+  writes it. The build reads its `manifest.json` and the bytes for the audio RAM (the driver,
+  the song, its sample directory and its samples) and puts them into `music.c`. The SNES plays
+  the song on Krautrecker's driver, and the desktop and the web play it on the same driver on
+  [Rachael](/glossary#rachael)'s sound CPU, so the file goes nowhere else. The build prints a
+  line for each song, with what Krautrecker warned of:
+
+  ```
+  assets/music/sprite_run.zip: "Sprite Run", 24217 bytes from $0800 on
+  ```
+
+  It stops with status 1 when the zip is not one Krautrecker exported, when it was exported for
+  another port interface of the driver than 1, the one this kit speaks (Krautrecker 0.4.0), when
+  Krautrecker reported an error in it, and when the game's songs do not all bring the same
+  driver.
+- **Any other file**, which the desktop and the web play from the file, over and over: next to
+  the program in `build/<target>/music/`, on the web in `index.data`. On the SNES such a track
+  stops the music.
+
+With songs of Krautrecker's, the sound effects of `sfx` share the audio RAM with them: their
+samples go after the samples of every song, their entries in the sample directory after the
+songs' entries, and they get only the voices the songs leave them (Krautrecker's
+`reservedSfxVoices`, the top voices). The report of the effects then counts the room after the
+songs, and effects that take more voices stop the build; `<folder>` stands for the project's
+folder:
+
+```
+error: sfx: <folder>/assets/sfx/sfx.json: the effects take 3 voices; after the songs (assets/music/sprite_run.zip leaves the least) leaves 2 (Krautrecker's reservedSfxVoices)
+```
+
+The example `music` has a song and two effects:
+
+```toml [examples/music/superdevkit.toml]
+[sound]
+sfx = "assets/sfx/sfx.json"   # two sound effects (docs/sound.md)
+# Sprite Run, exported by Krautrecker with 2 voices for the effects (reservedSfxVoices 2); only
+# its manifest and the bytes for the audio RAM, which the build reads (docs/sound.md, Music)
+music = [{ file = "assets/music/sprite_run.zip", name = "sprite_run" }]
+```
 
 ### [build] before {#build-before}
 

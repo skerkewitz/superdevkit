@@ -37,12 +37,12 @@ on both names only what the public headers have, and that its functions are in `
 | Mode 7's second layer (EXTBG): bit 7 of a pixel its priority, so sprites pass in front of and behind parts of mode 7; direct colour in mode 7 | built | built | `sdevkit_reg_write`, `SDEVKIT_PPU_SETINI`, `SDEVKIT_SETINI_EXTBG`, `SDEVKIT_CM_DIRECT_COLOR`; `sdevkit_ppu.setini` |
 | Mosaic, on every layer, mode 7's too | built | built | `sdevkit_reg_write`, `SDEVKIT_PPU_MOSAIC`, `SDEVKIT_MOSAIC`; `sdevkit_ppu.mosaic` |
 | High resolution, overscan (239 lines), interlace (SETINI) | not built | not built, reported | |
-| The game's IRQ at a row of the picture (the timer's H/V IRQ, kit-timed): a split screen, a status bar, a second scroll; its register writes after a wait for the horizontal blank, about 25 CPU cycles of them | built: the CPU's timer, the handler in C in a context of its own; a write too late shows a row torn, in Mesen (*measured*) | built: called before the row; a register written before the wait counts as written while the picture is drawn (*enforced*) | `sdevkit_irq_line`, `sdevkit_irq_off`, `sdevkit_irq_wait_hblank`, `game_irq`, `SDEVKIT_PUBLISHED` |
+| The game's IRQ at a row of the picture (the timer's H/V IRQ, kit-timed): a split screen, a status bar, a second scroll; its register writes after a wait for the horizontal blank, 158 master cycles of them (about 25 CPU cycles) | built: the CPU's timer, the handler in C in a context of its own; writes after the wait too late for the blank fail the build, less the HDMA the handler declares for its line (*enforced*); a write too late shows a row torn, in Mesen (*measured*) | built: called before the row; a register written before the wait counts as written while the picture is drawn, and more HDMA on the IRQ's line than `SDEVKIT_IRQ_HDMA` declares fails the check (*enforced*) | `sdevkit_irq_line`, `sdevkit_irq_off`, `sdevkit_irq_wait_hblank`, `SDEVKIT_IRQ_HDMA`, `game_irq`, `SDEVKIT_PUBLISHED` |
 | The timers at any dot, an IRQ in the middle of a row | not built: the kit owns the timer | not built | |
 | The game's vertical blank in the kit's NMI, in every vertical blank, also while a tick overruns (a game that publishes its data) | built: the NMI's handler that the macro defines, 118 to 140 CPU cycles beyond the game's code a frame | built: `game_vblank` runs it once a tick; the desktop's check runs it twice and counts what the second run changes (*enforced*) | `SDEVKIT_PUBLISH`, `SDEVKIT_PUBLISHED` |
 | Sound effects: samples (BRR) from a game's `sfx.json`, 1 to 8 voices with priorities, GAIN's direct envelope, volume ([docs/sound.md](../docs/sound.md)) | built: a forwarding driver on the SPC700, the logic in C | built: Rachael's DSP, through raylib's audio stream; the DSP writes compared with the SNES's | `sdevkit_sfx_init`, `sdevkit_sfx_play` |
-| Music: tracks from files ([docs/sound.md](../docs/sound.md#music)) | not built: the calls do nothing | built: the file plays through raylib (OGG, MP3, WAV, QOA, XM, MOD) | `sdevkit_music_play`, `sdevkit_music_stop` |
-| ADSR envelopes, echo, noise, pitch modulation, looped samples | not built | not built, reported | |
+| Music: songs from Krautrecker (zips) and tracks from files ([docs/sound.md](../docs/sound.md#music)) | built for songs: Krautrecker's driver plays them, the effects through it; a file plays nothing | built: a song as on the SNES, Krautrecker's driver on Rachael's SPC700; files through raylib (OGG, MP3, WAV, QOA, XM, MOD) | `sdevkit_music_init`, `sdevkit_music_play`, `sdevkit_music_stop` |
+| ADSR envelopes, echo, noise, pitch modulation, looped samples | not built for the effects; a song has what Krautrecker's driver plays | built: Rachael's DSP is the whole chip | |
 | Save RAM: battery-backed, up to 32 KB, kept while the console is off | built: the cartridge's RAM at `$70:0000`, announced in the header by `dampf --sram` | built: `<game>.srm` next to the program; checks and recordings start with the save RAM they name | `sdevkit_sram` |
 | Mouse, multitap, Super Scope | not built | not built | |
 | The CPU's multiplier (`$4202`, `$4203`, `$4216`) | used by dampf for every multiplication of two variables: a game that uses it itself must not multiply between its write and its read | not needed: the game is compiled for the PC | |
@@ -57,7 +57,7 @@ indirect tables). The desktop check prints `undrawn N` and fails on it, as on a 
 ([ADR-6FSHCP06](../docs/adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md)); `examples/modes` shows every mode Rachael draws, and
 compares it with Mesen pixel for pixel.
 
-What each function costs on the SNES, in CPU cycles, is the last column of the table in
+What each function costs on the SNES, in master cycles, is the last column of the table in
 [README.md](README.md#built-and-stub-per-function-and-platform).
 
 ## Video memory
@@ -104,6 +104,10 @@ What each function costs on the SNES, in CPU cycles, is the last column of the t
 - **FastROM**: code and constant data in the banks from `$80` are read at 3.58 MHz, WRAM at
   2.68 MHz; dampf builds FastROM and places its function frames in the direct page, whose
   instructions are a byte shorter (*documented*; the cycles are in the timing report).
+- **WRAM is 128 KB, in banks `$7E` and `$7F`**: variables live in `$7E`, which 16-bit addresses
+  reach (57,343 bytes from `$2000`); when they do not fit, dampf moves the largest of them to
+  `$7F`, where an access at a fixed address takes a cycle more. A game that fits into `$7E` writes nothing for it
+  and gets the same code ([docs/memory-map.md](../docs/memory-map.md#bank-7f)) (*documented*).
 - **A DMA does not cross a 64 KB bank**: the source address wraps inside its bank. dampf places
   no object across a bank boundary, so a copy of one object is safe; a copy that runs from one
   object into the next is not (*documented*).
@@ -270,7 +274,8 @@ logic is C in `lib/snes`, run in the game's tick, so whatever it plays follows t
 frames. With it a game plays the sound effects of `sfx.json`: one sample each without a loop, at
 its own rate, priority and volume, on up to 8 voices the file reserves. The samples are one set,
 loaded once in `game_init`. What else is built, on the SNES and on Rachael, is in the table of
-[What the kit has](#what-the-kit-has); music plays only on the desktop and the web for now.
+[What the kit has](#what-the-kit-has). Music on the SNES is a song of Krautrecker's, played on its
+driver, with the effects through it; a track from a file plays on the desktop and the web only.
 
 ## The console is not the emulator
 
@@ -287,8 +292,8 @@ loaded once in `game_init`. What else is built, on the SNES and on Rachael, is i
 
 ## Not usable yet
 
-Music on the SNES and the mouse: each waits for its feature in both columns of the table, and so
-do modes 5 and 6, high resolution, overscan, interlace and HDMA with indirect tables. Raster
+Music from a file on the SNES and the mouse: each waits for its feature in both columns of the
+table, and so do modes 5 and 6, high resolution, overscan, interlace and HDMA with indirect tables. Raster
 effects work with HDMA (a value per line for a register: scrolling, colours, windows) and with the
 game's IRQ at a few rows (`sdevkit/irq.h`); an effect in the middle of a row does not.
 

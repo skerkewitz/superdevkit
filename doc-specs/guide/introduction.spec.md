@@ -52,7 +52,7 @@ Rachael. Link [The superdevkit command](/reference/superdevkit) and [The web](/g
   builds on the PC. Do not describe the game beyond that.
 - dampf builds a playable ROM of the game (the SNES platform layer); say so in *Where it
   stands*, with what the kit's library has besides (sound effects and save RAM on every target,
-  music on the desktop and the web only).
+  music on every target).
 - Whether dampf fits the reader's own game: its logic must also build with gcc on the PC, and
   it reaches the console only through the kit's console API (`lib/include/sdevkit/snes.h`: the
   hardware at once, with optional layers above it), which `lib/snes` implements on the SNES as the

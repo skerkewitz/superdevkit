@@ -3,9 +3,9 @@
 
 dampf computes how long your code runs. For every function the
 [code generator from MIR](/glossary#code-generator-from-mir) writes, it works out a best and a
-worst case in CPU cycles, from the function's entry to its return with the functions it calls,
-writes them to a [timing report](/glossary#timing-report), and refuses a build in which a
-function breaks the cycle budget you gave it. The
+worst case in [master cycles](/glossary#master-clock), from the function's entry to its return
+with the functions it calls, writes them to a [timing report](/glossary#timing-report), and
+refuses a build in which a function breaks the cycle budget you gave it. The
 [naive code generator](/glossary#naive-code-generator) does none of this.
 
 ## Why the 65816 can be timed exactly
@@ -13,9 +13,10 @@ function breaks the cycle budget you gave it. The
 The 65816 has no cache, no pipeline and no branch prediction. Every instruction takes a fixed
 number of cycles, documented per addressing mode in the WDC data sheet, and only a few known
 conditions add to it. dampf's table of these counts is `dampf.target.Cycles65816`; each entry
-is the cost in [8-bit mode](/glossary#_8-bit-and-16-bit-mode), and the processor state adds:
+is the number of CPU cycles in [8-bit mode](/glossary#_8-bit-and-16-bit-mode), and the processor
+state adds:
 
-| Condition | Extra cost | In dampf's code |
+| Condition | Extra CPU cycles | In dampf's code |
 | --- | --- | --- |
 | 16-bit accumulator ([`M` flag](/glossary#m-and-x-flags) clear) | +1 for loads, stores, arithmetic and immediates; +2 for read-modify-write on memory | followed through the code from every `sep #$20` and `rep #$20` |
 | 16-bit index registers (`X` flag clear) | +1 for loads, stores, compares, pushes and pulls of X and Y | always paid: X and Y are always 16 bit |
@@ -27,12 +28,33 @@ Only the last row depends on the data. Everything else is fixed by the code damp
 run of instructions without a branch costs exactly the sum of its entries, and the branches are
 where a best and a worst case come in.
 
-dampf counts CPU cycles, and they are not all equally long: in master cycles, the clock of the
-SNES, a CPU cycle takes 6 for FastROM and internal operations and 8 for SlowROM and work RAM.
-One NTSC frame is 357,368 master cycles, roughly 45,000 to 55,000 CPU cycles depending on how
-much code runs from FastROM and how often work RAM is accessed. Counting in master cycles, and
-the time that DMA, HDMA and interrupts take from the CPU over a frame, are not built, nor a hint
-for the trip count of a loop without a counter (`DAMPF_TRIPS`); see [Limits](/reference/limits).
+CPU cycles are not all equally long, though. Each one is a memory access or an internal
+operation, and the SNES makes the CPU wait for slow memory, so a CPU cycle takes 6, 8 or 12
+master cycles, the ticks of the SNES's 21.477 MHz base clock, depending on where it goes. dampf
+counts in master cycles, the only unit in which these differences are exact, with the same table
+as dampf's emulator (`dampf.target.MasterCycles`):
+
+| Where the CPU cycle goes | Master cycles |
+| --- | --- |
+| an internal operation | 6 |
+| the code and constant data in ROM from bank `$80` | 6 ([FastROM](/glossary#fastrom-and-slowrom)), 8 with [`--slowrom`](/reference/command-line#slowrom) |
+| work RAM: the direct page, the stack, the variables | 8 |
+| the I/O registers at `$2000-$3FFF` and `$4200-$5FFF` (PPU, DMA, the multiplier) | 6 |
+| the old joypad registers at `$4000-$41FF` | 12 |
+
+dampf sorts the CPU cycles of each instruction by where they go: the reads of the code, the
+stack, the direct page, the data the operand reaches, internal operations. The operand, as the
+code generator writes it, tells where the data is: an absolute address is a variable in work
+RAM, a long address given as a number is the register at that address, and a long address of a
+symbol is constant data in ROM or a variable in work RAM's second bank `$7F`. Only an access
+through a pointer leaves the memory open; each of its CPU cycles there costs 6 to 8 master
+cycles, the best case for an I/O register or FastROM, the worst for RAM. In dampf's code a CPU
+cycle averages about 6.4 master cycles. The report counts the code in FastROM, or in SlowROM
+with `--slowrom`.
+
+One NTSC frame is 357,368 master cycles. The time that DRAM refresh, DMA, HDMA and interrupts
+take from the CPU over a frame is not counted, and there is no hint for the trip count of a loop
+without a counter (`DAMPF_TRIPS`); see [Limits](/reference/limits).
 
 ## Bounds for a function
 
@@ -40,12 +62,13 @@ The analysis, `dampf.backend.Timing`, works on the code as the code generator wr
 function's [LIR](/glossary#lir) with the cycles of every instruction, in two steps.
 
 **Within a block.** Each basic block of the function's [MIR](/glossary#mir) becomes straight
-code, apart from forward branches over a few instructions and the small loops the code
-generator writes for shifts and copies, which it marks with their number of rounds. dampf walks
-the block instruction by instruction and gives every way out of it, to another block or to the
-return, an interval of cycles. A conditional branch costs 2 cycles when it is not taken and 3
-when it is. The jump table of a `switch`, a `jmp` indexed by `X` through a table of addresses,
-is a way out to every entry of the table, each at the same cost.
+code, apart from forward branches over a few instructions and the small loops the code generator
+writes for shifts and copies, which it marks with their number of rounds. dampf walks the block
+instruction by instruction and gives every way out of it, to another block or to the return, an
+interval of master cycles. A conditional branch costs 2 CPU cycles when it is not taken and 3
+when it is, 12 and 18 master cycles from FastROM. The jump table of a `switch`, a `jmp` indexed
+by `X` through a table of addresses, is a way out to every entry of the table, each at the same
+cost.
 
 **Across blocks.** dampf takes the loops of the function, the innermost first, and collapses
 each into one node. If the loop's head runs at most *n* times, the worst case through the loop
@@ -112,37 +135,40 @@ Build it (`dampf` is the launcher `build/install/superdevkit/bin/dampf`;
 dampf build -o build/game.sfc game.c
 ```
 
-The code of `sum_scores` in `build/game.s`, cut to the instructions, with each one's cycles in
-the column on the right:
+dampf inlines `sum_scores` into `main`, its only caller, so the function has no code of its own
+in the ROM; it still compiles and times the function as if it were called. Its copy in `main`,
+in `build/game.s`, is the same code up to the end. Cut to the instructions, with each one's
+master cycles in the column on the right:
 
 ```asm
-.proc _sum_scores
-b0_entry:
-        stz     z:dampf_frame+0     ;                                                           4
-        ldx     #$0000              ;                                                           3
-        bra     b1_for              ;                                                           3
-b2_body:
-        lda     _scores,x           ;                                                           6
-        and     #$00FF              ;                                                           3
-        adc     z:dampf_frame+0     ;                                                           4
-        inx                         ;                                                           2
-        sta     z:dampf_frame+0     ;                                                           4
-b1_for:
-        cpx     #$0020              ;                                                           3
-        bcc     b2_body             ;                                                         2/3
-b4_endfor:
-        lda     z:dampf_frame+0     ;                                                           4
-        sta     _total              ;                                                           5
-        rtl                         ;                                                           6
-.endproc
+b20_exit:
+        stz     z:dampf_frame+0     ;                                                          28
+        ldx     #$0000              ;                                                          18
+        bra     b13_sum_scores2_for ;                                                          18
+b14_sum_scores2_body:
+        lda     _scores,x           ;                                                          40
+        and     #$00FF              ;                                                          18
+        adc     z:dampf_frame+0     ;                                                          28
+        inx                         ;                                                          12
+        sta     z:dampf_frame+0     ;                                                          28
+b13_sum_scores2_for:
+        cpx     #$0020              ;                                                          18
+        bcc     b14_sum_scores2_body ;                                                      12/18
+        bra     b15_sum_scores2_endfor ;                                                       18
+; ...
+b15_sum_scores2_endfor:
+        lda     z:dampf_frame+0     ;                                                          28
+        sta     _total              ;                                                          34
 ```
 
-The entry costs 10 cycles. One way round the loop, from the test at `b1_for` through the body
-and back, costs 3 + 3 + 19 = 25; the way out, the test with the branch not taken and the
-rest of the function, costs 3 + 2 + 9 + 6 = 20. The head runs at most 33 times, 32 rounds and
-the test that ends the loop, so the worst case is 10 + 32 × 25 + 20 = 830 cycles. The best case
-is 10 + 20 = 30: it is the shortest way out and does not use the loop's bound, so for a loop
-that always runs the same number of rounds it lies far below what the function takes.
+The entry costs 64 master cycles. One way round the loop, from the test at `b13_sum_scores2_for`
+through the body and back, costs 18 + 18 + 126 = 162; the way out, the test with the branch not
+taken and the rest of the function, costs 18 + 12 + 62 + 42 = 134. The 42 is the `rtl` that ends
+the function on its own, as the `rtl` of `main` costs in `build/game.s`; the copy goes on into
+the rest of `main` instead. The head runs at most 33 times, 32 rounds and the test that ends the
+loop, so the worst case is 64 + 32 × 162 + 134 = 5,382 master cycles. The best case is
+64 + 134 = 198: it is the shortest way out and does not use the loop's bound, so for a loop that
+always runs the same number of rounds it lies far below what the function takes.
 
 ### Loop bounds
 
@@ -180,12 +206,14 @@ not.
 
 ### Calls
 
-A call costs its own cycles plus the bounds of the function it calls. dampf computes the
-callees first, which works because the subset has no recursion. The multiplication and division
-routines of the [runtime](/glossary#runtime) have fixed bounds, counted by hand from
-`runtime.s`: the multiplications use the CPU's multiplier and have no loop, and the loops of the
-divisions run a fixed 16 or 32 rounds. A function that dampf has inlined is part of its caller's
-code and counts there; the report still lists the function as compiled on its own.
+A call costs its own cycles plus the bounds of the function it calls. dampf computes the callees
+first, which works because the subset has no recursion. The multiplication and division routines
+of the [runtime](/glossary#runtime) have fixed bounds, counted from `runtime.s`: the
+multiplications use the CPU's multiplier and have no loop, and the loops of the divisions run a
+fixed 16 or 32 rounds. A function that dampf has inlined is part of its caller's code and counts
+there. The report still lists the function as compiled on its own, also when dampf has inlined
+it at every call and left its own code out of the ROM; a copy can be cheaper than that line,
+since the inliner folds the caller's constants into it.
 
 ### Functions without a bound
 
@@ -202,56 +230,62 @@ count only the ways that reach the return.
 above, the most expensive function first:
 
 ```
-# dampf timing: best and worst case per function in CPU cycles, from entry to return,
-# calls included, interrupts and DMA not (docs/timing.md). "unbounded": a loop without
-# a known bound on the way; the first such loop in the function, or the first call
-# of a function without a bound, is named after it. "never": the function never returns.
+# dampf timing: best and worst case per function in master cycles (a CPU cycle is 6, 8
+# or 12 of them by the memory it reaches; a frame has 357,368), from entry to return,
+# calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
+# a loop without a known bound on the way; the first such loop in the function, or the
+# first call of a function without a bound, is named after it. "never": the function
+# never returns.
         best        worst  function
-       never    unbounded  _halt   (loop at game.c:33)
-         223    unbounded  _main   (loop at game.c:27)
-          22    unbounded  _wait_ready   (loop at game.c:27)
-        1940         2594  dampf_sdiv32
-        1888         2432  dampf_udiv32
-          30          830  _sum_scores
-         564          772  dampf_udiv16
-         398          400  dampf_mul32
-         108          108  dampf_mul16
-          13           21  _abs16
+       never    unbounded  _halt   (loop at game.c:33; inlined at every call, no code of its own)
+        1390    unbounded  _main   (loop at game.c:27)
+         138    unbounded  _wait_ready   (loop at game.c:27; inlined at every call, no code of its own)
+       13238        17750  dampf_sdiv32
+       12894        16670  dampf_udiv32
+         198         5382  _sum_scores   (inlined at every call, no code of its own)
+        3786         5226  dampf_udiv16
+        2530         2542  dampf_mul32
+         678          678  dampf_mul16
+          88          140  _abs16   (inlined at every call, no code of its own)
 ```
 
 Each line holds the best case, the worst case and the function's label, the C name with an
-underscore in front. The five `dampf_` lines are the runtime's routines, listed whether the
-program calls them or not. A function without a worst case says `unbounded` and comes first;
-after its name stands the reason, the first loop without a bound in it (`loop at` with the C
-file and line) or else the first call of a function without a bound (`calls` with its label).
-`never` as the best case marks a function that never returns. A function written in assembly
-([`DAMPF_ASM`](/reference/hints#dampf-asm)) says `(assembly, file.s)` with the name of its
-file; dampf takes its bounds from the machine code, with the bound that a comment gives each
+underscore in front. `inlined at every call, no code of its own` marks a function whose copies
+in its callers are all the ROM has of it; its line is still its bound on its own, and a budget
+on it is checked against that line. The five `dampf_` lines are the runtime's routines, listed
+whether the program calls them or not. A function without a worst case says `unbounded` and
+comes first; after its name stands the reason, the first loop without a bound in it (`loop at`
+with the C file and line) or else the first call of a function without a bound (`calls` with its
+label). `never` as the best case marks a function that never returns. A function written in
+assembly ([`DAMPF_ASM`](/reference/hints#dampf-asm)) says `(assembly, file.s)` with the name of
+its file; dampf takes its bounds from the machine code, with the bound that a comment gives each
 backward branch.
 
 `_main` names the loop on line 27 although that line is in `wait_ready`: dampf inlined
 `wait_ready`, `sum_scores`, `abs16` and `halt` into `main`, so the loop is part of `main`'s
-code. Its best case of 223 includes the 108 cycles of `dampf_mul16`, which the multiplication
-on line 42 calls.
+code. Its best case of 1,390 includes the 678 master cycles of `dampf_mul16`, which the
+multiplication on line 42 calls.
 
-The assembly carries the same cycle counts at a finer grain. Every instruction has its cycles in
-the column on the right, a conditional branch as *not taken*/*taken* (`2/3`). The comment that
-starts a C line gets the sum of its instructions when the line is straight code:
+The assembly carries the same cycle counts at a finer grain. Every instruction has its master
+cycles in the column on the right, a conditional branch as *not taken*/*taken* (`12/18`), an
+access through a pointer as *best*-*worst*, since the memory it reaches is not known. The comment
+that starts a C line gets the sum of its instructions when the line is straight code, a range
+where a pointer leaves the memory open:
 
 ```asm
-; game.c:42   area = (uint16_t)(width * height);                                [ 31 cyc + calls ]
+; game.c:42   area = (uint16_t)(width * height);                                [ 208 mc + calls ]
         .dbg    line, "../game.c", 42
-                                    ; %15 = load i16 @_height
-        ldx     _height             ;                                                           5
-                                    ; %16 = load i16 @_width
-        ldy     _width              ;                                                           5
-                                    ; %17 = mul i16 %16, %15
-        txa                         ;                                                           2
-        sta     z:R0                ;                                                           4
-        tya                         ;                                                           2
-        jsl     dampf_mul16         ;                                                           8
-                                    ; store i16 @_area, %17
-        sta     _area               ;                                                           5
+                                    ; %14 = load i16 @_height
+        ldx     _height             ;                                                          34
+                                    ; %15 = load i16 @_width
+        ldy     _width              ;                                                          34
+                                    ; %16 = mul i16 %15, %14
+        txa                         ;                                                          12
+        sta     z:R0                ;                                                          28
+        tya                         ;                                                          12
+        jsl     dampf_mul16         ;                                                          54
+                                    ; store i16 @_area, %16
+        sta     _area               ;                                                          34
 ```
 
 A sum with `+ calls` counts the `jsl` itself, not the function it calls; the report has that
@@ -294,29 +328,31 @@ Built with `dampf build -o build/irq.sfc irq.c`, its report `build/irq.timing.tx
 lines that the handler adds, reads:
 
 ```
-        1168         1968  dampf_mul32_soft
-          22          532  dampf_mul16_soft
-         131          132  dampf_irq   (the IRQ from the interrupt to the end of its RTI: entry stub and _count_irq)
-          34           35  _count_irq
-          16           21  __irq_clamp
+        8046        13614  dampf_mul32_soft
+         146         3526  dampf_mul16_soft
+         878          884  dampf_irq   (the IRQ from the interrupt to the end of its RTI: entry stub and _count_irq)
+         218          224  _count_irq
+         110          144  __irq_clamp   (inlined at every call, no code of its own)
 ```
 
 The line of `dampf_irq` counts from the moment the CPU takes the interrupt to the end of its
-`RTI`: the 8 cycles in which the CPU pushes the program bank, the program counter and the status
-register and reads the vector, the entry stub up to the handler's first instruction, the handler
-with its calls, and the way back through the stub. The stub of an IRQ costs 66 cycles before
-the handler and 31 after it, so 131 is 97 plus the best case of `_count_irq`, 34. The stub of an
-NMI costs 5 cycles more, because it reads `RDNMI` in 8-bit mode. Two things are not in the line:
-the rest of the instruction the CPU was running when the interrupt came, which it finishes
-first, and an NMI that comes while the IRQ handler runs.
+`RTI`: the 60 master cycles in which the CPU pushes the program bank, the program counter and
+the status register and reads the vector, the entry stub up to the handler's first instruction,
+the handler with its calls, and the way back through the stub. The stub of an IRQ costs 448
+master cycles before the handler, the interrupt's 60 included, and 212 after it, so 878 is 660
+plus the best case of `_count_irq`, 218. The stub of an NMI costs 30 master cycles more, because
+it reads `RDNMI` in 8-bit mode. Two things are not in the line: the rest of the instruction the
+CPU was running when the interrupt came, which it finishes first, and an NMI that comes while
+the IRQ handler runs.
 
 A handler and every function it calls run in a context of their own, with their own frames and
 direct page and without the CPU's multiplier. A function that both the main code and a handler
 call is therefore compiled once for each, and the report lists both: `_clamp` for the main code
 and `__irq_clamp` for the IRQ, its label with two underscores and the context in front. Code in
 a handler multiplies in software, so a program with a handler gets the runtime's
-`dampf_mul16_soft` and `dampf_mul32_soft`: 22 to 532 cycles for a 16-bit multiplication, one
-round per bit of the second factor, where the main code takes 108 on the multiplier.
+`dampf_mul16_soft` and `dampf_mul32_soft`: 146 to 3,526 master cycles for a 16-bit
+multiplication, one round per bit of the second factor, where the main code takes 678 on the
+multiplier.
 
 ## Budgets
 
@@ -324,7 +360,7 @@ A budget states how many cycles a function may take at most: a vertical blank ha
 fit into the vertical blank, the game logic of a [tick](/glossary#tick) into its share of a
 [frame](/glossary#frame). Without a check, an overrun shows only when the screen flickers or
 the game slows down. Write `DAMPF_BUDGET(n)` from `<dampf.h>` in front of a function definition
-to give the function a budget of `n` CPU cycles, calls included:
+to give the function a budget of `n` master cycles, calls included; a frame has 357,368:
 
 ```c [budget.c]
 #include <stdint.h>
@@ -333,7 +369,7 @@ to give the function a budget of `n` CPU cycles, calls included:
 uint8_t scores[32];
 uint16_t total;
 
-DAMPF_BUDGET(800) void sum_scores(void)
+DAMPF_BUDGET(5000) void sum_scores(void)
 {
     uint16_t sum = 0;
     for (uint8_t i = 0; i < 32; i++) {
@@ -350,11 +386,16 @@ int main(void)
 ```
 
 After it has computed the timing, `dampf build` compares the function's worst case with the
-budget. The worst case of 830 cycles is above 800, and the build fails:
+budget. The worst case of 5,382 master cycles is above 5,000, and the build fails:
 
 ```
-budget.c:7:41: error: 'sum_scores' takes up to 830 CPU cycles, over its budget of 800 (DAMPF_BUDGET); best case 30, see the .timing.txt file
+budget.c:7:42: error: 'sum_scores' takes up to 5382 master cycles, over its budget of 5000 (DAMPF_BUDGET); best case 198, see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
 ```
+
+The part after the second semicolon appears whenever the worst case is at most 8 times the
+budget. Up to dampf 0.10.1 a budget counted CPU cycles, so a budget written then is about a sixth
+of what it means now, and the build fails on it. Multiply such a budget by 6.5, or take the
+worst case from the new report and keep the margin it had.
 
 dampf writes the timing report before it checks the budgets, so `build/budget.timing.txt` is
 there to read even when the build fails. A function without a worst case is an error as well,
@@ -373,8 +414,47 @@ dampf build --opt-limit 0 -o build/budget.sfc budget.c
 ```
 
 ```
-budget.c:7:41: warning: 'sum_scores' has no worst case (loop at budget.c:10), so its budget of 800 cycles cannot be guaranteed (DAMPF_BUDGET); an error without the pass limit
+budget.c:7:42: warning: 'sum_scores' has no worst case (loop at budget.c:10), so its budget of 5000 master cycles cannot be guaranteed (DAMPF_BUDGET); an error without the pass limit
 ```
+
+### The IRQ's window
+
+An IRQ handler that splits the screen has a deadline of its own. The kit's `game_irq`
+([Console API](/reference/console-api#interrupts)) waits with `sdevkit_irq_wait_hblank` for the
+horizontal blank before its row and then writes [PPU](/glossary#ppu) registers. The writes show
+cleanly only if they land before the PPU fetches the row's first tiles, which
+[Mesen](/glossary#mesen) measured at 158 master cycles after the wait returns at the latest.
+dampf checks this at build time: it takes the worst case in the handler's code from the end of
+the wait to the end of the last write to a PPU register (`$2100` to `$213F`), on every way,
+calls included. A second wait on the way starts the count anew, and work after the last write is
+free.
+
+[HDMA](/glossary#hdma) runs at the start of the same horizontal blank and stops the CPU
+meanwhile, so it takes from the 158. Which channels run on the IRQ's line is decided at run
+time, so the handler declares them with `SDEVKIT_IRQ_HDMA(channels, bytes)`, and dampf subtracts
+their worst case: 18 master cycles once, 16 per channel and 8 per byte. Without a declaration
+the line has no HDMA. On the desktop, [Rachael](/glossary#rachael) compares what runs on the
+IRQ's line with the declaration, and the desktop's check fails when more runs.
+
+The report ends with a line for the handler, the room and the worst case. For `dev/irq_check` in
+the repository, whose handler declares one channel that writes one byte, it reads:
+
+```
+# The IRQ's window (ADR-6FRX1GYC, ADR-6FVWK4JE): master cycles from the end of the wait
+# for the horizontal blank to the end of the last PPU register write, and the room:
+# 158 less the HDMA the handler declares for its line (SDEVKIT_IRQ_HDMA).
+         116          102  _game_irq   (after the wait; room, worst)
+```
+
+When the worst case is above the room, the build fails at the handler. With a second scroll
+register written right after the wait in `dev/irq_check`'s handler, the error reads:
+
+```
+'game_irq' ends its last register write up to 186 master cycles after sdevkit_irq_wait_hblank returns, over the 116 the horizontal blank leaves: the row may tear; move work before the wait; 158 less the 42 of the HDMA it declares (SDEVKIT_IRQ_HDMA: channels $02, 1 bytes)
+```
+
+A loop between the wait and a register write fails the build as well, since no worst case exists
+for it, and with `--opt-limit` both errors are warnings. A write through a pointer is not seen.
 
 ## How the bounds are checked
 
@@ -382,16 +462,18 @@ The tests hold every bound against a measurement in dampf's own emulator
 ([Testing](/inside/testing)). Every execution test and every random program built with the code
 generator from MIR measures `test_main` and every call of every function and runtime routine on
 the way, from the function's first instruction to the instruction after the `JSL` that called
-it, and checks that best ≤ measured ≤ worst. The cycles of interrupts that came during a call
-are not the call's; each interrupt is measured against its own line, from its first cycle to
-the end of its `RTI` (the execution test `interrupts.c`). `ExamplesTimingTest` does the same
-for every example: each runs its first 3,000 frames without input in the emulator, and each of
-its calls must lie within the bounds of its function. (While Blubber Blasen's code was in the
-repository, the same test ran on the game's benchmark, about 180,000 calls.)
+it, in master cycles as the emulator counts them for the CPU, each access at the speed of its
+address, without DRAM refresh and DMA. It checks that best ≤ measured ≤ worst. The cycles of
+interrupts that came during a call are not the call's; each interrupt is measured against its
+own line, from its first cycle to the end of its `RTI` (the execution test `interrupts.c`).
+`ExamplesTimingTest` does the same for every example: each runs its first 3,000 frames without
+input in the emulator, and each of its calls must lie within the bounds of its function. (While
+Blubber Blasen's code was in the repository, the same test ran on the game's benchmark, about
+180,000 calls.)
 
-The check catches a wrong bound at once. In an earlier version of `dampf_mul16`, with a worst
-case of 367 cycles, a bound set too low on purpose, 300, failed 94 tests; the largest measured
-call took 362 cycles.
+The check catches a wrong bound at once. In an earlier version of `dampf_mul16`, a loop in
+software with a worst case of 367 CPU cycles, as counted then, a bound set too low on purpose,
+300, failed 94 tests; the largest measured call took 362 CPU cycles.
 
 ## Why it works this way
 

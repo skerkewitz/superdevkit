@@ -20,6 +20,7 @@ import dampf.mir.Printer;
 import dampf.mir.Ranges;
 import dampf.mir.Value;
 import dampf.target.ContextAreas;
+import dampf.target.MasterCycles;
 import dampf.target.SnesTarget;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -116,6 +117,16 @@ public final class MirCodeGen {
         }
     }
 
+    /**
+     * The variables that live in WRAM's second bank, by symbol ({@link VariableBanks}), before
+     * {@link #generate}: the code reaches them long, and a pointer to one carries bank $7F.
+     */
+    public MirCodeGen secondBank(Set<String> symbols) {
+        sel.secondBank.clear();
+        sel.secondBank.addAll(symbols);
+        return this;
+    }
+
     /** At most this many segments per assembly module: ca65 allows about 256 per object file. */
     private static final int SEGMENTS_PER_MODULE = 200;
 
@@ -129,6 +140,20 @@ public final class MirCodeGen {
     /** Each interrupt context's direct page and the bytes of its frames, after generate(). */
     public final Map<Interrupt, Integer> directPage = new java.util.EnumMap<>(Interrupt.class);
     final Map<Interrupt, Integer> contextFrames = new java.util.EnumMap<>(Interrupt.class);
+
+    /** Whether the code runs from FastROM (the default) or SlowROM: the speed of its reads in the timing. */
+    private boolean fastRom = true;
+
+    /** The speeds of the code's accesses: FastROM or SlowROM, and the variables in bank $7F. */
+    MasterCycles.Code code() {
+        return new MasterCycles.Code(fastRom, Set.copyOf(sel.secondBank));
+    }
+
+    /** FastROM or SlowROM ({@code --slowrom}), for the master cycles of the timing; before {@link #generate}. */
+    public MirCodeGen fastRom(boolean fast) {
+        this.fastRom = fast;
+        return this;
+    }
 
     /**
      * The program's interrupt handlers and the contexts of the functions they reach
@@ -156,6 +181,19 @@ public final class MirCodeGen {
         return c == null ? Selection.FRAME : Selection.FRAME + "_" + c.key;
     }
 
+    /**
+     * The functions that get no code in the ROM ({@link dampf.mir.Reachable#needCode}): inlined at
+     * every call, nothing takes their address. Compiled and timed all the same, so the timing
+     * report and DAMPF_BUDGET keep them (ADR-6FVMCY48).
+     */
+    private Set<String> withoutCode = Set.of();
+
+    /** The functions to compile and time but leave out of the ROM; before {@link #generate}. */
+    public MirCodeGen withoutCode(Set<String> labels) {
+        this.withoutCode = Set.copyOf(labels);
+        return this;
+    }
+
     public List<String> generate() throws CompileError {
         MFunction entryFunction = module.function(entry);
         if (entryFunction == null || !entryFunction.params().isEmpty()) {
@@ -176,14 +214,24 @@ public final class MirCodeGen {
             }
         }
         Map<MFunction, AsmWriter> codes = new HashMap<>();
-        Map<MFunction, List<Block>> orders = new HashMap<>();
-        Map<MFunction, Ranges> ranges = new HashMap<>();
+        Map<MFunction, List<Block>> orders = blockOrders;
+        Map<MFunction, Ranges> ranges = functionRanges;
         for (MFunction f : module.functions()) {
             if (f.isAsm()) {
                 continue;   // hand-written: no code
             }
             // selection writes the function once, assuming nothing about the registers where a
             // block starts and every jump and branch in its long form
+            if (BranchSelection.hasSignedCompare(f)) {
+                // the same function with the biased signed comparisons as well (written first, so
+                // the selection's state is the other one's afterwards): colourPlaces keeps the
+                // form whose worst case is smaller
+                AsmWriter biased = new AsmWriter();
+                sel.branch.biased = true;
+                function(f, biased);
+                sel.branch.biased = false;
+                biasedCodes.put(f, biased);
+            }
             AsmWriter code = new AsmWriter();
             orders.put(f, function(f, code));
             codes.put(f, code);
@@ -197,6 +245,7 @@ public final class MirCodeGen {
         }
         frameTotal = 0;
         Set<MFunction> done = new HashSet<>();
+        codes0 = codes;
         for (MFunction f : module.functions()) {
             colourPlaces(f, codes, done, new HashSet<>());
         }
@@ -211,7 +260,6 @@ public final class MirCodeGen {
                 continue;
             }
             AsmWriter code = codes.get(f);
-            List<Block> order = orders.get(f);
             sel.absFrame = frameSymbol(f);
             String frame = sel.absFrame;
             // loads of what a register holds on every way in, then stores no path reads; then the
@@ -227,19 +275,49 @@ public final class MirCodeGen {
             limit.apply("Peephole", f.name(), () -> new Peephole(frame).run(lf));
             limit.apply("ByteStretches", f.name(), () -> ByteStretches.run(lf));
             limit.apply("ByteLoops", f.name(), () -> dampf.lir.ByteLoops.run(lf, resultInA));
-            limit.apply("KnownCarry", f.name(), () -> KnownCarry.run(lf));
-            limit.apply("DeadStores", f.name(), () -> new DeadStores(ownValueBytes(f)).run(lf));
-            BranchRelax.run(lf);
+        }
+        // then the widths across blocks, callees first: where they would make a function's worst
+        // case (with its calls, as the timing report has it) larger, it keeps its switches as they
+        // were (ADR-6FXZQXQB)
+        for (MFunction f : calleesFirst()) {
+            AsmWriter code = codes.get(f);
+            List<Block> order = orders.get(f);
+            LFunction lf = code.function();
+            List<dampf.lir.LItem> before = new ArrayList<>(lf.items());
+            boolean resultInA = f.result() != MType.VOID;
+            java.util.function.Function<String, Long> counts = blockCounts == null ? null : name -> blockCounts.apply(f.name(), name);
+            if (limit.apply("Widths", f.name(), () -> dampf.lir.Widths.run(lf, resultInA, Weights.of(lf, Weights.estimated(f, counts)), fastRom)) > 0) {
+                LFunction without = new LFunction(lf.proc());
+                without.rebuild(before);
+                finish(f, without, dampf.util.PassLimit.none());
+                finish(f, lf, limit);
+                if (worstWithCalls(f, lf, code.loopBounds(), order, ranges.get(f))
+                        > worstWithCalls(f, without, code.loopBounds(), order, ranges.get(f))) {
+                    lf.rebuild(without.items());
+                }
+            } else {
+                finish(f, lf, limit);
+            }
             Map<String, String> renamed = dampf.lir.LocalLabels.renumber(code.function(), "@L");
             Map<String, Integer> bounds = new HashMap<>();
             code.loopBounds().forEach((label, rounds) -> bounds.put(renamed.getOrDefault(label, label), rounds));
             written.put(f, new Written(code.function(), bounds, order, ranges.get(f)));
+            bound(f.name(), new HashSet<>());   // with this code (its C lines' sums too), for its callers
+        }
+        for (MFunction f : module.functions()) {
+            if (f.isAsm()) {
+                continue;
+            }
+            AsmWriter code = codes.get(f);
             if (code.unknownInstructions() > 0) {
                 throw new IllegalStateException("the cycle table does not know an instruction in " + f.name());
             }
             if (f.checkOf() != null) {
                 checkCode.add(code);   // the C body an assembly function is checked against: not in the ROM
                 continue;
+            }
+            if (withoutCode.contains(f.name())) {
+                continue;   // inlined at every call: timed above, no code of its own
             }
             if (f == entryFunction) {
                 entryBlock = banked.size();
@@ -270,9 +348,65 @@ public final class MirCodeGen {
                 w.blank();
             }
             dampf.lir.LVerifier.check(w.unit());
-            modules.add(w.toString());
+            modules.add(w.text(code()));
         }
         return modules;
+    }
+
+    /** The passes after the widths: known carries, dead and sunk stores, branch forms. */
+    private void finish(MFunction f, LFunction lf, dampf.util.PassLimit limit) {
+        limit.apply("HighByteZero", f.name(), () -> dampf.lir.HighByteZero.run(lf, zeroExtended(f)));
+        limit.apply("KnownCarry", f.name(), () -> KnownCarry.run(lf));
+        limit.apply("DeadStores", f.name(), () -> new DeadStores(ownValueBytes(f)).run(lf));
+        limit.apply("SinkStores", f.name(), () -> new DeadStores(ownValueBytes(f)).sink(lf));
+        BranchRelax.run(lf);
+    }
+
+    /**
+     * The places of f whose high byte is 0: those of truth values (always masked), of byte
+     * parameters (clean by convention), and of the bytes the selection keeps clean. Not every
+     * byte: one that only byte-wise code reads keeps whatever high byte its code left
+     * ({@link Selection#maskResult}), such as the truncation of a 16-bit shift.
+     */
+    private java.util.function.Predicate<LOperand.Owner> zeroExtended(MFunction f) {
+        Set<Value> clean = cleanBytes.getOrDefault(f, Set.of());
+        return o -> switch (o.key()) {
+            case Value.Param p -> p.type() == MType.I8 || p.type() == MType.I1;
+            case Instr i -> i.type() == MType.I1 || i.type() == MType.I8 && clean.contains(i);
+            default -> false;
+        };
+    }
+
+    /** f's worst case on this code with the bounds of its callees (written already); Long.MAX_VALUE without one. */
+    private long worstWithCalls(MFunction f, LFunction code, Map<String, Integer> loopBounds, List<Block> order, Ranges r) {
+        try {
+            Timing.Bound b = Timing.of(f, code, loopBounds, order, r, code(), callee -> bound(callee, new HashSet<>()));
+            return b.bounded() ? b.worst() : Long.MAX_VALUE;
+        } catch (RuntimeException e) {
+            return Long.MAX_VALUE;
+        }
+    }
+
+    /** The functions with code from MIR, every one after all it calls. */
+    private List<MFunction> calleesFirst() {
+        List<MFunction> out = new ArrayList<>();
+        Set<MFunction> seen = new HashSet<>();
+        for (MFunction f : module.functions()) {
+            calleesFirst(f, seen, out);
+        }
+        return out;
+    }
+
+    private void calleesFirst(MFunction f, Set<MFunction> seen, List<MFunction> out) {
+        if (!seen.add(f)) {
+            return;
+        }
+        for (MFunction c : callees.getOrDefault(f.name(), List.of())) {
+            calleesFirst(c, seen, out);
+        }
+        if (!f.isAsm()) {
+            out.add(f);
+        }
     }
 
     /** The code of the C bodies that assembly functions are checked against ({@link #checkModule}). */
@@ -298,7 +432,7 @@ public final class MirCodeGen {
         w.raw("        .importzp dampf_regs, dampf_ptr");
         w.raw("        .import dampf_mul16, dampf_mul32, dampf_udiv16, dampf_udiv32, dampf_sdiv32");
         List<String> all = new ArrayList<>();
-        module.functions().forEach(f -> all.add(f.name()));
+        module.functions().stream().filter(f -> !withoutCode.contains(f.name())).forEach(f -> all.add(f.name()));
         module.globals().forEach(g -> all.add(g.symbol()));
         for (int i = 0; i < all.size(); i += 8) {
             w.raw("        .global " + String.join(", ", all.subList(i, Math.min(all.size(), i + 8))));
@@ -311,7 +445,7 @@ public final class MirCodeGen {
             w.append(c);
             w.blank();
         }
-        return w.toString();
+        return w.text(code());
     }
 
     /** The CPU address of a parameter's place (for the check against the C body), after {@link #generate}. */
@@ -351,7 +485,7 @@ public final class MirCodeGen {
     final Map<String, List<String>> asmSymbols = new HashMap<>();
 
     /**
-     * Declares an assembly function's parameter symbols and its bounds in CPU cycles, from {@link
+     * Declares an assembly function's parameter symbols and its bounds in master cycles, from {@link
      * dampf.asm.AsmFunction}; before {@link #generate}.
      */
     public void asm(String label, List<String> paramSymbols, long best, long worst) {
@@ -426,6 +560,100 @@ public final class MirCodeGen {
     final Map<Instr, Value.Param> argumentOf = new IdentityHashMap<>();
     /** The function each parameter belongs to. */
     final Map<Value.Param, MFunction> paramOwner = new IdentityHashMap<>();
+    /** The order of each function's blocks and its value ranges, for the timing while choosing registers. */
+    final Map<MFunction, List<Block>> blockOrders = new HashMap<>();
+    final Map<MFunction, Ranges> functionRanges = new HashMap<>();
+
+    /**
+     * f's worst case in CPU cycles on code, calls left out (they cost the same either way), for
+     * comparing two forms of its code; Long.MAX_VALUE where it has none.
+     */
+    long worstOf(MFunction f, LFunction code, Map<String, Integer> loopBounds) {
+        try {
+            Timing.Bound b = Timing.of(f, code, loopBounds, blockOrders.get(f), functionRanges.get(f), code(), callee -> new Timing.Bound(0, 0));
+            return b.bounded() ? b.worst() : Long.MAX_VALUE;
+        } catch (RuntimeException e) {
+            return Long.MAX_VALUE;
+        }
+    }
+
+    /**
+     * The worst case of f (calls left out) with the code {@code items} finished as {@link #generate}
+     * finishes it: its places coloured from {@code from}, given their addresses, and the passes
+     * on the LIR. Leaves the places of every function as they were.
+     */
+    long finishedWorst(MFunction f, List<dampf.lir.LItem> items, java.util.function.Predicate<LOperand.Owner> tracked,
+                       PlaceColouring.Frame frame, int from, FrameLayout l, java.util.Set<Object> own, Map<String, Integer> loopBounds) {
+        LFunction code = new LFunction(codes0.get(f).function().proc());
+        code.rebuild(new ArrayList<>(items));
+        Map<PlaceColouring.Place, Integer> saved = new HashMap<>(placeAt);
+        String savedFrame = sel.absFrame;
+        try {
+            Map<PlaceColouring.Place, Integer> at = PlaceColouring.colour(code, tracked, frame, from, dampf.util.PassLimit.none());
+            at.forEach((p, a) -> {
+                placeAt.putIfAbsent(p, a);
+                if (own.contains(p.key())) {
+                    placeAt.put(p, a);
+                }
+            });
+            int base = from - l.slotsEnd;
+            for (Value.Param p : f.params()) {
+                placeAt.put(new PlaceColouring.Place(p, false), base + l.offset.get(p));
+            }
+            for (Value.Slot s : f.slots()) {
+                placeAt.put(new PlaceColouring.Place(s, false), base + l.offset.get(s));
+            }
+            sel.absFrame = frameSymbol(f);
+            assignPlaces(code);
+            code.rebuild(code.items().stream().filter(it -> !(it instanceof dampf.lir.LMark)).toList());
+            boolean resultInA = f.result() != MType.VOID;
+            new RedundantLoads(resultInA).run(code);
+            new Peephole(sel.absFrame).run(code);
+            ByteStretches.run(code);
+            dampf.lir.ByteLoops.run(code, resultInA);
+            List<dampf.lir.LItem> before = new ArrayList<>(code.items());
+            java.util.function.Function<String, Long> counts = blockCounts == null ? null : name -> blockCounts.apply(f.name(), name);
+            boolean widths = dampf.lir.Widths.run(code, resultInA, Weights.of(code, Weights.estimated(f, counts)), fastRom) > 0;
+            dampf.lir.HighByteZero.run(code, zeroExtended(f));
+            KnownCarry.run(code);
+            new DeadStores(ownValueBytes(f)).run(code);
+            new DeadStores(ownValueBytes(f)).sink(code);
+            long worst = worstOf(f, code, loopBounds);
+            if (widths) {
+                // as generate: the widths only where they do not make the worst case larger
+                code.rebuild(before);
+                dampf.lir.HighByteZero.run(code, zeroExtended(f));
+                KnownCarry.run(code);
+                new DeadStores(ownValueBytes(f)).run(code);
+                new DeadStores(ownValueBytes(f)).sink(code);
+                worst = Math.min(worst, worstOf(f, code, loopBounds));
+            }
+            return worst;
+        } catch (RuntimeException e) {
+            return Long.MAX_VALUE;
+        } finally {
+            placeAt.clear();
+            placeAt.putAll(saved);
+            sel.absFrame = savedFrame;
+        }
+    }
+
+    /** The code of each function, for {@link #finishedWorst}. */
+    private Map<MFunction, AsmWriter> codes0 = Map.of();
+    /**
+     * The code of the functions with signed comparisons of 16-bit values, written with the
+     * biased form ({@link BranchSelection#biased}); {@link #colourPlaces} takes it instead where
+     * the form by subtraction would make the function's worst case larger.
+     */
+    private final Map<MFunction, AsmWriter> biasedCodes = new HashMap<>();
+
+    /**
+     * Per function, the i8 values whose place holds a high byte of 0 ({@link Selection#clean}, as
+     * the selection of the function left it): for {@link #zeroExtended}, which the LIR passes ask
+     * after the selection of every function.
+     */
+    private final Map<MFunction, Set<Value>> cleanBytes = new HashMap<>();
+
     /** Where each function's frame begins, after colouring. */
     final Map<MFunction, Integer> placedBase = new HashMap<>();
     final Map<MFunction, Integer> placedSize = new HashMap<>();
@@ -503,10 +731,12 @@ public final class MirCodeGen {
         };
         LFunction lf = codes.get(f).function();
         java.util.function.Predicate<LOperand.Owner> tracked = o -> own.contains(o.key());
-        report(f, dampf.lir.PlaceCheck.written(lf, tracked, o -> o.key() instanceof Value.Param));
-        Map<String, Double> weights = Weights.of(f, blockCounts == null ? null : name -> blockCounts.apply(f.name(), name));
-        RegisterChoice.run(lf, tracked, frame, Weights.of(lf, weights), Selection.words(f.result()) == 2,
-                f.result() != MType.VOID, Weights.loops(f, lf), limit);
+        AsmWriter biased = biasedCodes.remove(f);
+        long worst = chooseRegisters(f, codes.get(f), tracked, frame, newBase + l.slotsEnd, l, own, biased != null);
+        if (biased != null && chooseRegisters(f, biased, tracked, frame, newBase + l.slotsEnd, l, own, true) < worst) {
+            codes.put(f, biased);   // the signed comparisons by subtraction would make the worst case larger
+            lf = biased.function();
+        }
         Map<PlaceColouring.Place, Integer> at = PlaceColouring.colour(lf, tracked, frame, newBase + l.slotsEnd, limit);
         int end = newBase + l.slotsEnd;
         for (Map.Entry<PlaceColouring.Place, Integer> e : at.entrySet()) {
@@ -530,6 +760,41 @@ public final class MirCodeGen {
         done.add(f);
     }
 
+    /**
+     * Chooses the registers on f's code (written by selection, places not coloured yet); returns
+     * the finished code's worst case ({@link #finishedWorst}) where {@code needWorst} (else where
+     * it was computed anyway, or Long.MIN_VALUE).
+     */
+    private long chooseRegisters(MFunction f, AsmWriter written, java.util.function.Predicate<LOperand.Owner> tracked,
+                                 PlaceColouring.Frame frame, int from, FrameLayout l, java.util.Set<Object> own, boolean needWorst) {
+        LFunction lf = written.function();
+        report(f, dampf.lir.PlaceCheck.written(lf, tracked, o -> o.key() instanceof Value.Param));
+        java.util.function.Function<String, Long> counts = blockCounts == null ? null : name -> blockCounts.apply(f.name(), name);
+        Map<String, Double> weights = Weights.of(f, counts);
+        Map<String, Integer> loopBounds = written.loopBounds();
+        boolean highX = Selection.words(f.result()) == 2;
+        boolean resultInA = f.result() != MType.VOID;
+        RegisterChoice.run(lf, tracked, frame, Weights.of(lf, weights), highX, resultInA, Weights.loops(f, lf), limit);
+        // then parts of loops in registers, each where the worst case of the code as it is now
+        // does not grow, and all of them only where the finished code's worst case does not grow
+        // either (the passes after the choice can make the two forms differ)
+        List<dampf.lir.LItem> whole = new ArrayList<>(lf.items());
+        long worst = Long.MIN_VALUE;
+        if (RegisterChoice.runParts(lf, tracked, frame, Weights.of(lf, Weights.estimated(f, counts)), code -> worstOf(f, code, loopBounds),
+                highX, resultInA, Weights.loops(f, lf), limit) > 0) {
+            long withParts = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
+            long without = finishedWorst(f, whole, tracked, frame, from, l, own, loopBounds);
+            if (withParts > without) {
+                lf.rebuild(whole);
+            }
+            worst = Math.min(withParts, without);
+        }
+        if (worst == Long.MIN_VALUE && needWorst) {
+            worst = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
+        }
+        return worst;
+    }
+
     /** The notes that say where f's parameters are, at the start of its code. */
     void parameterNotes(MFunction f, LFunction lf) {
         List<dampf.lir.LItem> items = new ArrayList<>();
@@ -545,6 +810,8 @@ public final class MirCodeGen {
         w.raw("; Generated by dampf from MIR" + (modules > 1 ? " (module " + (module + 1) + " of " + modules + ")" : "") + ".");
         w.raw("; A/X/Y are 16 bit (A goes to 8 bit where SEP #$20 says so), DBR = $" + Selection.hex(SnesTarget.DATA_BANK, 2)
                 + "; every value has a fixed place in dampf_frame.");
+        w.raw("; The column on the right: master cycles, the code in " + (fastRom ? "FastROM" : "SlowROM")
+                + " (a branch: not taken/taken; through a pointer: best-worst); a C line's sum as [ n mc ].");
         w.blank();
         w.raw("        .p816");
         w.raw("        .smart  off");
@@ -558,7 +825,8 @@ public final class MirCodeGen {
         if (modules > 1 || !asmSymbols.isEmpty()) {
             // (the assembly of DAMPF_ASM imports the globals and its parameters' places)
             List<String> all = new ArrayList<>();
-            this.module.functions().stream().filter(f -> f.checkOf() == null).forEach(f -> all.add(f.name()));
+            this.module.functions().stream().filter(f -> f.checkOf() == null && !withoutCode.contains(f.name()))
+                    .forEach(f -> all.add(f.name()));
             this.module.globals().forEach(g -> all.add(g.symbol()));
             for (MFunction f : this.module.functions()) {
                 if (f.isAsm()) {
@@ -608,7 +876,7 @@ public final class MirCodeGen {
     final dampf.util.PassLimit limit;
 
     /**
-     * Best and worst case in CPU cycles per function (by label), after generate(); see {@link Timing}.
+     * Best and worst case in master cycles per function (by label), after generate(); see {@link Timing}.
      * -1 for a worst case without a bound, and for the best case of a function that never returns.
      */
     public Map<String, long[]> timing() {
@@ -620,9 +888,9 @@ public final class MirCodeGen {
             Timing.Bound b = bound(f.name(), new HashSet<>());
             out.put(f.name(), new long[] {b.best() < Timing.UNBOUNDED ? b.best() : -1, b.bounded() ? b.worst() : -1});
         }
-        Timing.RUNTIME.forEach((name, b) -> out.put(name, new long[] {b.best(), b.worst()}));
+        Timing.runtime(fastRom).forEach((name, b) -> out.put(name, new long[] {b.best(), b.worst()}));
         if (!handlers.isEmpty()) {
-            Timing.RUNTIME_SOFT.forEach((name, b) -> out.put(name, new long[] {b.best(), b.worst()}));
+            Timing.runtimeSoft(fastRom).forEach((name, b) -> out.put(name, new long[] {b.best(), b.worst()}));
             contextTiming().forEach((name, b) -> out.put(name, new long[] {b.best() < Timing.UNBOUNDED ? b.best() : -1,
                     b.bounded() ? b.worst() : -1}));
         }
@@ -637,10 +905,31 @@ public final class MirCodeGen {
     public Map<String, Timing.Bound> contextTiming() {
         Map<String, Timing.Bound> out = new TreeMap<>();
         handlers.forEach((c, label) -> {
-            long stub = Timing.INTERRUPT_ENTRY.get(c) + Timing.INTERRUPT_EXIT;
+            long stub = Timing.interruptEntry(c, fastRom) + Timing.interruptExit(fastRom);
             out.put("dampf_" + c.key, new Timing.Bound(stub, stub).plus(bound(label, new HashSet<>())));
         });
         return out;
+    }
+
+    /** The kit's wait for the horizontal blank in the game's IRQ (sdevkit/irq.h). */
+    static final String IRQ_WAIT = "_sdevkit_irq_wait_hblank";
+
+    /**
+     * The IRQ handler's window (ADR-6FRX1GYC): the master cycles from the end of its wait for the
+     * horizontal blank to the end of its last PPU register write, by its label; empty without an
+     * IRQ handler. After generate().
+     */
+    public Map<String, IrqWindow.Result> irqWindows() {
+        String irq = handlers.get(Interrupt.IRQ);
+        if (irq == null) {
+            return Map.of();
+        }
+        IrqWindow w = new IrqWindow(code(), IRQ_WAIT, label -> {
+            MFunction f = module.function(label);
+            Written code = f == null || f.isAsm() ? null : written.get(f);
+            return code == null ? null : code.code();
+        }, label -> bound(label, new HashSet<>()));
+        return Map.of(irq, w.of(irq));
     }
 
     /**
@@ -681,9 +970,9 @@ public final class MirCodeGen {
         if (known != null) {
             return known;
         }
-        Timing.Bound runtime = Timing.RUNTIME.get(name);
+        Timing.Bound runtime = Timing.runtime(fastRom).get(name);
         if (runtime == null) {
-            runtime = Timing.RUNTIME_SOFT.get(name);
+            runtime = Timing.runtimeSoft(fastRom).get(name);
         }
         if (runtime != null) {
             return runtime;
@@ -693,7 +982,8 @@ public final class MirCodeGen {
             return new Timing.Bound(0, Timing.UNBOUNDED);
         }
         Written w = written.get(f);
-        Timing.Bound b = Timing.of(f, w.code(), w.loopBounds(), w.order(), w.ranges(), callee -> bound(callee, path));
+        Timing.Bound b = Timing.of(f, w.code(), w.loopBounds(), w.order(), w.ranges(), code(),
+                callee -> bound(callee, path));
         path.remove(name);
         bounds.put(name, b);
         return b;
@@ -782,10 +1072,11 @@ public final class MirCodeGen {
         for (MModule.Global g : module.globals()) {
             boolean zero = g.init().stream().allMatch(d -> d.symbol() == null && d.value() == 0);
             AsmWriter w = g.readOnly() ? new AsmWriter() : ram;
-            String segment = g.readOnly() ? NaiveCodeGen.romSegment(g.symbol()) : zero ? "BSS" : "DATA";
+            String segment = g.readOnly() ? NaiveCodeGen.romSegment(g.symbol())
+                    : NaiveCodeGen.ramSegment(zero, sel.secondBank.contains(g.symbol()));
             w.blank();
             w.raw("        .segment \"" + segment + "\"");
-            if (segment.equals("BSS")) {
+            if (zero && !g.readOnly()) {
                 w.raw(Selection.pad(g.symbol() + ":", 28) + ".res    " + Math.max(1, g.size()));
                 continue;
             }
@@ -817,7 +1108,7 @@ public final class MirCodeGen {
                 flush(w, line);
                 count = 0;
                 String target = a.symbol() + (a.value() == 0 ? "" : (a.value() > 0 ? "+" : "") + a.value());
-                if (sel.rom.contains(a.symbol())) {
+                if (sel.rom.contains(a.symbol()) || sel.secondBank.contains(a.symbol())) {
                     w.raw("        .word   .loword(" + target + ")");
                     w.raw("        .byte   ^(" + target + "), 0");
                 } else {
@@ -865,6 +1156,7 @@ public final class MirCodeGen {
         sel.layout = layouts.get(f);
         sel.ranges = sel.layout.ranges;
         sel.plan.findMasks(f);
+        cleanBytes.put(f, Set.copyOf(sel.clean));
         sel.ranges = sel.layout.ranges;
         sel.forward.clear();
         sel.fused.clear();
