@@ -31,7 +31,7 @@ and the web, draws the picture modes beyond 1 and 7 too, modes 0, 2, 3 and 4 wit
 tile, 256-colour tiles (`superdevkit png tiles8`) and direct colour, mosaic, mode 7's second
 layer (EXTBG), `VMAIN`'s address remapping, and [VRAM](/glossary#vram), [CGRAM](/glossary#cgram)
 and [OAM](/glossary#oam) read back by [DMA](/glossary#dma). The example `modes` shows each, the
-same as in [Mesen](/glossary#mesen) pixel for pixel. With 0.10.2, released on 2026-12-02, the
+same as in [Mesen](/glossary#mesen) pixel for pixel. With 0.10.2, released on 2026-12-03, the
 SNES plays music: a song exported as a zip from Krautrecker, a tracker for SNES music, plays on
 Krautrecker's own driver on the sound CPU, and Rachael runs the same driver on a sound CPU
 (SPC700) and sound chip (S-DSP) of her own, so the desktop and the web play it as the SNES does.

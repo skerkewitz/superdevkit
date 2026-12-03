@@ -8,7 +8,7 @@ without a milestone, and ideas. What is done and released is in
 
 M0 to M10 are concluded ([history.md](history.md#where-dampf-stands)); M10 was released as
 0.10.0 on 2026-11-26, Rachael's further picture modes as 0.10.1 on 2026-11-27, and music on
-the SNES with the first rows of M12 as 0.10.2 on 2026-12-02. During play
+the SNES with the first rows of M12 as 0.10.2 on 2026-12-03. During play
 the game took 0.594 frames of work per play tick on 2026-11-27 alone and 0.932 with the CPU
 partner, its busiest ticks 1.48 and 2.11, against a goal of 0.6 for the busiest scene, so the
 compiler work goes on while the game reduces its own work in parallel; the numbers and how they
