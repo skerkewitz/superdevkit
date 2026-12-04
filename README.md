@@ -15,6 +15,9 @@ Linux and Windows and as a page in the browser. The kit holds:
   (`superdevkit png`) and sound effects (`superdevkit sfx`);
 - the **tools** ([tools](tools/README.md)): the editor of a game's sound effects (BRR Lab,
   [docs/sound.md](docs/sound.md));
+- the **dampf explorer** ([explorer](explorer/README.md)): a local two-pane web view of C
+  on the left and the assembly dampf writes on the right, like [Compiler
+  Explorer](https://godbolt.org); run with `./gradlew :explorer:run`;
 - **examples** ([examples](examples/)): games and programs, from `hello` to the shooter
   Er-Tüp, and `modes`, every picture mode the kit draws; they are also the kit's test cases and
   its benchmark, and from version 0.9.1 they can be
