@@ -21,10 +21,10 @@
 #define PX(v)     ((int16_t)((v) >> 4))    /* 12.4 to whole pixels, rounded down */
 
 /* --- the screen ------------------------------------------------------------------------------ */
-#define SCREEN_W     256
-#define SCREEN_H     224
-#define PLAY_TOP     16                    /* the status line covers the first 16 lines */
-#define ROWS         14                    /* the stage is 14 cells of 16 pixels high */
+constexpr uint16_t SCREEN_W = 256;
+constexpr uint16_t SCREEN_H = 224;
+constexpr uint8_t  PLAY_TOP = 16;    /* the status line covers the first 16 lines */
+constexpr uint8_t  ROWS     = 14;    /* the stage is 14 cells of 16 pixels high */
 
 /* --- one object of a table: shots, enemies, bullets, items, particles ----------------------- */
 typedef struct {
@@ -40,15 +40,15 @@ typedef struct {
 /* 14 bytes on the SNES and on the PC (no padding), so the checks can hash the tables. */
 typedef char obj_has_no_padding[sizeof(Obj) == 14 ? 1 : -1];
 
-#define F_FLASH   0x0F                     /* frames left of the white flash after a hit */
-#define F_DROP    0x70                     /* the item it drops when destroyed (>> 4), 0: none */
-#define F_CEILING 0x80                     /* stands on the ceiling (a dice cup upside down) */
+constexpr uint8_t F_FLASH   = 0x0F;  /* frames left of the white flash after a hit */
+constexpr uint8_t F_DROP    = 0x70;  /* the item it drops when destroyed (>> 4), 0: none */
+constexpr uint8_t F_CEILING = 0x80;  /* stands on the ceiling (a dice cup upside down) */
 
-#define MAX_SHOTS   10                     /* a full crate fans out three bottles a volley */
-#define MAX_ENEMIES 16
-#define MAX_BULLETS 16
-#define MAX_ITEMS   10
-#define MAX_PARTS   12                     /* each a sprite: in the densest waves the frame decides it */
+constexpr uint8_t MAX_SHOTS   = 10;  /* a full crate fans out three bottles a volley */
+constexpr uint8_t MAX_ENEMIES = 16;
+constexpr uint8_t MAX_BULLETS = 16;
+constexpr uint8_t MAX_ITEMS   = 10;
+constexpr uint8_t MAX_PARTS   = 12;  /* each a sprite: in the densest waves the frame decides it */
 
 extern Obj shots[MAX_SHOTS], enemies[MAX_ENEMIES], bullets[MAX_BULLETS], items[MAX_ITEMS], parts[MAX_PARTS];
 
@@ -61,8 +61,8 @@ enum { I_NONE, I_SIXPACK, I_SEKT, I_ESPRESSO, I_RUCKEL, I_BOTTLE, I_CAN };
 enum { P_NONE, P_PUFF, P_FOAM, P_SHARD, P_EXHAUST, P_SPARK };
 
 /* --- the stage (stage.c) --------------------------------------------------------------------- */
-#define STAGE_COLS   224                   /* cells of 16 pixels: 3,584 pixels */
-#define STAGE_END    ((STAGE_COLS - 16) * 16)   /* the camera stops here */
+constexpr uint16_t STAGE_COLS = 224;                            /* cells of 16 pixels: 3,584 pixels */
+constexpr uint16_t STAGE_END  = (uint16_t)((STAGE_COLS - 16) * 16);   /* the camera stops here */
 enum { ROOM_BAR, ROOM_CELLAR, ROOM_KITCHEN, ROOM_BREW };
 
 extern uint16_t cam_x;                     /* the camera's left edge in the stage, pixels */
@@ -70,7 +70,7 @@ extern uint8_t cam_sub;                    /* and sixteenths of a pixel */
 extern uint8_t scroll_step;                /* sixteenths of a pixel per frame; 0 stops it */
 extern uint8_t scrolled;                   /* sixteenths the camera moved this frame */
 
-#define STAGES       3
+constexpr uint8_t STAGES = 3;
 extern uint8_t stage_no;                   /* 0: die Kneipe, 1: das Sudhaus, 2: das Festzelt */
 void stage_select(uint8_t n);
 void stage_start(uint16_t at);             /* the camera at pixel at, the maps drawn whole (screen off) */

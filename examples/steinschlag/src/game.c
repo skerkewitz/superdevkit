@@ -28,20 +28,20 @@
 #include "miner_gfx.h"
 #include "font_gfx.h"
 
-#define VRAM_CAVE_A    0x0000
-#define VRAM_CAVE_B    0x0200
-#define VRAM_CAVE_C    0x0400
-#define VRAM_CAVE_MAP  0x2000          /* the right half 0x400 words later */
-#define VRAM_FONT      0x3000
-#define VRAM_HUD_MAP   0x3800
-#define VRAM_SPRITES   0x4000
+constexpr uint16_t VRAM_CAVE_A   = 0x0000;
+constexpr uint16_t VRAM_CAVE_B   = 0x0200;
+constexpr uint16_t VRAM_CAVE_C   = 0x0400;
+constexpr uint16_t VRAM_CAVE_MAP = 0x2000;   /* the right half 0x400 words later */
+constexpr uint16_t VRAM_FONT     = 0x3000;
+constexpr uint16_t VRAM_HUD_MAP  = 0x3800;
+constexpr uint16_t VRAM_SPRITES  = 0x4000;
 
-#define TICK_FRAMES    8               /* the cave moves every 8 frames */
-#define ROWS_PER_FRAME 3               /* rows of the cave's physics per frame: 22 rows in 8 frames */
-#define VIEW_TOP       16              /* the cave starts below the status line */
-#define VIEW_H         (224 - VIEW_TOP)
-#define MAX_CAM_X      (CAVE_W * 16 - 256)
-#define MAX_CAM_Y      (CAVE_H * 16 - VIEW_H)
+constexpr uint8_t  TICK_FRAMES    = 8;        /* the cave moves every 8 frames */
+constexpr uint8_t  ROWS_PER_FRAME = 3;        /* rows of the cave's physics per frame: 22 rows in 8 frames */
+constexpr uint8_t  VIEW_TOP       = 16;       /* the cave starts below the status line */
+constexpr uint16_t VIEW_H         = (uint16_t)(224 - VIEW_TOP);
+constexpr uint16_t MAX_CAM_X      = (uint16_t)(CAVE_W * 16 - 256);
+constexpr uint16_t MAX_CAM_Y      = (uint16_t)(CAVE_H * 16 - VIEW_H);
 
 enum { ST_TITLE, ST_PLAY, ST_DEAD, ST_WON, ST_OVER };
 
@@ -119,8 +119,8 @@ static void draw_cave(void)
 
 /* --- the status line ------------------------------------------------------------------------- */
 static const char FONT[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.";
-#define TILE_BAR  1
-#define TILE_FONT 32
+constexpr uint8_t TILE_BAR  = 1;
+constexpr uint8_t TILE_FONT = 32;
 
 static void hud_text(uint8_t x, uint8_t y, const char *s)
 {

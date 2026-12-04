@@ -12,10 +12,10 @@
 #include "sdevkit/easy.h"
 
 /* --- the maze (maze.c) ----------------------------------------------------------------------- */
-#define MAZE_W 16              /* cells of 16 x 16 pixels */
-#define MAZE_H 13
-#define MAZE_TOP 16            /* the maze starts below the status line, in pixels */
-#define TUNNEL_ROW 6           /* the row that leaves the screen on both sides */
+constexpr uint8_t MAZE_W     = 16;    /* cells of 16 x 16 pixels */
+constexpr uint8_t MAZE_H     = 13;
+constexpr uint8_t MAZE_TOP   = 16;    /* the maze starts below the status line, in pixels */
+constexpr uint8_t TUNNEL_ROW = 6;     /* the row that leaves the screen on both sides */
 
 enum { CELL_EMPTY, CELL_WALL, CELL_CRUMB, CELL_CHILI, CELL_DOOR, CELL_HOUSE };
 
@@ -44,7 +44,7 @@ typedef struct {
     uint16_t wait;             /* frames until a cat leaves the house */
 } Actor;
 
-#define CATS 4
+constexpr uint8_t CATS = 4;
 extern Actor mouse;
 extern Actor cats[CATS];
 extern uint16_t scared_left;           /* frames the chili still works */

@@ -5,8 +5,9 @@
  * rights lost by captures; black to move in its mirror), position 5 (a promotion that gives
  * check, castling).
  */
-#define PERFT_POSITIONS 5
-#define PERFT_DEPTHS 5
+#include <stdint.h>
+constexpr uint8_t PERFT_POSITIONS = 5;
+constexpr uint8_t PERFT_DEPTHS    = 5;
 
 static const char *const PERFT_NAME[PERFT_POSITIONS] = { "start", "kiwipete", "pos3", "pos4", "pos5" };
 

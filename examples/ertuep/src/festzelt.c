@@ -28,10 +28,10 @@
 #include "karussell.h"
 #include "sprites_c.h"
 
-#define VRAM_SHEET_C  0x7800               /* sheet B's rows 4 to 7 (the sprites' tiles: game.c) */
-#define CENTER_X      128                  /* the screen point the camera is on */
-#define CENTER_Y      120
-#define BGMODE_HUD    0x39                 /* mode 1, BG3 above the sprites, 16 x 16 tiles on BG1/2 */
+constexpr uint16_t VRAM_SHEET_C = 0x7800;   /* sheet B's rows 4 to 7 (the sprites' tiles: game.c) */
+constexpr uint8_t  CENTER_X     = 128;      /* the screen point the camera is on */
+constexpr uint8_t  CENTER_Y     = 120;
+constexpr uint8_t  BGMODE_HUD   = 0x39;     /* mode 1, BG3 above the sprites, 16 x 16 tiles on BG1/2 */
 
 /* --- the turn ------------------------------------------------------------------------------------ */
 /* A quarter of sin over 256 steps (1,024 a turn), 256 for 1.0. */
@@ -96,8 +96,8 @@ static int16_t scaled(int16_t v, uint16_t z)
 /* Four legs, each a straight of 605 pixels and a quarter turn to the left of 128 (a radius of
  * 81.5): 2,932 pixels a loop, which the stage's 3,328 begin again. Leg k flies east, north, west,
  * south; its start in 12.4 map pixels: */
-#define STRAIGHT 605
-#define LEG      (STRAIGHT + 128)
+constexpr uint16_t STRAIGHT = 605;
+constexpr uint16_t LEG      = (uint16_t)(STRAIGHT + 128);
 static const int16_t LEG_X[4] = { 3352, 14336, 13032, 2048 };
 static const int16_t LEG_Y[4] = { 14336, 13032, 2048, 3352 };
 static const int8_t FWD_X[4] = { 1, 0, -1, 0 };     /* east, north, west, south */
@@ -264,11 +264,11 @@ void festzelt_unload(void)
 /* The picture turns about the carousel's hub, which stays under CENTER: the matrix turns by
  * spin_angle, and a point of the canopy at angle a is on the screen at angle a - spin_angle. The
  * chairs hang from the canopy's rim at eight angles; their chains swing out with the speed. */
-#define CHAIRS      8
-#define CHAIR_HP    8
-#define CROWN_HP    100
-#define HUB_X       512
-#define HUB_Y       512
+constexpr uint8_t  CHAIRS   = 8;
+constexpr uint8_t  CHAIR_HP = 8;
+constexpr uint8_t  CROWN_HP = 100;
+constexpr uint16_t HUB_X    = 512;
+constexpr uint16_t HUB_Y    = 512;
 
 static uint16_t spin;                      /* the angle, 1,024 a turn, 6 bits more below */
 static int16_t spin_speed;                 /* per frame, in those units; negative turns the other way */

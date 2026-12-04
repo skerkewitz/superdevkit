@@ -167,7 +167,7 @@ class SchachTest {
         h.append("    return 0;\n}\n");
         Path c = tmp.resolve("pc.c"), exe = tmp.resolve("pc");
         Files.writeString(c, h);
-        Processes.check(tmp, Duration.ofMinutes(1), List.of("clang", "-std=c99", "-O1", "-Wall", "-fsanitize=undefined",
+        Processes.check(tmp, Duration.ofMinutes(1), List.of("clang", "-std=c23", "-O1", "-Wall", "-fsanitize=undefined",
                 "-fno-sanitize-recover=all", "-idirafter", dampf.frontend.SystemHeaders.directory().toString(),
                 "-o", exe.toString(), c.toString()));
         Map<String, String> out = new HashMap<>();

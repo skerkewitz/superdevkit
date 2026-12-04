@@ -14,8 +14,8 @@
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
 
-#define VRAM_SPRITES 0x4000            /* mode 7 fills the first 0x4000 words */
-#define CENTER       512               /* the middle of the map */
+constexpr uint16_t VRAM_SPRITES = 0x4000;  /* mode 7 fills the first 0x4000 words */
+constexpr uint16_t CENTER       = 512;     /* the middle of the map */
 
 /* sin(2 pi i / 256) in 8.8 fixed point */
 static const int16_t SIN[256] = {

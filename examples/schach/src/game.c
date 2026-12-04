@@ -35,24 +35,24 @@
 #include "font_gfx.h"
 #include "sfx.h"
 
-#define VRAM_BOARD     0x0000
-#define VRAM_FONT      0x1000
-#define VRAM_BOARD_MAP 0x2000
-#define VRAM_TEXT_MAP  0x2400
-#define VRAM_SPRITES   0x4000
+constexpr uint16_t VRAM_BOARD     = 0x0000;
+constexpr uint16_t VRAM_FONT      = 0x1000;
+constexpr uint16_t VRAM_BOARD_MAP = 0x2000;
+constexpr uint16_t VRAM_TEXT_MAP  = 0x2400;
+constexpr uint16_t VRAM_SPRITES   = 0x4000;
 
 #define PAL(n)         ((uint16_t)((n) << 10))
-#define PAL_LAST       1               /* the board's palettes */
-#define PAL_TARGET     2
-#define PAL_CHECK      3
-#define PAL_TEXT       4
-#define PAL_YELLOW     5
+constexpr uint8_t PAL_LAST   = 1;    /* the board's palettes */
+constexpr uint8_t PAL_TARGET = 2;
+constexpr uint8_t PAL_CHECK  = 3;
+constexpr uint8_t PAL_TEXT   = 4;
+constexpr uint8_t PAL_YELLOW = 5;
 
-#define BOARD_PX       20              /* the board's top left corner on the screen, in pixels */
-#define BOARD_SHIFT    4               /* layer 1 is scrolled by this: square (0, 0) is map cell (1, 1) */
-#define PANEL          19              /* the panel's first text column */
-#define LIST_ROW       21              /* the move list's first text row */
-#define LIST_ROWS      7
+constexpr uint8_t BOARD_PX    = 20;  /* the board's top left corner on the screen, in pixels */
+constexpr uint8_t BOARD_SHIFT = 4;   /* layer 1 is scrolled by this: square (0, 0) is map cell (1, 1) */
+constexpr uint8_t PANEL       = 19;  /* the panel's first text column */
+constexpr uint8_t LIST_ROW    = 21;  /* the move list's first text row */
+constexpr uint8_t LIST_ROWS   = 7;
 
 enum { ST_TITLE, ST_PLAYER, ST_PROMOTE, ST_THINK, ST_OVER };
 

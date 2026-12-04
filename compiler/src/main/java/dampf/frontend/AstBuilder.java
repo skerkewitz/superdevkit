@@ -178,7 +178,7 @@ public final class AstBuilder {
 
     // ---------------------------------------------------------------- declarations
 
-    private enum Storage { NONE, STATIC, EXTERN, TYPEDEF }
+    private enum Storage { NONE, STATIC, EXTERN, TYPEDEF, CONSTEXPR }
 
     /** Whether specs() may meet DAMPF_BUDGET (only for a function definition), and what it found. */
     private boolean budgetAllowed;
@@ -232,6 +232,7 @@ public final class AstBuilder {
                         case "static" -> Storage.STATIC;
                         case "extern" -> Storage.EXTERN;
                         case "typedef" -> Storage.TYPEDEF;
+                        case "constexpr" -> Storage.CONSTEXPR;
                         default -> throw unsupported(sc, "'" + sc.getText() + "'");
                     };
                     if (storage != Storage.NONE) {
@@ -746,8 +747,17 @@ public final class AstBuilder {
         if (t instanceof Type.Void) {
             throw new CompileError(dec.pos(), "variable '" + dec.name() + "' has type void");
         }
+        boolean isConstexpr = s.storage() == Storage.CONSTEXPR;
+        if (isConstexpr) {
+            if (init == null) {
+                throw new CompileError(dec.pos(), "a constexpr object needs an initializer");
+            }
+            if (!(t instanceof Type.Int)) {
+                throw new CompileError(dec.pos(), "constexpr is only supported for scalar integer types");
+            }
+        }
         Object existing = fileScope.get(dec.name());
-        if (existing == null && s.storage() != Storage.STATIC) {
+        if (existing == null && s.storage() != Storage.STATIC && !isConstexpr) {
             existing = externGlobals.get(dec.name());
         }
         Variable v;
@@ -756,9 +766,10 @@ public final class AstBuilder {
         } else if (existing != null) {
             throw new CompileError(dec.pos(), "'" + dec.name() + "' is already declared as a function");
         } else {
-            v = new Variable(dec.name(), uniqueLabel("_" + dec.name()), t, Variable.Kind.GLOBAL, dec.pos(), dec.objectConst());
+            boolean readOnly = dec.objectConst() || isConstexpr;
+            v = new Variable(dec.name(), uniqueLabel("_" + dec.name()), t, Variable.Kind.GLOBAL, dec.pos(), readOnly);
             globals.add(v);
-            if (s.storage() != Storage.STATIC) {
+            if (s.storage() != Storage.STATIC && !isConstexpr) {
                 externGlobals.put(dec.name(), v);
             }
         }
@@ -782,9 +793,34 @@ public final class AstBuilder {
                 throw error(init, "'" + dec.name() + "' is initialised twice");
             }
             v = staticInit(v, init);
+            if (isConstexpr) {
+                v = markConstexpr(v, init);
+                fileScope.put(dec.name(), v);
+            }
         } else if (s.storage() != Storage.EXTERN && !complete(v.type())) {
             throw new CompileError(dec.pos(), "the size of '" + dec.name() + "' is unknown");
         }
+    }
+
+    /**
+     * Reads back the folded initializer of a constexpr object from the one-element {@link Init}
+     * that {@link #staticInit} has just stored and returns a copy of the variable with that value,
+     * so references to it fold as constants.
+     */
+    private Variable markConstexpr(Variable v, CParser.InitializerContext init) throws CompileError {
+        Init i = initialValues.get(v);
+        if (i == null || i.items().size() != 1 || i.items().getFirst().address() != null) {
+            throw error(init, "the initializer of a constexpr object must be a constant");
+        }
+        long value = i.items().getFirst().value();
+        Variable c = new Variable(v.name(), v.label(), v.type(), v.kind(), v.pos(), true, value);
+        initialValues.remove(v);
+        initialValues.put(c, i);
+        int gi = globals.indexOf(v);
+        if (gi >= 0) {
+            globals.set(gi, c);
+        }
+        return c;
     }
 
     /**
@@ -1235,14 +1271,27 @@ public final class AstBuilder {
             if (scope.containsKey(dec.name())) {
                 throw new CompileError(dec.pos(), "redeclaration of '" + dec.name() + "'");
             }
-            if (s.storage() == Storage.STATIC) {
-                // a static local is a global with a name only this block sees
+            if (s.storage() == Storage.STATIC || s.storage() == Storage.CONSTEXPR) {
+                boolean isConstexpr = s.storage() == Storage.CONSTEXPR;
+                if (isConstexpr) {
+                    if (id.initializer() == null) {
+                        throw new CompileError(dec.pos(), "a constexpr object needs an initializer");
+                    }
+                    if (!(dec.type() instanceof Type.Int)) {
+                        throw new CompileError(dec.pos(), "constexpr is only supported for scalar integer types");
+                    }
+                }
+                // a static local is a global with a name only this block sees; the same storage
+                // fits constexpr (one slot in ROM in case its address is taken)
                 Variable v = new Variable(dec.name(), uniqueLabel(current.label() + "__" + dec.name()), dec.type(),
-                        Variable.Kind.STATIC_LOCAL, dec.pos(), dec.objectConst());
+                        Variable.Kind.STATIC_LOCAL, dec.pos(), dec.objectConst() || isConstexpr);
                 globals.add(v);
                 definedGlobals.add(v.label());
                 if (id.initializer() != null) {
                     v = staticInit(v, id.initializer());
+                    if (isConstexpr) {
+                        v = markConstexpr(v, id.initializer());
+                    }
                 } else if (!complete(v.type())) {
                     throw new CompileError(dec.pos(), "the size of '" + dec.name() + "' is unknown");
                 }
@@ -2553,6 +2602,7 @@ public final class AstBuilder {
     static Long fold(Expr e) {
         return switch (e) {
             case Expr.Const k -> k.value();
+            case Expr.Var v when v.variable().isConstexpr() -> v.variable().constValue();
             case Expr.Convert c -> {
                 Long v = fold(c.operand());
                 yield v == null ? null : c.type().wrap(v);

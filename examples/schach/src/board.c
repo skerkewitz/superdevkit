@@ -891,7 +891,7 @@ uint8_t repeated(void)
 uint32_t divide[DIVIDE_MAX];
 uint8_t divide_from[DIVIDE_MAX], divide_to[DIVIDE_MAX], divide_flag[DIVIDE_MAX], divide_n;
 
-#define PERFT_PLY 8
+constexpr uint8_t PERFT_PLY = 8;
 static uint16_t pf_first[PERFT_PLY], pf_cur[PERFT_PLY];
 static uint8_t pf_check[PERFT_PLY];
 

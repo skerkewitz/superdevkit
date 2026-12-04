@@ -22,10 +22,10 @@
 #include <string.h>
 #include "gruft.h"
 
-#define ROOMS 48
-#define REACH 10                       /* the creatures notice the hero this many steps away */
-#define QUEUE 224                      /* the cells within REACH steps, at most: 2 * 10 * 11 + 1 */
-#define FAR 0xFF
+constexpr uint8_t ROOMS = 48;
+constexpr uint8_t REACH = 10;        /* the creatures notice the hero this many steps away */
+constexpr uint8_t QUEUE = 224;       /* the cells within REACH steps, at most: 2 * 10 * 11 + 1 */
+constexpr uint8_t FAR   = 0xFF;
 
 uint8_t tiles[MAP_H][MAP_W];
 uint8_t seen[MAP_H][MAP_W];

@@ -10,7 +10,7 @@
 #include "../src/search.c"
 #include "search_positions.h"
 
-#define RUNS 4
+constexpr uint8_t RUNS = 4;
 static const char *const RUN_FEN[RUNS] = {
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 5 4",

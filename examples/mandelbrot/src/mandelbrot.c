@@ -26,15 +26,15 @@
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
 
-#define W            128                   /* the picture, pixels */
-#define H            120
-#define TILES        ((W / 8) * (H / 8))   /* 240 */
-#define BLANK_TILE   TILES                 /* all colour 0: the backdrop shows */
-#define ITERATIONS   7                     /* per tick: each costs three 32-bit products */
-#define ESCAPE       ((int32_t)4 << 24)    /* |z|^2 > 4.0, in 8.24 */
-#define COLOURS      48                    /* the iteration colours, CGRAM 1 to 48 */
-#define SHOW_TICKS   480                   /* a finished view turns this long */
-#define VIEWS        4
+constexpr uint8_t  W          = 128;                 /* the picture, pixels */
+constexpr uint8_t  H          = 120;
+constexpr uint16_t TILES      = (uint16_t)((W / 8) * (H / 8));   /* 240 */
+constexpr uint16_t BLANK_TILE = TILES;                /* all colour 0: the backdrop shows */
+constexpr uint8_t  ITERATIONS = 7;                    /* per tick: each costs three 32-bit products */
+constexpr int32_t  ESCAPE     = (int32_t)4 << 24;     /* |z|^2 > 4.0, in 8.24 */
+constexpr uint8_t  COLOURS    = 48;                   /* the iteration colours, CGRAM 1 to 48 */
+constexpr uint16_t SHOW_TICKS = 480;                  /* a finished view turns this long */
+constexpr uint8_t  VIEWS      = 4;
 
 /* A view: the left and top edge of the picture and the step from one pixel to the next, 4.12;
  * and how many iterations a point may take before it counts as inside. */

@@ -27,10 +27,10 @@ static uint8_t volleys;                    /* a bottle lasts three volleys */
 
 Obj shots[MAX_SHOTS];
 
-#define DOCK_DX     FX(19)                 /* the crate's centre beside the ship's */
-#define CHARGE_CORK 40                     /* frames held for a cork */
-#define CHARGE_FULL 100                    /* ... for one that bounces */
-#define CHARGE_OVER 170                    /* ... and the bottle foams over */
+constexpr int16_t DOCK_DX     = FX(19);   /* the crate's centre beside the ship's */
+constexpr uint8_t CHARGE_CORK = 40;       /* frames held for a cork */
+constexpr uint8_t CHARGE_FULL = 100;      /* ... for one that bounces */
+constexpr uint8_t CHARGE_OVER = 170;      /* ... and the bottle foams over */
 
 /* Ship speed per espresso, sixteenths of a pixel a frame. */
 static const uint8_t SPEED[4] = { 20, 26, 32, 38 };

@@ -18,8 +18,8 @@
  */
 #include "ertuep.h"
 
-#define VRAM_BG1_MAP 0x4000         /* 64 x 32: the left half, the right 0x400 words on */
-#define VRAM_BG2_MAP 0x4800
+constexpr uint16_t VRAM_BG1_MAP = 0x4000;   /* 64 x 32: the left half, the right 0x400 words on */
+constexpr uint16_t VRAM_BG2_MAP = 0x4800;
 #define PAL(n)       ((uint16_t)((n) << 10))
 
 static const char STAGE1[ROWS][STAGE_COLS + 1] = {
@@ -524,7 +524,7 @@ void waves_spawn(void)
 static const uint16_t CHECKPOINTS1[] = { 0, 960, 1280, 2304, 2944 };
 static const uint16_t CHECKPOINTS2[] = { 0, 1120, 1856, 2624, 2944 };
 static const uint16_t CHECKPOINTS3[] = { 0, 736, 1472, 2200, 2944 };   /* the tent: one a leg of the loop */
-#define CHECKPOINT_COUNT 5
+constexpr uint8_t CHECKPOINT_COUNT = 5;
 
 static const uint16_t *checkpoints = CHECKPOINTS1;
 

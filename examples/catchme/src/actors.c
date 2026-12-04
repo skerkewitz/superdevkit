@@ -30,9 +30,9 @@ static const uint16_t START_WAIT[CATS] = { 0, 60, 240, 420 };
 static const uint8_t CORNER_X[CATS] = { 15, 0, 15, 0 };
 static const uint8_t CORNER_Y[CATS] = { 0, 0, 12, 12 };
 
-#define HOUSE_X 7
-#define HOUSE_Y 6
-#define DOOR_FRONT_Y 4
+constexpr uint8_t HOUSE_X      = 7;
+constexpr uint8_t HOUSE_Y      = 6;
+constexpr uint8_t DOOR_FRONT_Y = 4;
 
 static uint8_t reverse(uint8_t dir)
 {
@@ -305,20 +305,20 @@ void cats_move(void)
 }
 
 /* --- drawing --------------------------------------------------------------------------------- */
-#define SPRITE_MOUSE  0                      /* tiles of the sprite sheet (assets/sprites.png) */
-#define SPRITE_CAT    32
-#define SPRITE_SCARED 64
-#define SPRITE_EYES   68
-#define PAL_MOUSE  0                         /* sprite palettes, as loaded in game.c */
-#define PAL_CAT    1
-#define PAL_SCARED 5
-#define PAL_HOT    6
-#define PAL_WHITE  3
+constexpr uint8_t SPRITE_MOUSE  = 0;        /* tiles of the sprite sheet (assets/sprites.png) */
+constexpr uint8_t SPRITE_CAT    = 32;
+constexpr uint8_t SPRITE_SCARED = 64;
+constexpr uint8_t SPRITE_EYES   = 68;
+constexpr uint8_t PAL_MOUSE     = 0;        /* sprite palettes, as loaded in game.c */
+constexpr uint8_t PAL_CAT       = 1;
+constexpr uint8_t PAL_SCARED    = 5;
+constexpr uint8_t PAL_HOT       = 6;
+constexpr uint8_t PAL_WHITE     = 3;
 
 /* CatchMe's sprite table: six slots (the mouse, the four cats, the bonus), from 0 hidden, and the
  * high table's two bytes for them. The sprites keep their slots from tick to tick, and a state
  * shows what it set last. The SNES draws a sprite one line lower than its y. */
-#define SLOTS 6
+constexpr uint8_t SLOTS = 6;
 static uint8_t sprite_table[SDEVKIT_OAM_BYTES] = {
     0, SDEVKIT_OAM_HIDE_Y, 0, 0, 0, SDEVKIT_OAM_HIDE_Y, 0, 0, 0, SDEVKIT_OAM_HIDE_Y, 0, 0,
     0, SDEVKIT_OAM_HIDE_Y, 0, 0, 0, SDEVKIT_OAM_HIDE_Y, 0, 0, 0, SDEVKIT_OAM_HIDE_Y, 0, 0,

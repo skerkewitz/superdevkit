@@ -26,10 +26,10 @@
 #include "font_gfx.h"
 #include "picture_gfx.h"
 
-#define SCREENS      9
-#define VRAM_SPRITES 0x6000            /* the font, for every screen */
-#define CENTER       512               /* the middle of mode 7's map */
-#define EMPTY8       192               /* the empty tile after the picture's 192 */
+constexpr uint8_t  SCREENS      = 9;
+constexpr uint16_t VRAM_SPRITES = 0x6000;  /* the font, for every screen */
+constexpr uint16_t CENTER       = 512;     /* the middle of mode 7's map */
+constexpr uint8_t  EMPTY8       = 192;     /* the empty tile after the picture's 192 */
 
 /* sin(2 pi i / 256) in 8.8 fixed point, as examples/mode7 has it */
 static const int16_t SIN[256] = {
