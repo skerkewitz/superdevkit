@@ -775,19 +775,14 @@ public final class MirCodeGen {
         boolean highX = Selection.words(f.result()) == 2;
         boolean resultInA = f.result() != MType.VOID;
         RegisterChoice.run(lf, tracked, frame, Weights.of(lf, weights), highX, resultInA, Weights.loops(f, lf), limit);
-        // then parts of loops in registers, each where the worst case of the code as it is now
-        // does not grow, and all of them only where the finished code's worst case does not grow
-        // either (the passes after the choice can make the two forms differ)
-        List<dampf.lir.LItem> whole = new ArrayList<>(lf.items());
+        // then parts of loops in registers, each where the finished code's worst case does not
+        // grow (post-passes may recover some of a plan's gains on the form without it, so the
+        // raw cycles of the LIR after the plan can mislead; ADR-6GC705EG)
         long worst = Long.MIN_VALUE;
-        if (RegisterChoice.runParts(lf, tracked, frame, Weights.of(lf, Weights.estimated(f, counts)), code -> worstOf(f, code, loopBounds),
+        if (RegisterChoice.runParts(lf, tracked, frame, Weights.of(lf, Weights.estimated(f, counts)),
+                code -> finishedWorst(f, code.items(), tracked, frame, from, l, own, loopBounds),
                 highX, resultInA, Weights.loops(f, lf), limit) > 0) {
-            long withParts = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
-            long without = finishedWorst(f, whole, tracked, frame, from, l, own, loopBounds);
-            if (withParts > without) {
-                lf.rebuild(whole);
-            }
-            worst = Math.min(withParts, without);
+            worst = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
         }
         if (worst == Long.MIN_VALUE && needWorst) {
             worst = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
