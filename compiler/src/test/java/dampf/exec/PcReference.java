@@ -39,10 +39,10 @@ final class PcReference {
         // sanitized build finds undefined behaviour (it must run without a report), the values come
         // from a plain optimized build. gcc's -fsanitize=bounds gave false reports and wrong values
         // on a[i] op= (... ? a[i] : ...) (gcc 16.2.1, RandomLoopProgram seeds 1157, 15241 and 53266).
-        exec(workDir, "clang", "-std=c99", "-O0", "-Wall", "-fsanitize=undefined", "-fno-sanitize-recover=all",
+        exec(workDir, "clang", "-std=c23", "-O0", "-Wall", "-fsanitize=undefined", "-fno-sanitize-recover=all",
                 "-I", kit, "-idirafter", include, "-o", checked.toString(), c.toString());
         exec(workDir, checked.toString());
-        exec(workDir, "clang", "-std=c99", "-O1", "-Wall", "-I", kit, "-idirafter", include, "-o", exe.toString(), c.toString());
+        exec(workDir, "clang", "-std=c23", "-O1", "-Wall", "-I", kit, "-idirafter", include, "-o", exe.toString(), c.toString());
         String out = exec(workDir, exe.toString());
         Map<String, Long> values = new LinkedHashMap<>();
         for (String line : out.strip().split("\n")) {

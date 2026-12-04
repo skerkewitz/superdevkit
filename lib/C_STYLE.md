@@ -48,7 +48,10 @@ All of these pass `dampf check` and cost nothing extra: declarations anywhere, a
 locals; `const` tables, also multi-dimensional (they stay in ROM); `switch`; `?:`; enums, as
 constants and as the type of an object that holds only their enumerators (1 byte for most,
 [docs/memory-map.md](../docs/memory-map.md#enum-objects)); `memset` and `memcpy`; the hints `DAMPF_RANGE`, `DAMPF_BUDGET` and `DAMPF_ASM` (part 6);
-pointers to arrays (`const uint8_t (*rows)[16]`).
+pointers to arrays (`const uint8_t (*rows)[16]`); C23 `constexpr` on a scalar integer
+declaration for a typed named constant (`constexpr uint8_t MAX_LIVES = 3;`), used wherever an
+integer constant expression is (array size, `case`, another `constexpr` initializer, a static
+initializer): replaces a `#define` with a type the compiler and debugger see.
 
 One rule of C that the checks find the hard way: **the order in which a call's arguments are
 evaluated is open**, and dampf need not choose gcc's. Two calls with side effects in one call's

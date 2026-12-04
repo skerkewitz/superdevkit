@@ -112,6 +112,18 @@ integer types are rejected because their size differs between compilers: `int` i
 PC and 16 bit with the other 65816 compilers (816-tcc, Calypsi). dampf itself gives `int` its PC
 meaning in the integer promotions, but game code says what width it means.
 
+**Named constants.** C23 `constexpr` on a scalar integer declaration makes the name a typed
+compile-time constant (ADR-6GEDNF5K): `constexpr uint8_t MAX_LIVES = 3;` replaces
+`#define MAX_LIVES 3`, with a type the compiler and the debugger see and with no macro
+expansion in call sites. The initializer must fold to a constant at compile time (literals,
+enumerators, other `constexpr` names, and arithmetic, casts and `?:` on them); a function
+call is not a constant expression. A `constexpr` name may be used wherever an integer
+constant expression is: an array size, a `case` label, another `constexpr` initializer, a
+static initializer. Arrays, structs and pointers are rejected today
+(`constexpr is only supported for scalar integer types`). Mixing storage-class specifiers is
+rejected (`static constexpr` says "more than one storage class"), although C23 allows the
+combination; write plain `constexpr` at file scope or inside a function.
+
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
 types truncate, signed division rounds towards zero, `>>` of a negative value is an arithmetic
