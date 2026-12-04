@@ -14,7 +14,19 @@
 
 #include <string.h>
 
-sdevkit__apu_state sdevkit__apu;
+static uint8_t bus_read(void *ctx, uint16_t address);
+static void    bus_write(void *ctx, uint16_t address, uint8_t value);
+static void    bus_idle(void *ctx);
+
+/* Static-initialized so that a program that does not call sdevkit__reset first (test code, for
+ * example) still finds a usable APU: the bus callbacks must never be null, or a call through them
+ * from the SPC700 or from sdevkit_sfx_init crashes. sdevkit__apu_reset below re-sets the same
+ * fields when it runs. */
+sdevkit__apu_state sdevkit__apu = {
+    .spc = { .bus = { .read = bus_read, .write = bus_write, .idle = bus_idle }, .stopped = 1 },
+    .to_cpu = { 0xAA, 0xBB, 0, 0 },
+    .control = 0xB0,
+};
 
 #define CYCLES_PER_SAMPLE 32                /* the DSP's 32 kHz against the SPC700's 1.024 MHz */
 #define PENDING 2048                        /* samples kept from the waits for the driver */

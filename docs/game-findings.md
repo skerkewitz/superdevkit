@@ -355,3 +355,24 @@ about 9,000 master cycles a tick (it was 10,558 with 0.10.2), and the CPU partne
 tick gets the 1,558 cycles back. The reproducer in `docs/kit-bench/outer_loop.c` builds the same
 code for both layouts now (`cpy #$0094` in the outer-loop header, `tya / adc / tay` for the step).
 The static worst case drops in step.
+
+## 15. Three small fixes: shell line ends, Rachael's bus, an MSVC warning (2026-12-04)
+
+Three of the game's kit findings are done (findings 16, 17 and 18 of `docs/kit-findings.md`):
+
+- **16, CRLF on Windows.** `.gitattributes` now has `*.sh text eol=lf`, so a clone with
+  `core.autocrlf=true` writes the kit's shell scripts with LF. `installDist` copies them that
+  way to `<home>/dev/` on Linux and on Windows, and `dev/replay.sh` runs in Git Bash without
+  Claude's workaround (the one Java command by hand).
+- **17, Rachael's APU without `sdevkit__reset`.** `sdevkit__apu` is static-initialized with the
+  SPC700's bus callbacks, `stopped = 1`, `control = $B0` and the ports' `$AA $BB` answer, so a
+  program that calls `sdevkit_sfx_init` without `sdevkit__reset` first (test code, for example)
+  no longer crashes in `sfx_voices_init`. `sdevkit__apu_reset` still runs the same way and
+  re-sets the same fields; nothing a frontend does changes.
+- **18, MSVC C4018.** `lib/rachael/spc700.c:463` (`divide`) compared `(s->y & 15)` with
+  `(x & 15)`, where `s->y` is `uint8_t` and `x` is `unsigned`: integer promotion made the left
+  side `int`. Both sides are `unsigned` now. `superdevkit build win64` has no warnings from the
+  kit's sources.
+
+What the game would change: the test code that now calls `sdevkit__reset` before
+`sdevkit_sfx_init` can keep the call (it is still correct) or drop it.
