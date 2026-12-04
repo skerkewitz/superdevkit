@@ -41,7 +41,7 @@ constexpr uint16_t VRAM_BOARD_MAP = 0x2000;
 constexpr uint16_t VRAM_TEXT_MAP  = 0x2400;
 constexpr uint16_t VRAM_SPRITES   = 0x4000;
 
-#define PAL(n)         ((uint16_t)((n) << 10))
+static inline uint16_t PAL(uint8_t n)   { return (uint16_t)(n << 10); }
 constexpr uint8_t PAL_LAST   = 1;    /* the board's palettes */
 constexpr uint8_t PAL_TARGET = 2;
 constexpr uint8_t PAL_CHECK  = 3;
