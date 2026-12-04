@@ -20,7 +20,7 @@
 
 constexpr uint16_t VRAM_BG1_MAP = 0x4000;   /* 64 x 32: the left half, the right 0x400 words on */
 constexpr uint16_t VRAM_BG2_MAP = 0x4800;
-#define PAL(n)       ((uint16_t)((n) << 10))
+static inline uint16_t PAL(uint8_t n) { return (uint16_t)(n << 10); }
 
 static const char STAGE1[ROWS][STAGE_COLS + 1] = {
     "################################################################################XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW                  ",

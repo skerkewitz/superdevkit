@@ -17,8 +17,8 @@
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
 
-#define FX(px)    ((int16_t)((px) * 16))   /* pixels to 12.4 */
-#define PX(v)     ((int16_t)((v) >> 4))    /* 12.4 to whole pixels, rounded down */
+static inline int16_t FX(int16_t px) { return (int16_t)(px * 16); }   /* pixels to 12.4 */
+static inline int16_t PX(int16_t v)  { return (int16_t)(v >> 4); }    /* 12.4 to whole pixels, rounded down */
 
 /* --- the screen ------------------------------------------------------------------------------ */
 constexpr uint16_t SCREEN_W = 256;
@@ -135,7 +135,7 @@ extern uint16_t rnd;
 int8_t sine(uint8_t a);                    /* 64 steps a turn, -127..127 */
 void fire_at_ship(uint8_t kind, int16_t x, int16_t y, int8_t turn);
 void bullet_dir(uint8_t kind, int16_t x, int16_t y, uint8_t dir);   /* one of 16 directions */
-#define SINE_AT(a) sine(a)
+static inline int8_t SINE_AT(uint8_t a) { return sine(a); }
 
 /* --- the boss of stage 1 (boss.c) ------------------------------------------------------------ */
 enum { BS_NONE, BS_ENTER, BS_CLOSED, BS_OPEN, BS_BROKEN, BS_DYING, BS_DONE };
@@ -151,8 +151,8 @@ void draw_all(uint8_t flicker);
 void draw_title_logo(void);
 /* one sprite with its upper left corner at (x, y), palette 0 (sheet A) .. 3, 16 x 16 when large */
 void draw_sprite(int16_t x, int16_t y, uint16_t tile, uint8_t pal, uint8_t large);
-#define SPRITE_A(k) ((uint16_t)(((k) >> 3) * 32 + ((k) & 7) * 2))
-#define SPRITE_B(k) ((uint16_t)(256 + ((k) >> 3) * 32 + ((k) & 7) * 2))
+static inline uint16_t SPRITE_A(uint8_t k) { return (uint16_t)((k >> 3) * 32 + (k & 7) * 2); }
+static inline uint16_t SPRITE_B(uint8_t k) { return (uint16_t)(256 + (k >> 3) * 32 + (k & 7) * 2); }
 void boss_draw(void);                      /* the boss's sprites, if it has any */
 void sprites_hide_all(void);
 void sprites_copy(void);                   /* in game_vblank: the sprite table into OAM */

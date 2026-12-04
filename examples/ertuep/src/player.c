@@ -27,7 +27,7 @@ static uint8_t volleys;                    /* a bottle lasts three volleys */
 
 Obj shots[MAX_SHOTS];
 
-constexpr int16_t DOCK_DX     = FX(19);   /* the crate's centre beside the ship's */
+constexpr int16_t DOCK_DX     = 19 * 16;  /* the crate's centre beside the ship's, in 12.4 */
 constexpr uint8_t CHARGE_CORK = 40;       /* frames held for a cork */
 constexpr uint8_t CHARGE_FULL = 100;      /* ... for one that bounces */
 constexpr uint8_t CHARGE_OVER = 170;      /* ... and the bottle foams over */

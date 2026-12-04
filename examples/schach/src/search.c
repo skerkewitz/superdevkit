@@ -60,8 +60,8 @@ static uint8_t tt_flag[TT_SIZE], tt_from[TT_SIZE], tt_to[TT_SIZE];
 
 /* --- evaluation ------------------------------------------------------------------------------ */
 /* The square as KING_MG and KING_EG are written (a8 first), from white's view. */
-#define WHITE_INDEX(sq) ((uint8_t)((7 - RANK_OF(sq)) * 8 + FILE_OF(sq)))
-#define BLACK_INDEX(sq) ((uint8_t)(RANK_OF(sq) * 8 + FILE_OF(sq)))
+static inline uint8_t WHITE_INDEX(uint8_t sq) { return (uint8_t)((7 - RANK_OF(sq)) * 8 + FILE_OF(sq)); }
+static inline uint8_t BLACK_INDEX(uint8_t sq) { return (uint8_t)(RANK_OF(sq) * 8 + FILE_OF(sq)); }
 
 int16_t evaluate(void)
 {

@@ -21,13 +21,13 @@
 enum { EMPTY, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING };
 constexpr uint8_t WHITE = 0;
 constexpr uint8_t BLACK = 8;
-#define TYPE(p)   ((uint8_t)((p) & 7))
-#define COLOR(p)  ((uint8_t)((p) & 8))
-constexpr uint8_t NO_SQ = 0x7F;      /* off the board: 0x7F & 0x88 != 0 */
-#define OFF(sq)   (((sq) & 0x88) != 0)
-#define SQ(file, rank) ((uint8_t)((rank) * 16 + (file)))
-#define FILE_OF(sq) ((uint8_t)((sq) & 7))
-#define RANK_OF(sq) ((uint8_t)((sq) >> 4))
+static inline uint8_t TYPE(uint8_t p)   { return (uint8_t)(p & 7); }
+static inline uint8_t COLOR(uint8_t p)  { return (uint8_t)(p & 8); }
+constexpr uint8_t NO_SQ = 0x7F;         /* off the board: 0x7F & 0x88 != 0 */
+static inline uint8_t OFF(uint8_t sq)   { return (sq & 0x88) != 0; }
+static inline uint8_t SQ(uint8_t file, uint8_t rank) { return (uint8_t)(rank * 16 + file); }
+static inline uint8_t FILE_OF(uint8_t sq) { return (uint8_t)(sq & 7); }
+static inline uint8_t RANK_OF(uint8_t sq) { return (uint8_t)(sq >> 4); }
 
 /* Castling rights. */
 constexpr uint8_t CASTLE_WK = 1;
@@ -37,7 +37,7 @@ constexpr uint8_t CASTLE_BQ = 8;
 
 /* The flag of a move. */
 enum { MF_NORMAL, MF_DOUBLE, MF_EP, MF_CASTLE, MF_PROMO_N, MF_PROMO_B, MF_PROMO_R, MF_PROMO_Q };
-#define PROMO_TYPE(flag) ((uint8_t)((flag) - 2))   /* MF_PROMO_N -> KNIGHT ... */
+static inline uint8_t PROMO_TYPE(uint8_t flag) { return (uint8_t)(flag - 2); }   /* MF_PROMO_N -> KNIGHT ... */
 
 /* --- the position (board.c) ------------------------------------------------------------------ */
 extern uint8_t board[128];

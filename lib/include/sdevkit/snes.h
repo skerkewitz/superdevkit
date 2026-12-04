@@ -283,7 +283,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
  * @{
  */
 /** MOSAIC: blocks of @p size pixels (1..16; 1 is off) on the layers @p layers (SDEVKIT_BG1_ENABLE ...). */
-#define SDEVKIT_MOSAIC(size, layers) ((uint8_t)((((size) - 1) << 4) | ((layers) & 0x0F)))
+static inline uint8_t SDEVKIT_MOSAIC(uint8_t size, uint8_t layers) {
+    return (uint8_t)(((size - 1) << 4) | (layers & 0x0F));
+}
 /** @} */
 
 /**
@@ -331,7 +333,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
 #define SDEVKIT_SC_32x64 2   /**< Two maps one below the other: 32 x 64 entries. */
 #define SDEVKIT_SC_64x64 3   /**< Four maps: 64 x 64 entries. */
 /** BGnSC: the map at a VRAM word address (a multiple of 0x400) and its size, SDEVKIT_SC_*. */
-#define SDEVKIT_BGSC(address, size) ((uint8_t)((((address) >> 8) & 0xFC) | (size)))
+static inline uint8_t SDEVKIT_BGSC(uint16_t address, uint8_t size) {
+    return (uint8_t)(((address >> 8) & 0xFC) | size);
+}
 /** @} */
 
 /**
@@ -348,7 +352,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
  * @{
  */
 /** BG12NBA (BG34NBA): the tiles of two layers, each at a VRAM word address, a multiple of 0x1000. */
-#define SDEVKIT_BGNBA(first, second) ((uint8_t)((((first) >> 12) & 0x0F) | ((((second) >> 12) & 0x0F) << 4)))
+static inline uint8_t SDEVKIT_BGNBA(uint16_t first, uint16_t second) {
+    return (uint8_t)(((first >> 12) & 0x0F) | (((second >> 12) & 0x0F) << 4));
+}
 /** @} */
 
 /**
@@ -368,7 +374,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
 #define SDEVKIT_OBJ_SIZE16_L64 (4 << 5)   /**< Small 16 x 16, large 64 x 64. */
 #define SDEVKIT_OBJ_SIZE32_L64 (5 << 5)   /**< Small 32 x 32, large 64 x 64. */
 /** OBSEL: the sprites' tiles at a VRAM word address (a multiple of 0x2000) and their sizes, SDEVKIT_OBJ_SIZE*. */
-#define SDEVKIT_OBSEL(address, sizes) ((uint8_t)((sizes) | (((address) >> 13) & 7)))
+static inline uint8_t SDEVKIT_OBSEL(uint16_t address, uint8_t sizes) {
+    return (uint8_t)(sizes | ((address >> 13) & 7));
+}
 /** @} */
 
 /**
@@ -377,8 +385,8 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
  * `SDEVKIT_BG_TIL_NUM(t) | SDEVKIT_BG_TIL_PAL(p) | SDEVKIT_BG_TIL_FLIPX`.
  * @{
  */
-#define SDEVKIT_BG_TIL_NUM(n)  ((uint16_t)(n))          /**< The tile, 0..1023 (bits 0-9). */
-#define SDEVKIT_BG_TIL_PAL(n)  ((uint16_t)((n) << 10))  /**< The palette, 0..7 (bits 10-12). */
+static inline uint16_t SDEVKIT_BG_TIL_NUM(uint16_t n) { return n; }               /**< The tile, 0..1023 (bits 0-9). */
+static inline uint16_t SDEVKIT_BG_TIL_PAL(uint8_t n)  { return (uint16_t)(n << 10); }  /**< The palette, 0..7 (bits 10-12). */
 #define SDEVKIT_BG_TIL_PRIO    ((uint16_t)(1 << 13))    /**< The priority bit (see BGMODE's order). */
 #define SDEVKIT_BG_TIL_FLIPX   ((uint16_t)(1 << 14))    /**< Mirrored left to right. */
 #define SDEVKIT_BG_TIL_FLIPY   ((uint16_t)(1 << 15))    /**< Mirrored top to bottom. */
@@ -397,7 +405,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
 #define SDEVKIT_WIN2_ON     (1 << 3)   /**< Window 2 counts for this layer. */
 #define SDEVKIT_WIN2_INVERT (1 << 2)   /**< ... as the columns outside it. */
 /** The 4 bits of a layer, or'ed SDEVKIT_WIN*, for W12SEL, W34SEL, WOBJSEL: the first layer of the register, or the second shifted by 4. */
-#define SDEVKIT_WSEL(first, second) ((uint8_t)((first) | ((second) << 4)))
+static inline uint8_t SDEVKIT_WSEL(uint8_t first, uint8_t second) {
+    return (uint8_t)(first | (second << 4));
+}
 #define SDEVKIT_WLOG_OR   0   /**< With both windows on: the layer's area is in either. */
 #define SDEVKIT_WLOG_AND  1   /**< ... in both. */
 #define SDEVKIT_WLOG_XOR  2   /**< ... in exactly one. */
