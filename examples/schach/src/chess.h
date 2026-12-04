@@ -19,21 +19,21 @@
 
 /* --- pieces and squares ---------------------------------------------------------------------- */
 enum { EMPTY, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING };
-#define WHITE 0
-#define BLACK 8
+constexpr uint8_t WHITE = 0;
+constexpr uint8_t BLACK = 8;
 #define TYPE(p)   ((uint8_t)((p) & 7))
 #define COLOR(p)  ((uint8_t)((p) & 8))
-#define NO_SQ     0x7F                  /* off the board: 0x7F & 0x88 != 0 */
+constexpr uint8_t NO_SQ = 0x7F;      /* off the board: 0x7F & 0x88 != 0 */
 #define OFF(sq)   (((sq) & 0x88) != 0)
 #define SQ(file, rank) ((uint8_t)((rank) * 16 + (file)))
 #define FILE_OF(sq) ((uint8_t)((sq) & 7))
 #define RANK_OF(sq) ((uint8_t)((sq) >> 4))
 
 /* Castling rights. */
-#define CASTLE_WK 1
-#define CASTLE_WQ 2
-#define CASTLE_BK 4
-#define CASTLE_BQ 8
+constexpr uint8_t CASTLE_WK = 1;
+constexpr uint8_t CASTLE_WQ = 2;
+constexpr uint8_t CASTLE_BK = 4;
+constexpr uint8_t CASTLE_BQ = 8;
 
 /* The flag of a move. */
 enum { MF_NORMAL, MF_DOUBLE, MF_EP, MF_CASTLE, MF_PROMO_N, MF_PROMO_B, MF_PROMO_R, MF_PROMO_Q };
@@ -56,18 +56,18 @@ extern uint8_t phase;                   /* 0 (bare kings and pawns) to 24 (all p
 #define KING_SQ(color) (plist[(color) << 1])
 
 /* The move list, shared by every ply. */
-#define MOVES_MAX 1600
-#define MOVES_ROOM 220                  /* the most moves one position can have, rounded up */
+constexpr uint16_t MOVES_MAX  = 1600;
+constexpr uint16_t MOVES_ROOM = 220;    /* the most moves one position can have, rounded up */
 extern uint8_t mv_from[MOVES_MAX], mv_to[MOVES_MAX], mv_flag[MOVES_MAX];
 extern int16_t mv_score[MOVES_MAX];
 extern uint16_t mv_count;
 
 /* The way back, one entry per move made on the board and not committed. */
-#define UNDO_MAX 40
+constexpr uint8_t UNDO_MAX = 40;
 extern uint8_t sp;
 
 /* Positions since the last capture or pawn move, for repetitions. */
-#define HIST_MAX 160
+constexpr uint8_t HIST_MAX = 160;
 extern uint16_t hist_lo[HIST_MAX], hist_hi[HIST_MAX];
 extern uint8_t hist_len;
 
@@ -97,13 +97,13 @@ void unmake_null(void);
 uint8_t has_pieces(void);               /* the side to move has more than king and pawns */
 
 /* perft: the number of legal move sequences of a depth; divide[] gets the count per first move. */
-#define DIVIDE_MAX 64
+constexpr uint8_t DIVIDE_MAX = 64;
 extern uint32_t divide[DIVIDE_MAX];
 extern uint8_t divide_from[DIVIDE_MAX], divide_to[DIVIDE_MAX], divide_flag[DIVIDE_MAX], divide_n;
 uint32_t perft(uint8_t depth);
 
 /* --- the game (board.c) ---------------------------------------------------------------------- */
-#define LEGAL_MAX 220
+constexpr uint8_t LEGAL_MAX = 220;
 extern uint8_t legal_from[LEGAL_MAX], legal_to[LEGAL_MAX], legal_flag[LEGAL_MAX];
 extern uint8_t legal_n;
 void list_legal(void);                  /* the legal moves of the position into legal_* */

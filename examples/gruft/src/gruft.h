@@ -12,10 +12,10 @@
 #include "sdevkit/snes.h"
 
 /* --- the dungeon (dungeon.c) ----------------------------------------------------------------- */
-#define MAP_W 160              /* cells of 8 x 8 pixels: 1280 x 1024 pixels, 20 screens */
-#define MAP_H 128
-#define THINGS 160             /* creatures and things lying around, at most */
-#define SIGHT 4                /* the hero sees this many cells to each side */
+constexpr uint8_t MAP_W  = 160;     /* cells of 8 x 8 pixels: 1280 x 1024 pixels, 20 screens */
+constexpr uint8_t MAP_H  = 128;
+constexpr uint8_t THINGS = 160;     /* creatures and things lying around, at most */
+constexpr uint8_t SIGHT  = 4;       /* the hero sees this many cells to each side */
 
 enum { T_ROCK, T_WALL, T_FLOOR, T_STAIRS };                  /* what a cell is; below T_FLOOR it blocks */
 enum { K_NONE, K_RAT, K_BAT, K_GHOUL, K_GOLD, K_POTION };    /* what lies or stands on it */
@@ -42,6 +42,6 @@ extern const char *message;                 /* what happened in the last turn, o
 void dungeon_make(uint16_t seed);
 uint8_t hero_turn(uint8_t dir);             /* 1 if a turn passed; dir: 0 right, 1 up, 2 left, 3 down */
 
-#define HP_MAX 20
+constexpr uint8_t HP_MAX = 20;
 
 #endif

@@ -18,9 +18,9 @@
 #include "music.h"
 #include "sfx.h"
 
-#define VRAM_FONT 0x0000       /* background tiles, in 16-bit words */
-#define VRAM_MAP  0x1000       /* the background map: 32 x 32 entries */
-#define TILE_FONT 32           /* the first character of assets/font_gfx.png */
+constexpr uint16_t VRAM_FONT = 0x0000;  /* background tiles, in 16-bit words */
+constexpr uint16_t VRAM_MAP  = 0x1000;  /* the background map: 32 x 32 entries */
+constexpr uint8_t  TILE_FONT = 32;      /* the first character of assets/font_gfx.png */
 
 static const char FONT[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.";
 

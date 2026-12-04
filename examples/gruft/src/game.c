@@ -17,15 +17,15 @@
 #include "dungeon_gfx.h"
 #include "pal_dim.h"
 
-#define VRAM_TILES 0x0000
-#define VRAM_MAP   0x1000
-#define TOP        2               /* the status lines */
-#define VIEW_W     32
-#define VIEW_H     26
-#define REPEAT     8               /* a held direction takes a step every 8 frames */
-#define DIM        ((uint16_t)(1 << 10))
-#define TILE_HERO  4
-#define TILE_FONT  32
+constexpr uint16_t VRAM_TILES = 0x0000;
+constexpr uint16_t VRAM_MAP   = 0x1000;
+constexpr uint8_t  TOP        = 2;           /* the status lines */
+constexpr uint8_t  VIEW_W     = 32;
+constexpr uint8_t  VIEW_H     = 26;
+constexpr uint8_t  REPEAT     = 8;           /* a held direction takes a step every 8 frames */
+constexpr uint16_t DIM        = (uint16_t)(1 << 10);
+constexpr uint8_t  TILE_HERO  = 4;
+constexpr uint8_t  TILE_FONT  = 32;
 
 enum { ST_TITLE, ST_PLAY, ST_OVER };
 

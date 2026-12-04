@@ -33,14 +33,14 @@
 
 enum { ST_TITLE, ST_READY, ST_PLAY, ST_DYING, ST_CLEAR, ST_OVER };
 
-#define VRAM_BG_TILES  0x0000
-#define VRAM_BG_MAP    0x1000
-#define VRAM_SPRITES   0x4000
-#define MAP_BYTES      (32 * 32 * 2)
+constexpr uint16_t VRAM_BG_TILES = 0x0000;
+constexpr uint16_t VRAM_BG_MAP   = 0x1000;
+constexpr uint16_t VRAM_SPRITES  = 0x4000;
+constexpr uint16_t MAP_BYTES     = 32 * 32 * 2;
 
-#define SPRITE_CHEESE  76
-#define PAL_HOT        6
-#define ID_BONUS       20
+constexpr uint8_t  SPRITE_CHEESE = 76;
+constexpr uint8_t  PAL_HOT       = 6;
+constexpr uint8_t  ID_BONUS      = 20;
 
 uint8_t level;
 
@@ -69,7 +69,7 @@ uint16_t random16(void)
 /* 8 bytes: 'C', 'M', the score (32 bits, low byte first), 0, and a check byte, the sum of the
  * seven before it. Anything else (a new cartridge, whose RAM holds what it holds) means no high
  * score yet, and the game starts with its own. */
-#define SAVE_BYTES 8
+constexpr uint8_t SAVE_BYTES = 8;
 
 static uint8_t save_sum(const uint8_t *s)
 {

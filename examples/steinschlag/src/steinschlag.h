@@ -16,9 +16,9 @@
 #include "sfx.h"                                 /* the sound effects, from assets/sfx/sfx.json */
 
 /* --- the cave (cave.c) ----------------------------------------------------------------------- */
-#define CAVE_W 40              /* cells of 16 x 16 pixels: 640 x 352 pixels */
-#define CAVE_H 22
-#define CAVES 3
+constexpr uint8_t CAVE_W = 40;   /* cells of 16 x 16 pixels: 640 x 352 pixels */
+constexpr uint8_t CAVE_H = 22;
+constexpr uint8_t CAVES  = 3;
 
 /* What a cell holds: the kind in the low 4 bits, more in the high ones. */
 enum {
@@ -27,8 +27,8 @@ enum {
 };
 #define KIND(c)    ((uint8_t)((c) & 0x0F))
 #define EXTRA(c)   ((uint8_t)(((c) >> 4) & 3))   /* a beetle's direction, a blast's stage */
-#define FALLING    0x40                          /* a boulder or gem on its way down */
-#define DONE       0x80                          /* handled in the tick whose parity it holds */
+constexpr uint8_t FALLING = 0x40;    /* a boulder or gem on its way down */
+constexpr uint8_t DONE    = 0x80;    /* handled in the tick whose parity it holds */
 
 extern uint8_t cave[CAVE_H][CAVE_W];
 extern uint8_t gems_needed, gems_got;

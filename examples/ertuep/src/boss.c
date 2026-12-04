@@ -17,13 +17,13 @@
 #include "boss_gfx.h"
 #include "boss2_gfx.h"
 
-#define VRAM_BG2_TILES 0x2000              /* over the bar's wall, which the kitchen does not show */
-#define VRAM_BG2_MAP   0x4800
-#define BOSS_W         10                  /* cells of 16 pixels */
-#define BOSS_H         12
-#define BOSS_HP        120
-#define BOSS_Y         20                  /* its top under the status line, its plinth behind the floor */
-#define PAL4           ((uint16_t)(4 << 10))
+constexpr uint16_t VRAM_BG2_TILES = 0x2000;   /* over the bar's wall, which the kitchen does not show */
+constexpr uint16_t VRAM_BG2_MAP   = 0x4800;
+constexpr uint8_t  BOSS_W         = 10;       /* cells of 16 pixels */
+constexpr uint8_t  BOSS_H         = 12;
+constexpr uint8_t  BOSS_HP        = 120;
+constexpr uint8_t  BOSS_Y         = 20;       /* its top under the status line, its plinth behind the floor */
+constexpr uint16_t PAL4           = (uint16_t)(4 << 10);
 
 extern const uint8_t BOSS_MAP[3][12][10], BOSS2_MAP[3][12][10];
 
@@ -122,7 +122,7 @@ static void set_look(uint8_t l)
 }
 
 /* --- its attacks ------------------------------------------------------------------------------- */
-#define TENTACLE  7                        /* the kettle's creature: knots a tentacle */
+constexpr uint8_t TENTACLE = 7;    /* the kettle's creature: knots a tentacle */
 #define HEAD_X    (bx + 80)                /* its head above the kettle's rim */
 #define HEAD_Y    (by + 40 - rise)     /* the kettle's opening is 40 pixels down its picture */
 #define INTAKE_X (bx + 64)

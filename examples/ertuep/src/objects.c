@@ -809,7 +809,7 @@ static void collect(Obj *it)
  * the shots of the buckets its own box reaches, one to three, instead of at all twelve: a shot and
  * an enemy that overlap share a bucket, so nothing is missed, and the order is the table's. In the
  * busiest wave this was 192 pairs a frame at about 85 cycles each, a sixth of the frame. */
-#define BUCKETS 14
+constexpr uint8_t BUCKETS = 14;
 static int16_t live_x[MAX_SHOTS], live_y[MAX_SHOTS];
 static uint8_t live_w[MAX_SHOTS], live_h[MAX_SHOTS], live_shot[MAX_SHOTS];
 static uint16_t bucket_shots[BUCKETS];

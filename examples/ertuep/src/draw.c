@@ -20,18 +20,18 @@
 
 #define A(k)        ((uint16_t)(((k) >> 3) * 32 + ((k) & 7) * 2))
 #define B(k)        ((uint16_t)(256 + ((k) >> 3) * 32 + ((k) & 7) * 2))
-#define PRIO        0x30
-#define HFLIP       0x40
-#define VFLIP       0x80
-#define PAL_A       0x00
-#define PAL_B       0x02
-#define PAL_RUCKEL  0x04
-#define PAL_WHITE   0x06
-#define PAL_C       0x08
+constexpr uint8_t PRIO       = 0x30;
+constexpr uint8_t HFLIP      = 0x40;
+constexpr uint8_t VFLIP      = 0x80;
+constexpr uint8_t PAL_A      = 0x00;
+constexpr uint8_t PAL_B      = 0x02;
+constexpr uint8_t PAL_RUCKEL = 0x04;
+constexpr uint8_t PAL_WHITE  = 0x06;
+constexpr uint8_t PAL_C      = 0x08;
 #define C(k)        B(32 + (k))
-#define REEL_X      6                      /* the slot machine's reels in its picture */
-#define REEL_Y      26
-#define REEL_STEP   14
+constexpr uint8_t REEL_X    = 6;           /* the slot machine's reels in its picture */
+constexpr uint8_t REEL_Y    = 26;
+constexpr uint8_t REEL_STEP = 14;
 
 static uint8_t oam[SDEVKIT_OAM_BYTES];     /* the sprite table, in the hardware's format */
 static uint8_t n_spr;                      /* sprites written this frame */

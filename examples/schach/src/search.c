@@ -19,14 +19,14 @@
  */
 #include "search.h"
 
-#define MAX_PLY 32
-#define INF 30000
-#define MATE 29000
-#define MATE_BOUND 28000
-#define QS_PLIES 6                      /* the quiescence search stops this deep below the horizon */
-#define SORTED 8                        /* a node picks its best moves first, this many; then in order */
-#define NULL_R 2                        /* the null move is searched this much shallower */
-#define FUTILITY 300                    /* at depth 1, quiet moves cannot win more than this */
+constexpr uint8_t MAX_PLY    = 32;
+constexpr int16_t INF        = 30000;
+constexpr int16_t MATE       = 29000;
+constexpr int16_t MATE_BOUND = 28000;
+constexpr uint8_t QS_PLIES   = 6;       /* the quiescence search stops this deep below the horizon */
+constexpr uint8_t SORTED     = 8;       /* a node picks its best moves first, this many; then in order */
+constexpr uint8_t NULL_R     = 2;       /* the null move is searched this much shallower */
+constexpr int16_t FUTILITY   = 300;     /* at depth 1, quiet moves cannot win more than this */
 
 enum { ST_ENTER, ST_NEXT, ST_CHILD, ST_NULL };
 enum { TT_NONE, TT_EXACT, TT_LOWER, TT_UPPER };
@@ -52,7 +52,7 @@ static uint8_t killer_from[MAX_PLY][2], killer_to[MAX_PLY][2];
 
 /* The transposition table: 2048 entries, the low 11 bits of the hash pick one, the high 16 bits
  * check it. */
-#define TT_SIZE 2048
+constexpr uint16_t TT_SIZE = 2048;
 static uint16_t tt_key[TT_SIZE];
 static int16_t tt_score[TT_SIZE];
 static int8_t tt_depth[TT_SIZE];

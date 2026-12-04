@@ -35,16 +35,16 @@
 #include "stage_mett.h"
 #include "wall_brew.h"
 
-#define VRAM_BG3_TILES 0x5000
-#define VRAM_BG3_MAP   0x5800
-#define VRAM_SPRITES   0x6000
+constexpr uint16_t VRAM_BG3_TILES = 0x5000;
+constexpr uint16_t VRAM_BG3_MAP   = 0x5800;
+constexpr uint16_t VRAM_SPRITES   = 0x6000;
 #define HUD_PRIO       ((uint16_t)SDEVKIT_BG_TIL_PRIO)
 
 enum { ST_TITLE, ST_PLAY, ST_DYING, ST_FADE_OUT, ST_FADE_IN, ST_GAMEOVER, ST_CLEAR, ST_ENDING };
 enum { AF_TITLE, AF_NEW_GAME, AF_RESPAWN, AF_DEMO, AF_BOSS, AF_NEXT_STAGE, AF_ENDING };   /* what comes when a fade out has made it black */
-#define DEMO_AT     2816                   /* the demo flies the kitchen's last waves: the busiest */
-#define DEMO2_AT    2240                   /* the second: the brewhouse's densest waves and its kettle */
-#define DEMO3_AT    2688                   /* the third: the tent's busiest wave and the carousel */
+constexpr uint16_t DEMO_AT  = 2816;   /* the demo flies the kitchen's last waves: the busiest */
+constexpr uint16_t DEMO2_AT = 2240;   /* the second: the brewhouse's densest waves and its kettle */
+constexpr uint16_t DEMO3_AT = 2688;   /* the third: the tent's busiest wave and the carousel */
 
 uint16_t pfand;
 uint8_t lives;
@@ -72,15 +72,15 @@ static uint8_t hdma_channels;              /* the HDMA channels the stage runs *
  * for the ones a C string of dampf's subset should not hold: $ is the euro, ^ U umlaut, [ A
  * umlaut, ] O umlaut, @ the trademark. */
 static const char CHARSET[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.,$^[]@?/'";
-#define TILE_BAR       1
-#define TILE_EDGE      2
-#define TILE_SLOT      3
-#define TILE_SLOT_FULL 4
-#define TILE_GAUGE_L   5
-#define TILE_GAUGE_R   6
-#define TILE_SEKT      7                   /* the body, then the neck: empty, half, full, the cork */
-#define TILE_LIFE      12
-#define TILE_FONT      32
+constexpr uint8_t TILE_BAR       = 1;
+constexpr uint8_t TILE_EDGE      = 2;
+constexpr uint8_t TILE_SLOT      = 3;
+constexpr uint8_t TILE_SLOT_FULL = 4;
+constexpr uint8_t TILE_GAUGE_L   = 5;
+constexpr uint8_t TILE_GAUGE_R   = 6;
+constexpr uint8_t TILE_SEKT      = 7;    /* the body, then the neck: empty, half, full, the cork */
+constexpr uint8_t TILE_LIFE      = 12;
+constexpr uint8_t TILE_FONT      = 32;
 
 static uint16_t hud_map[32 * 28];          /* the whole map of BG3: the title uses more than two rows */
 static uint8_t hud_dirty;
@@ -297,7 +297,7 @@ static void load_stage_gfx(void)
  * the time, a tenth of a frame in the densest waves), from an HDMA table written each frame into
  * the half the PPU is not reading (SDEVKIT_HDMA_TWICE: BG1HOFS takes two writes; in mode 7 it is
  * mode 7's scroll). */
-#define SWAY_BANDS 14
+constexpr uint8_t SWAY_BANDS = 14;
 static uint8_t sway_table[2][SWAY_BANDS * 3 + 1];
 static uint8_t sway_half, sway_phase, sway_ready;
 static uint8_t mett_frame, mett_dirty;
@@ -305,7 +305,7 @@ static uint8_t mett_frame, mett_dirty;
 /* An offset in pixels for each step of the turn: the tent's by how drunk the picture is (none, 2, 4
  * and 6 pixels), and last the brewhouse's 3 (sine(a) / 32; tables, since a signed division keeps its
  * rounding correction, C_STYLE.md, slow-signed-divide, and this runs 14 times a frame). */
-#define SWAY_BREW 4
+constexpr uint8_t SWAY_BREW = 4;
 static const int8_t SWAY[5][64] = {
     { 0 },
     { 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 0, 0,

@@ -2,7 +2,8 @@
  * The end of a game: positions (and moves played from them, from-to) with the end they must give
  * (chess.h: END_NONE, END_MATE ...), for each way a game ends and for cases that are not an end.
  */
-#define END_POSITIONS 18
+#include <stdint.h>
+constexpr uint8_t END_POSITIONS = 18;
 
 static const char *const END_NAME[END_POSITIONS] = {
     "mate", "stalemate", "check, not mate", "50 moves", "49 and a half moves", "mate on the 100th half move",
