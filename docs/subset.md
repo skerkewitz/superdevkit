@@ -124,6 +124,14 @@ static initializer. Arrays, structs and pointers are rejected today
 rejected (`static constexpr` says "more than one storage class"), although C23 allows the
 combination; write plain `constexpr` at file scope or inside a function.
 
+**Compile-time assertions.** Both spellings of the assertion are accepted at file scope and
+inside function bodies: C11 `_Static_assert(expr, "message")` and C23 `static_assert(expr)`
+or `static_assert(expr, "message")` (the message is optional in C23). The condition must
+fold to an integer constant expression (the same rules as `constexpr`); a zero fails the
+build with the message after `static assertion failed:`, a non-zero is silent. A condition
+that cannot be folded (such as a read of a non-`constexpr` variable) is rejected with
+`static_assert needs a compile-time constant condition`.
+
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
 types truncate, signed division rounds towards zero, `>>` of a negative value is an arithmetic

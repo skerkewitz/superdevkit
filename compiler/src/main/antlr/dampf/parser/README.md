@@ -18,6 +18,10 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
 - `CLexer.g4`: the `Typeof_unqual` token's literals read `typeof_unqual` /
   `__typeof_unqual__` (upstream has `typeof_unequal` / `__typeof_unequal__`, a typo; the
   C23 keyword is `typeof_unqual`).
+- `CParser.g4`: `staticAssertDeclaration` accepts both the C11 spelling (`_Static_assert`)
+  and the C23 spelling (`static_assert`); upstream has only the former.
+- `CParserBase.IsStaticAssertDeclaration` routes both tokens to the declaration branch of
+  `blockItem` (upstream recognises only the C23 spelling `static_assert` there).
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a
