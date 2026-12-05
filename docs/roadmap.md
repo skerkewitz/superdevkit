@@ -43,7 +43,6 @@ Timing ([timing.md](timing.md#not-built-yet)):
 
 - bounds for more loops: 37 of the game's functions have none; `DAMPF_TRIPS` for loops without
   a counter (postponed, [hints.md](hints.md));
-- the measured cycles of budgeted functions checked in the emulator tests;
 - worst cases of pair loops: a path that is rare in every pair (a hit that kills, drops an item,
   is collected) is counted in every pair, so Er-Tüp's `collide` is 5.4 million cycles at worst
   and a few thousand in play; its frame is guarded by a measured budget in `check.txt` instead

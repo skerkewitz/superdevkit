@@ -228,8 +228,9 @@ Every execution test and random program measures `test_main` and every call of e
 and runtime routine on the way (from its first instruction to the instruction after the `JSL`),
 in master cycles as dampf's emulator counts them for the CPU (`Cpu65816.master`: each access at
 its address's speed, without DRAM refresh and DMA), and checks best ≤ measured ≤ worst
-(`Timing.check`), leaving out the cycles of interrupts that came meanwhile, and measures each interrupt against its own bounds (`exec/interrupts.c`);
-`ExamplesTimingTest` does the same for every
+(`Timing.check`), and for a budgeted function also measured ≤ budget. The cycles of interrupts
+that came meanwhile are left out, and each interrupt is measured against its own bounds
+(`exec/interrupts.c`). `ExamplesTimingTest` does the same for every
 call of every example in its first 3,000 frames (and did for the 180,000 calls of Blubber
 Blasen's benchmark while the game's code was here). A runtime bound set too low on purpose
 (the `dampf_mul16` of that time, a loop in software, worst 300 instead of 367) failed 94 tests at
@@ -250,7 +251,6 @@ really run forever in C; they need a hint. Examples, in CPU cycles as counted th
 - Level 3: DRAM refresh, HDMA and interrupts at frame level.
 - The naive code generator (`--backend naive`) writes no report and checks no budget.
 - `DAMPF_TRIPS(n)` for loops without a counter.
-- Checking the measured cycles of budgeted functions in the emulator tests.
 
 ## Design
 

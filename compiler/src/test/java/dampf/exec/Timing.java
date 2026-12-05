@@ -17,7 +17,18 @@ final class Timing {
         long measured = emulator.masterCyclesOf(r.rom(), "_test_main");
         assertTrue(b[0] <= measured, what + ": test_main took " + measured + " master cycles, the best case says " + b[0]);
         assertTrue(b[1] < 0 || measured <= b[1], what + ": test_main took " + measured + " master cycles, the worst case says " + b[1]);
-        EmulatorRunner.CallCheck calls = emulator.checkCalls(r.rom(), r.timing());
-        assertTrue(calls.wrong().isEmpty(), what + ": calls outside their static bounds: " + calls.wrong());
+        EmulatorRunner.CallCheck calls = emulator.checkCalls(r.rom(), r.timing(), budgets(r));
+        assertTrue(calls.wrong().isEmpty(), what + ": calls outside their static bounds or over their budget: " + calls.wrong());
+    }
+
+    /** Each function's {@code DAMPF_BUDGET} in master cycles, by its assembly label, for the emulator check. */
+    static java.util.Map<String, Long> budgets(Compiler.Result r) {
+        java.util.Map<String, Long> out = new java.util.HashMap<>();
+        for (dampf.ast.Function f : r.program().functions()) {
+            if (f.budget() != null) {
+                out.put(f.label(), f.budget());
+            }
+        }
+        return out;
     }
 }
