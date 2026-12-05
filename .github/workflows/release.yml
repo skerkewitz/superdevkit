@@ -35,7 +35,7 @@ jobs:
         include:
           - os: ubuntu-latest
             system: linux
-          - os: windows-latest
+          - os: windows-2025
             system: windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
