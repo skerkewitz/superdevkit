@@ -159,7 +159,7 @@ final class Desktop {
     private static List<Build.Step> msvc(Project p, Kit kit, boolean debug, List<Build.Step> steps, Path ray, Path obj,
                                          List<Path> sources, List<Path> objects, Map<Path, Path> objOf, Path musicFiles)
             throws IOException {
-        String cl = "cl /nologo /std:clatest " + (debug ? "/Od" : "/O2") + " /Z7 /W3 /utf-8 /MD"
+        String cl = "cl /nologo /std:c23preview " + (debug ? "/Od" : "/O2") + " /Z7 /W3 /utf-8 /MD"
                 + (p.sram() > 0 ? " /DSDEVKIT_SRAM_SIZE=" + p.sram() : "");
         Path exe = output(p, "win64");
         String[] vs = { null };
