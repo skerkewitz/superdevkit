@@ -365,5 +365,44 @@ class AstBuilderTest {
                 .diagnostics().getFirst().message();
         assertTrue(msg.contains("compile-time constant"), msg);
     }
+
+    @Test
+    void genericWithNoMatchingTypeAndNoDefaultFails() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    int32_t x = 0;
+                    r = _Generic((x), uint8_t: (uint8_t)1, uint16_t: (uint8_t)2);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("no association for type") && msg.contains("int32_t"), msg);
+    }
+
+    @Test
+    void genericWithTwoAssociationsForTheSameTypeFails() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    uint8_t x = 0;
+                    r = _Generic((x), uint8_t: (uint8_t)1, uint8_t: (uint8_t)2);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("two associations for type"), msg);
+    }
+
+    @Test
+    void genericWithTwoDefaultsFails() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    uint8_t x = 0;
+                    r = _Generic((x), default: (uint8_t)1, default: (uint8_t)2);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("more than one default"), msg);
+    }
 }
 
