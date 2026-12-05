@@ -160,6 +160,9 @@ after array-to-pointer decay) or a type name. The operand is not evaluated at ru
 only its type is used. dampf's `Type` does not carry `const`, so `typeof_unqual` differs
 from `typeof` only in stripping `volatile` from a pointer target.
 
+**Empty parameter list.** `f()` means `f(void)` (C23), a prototype for a function that
+takes no arguments. The pre-C23 "unspecified K&R parameters" reading is not used.
+
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
 types truncate, signed division rounds towards zero, `>>` of a negative value is an arithmetic

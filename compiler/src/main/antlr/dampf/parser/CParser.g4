@@ -496,7 +496,7 @@ directDeclarator
       | '[' 'static' typeQualifierList? assignmentExpression ']' attributeSpecifierSequence?
       | '[' typeQualifierList 'static' assignmentExpression ']' attributeSpecifierSequence?
       | '[' typeQualifierList? '*' ']' attributeSpecifierSequence?
-      | '(' parameterTypeList ')' attributeSpecifierSequence?
+      | '(' parameterTypeList? ')' attributeSpecifierSequence?
     )*
     ;
 

@@ -28,6 +28,9 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
 - `CParser.g4`: `typeofSpecifierArgument` lists `typeName` before `expression`, so
   ANTLR's prediction picks the type-name parse for `typeof(uint16_t)` and other typedef
   names; the expression branch still handles `typeof(var)`.
+- `CParser.g4`: a function declarator's parameter list is optional
+  (`'(' parameterTypeList? ')'`), so `f()` parses as `f(void)` in C23; upstream requires
+  the parameter list, which rejects the C23 form.
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a

@@ -593,7 +593,9 @@ public final class AstBuilder {
                     throw unsupported(dd, "this kind of function declarator");
                 }
                 params = new ArrayList<>();
-                if (dd.getChild(i + 1) instanceof CParser.ParameterTypeListContext ptl) {
+                // C23: f() means f(void). ANTLR fills an empty parameter list with a zero-token
+                // ParameterTypeListContext; treat that the same as no parameter list.
+                if (dd.getChild(i + 1) instanceof CParser.ParameterTypeListContext ptl && !ptl.getText().isEmpty()) {
                     params = parameters(ptl);
                 }
             } else if (c instanceof CParser.AttributeSpecifierSequenceContext) {

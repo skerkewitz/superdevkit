@@ -469,5 +469,25 @@ class AstBuilderTest {
         assertEquals(Type.U16, p.global("a").type());
         assertEquals(Type.U16, p.global("b").type());
     }
+
+    @Test
+    void emptyParenthesesMeansVoidInC23() throws Exception {
+        // f() is the same as f(void) in C23: no parameters. The build should accept it.
+        build("""
+                #include <stdint.h>
+                static uint8_t f() { return 7; }
+                void test_main(void) { uint8_t x = f(); (void)x; }
+                """);
+    }
+
+    @Test
+    void emptyParenPrototypeMatchesEmptyParenDefinition() throws Exception {
+        build("""
+                #include <stdint.h>
+                static uint8_t f();
+                static uint8_t f() { return 11; }
+                void test_main(void) { uint8_t x = f(); (void)x; }
+                """);
+    }
 }
 
