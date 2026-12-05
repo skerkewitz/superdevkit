@@ -311,13 +311,17 @@ public final class AstBuilder {
         if (kw.equals(List.of("char"))) {
             return Type.CHAR; // text; signed 8 bit as on x86-64
         }
+        if (kw.equals(List.of("bool")) || kw.equals(List.of("_Bool"))) {
+            return Type.U8; // C23 bool: 1-byte unsigned, same storage as uint8_t
+        }
         for (String k : kw) {
             switch (k) {
                 case "signed", "unsigned", "char", "short", "int" -> { }
                 case "long" -> throw new CompileError(pos(where),
                         "'long' is not supported: use int32_t or uint32_t (long is 64 bit on the PC)");
                 case "float", "double" -> throw new CompileError(pos(where), "'" + k + "' is not supported: dampf has no floating point");
-                case "_Bool" -> throw unsupported(where, "_Bool");
+                case "bool", "_Bool" -> throw new CompileError(pos(where),
+                        "'" + k + "' cannot be combined with another type: write plain '" + k + "'");
                 default -> throw unsupported(where, "type '" + k + "'");
             }
         }
@@ -2219,6 +2223,16 @@ public final class AstBuilder {
             }
             if (c.CharacterConstant() != null) {
                 return characterConstant(c.CharacterConstant().getSymbol());
+            }
+            if (c.predefinedConstant() != null) {
+                // C23: 'true' and 'false' have value 1 and 0, 'nullptr' is a null pointer
+                // constant. All three are int constants here; assignConvert turns the 0 of
+                // 'nullptr' into a null pointer when it meets a pointer target.
+                CParser.PredefinedConstantContext pc = c.predefinedConstant();
+                if (pc.True() != null)    return new Expr.Const(1, Type.I32, pos(c));
+                if (pc.False() != null)   return new Expr.Const(0, Type.I32, pos(c));
+                if (pc.Nullptr() != null) return new Expr.Const(0, Type.I32, pos(c));
+                throw unsupported(c, "this predefined constant");
             }
             throw unsupported(c, "this constant");
         }
