@@ -27,9 +27,11 @@ can be cheaper, since the inliner folds the caller's constants into it.
 
 The assembly comments (`dampf.backend.AsmWriter`) give every instruction its master cycles in the
 column on the right (`30`; a conditional branch `12/18`, not taken and taken; an access through a
-pointer `48-52`, the memory it reaches not being known) and every C line without a branch or label
-inside its sum (`[ 72 mc ]`, or `[ 258 mc + calls ]` when it calls a function); a line with a
-branch gets no sum.
+pointer `48-52`, the memory it reaches not being known) and every C line without a label inside
+it gets its sum (`[ 72 mc ]` for straight code, `[ 48-54 mc ]` when a conditional branch on the
+line is counted not taken for the best case and taken for the worst, `[ 258 mc + calls ]` when it
+calls a function); a line with a label inside it gets no sum, since a branch or jump reaching the
+label skips the instructions before it.
 
 ### Master cycles
 
@@ -235,7 +237,6 @@ really run forever in C; they need a hint. Examples, in CPU cycles as counted th
 - The naive code generator (`--backend naive`) writes no report and checks no budget.
 - `DAMPF_TRIPS(n)` for loops without a counter.
 - The costliest path per C line, in the report and in the budget error message.
-- Best and worst case in the assembly comments of lines with a branch.
 - Checking the measured cycles of budgeted functions in the emulator tests.
 
 ## Design

@@ -410,30 +410,33 @@ final class Timing {
 
     /**
      * The cost of each C line of a function in master cycles, set on its header: the sum of its
-     * instructions when the line is straight code (a range when an access through a pointer may go
-     * to faster or slower memory); none for a line with branches, jumps or labels, whose cost
-     * depends on the path (the bounds of the whole function cover those). Calls count only the
-     * call itself and are marked "+ calls".
+     * instructions, best and worst case. A conditional branch is counted not taken for the best
+     * case and taken for the worst; an unconditional jump at its fixed cost. A line with a label
+     * gets no sum: entry from a branch or jump skips the instructions before the label, so the
+     * cost depends on where the line is entered from (the bounds of the whole function cover those
+     * paths). Calls count only the call itself and are marked "+ calls".
      */
     static void lineCosts(LFunction f, dampf.target.MasterCycles.Code fastRom) {
         LSourceLine header = null;
         Bound sum = new Bound(0, 0);
-        boolean branches = false;
+        boolean labeled = false;
         boolean calls = false;
         for (LBlock b : f.blocks()) {
             for (LItem i : b.items()) {
                 switch (i) {
                     case LSourceLine s -> {
-                        setCost(header, sum, branches, calls);
+                        setCost(header, sum, labeled, calls);
                         header = s;
                         sum = new Bound(0, 0);
-                        branches = false;
+                        labeled = false;
                         calls = false;
                     }
-                    case LLabel l -> branches = true;
+                    case LLabel l -> labeled = true;
                     case LInstr in -> {
-                        if (in.isConditionalBranch() || in.isJump()) {
-                            branches = true;
+                        if (in.isConditionalBranch()) {
+                            dampf.target.MasterCycles.Range nt = in.master(fastRom);
+                            dampf.target.MasterCycles.Range t = in.masterTaken(fastRom);
+                            sum = sum.plus(new Bound(nt.best(), t.worst()));
                         } else {
                             sum = sum.plus(cost(in.master(fastRom)));
                         }
@@ -443,12 +446,12 @@ final class Timing {
                 }
             }
         }
-        setCost(header, sum, branches, calls);
+        setCost(header, sum, labeled, calls);
     }
 
-    private static void setCost(LSourceLine header, Bound sum, boolean branches, boolean calls) {
+    private static void setCost(LSourceLine header, Bound sum, boolean labeled, boolean calls) {
         if (header != null) {
-            header.setCycles(!branches && sum.worst() > 0
+            header.setCycles(!labeled && sum.worst() > 0
                     ? new dampf.target.MasterCycles.Range((int) sum.best(), (int) sum.worst()) : null, calls);
         }
     }
