@@ -111,6 +111,11 @@ exec_c23_enum_underlying.layout.timing 14bd78a82d9ff44bbab01410
 exec_c23_enum_underlying.mir.s0 89f301aac6c4f446bef79352
 exec_c23_enum_underlying.mir.timing 14bd78a82d9ff44bbab01410
 exec_c23_enum_underlying.naive.s0 1fa256e2dd7905fc52298a45
+exec_c23_generic.layout.s0 12b023fc777916c364697f06
+exec_c23_generic.layout.timing 30188533667dee295eec9928
+exec_c23_generic.mir.s0 12b023fc777916c364697f06
+exec_c23_generic.mir.timing 30188533667dee295eec9928
+exec_c23_generic.naive.s0 15d18d5330ffb86ae900dd62
 exec_c23_nullptr.layout.s0 c77491bd0f8add7a3d6e94ff
 exec_c23_nullptr.layout.timing c6e8bdb3572d4b613b62f066
 exec_c23_nullptr.mir.s0 c77491bd0f8add7a3d6e94ff

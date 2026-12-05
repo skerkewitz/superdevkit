@@ -2275,7 +2275,46 @@ public final class AstBuilder {
         if (!prim.StringLiteral().isEmpty()) {
             return stringLiteralObject(prim);
         }
+        if (prim.genericSelection() != null) {
+            return genericSelection(prim.genericSelection());
+        }
         throw unsupported(prim, "this expression");
+    }
+
+    /**
+     * C11 {@code _Generic(expr, T1: e1, T2: e2, ..., default: eD)}: the controlling expression
+     * {@code expr} is not evaluated; its type picks the matching association and the result is
+     * that association's expression. The type must match exactly (no implicit conversions),
+     * which matches the C spec and lets a macro dispatch on the operand's declared type. If
+     * no type matches and no {@code default} is given, it is a compile error.
+     */
+    private Expr genericSelection(CParser.GenericSelectionContext g) throws CompileError {
+        // Build the controlling expression to read its type; the Expr itself is discarded,
+        // so any side effects it would have at run time are not emitted.
+        Type controllingType = rvalue(assignment(g.assignmentExpression())).type();
+        CParser.GenericAssociationContext matched = null;
+        CParser.GenericAssociationContext def = null;
+        for (CParser.GenericAssociationContext a : g.genericAssocList().genericAssociation()) {
+            if (a.typeName() != null) {
+                Type t = typeName(a.typeName());
+                if (t.equals(controllingType)) {
+                    if (matched != null) {
+                        throw error(a, "_Generic has two associations for type " + t);
+                    }
+                    matched = a;
+                }
+            } else {
+                if (def != null) {
+                    throw error(a, "_Generic has more than one default");
+                }
+                def = a;
+            }
+        }
+        CParser.GenericAssociationContext chosen = matched != null ? matched : def;
+        if (chosen == null) {
+            throw error(g, "_Generic has no association for type " + controllingType + " and no default");
+        }
+        return assignment(chosen.assignmentExpression());
     }
 
     /** A string literal: an anonymous const char array in ROM. */
