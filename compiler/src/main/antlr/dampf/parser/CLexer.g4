@@ -185,7 +185,7 @@ Long
     : 'long'
     ;
 
-Nulptr
+Nullptr
     : 'nullptr'
     ;
 
