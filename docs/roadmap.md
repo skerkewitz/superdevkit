@@ -32,7 +32,7 @@ is concluded, it moves to [history.md](history.md).
 
 | Milestone | Goal | Version | State |
 | --- | --- | --- | --- |
-| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Pending release: rows built on the dampf side; the MesenCE patch and a few dampf follow-ups stay open under "Debugging in Mesen" below |
+| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Pending release: rows built on the dampf side; the Mesen-side work (MesenCE patch, further csym encoding) is parked under "Future ideas" since it has not been needed in practice — Rachael covers the debugging day-to-day |
 | M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | Next; plan in [ADR-6GF8FHNB](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md) |
 
 The order follows the likely gain and what each milestone needs from the one before.
@@ -51,8 +51,8 @@ is described in [timing.md](timing.md):
 - the naive backend writes cc65-style hex type codes in `.dbg func` and `.dbg sym` so the
   MesenCE patch can show C types in the debugger (ADR-6GF6JD3A).
 
-The decisions taken during M11 stay in the roadmap as ADRs cited from "Debugging in Mesen" and
-"Hints" below.
+The decisions taken during M11 stay in the roadmap as ADRs cited from "Hints" below and
+"Future ideas".
 
 Before 0.11.0: `./gradlew checkBook` and `/docs-gen stale` for the stale pages
 (ADR-6F60ZB4N), the version in `build.gradle.kts` and the status line of `README.md`, the
@@ -130,26 +130,6 @@ The split of struct arrays (4) waits until a measured loop asks for it. The rest
 from the game doing less work: the pair loop of `separate` (8 % of the play work with the CPU
 partner, 12 % solo, on 2026-11-27) and the CPU partner (the game's finding 1, forwarded to it),
 as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
-
-## Debugging in Mesen
-
-Mesen shows source lines and global names today. The gap, and what is open:
-
-- **The MesenCE patch to read dampf's new csym fields** (upstream, ADR-6GF6M5M8). dampf writes
-  cc65 hex type codes in `.dbg func` and `.dbg sym` (ADR-6GF6JD3A); Mesen ignores the field
-  today, and locals are not shown at all. Parsing the codes (`A0` void, `81` uint8_t, pointer
-  as `55 <inner>`, …) plus reading `sc` and `offs` would show C types and function locals in
-  the debugger view. NES developers who use cc65 gain the same.
-- **Struct and array encoding in csym**, and `offs` on direct-page locals. The hex encoder
-  falls back to `00` for compound types today (ADR-6GF6JD3A); writing structs, arrays and the
-  direct-page offset makes the MesenCE patch show fields and locals correctly.
-- **`.dbg func`/`.dbg sym` from the MIR backend.** Only the naive backend emits them today, so
-  a MIR-built ROM shows no C symbols at all in Mesen. Needs AST type information threaded
-  into `MirCodeGen`.
-- **HDMA at frame level in the timing report.** The "frame" section
-  ([timing.md](timing.md#the-frame-as-a-whole-level-3)) counts DRAM refresh, the NMI once and
-  the IRQ per invocation; HDMA channels are turned on at run time, so an HDMA-per-frame line
-  needs a declaration like the IRQ's `SDEVKIT_IRQ_HDMA` (ADR-6FVWK4JE).
 
 ## Hints
 
@@ -293,6 +273,30 @@ Later, bigger pieces (an ADR when decided):
 
 - **Less memory for a compile.** Blubber Blasen took 1.8 GB. Moved out of M10 on 2026-11-24:
   dampf's own speed and memory are tuned once it is more or less feature complete.
+
+## Future ideas
+
+Pieces that would be nice but are not needed in practice today; they get moved out of this
+section when a measured need shows up.
+
+**Better C debugging in Mesen.** Mesen shows source lines and global names today; a richer
+view would show C types, struct fields and function locals. The dampf side has shipped the
+cc65-style hex type codes for the simple types (`A0` void, `81` uint8_t, `91` int8_t,
+`82` uint16_t, `92` int16_t, `83` uint32_t, `93` int32_t, pointer `55 <inner>`;
+ADR-6GF6JD3A). What is still open:
+
+- **The MesenCE patch to read the new csym fields** (upstream, ADR-6GF6M5M8). A cool patch
+  that also helps NES developers who use cc65, but we have not needed it ourselves (Rachael
+  covers the debugging day-to-day), and it lives in a repository we do not control.
+- **Struct and array encoding in csym**, and `offs` on direct-page locals. Would complete
+  the type codes the patch reads.
+- **`.dbg func`/`.dbg sym` from the MIR backend.** Only the naive backend emits them today;
+  a MIR build shows no C symbols at all in Mesen. Needs AST type information threaded into
+  `MirCodeGen` (MIR lost signedness).
+- **HDMA at frame level in the timing report.** The "frame" section
+  ([timing.md](timing.md#the-frame-as-a-whole-level-3)) counts DRAM refresh, the NMI once and
+  the IRQ per invocation; HDMA channels are turned on at run time, so an HDMA-per-frame line
+  would need a declaration like the IRQ's `SDEVKIT_IRQ_HDMA` (ADR-6FVWK4JE).
 
 ## Not scheduled for the dev kit
 
