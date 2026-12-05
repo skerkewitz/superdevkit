@@ -31,6 +31,9 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
 - `CParser.g4`: a function declarator's parameter list is optional
   (`'(' parameterTypeList? ')'`), so `f()` parses as `f(void)` in C23; upstream requires
   the parameter list, which rejects the C23 form.
+- `CLexer.g4`: C23 digit separators — the integer-constant fragments accept an optional
+  `'` between adjacent digits (`1'000`, `0xFF'FF`, `0b1010'1010`). Upstream has no
+  separator.
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a

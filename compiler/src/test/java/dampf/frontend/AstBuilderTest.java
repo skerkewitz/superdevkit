@@ -489,5 +489,20 @@ class AstBuilderTest {
                 void test_main(void) { uint8_t x = f(); (void)x; }
                 """);
     }
+
+    @Test
+    void digitSeparatorsAreIgnoredInIntegerConstants() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                uint32_t a = 1'000'000;
+                uint32_t b = 0xFF'FF'FF'FF;
+                uint8_t  c = 0b1010'1010;
+                uint16_t d = 0'7'7'7;
+                """);
+        assertEquals(1_000_000L, p.initialScalar(p.global("a")));
+        assertEquals(0xFFFF_FFFFL, p.initialScalar(p.global("b")));
+        assertEquals(0b10101010L, p.initialScalar(p.global("c")));
+        assertEquals(0777L, p.initialScalar(p.global("d")));
+    }
 }
 

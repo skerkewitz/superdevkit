@@ -2388,7 +2388,8 @@ public final class AstBuilder {
 
     /** Integer constant with its C type, as on x86-64 (C99 6.4.4.1). */
     private Expr integerConstant(Token tok) throws CompileError {
-        String text = tok.getText().toLowerCase(Locale.ROOT);
+        // C23 digit separators: ' between digits is legal and has no effect on the value.
+        String text = tok.getText().toLowerCase(Locale.ROOT).replace("'", "");
         boolean unsigned = false;
         while (text.endsWith("u") || text.endsWith("l")) {
             if (text.endsWith("l")) {
