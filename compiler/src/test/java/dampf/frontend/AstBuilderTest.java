@@ -434,5 +434,40 @@ class AstBuilderTest {
                 """).diagnostics().getFirst().message();
         assertTrue(msg.contains("underlying type must be an integer type"), msg);
     }
+
+    @Test
+    void typeofOnAnExpressionGivesItsType() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                uint16_t ref;
+                typeof(ref) copy;
+                """);
+        Type t = p.global("copy").type();
+        assertTrue(t instanceof Type.Int i && i.size() == 2 && !i.signed(),
+                () -> "expected uint16, got " + t);
+    }
+
+    @Test
+    void typeofOnATypeNameGivesThatType() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                typeof(int16_t) copy;
+                """);
+        Type t = p.global("copy").type();
+        assertTrue(t instanceof Type.Int i && i.size() == 2 && i.signed(),
+                () -> "expected int16, got " + t);
+    }
+
+    @Test
+    void typeofUnqualIsAlsoAccepted() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                uint16_t ref;
+                typeof_unqual(uint16_t) a;
+                typeof_unqual(ref) b;
+                """);
+        assertEquals(Type.U16, p.global("a").type());
+        assertEquals(Type.U16, p.global("b").type());
+    }
 }
 

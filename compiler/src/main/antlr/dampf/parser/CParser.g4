@@ -444,8 +444,8 @@ typeofSpecifier
 
 // ISO C: typeof-specifier-argument (6.7.3.6)
 typeofSpecifierArgument
-    : expression
-    | typeName
+    : typeName
+    | expression
     ;
 
 // ISO C: type-qualifier (6.7.4.1)

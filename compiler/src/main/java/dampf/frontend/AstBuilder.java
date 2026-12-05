@@ -257,6 +257,8 @@ public final class AstBuilder {
                         named = structType(ts.structOrUnionSpecifier());
                     } else if (ts.enumSpecifier() != null) {
                         named = enumType(ts.enumSpecifier());
+                    } else if (ts.typeofSpecifier() != null) {
+                        named = typeofType(ts.typeofSpecifier());
                     } else {
                         keywords.add(ts.getText());
                     }
@@ -614,6 +616,28 @@ public final class AstBuilder {
             e = a.element();
         }
         return e instanceof Type.Pointer ? pointerConst : baseConst;
+    }
+
+    /**
+     * C23 {@code typeof(expr)} or {@code typeof(typeName)}: the type is read from the operand.
+     * For an expression, the operand is built in the usual way but never emitted (same path as
+     * {@code _Generic} and {@code sizeof}); only its type after array-to-pointer decay is used.
+     * {@code typeof_unqual} is accepted with the same meaning: dampf's {@code Type} does not
+     * carry {@code const}, so the only qualifier to strip is {@code volatile} on a pointer
+     * target.
+     */
+    private Type typeofType(CParser.TypeofSpecifierContext tos) throws CompileError {
+        CParser.TypeofSpecifierArgumentContext arg = tos.typeofSpecifierArgument();
+        Type t;
+        if (arg.typeName() != null) {
+            t = typeName(arg.typeName());
+        } else {
+            t = rvalue(expression(arg.expression())).type();
+        }
+        if (tos.Typeof_unqual() != null && t instanceof Type.Pointer p && p.volatileTarget()) {
+            t = new Type.Pointer(p.target(), false);
+        }
+        return t;
     }
 
     /** A type name (in casts and sizeof): specifiers, optionally followed by pointers. */
