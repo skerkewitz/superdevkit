@@ -1,21 +1,19 @@
 # Roadmap
 
-What comes next for superdevkit: the milestones still open and what is left of them, the work
-without a milestone, and ideas. What is done and released is in
-[history.md](history.md) (ADR-6FK7WP0H).
+What comes next for superdevkit, grouped by topic. What is done and released is in
+[history.md](history.md) (ADR-6FK7WP0H); an open question becomes an ADR when it is decided, not
+before, so rows here cite ADRs and documents for the detail.
 
 ## Where things stand
 
 M0 to M10 are concluded ([history.md](history.md#where-dampf-stands)); M10 was released as
 0.10.0 on 2026-11-26, Rachael's further picture modes as 0.10.1 on 2026-11-27, and music on
-the SNES with the first rows of M12 as 0.10.2 on 2026-12-03. M11 is done on the dampf side
-(see the M11 section below); 0.11.0 is cut when the deferred items of M11 (HDMA at frame level,
-MIR-backend csyms, the MesenCE patch) are judged "enough for a release" or moved to the open
-list, after a release's documentation steps. During play the game took 0.594 frames of work per
-play tick on 2026-11-27 alone and 0.932 with the CPU partner, its busiest ticks 1.48 and 2.11,
-against a goal of 0.6 for the busiest scene, so the compiler work goes on while the game
-reduces its own work in parallel; the numbers and how they were measured are in
-[optimizations.md](optimizations.md#where-things-stand). Next: fine tuning (M12).
+the SNES with the first rows of M12 as 0.10.2 on 2026-12-03. M11's rows are built on the dampf
+side (see below); 0.11.0 is cut when the deferred items are judged enough for a release.
+During play the game took 0.594 frames of work per play tick on 2026-11-27 alone and 0.932 with
+the CPU partner, its busiest ticks 1.48 and 2.11, against a goal of 0.6 for the busiest scene,
+so the compiler work goes on while the game reduces its own work in parallel
+([optimizations.md](optimizations.md#where-things-stand)). Next: fine tuning (M12).
 
 ## Versions
 
@@ -34,38 +32,32 @@ is concluded, it moves to [history.md](history.md).
 
 | Milestone | Goal | Version | State |
 | --- | --- | --- | --- |
-| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Mostly done on the dampf side (see below); MesenCE patch is upstream work |
-| M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | Next; plan in ADR-6GF8FHNB |
+| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Pending release: rows built on the dampf side; the MesenCE patch and a few dampf follow-ups stay open under "Debugging in Mesen" below |
+| M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | Next; plan in [ADR-6GF8FHNB](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md) |
 
 The order follows the likely gain and what each milestone needs from the one before.
 
-## M11: timing and debugging (0.11.0)
+## M11: pending 0.11.0 release
 
-Timing ([timing.md](timing.md#not-built-yet)):
+Built on the dampf side (`.timing.txt`, the budget error, the `.dbg` file). What a user notices
+is described in [timing.md](timing.md):
 
 - the costliest C lines in the report and in budget errors, and best and worst case in the
-  comments of lines with a branch (built, [timing.md](timing.md));
-- the measured cycles of budgeted functions checked in the emulator tests (built,
-  `ExamplesTimingTest` and `Timing.check`);
-- the frame as a whole: DRAM refresh, NMI once, IRQ per invocation shown in the report
-  (built, [timing.md](timing.md#the-frame-as-a-whole-level-3)); HDMA at frame level stays
-  open ([timing.md](timing.md#not-built-yet)).
+  comments of lines with a branch;
+- the measured cycles of budgeted functions checked in the emulator tests
+  (`ExamplesTimingTest`, `Timing.check`);
+- the frame as a whole in the report: DRAM refresh, NMI once, IRQ per invocation
+  ([timing.md](timing.md#the-frame-as-a-whole-level-3)); HDMA at frame level stays open;
+- the naive backend writes cc65-style hex type codes in `.dbg func` and `.dbg sym` so the
+  MesenCE patch can show C types in the debugger (ADR-6GF6JD3A).
 
-Pair loops keep the measured budget they had: a game guards a pair loop's frame with
-`budget T1 T2` in its `check.txt` (ADR-6GF58DQR). `DAMPF_AT_MOST` stays in
-[hints.md](hints.md) as noted but unbuilt.
+The decisions taken during M11 stay in the roadmap as ADRs cited from "Debugging in Mesen" and
+"Hints" below.
 
-Bounds for more of the loops that stay unbounded today: `DAMPF_TRIPS` postponed, and the
-patterns in the examples (sentinel scan, counter stepped at a value, queue walks) are recorded
-with what would bound each (ADR-6GF5DXN6). Taken up when a measured game needs it.
-
-Better C debugging in Mesen: the naive backend writes cc65-style hex type codes in `.dbg func`
-and `.dbg sym` (`A0` void, `81` uint8_t, `91` int8_t, `82` uint16_t, `92` int16_t, `83` uint32_t,
-`93` int32_t, `55 <inner>` pointer; ADR-6GF6JD3A). Open on the dampf side: struct and array
-encoding, the `offs` field for direct-page locals, and `.dbg func`/`.dbg sym` emission from
-the MIR backend (its ROMs still show no C symbols in Mesen today). Open on the Mesen side:
-the MesenCE patch that reads the new type codes and the `sc`/`offs` fields, which is upstream
-work (ADR-6GF6M5M8).
+Before 0.11.0: `./gradlew checkBook` and `/docs-gen stale` for the stale pages
+(ADR-6F60ZB4N), the version in `build.gradle.kts` and the status line of `README.md`, the
+release notes in `docs/releases/0.11.0.md` (ADR-6FHSWZ2F), M11 moved to
+[history.md](history.md).
 
 ## M12: fine tuning (0.12.0)
 
@@ -78,6 +70,9 @@ from the same study, is built ([history.md](history.md#built-after-0101-released
 follows the likely gain. The gains are estimates from the profile's shares unless a row says
 measured, and several ideas that looked good measured zero
 ([optimizations.md](optimizations.md#tried-and-rejected)).
+
+The plan per row (entry points in the code, order of attempt, measurement rules) is in
+[ADR-6GF8FHNB](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md).
 
 | # | Idea | Likely gain | Effort | Notes |
 | --- | --- | --- | --- | --- |
@@ -109,8 +104,6 @@ Also in M12:
 - a tuning option (`--tune`) that tries the parameters chosen today on one game (the inlining
   limit, the block order) on the user's own workload and keeps the fastest build, each candidate
   checked against the PC's results ([optimizations.md](optimizations.md));
-- `DAMPF_TABLE`, `DAMPF_PIN_X`, `DAMPF_LIKELY`/`DAMPF_UNLIKELY` and the other transforming
-  hints ([hints.md](hints.md));
 - faster code for a register write, which the game's IRQ has about 25 cycles for after its wait
   ([ADR-6FRX1GYC](adr/6FRX1GYC-the-game-s-irq-runs-at-a-picture-row-and-writes.md)): `xba` in
   `sdevkit_reg_write_twice` instead of a second load and a register to keep it (7 cycles less: 22
@@ -128,49 +121,176 @@ Also in M12:
   dereferences. A program cannot see the size (decision 5 rejects a `sizeof` that differs), so it
   is an optimization, decided and built when a measured program shows the gain; few pointers are
   stored today (the game has 4 pointer fields). Since variables that do not fit into `$7E` go to
-  `$7F` ([history.md](history.md#built-after-0101-released-in-0102)), a 2-byte pointer also needs a proof of its bank;
-- subrange types (`DAMPF_RANGED`, `DAMPF_AS`), only when a profile shows a hot value whose range
-  dampf cannot infer ([subrange-types.md](subrange-types.md), ADR
-  [ADR-6F0R6Q5P](adr/6F0R6Q5P-value-ranges-are-inferred-first-and-subrange-types.md)).
+  `$7F` ([history.md](history.md#built-after-0101-released-in-0102)), a 2-byte pointer also needs a proof of its bank.
+
+The hint-shaped work that goes with M12 (transforming hints, subrange types) is under "Hints"
+below.
 
 The split of struct arrays (4) waits until a measured loop asks for it. The rest has to come
 from the game doing less work: the pair loop of `separate` (8 % of the play work with the CPU
 partner, 12 % solo, on 2026-11-27) and the CPU partner (the game's finding 1, forwarded to it),
 as the [checkpoint after M2](history.md#checkpoint-after-m2) concluded.
 
-## Open without a milestone
+## Debugging in Mesen
 
-- **HDMA with indirect tables, when a game needs it.** It needs a call that builds the table per
+Mesen shows source lines and global names today. The gap, and what is open:
+
+- **The MesenCE patch to read dampf's new csym fields** (upstream, ADR-6GF6M5M8). dampf writes
+  cc65 hex type codes in `.dbg func` and `.dbg sym` (ADR-6GF6JD3A); Mesen ignores the field
+  today, and locals are not shown at all. Parsing the codes (`A0` void, `81` uint8_t, pointer
+  as `55 <inner>`, …) plus reading `sc` and `offs` would show C types and function locals in
+  the debugger view. NES developers who use cc65 gain the same.
+- **Struct and array encoding in csym**, and `offs` on direct-page locals. The hex encoder
+  falls back to `00` for compound types today (ADR-6GF6JD3A); writing structs, arrays and the
+  direct-page offset makes the MesenCE patch show fields and locals correctly.
+- **`.dbg func`/`.dbg sym` from the MIR backend.** Only the naive backend emits them today, so
+  a MIR-built ROM shows no C symbols at all in Mesen. Needs AST type information threaded
+  into `MirCodeGen`.
+- **HDMA at frame level in the timing report.** The "frame" section
+  ([timing.md](timing.md#the-frame-as-a-whole-level-3)) counts DRAM refresh, the NMI once and
+  the IRQ per invocation; HDMA channels are turned on at run time, so an HDMA-per-frame line
+  needs a declaration like the IRQ's `SDEVKIT_IRQ_HDMA` (ADR-6FVWK4JE).
+
+## Hints
+
+Not built hints, each taken up when a measured program asks for it
+([hints.md](hints.md)):
+
+- **`DAMPF_TRIPS(n)` for loops without a counter.** Postponed, since the PC-side counter is not
+  trivial across inlining ([hints.md](hints.md#as-built)). The unbounded loop patterns in the
+  examples (sentinel scan, counter stepped at a value, queue walks) and the analysis rule that
+  would bound each are in ADR-6GF5DXN6.
+- **`DAMPF_AT_MOST(N)`** for a branch taken at most N times per call, so pair loops with a rare
+  path (hit kills, drop, pickup) get usable budgets (ADR-6GF58DQR). Measured pair loops today
+  use `budget T1 T2` in `check.txt` instead.
+- **`DAMPF_SPLIT`**, **`DAMPF_DP`**, **`DAMPF_TABLE`**, **`DAMPF_PIN_X`**,
+  **`DAMPF_LIKELY`** / **`DAMPF_UNLIKELY`** and the other transforming hints
+  ([hints.md](hints.md)). Each is one pass in the compiler, built when the row of M12 it
+  belongs to asks for it.
+- **Subrange types** (`DAMPF_RANGED`, `DAMPF_AS`): only when a profile shows a hot value
+  whose range dampf cannot infer
+  ([subrange-types.md](subrange-types.md),
+  [ADR-6F0R6Q5P](adr/6F0R6Q5P-value-ranges-are-inferred-first-and-subrange-types.md)).
+
+## Explorer and tooling
+
+**dampf explorer** is built: a local two-pane web view (C on the left, 65816 on the right) with
+backend and layout toggles, source/asm line map on hover, and autocompile
+([explorer/](../explorer/README.md); run with `./gradlew :explorer:run`). It covers the "C
+compared to the generated code" use case that godbolt is used for.
+
+Open, in order of likely value:
+
+- **Cycles per source line in the explorer,** best and worst case from the static timing
+  analysis ([timing.md](timing.md)). With this the explorer shows what no godbolt instance
+  does: the price of each line in master cycles.
+- **MIR after each pass in the explorer**, so a user sees what the optimizer actually did at
+  each step (a dropdown over the pass list). Useful for teaching the subset and judging a rule
+  of the C style guide.
+- **Run the code in `dampf.emu` from the explorer**, with the result and the measured cycles
+  against gcc's result on the PC. A few days of work; worth it once the explorer covers "what
+  was done" and the user needs "what it does".
+- **godbolt.org integration.** A dampf adapter wrapping `dampf.Compiler.compile(Options)` is
+  small ([explorer/README.md](../explorer/README.md#future-integration-with-the-real-compiler-explorer));
+  it needs a stable release that installs unattended and a pull request to Compiler Explorer's
+  `infra` repository. The local wrapper (`etc/config/c.local.properties`) is an afternoon's
+  work if someone wants dampf next to gcc in a local godbolt first.
+
+Later, bigger pieces (an ADR when decided):
+
+- **`superdevkit studio`.** The CLI serves the labs (BRR Lab first, later graphics, tilemaps,
+  sprites) from a small local server (the JDK's own, no dependencies) and opens them in a
+  browser window in app mode (`--app=` of Chrome and Edge). A REST API reads and writes the
+  files of the game's folder, so uploading and downloading go away, and it runs the kit's own
+  conversions: the lab plays the BRR bytes of `superdevkit sfx` instead of its own JavaScript
+  encoder, so what is heard is what the SNES plays. A lab only edits the files the CLI reads,
+  so a human in the lab and an agent in the files work on the same source; changes on disk
+  reach the open page by server-sent events. Needed from the start: listen on `127.0.0.1`
+  only, a random token in the opened URL, every path confined to the project folder. The labs
+  stay usable as plain pages. Under WSL the browser is started through `wslview` or `cmd.exe
+  /c start`. Tauri is the step after if a native app is wanted; the explorer could share the
+  server.
+- **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
+  built from smart objects (stretched like a 9-patch, with random variants and colour styles)
+  placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES
+  cannot show it ([studio-editor-proposal.md](studio-editor-proposal.md)).
+- **A spec of the game, and the AI builds the game from it.** The kit gives no format for the
+  spec, only the content tools and a way to check behaviour
+  ([game-spec-proposal.md](game-spec-proposal.md)).
+
+## Kit and library
+
+- **HDMA with indirect tables, when a game needs it.** Needs a call that builds the table per
   platform; direct HDMA does the same with larger tables
   ([ADR-6FSHCP06](adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md)).
-- **`checkBook` in CI.** It runs by hand in a release's preparation (ADR
-  [ADR-6F60ZB4N](adr/6F60ZB4N-the-book-is-brought-in-step-before-a-release-not.md)).
+- **The optional layers in the kit's NMI.** A game on the layers (`sdevkit_commit`, the queue,
+  the shadow registers, the sprite list) keeps `game_vblank` in the loop, since their state is
+  the tick's ([ADR-6FS0T4WB](adr/6FS0T4WB-the-kit-s-nmi-runs-the-vertical-blank-of-a-game.md)).
+  The layers could publish their own state as a game publishes its struct, so their commit
+  could run in the NMI too.
+- **Blubber Blasen on the kit's desktop and web builds.** Both switches were handed over to
+  the game with M7 and M8. Its own desktop frontend and its own web build go when it has
+  switched; the tools its frontend needed are in the kit's window since 0.9.
+- **More reference functions** ([reference/](../reference/README.md)), now that `DAMPF_ASM`
+  measures them against the optimized code: candidates are the pair loop, Mandelbrot's
+  iteration and Steinschlag's cave. Later, from the same brainstorm: `dampf eject`, which
+  writes a function's optimized code as the start of a `.s` file, and arguments in registers
+  together with M12's calling convention (row 7).
+
+## Testing
+
+- **A better check of hand-written functions that read globals.** The check of `DAMPF_ASM` and
+  `--replace` keeps pointer globals as after start-up, fills the other globals with random
+  bytes, which rarely make a state the program has, and makes hand-written code leave its own
+  variables as it found them ([hints.md](hints.md#as-built)). It passed a hand-written
+  `separate` with a wrong threshold and failed a correct `oam_add`. Ideas: pointer globals set
+  to where the program's stores point, globals taken from states a recorded run passes through
+  (a `check.txt` played to chosen ticks), the assembly's own BSS left out of the comparison.
+- **Eight kinds of tests from the 2026-11-23 survey** of how the large compilers are tested.
+  None is scheduled; each step's place in the code, its change and how to tell that it works
+  are in [archive/testing-ideas.md](archive/testing-ideas.md).
+
+  1. **[V1, stress runs](archive/testing-ideas.md#v1-stress-runs).** A seed makes the
+     optimizer's legal choices at random: passes skipped or reordered, other inlining limits,
+     arbitrary block counts. Not built; the pass limit it builds on exists.
+  2. **[V5, programs changed where they never ran](archive/testing-ideas.md#v5-programs-changed-where-they-never-ran).**
+     Code a run never reaches is changed, and the result must stay the same. Not built; needs
+     block counts from dampf's emulator.
+  3. **[V2, random joypad input on the examples](archive/testing-ideas.md#v2-random-joypad-input-on-the-examples).**
+     The naive and the optimized build of an example play the same random input and must agree
+     on every tick. Not built. First measure how much of each example its recorded input
+     reaches; build the fuzzer only if that is little.
+  4. **[V4, every rewrite on every input](archive/testing-ideas.md#v4-every-rewrite-checked-on-every-input).**
+     Partly there: `SimplifyTest` checks `Simplify`'s rules on edge values. Open: all inputs
+     for `i8`, and the LIR rewrites run on a bare CPU.
+  5. **[V8, a second opinion for the reference](archive/testing-ideas.md#v8-a-second-opinion-for-the-reference).**
+     Partly there: clang is the tests' reference on the PC
+     ([ADR-6FD2DGP0](adr/6FD2DGP0-clang-is-the-tests-reference-on-the-pc.md)). Open: another
+     compiler on a failure, to tell a wrong reference from a dampf bug, and the address
+     sanitizer in the checked build.
+  6. **[V6, a reducer for failing programs](archive/testing-ideas.md#v6-a-reducer-for-failing-programs).**
+     A failing program shrinks to the lines that matter. Not built; `dev/bisect_passes.sh`
+     already names the pass.
+  7. **[V3, random MIR](archive/testing-ideas.md#v3-random-mir).** Random programs in the
+     optimizer's own form, run in the MIR interpreter before and after the passes. Not built.
+  8. **[V7, a mutation score](archive/testing-ideas.md#v7-a-mutation-score-for-each-pass).**
+     PIT breaks one condition of a pass at a time and lists what no test notices. Not built;
+     whether PIT runs on Java 25 class files and JDK 27 has not been checked. Mutation checks
+     are done by hand until then.
+
+## Build, docs, CI
+
+- **`checkBook` in CI.** It runs by hand in a release's preparation
+  ([ADR-6F60ZB4N](adr/6F60ZB4N-the-book-is-brought-in-step-before-a-release-not.md)); a CI
+  step would catch stale pages before the release PR.
 - **The block order checked on the examples.** It was chosen on Blubber Blasen
   ([optimizations-log.md](optimizations-log.md#optimizations-on-the-branch-optimise-2026-11-18));
   the inlining limits have been measured on the examples since
   ([history.md](history.md#m9)), the block order not yet. The documents say which set a
   measurement comes from.
-- **Blubber Blasen on the kit's desktop and web builds.** Both switches were handed over to the
-  game with M7 and M8. Its own desktop frontend and its own web build go when it has switched;
-  the tools its frontend needed are in the kit's window since 0.9.
-- **More reference functions** ([reference/](../reference/README.md)), now that `DAMPF_ASM`
-  measures them against the optimized code: candidates are the pair loop, Mandelbrot's
-  iteration and Steinschlag's cave. Later, from the same brainstorm: `dampf eject`, which writes
-  a function's optimized code as the start of a `.s` file, and arguments in registers together
-  with M12's calling convention (row 7).
-- **The optional layers in the kit's NMI.** A game on the layers (`sdevkit_commit`, the queue,
-  the shadow registers, the sprite list) keeps `game_vblank` in the loop, since their state is
-  the tick's
-  ([ADR-6FS0T4WB](adr/6FS0T4WB-the-kit-s-nmi-runs-the-vertical-blank-of-a-game.md)). The layers
-  could publish their own state as a game publishes its struct, so their commit could run in the
-  NMI too.
-- **A better check of hand-written functions that read globals.** The check of `DAMPF_ASM` and
-  `--replace` keeps pointer globals as after start-up, fills the other globals with random
-  bytes, which rarely make a state the program has, and makes hand-written code leave its own
-  variables as it found them ([hints.md](hints.md#as-built)). It passed a hand-written
-  `separate` with a wrong threshold and failed a correct `oam_add`. Ideas: pointer globals set to
-  where the program's stores point, globals taken from states a recorded run passes through (a
-  `check.txt` played to chosen ticks), the assembly's own BSS left out of the comparison.
+
+## Compiler's own costs
+
 - **Less memory for a compile.** Blubber Blasen took 1.8 GB. Moved out of M10 on 2026-11-24:
   dampf's own speed and memory are tuned once it is more or less feature complete.
 
@@ -185,82 +305,6 @@ Function pointers in constant tables, which ADR-6F0R668G allows: they were built
 `m10-function-tables` and not merged on 2026-11-24, since no example and no game uses them and a
 `switch` on an enum does the same (PR #59 has the example and the reasons); the branch stays for
 when a game asks for them.
-
-## Future ideas
-
-Ideas without a milestone; one becomes a step of a milestone when it is decided.
-
-- **dampf in Compiler Explorer.** A local Compiler Explorer (godbolt) knows extra compilers from
-  `etc/config/c.local.properties`; a wrapper script takes its gcc-style arguments (`-S -o out.s
-  input.c`), calls dampf and turns `.dbg line, "file", N` into the `.file`/`.loc` directives
-  Compiler Explorer maps the source lines with. That gives dampf next to gcc, diffs and links
-  for an afternoon's work. On godbolt.org itself after publishing: it needs a stable release
-  that installs unattended and a pull request to Compiler Explorer's `infra` repository.
-- **`dampf explore`.** A local page served by dampf itself, compiling in the JVM, for what
-  Compiler Explorer cannot show: the cycles per source line and per function (best and worst
-  case, from the timing analysis), the MIR after each pass, the naive and the MIR backend side
-  by side, and running the code in `dampf.emu` with its result and cycles against gcc's result
-  on the PC. A few days for a first version; worth it once the cycle column is missed in
-  Compiler Explorer.
-- **`superdevkit studio`.** The CLI serves the labs (BRR Lab first, later graphics, tilemaps,
-  sprites) from a small local server (the JDK's own, no dependencies) and opens them in a
-  browser window in app mode (`--app=` of Chrome and Edge), which looks like an app without
-  Electron or Tauri. A REST API reads and writes the files of the game's folder, so uploading and
-  downloading go away, and it runs the kit's own conversions: the lab plays the BRR bytes of
-  `superdevkit sfx` instead of its own JavaScript encoder, so what is heard is what the SNES
-  plays. A lab only edits the files the CLI reads, so a human in the lab and an agent in the
-  files work on the same source; changes on disk reach the open page by server-sent events.
-  Needed from the start: listen on `127.0.0.1` only, a random token in the opened URL, every
-  path confined to the project folder. The labs stay usable as plain pages. Under WSL the
-  browser is started through `wslview` or `cmd.exe /c start`. Tauri is the step after, if a
-  native app is wanted, since it wraps the same pages; `dampf explore` could share the server.
-  A decision about the kit's shape, so an ADR record when it is taken.
-- **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
-  built from smart objects (stretched like a 9-patch, with random variants and colour styles)
-  placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES
-  cannot show it ([studio-editor-proposal.md](studio-editor-proposal.md)).
-- **A spec of the game, and the AI builds the game from it.** The kit gives no format for the
-  spec, only the content tools and a way to check behaviour
-  ([game-spec-proposal.md](game-spec-proposal.md)).
-
-### Tests dampf does not have yet
-
-Eight kinds of tests from the survey of how the large compilers are tested, in the order proposed
-on 2026-11-23. None is scheduled. Each step's place in the code, its change and how to tell that it
-works are in [archive/testing-ideas.md](archive/testing-ideas.md), written on 2026-11-20; where
-the two differ, this list is current.
-
-1. **[V1, stress runs](archive/testing-ideas.md#v1-stress-runs).** A seed makes the optimizer's
-   legal choices at random: passes skipped or reordered, other inlining limits, arbitrary block
-   counts. Not built; the pass limit it builds on exists. The back end was rewritten without it.
-   Its choices for selection's patterns and `FrameLayout` stay in the step, since those stay in
-   the compiler (`findXCounters`, `findYIndexes`, ADR-6FGF7X0N).
-2. **[V5, programs changed where they never ran](archive/testing-ideas.md#v5-programs-changed-where-they-never-ran).**
-   Code a run never reaches is changed, and the result must stay the same. Not built. It should
-   start from the execution tests and the random programs, which the sanitizer has checked,
-   instead of the examples as the step says. It needs block counts from dampf's emulator.
-3. **[V2, random joypad input](archive/testing-ideas.md#v2-random-joypad-input-on-the-examples).**
-   The naive and the optimized build of an example play the same random input and must agree on
-   every tick. Not built. First measure how much of each example its recorded input reaches, and
-   build the fuzzer only if that is little: a difference can also be the game's own undefined
-   behaviour, which someone then has to tell from a compiler bug.
-4. **[V4, every rewrite on every input](archive/testing-ideas.md#v4-every-rewrite-checked-on-every-input).**
-   Partly there: `SimplifyTest` checks `Simplify`'s rules on edge values. Open: all inputs for
-   `i8`, and the LIR rewrites run on a bare CPU.
-5. **[V8, a second opinion for the reference](archive/testing-ideas.md#v8-a-second-opinion-for-the-reference).**
-   Partly there: "clang is the tests' reference on the PC"
-   ([ADR-6FD2DGP0](adr/6FD2DGP0-clang-is-the-tests-reference-on-the-pc.md)) ended gcc's false
-   bounds reports. Open: another compiler on a failure, to tell a wrong reference from a dampf
-   bug, and the address sanitizer in the checked build.
-6. **[V6, a reducer](archive/testing-ideas.md#v6-a-reducer-for-failing-programs).** A failing
-   program shrinks to the lines that matter. Not built; `dev/bisect_passes.sh` already names the
-   pass.
-7. **[V3, random MIR](archive/testing-ideas.md#v3-random-mir).** Random programs in the optimizer's
-   own form, run in the MIR interpreter before and after the passes. Not built.
-8. **[V7, a mutation score](archive/testing-ideas.md#v7-a-mutation-score-for-each-pass).** PIT
-   breaks one condition of a pass at a time and lists what no test notices. Not built, and whether
-   PIT runs on Java 25 class files and JDK 27 has not been checked. Mutation checks are done by
-   hand until then.
 
 ## History
 
