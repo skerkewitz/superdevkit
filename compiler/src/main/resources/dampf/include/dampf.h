@@ -60,6 +60,14 @@
 #define DAMPF_HAS_INTERRUPTS 1
 
 /*
+ * unreachable(): C23's promise that execution does not reach this point. On dampf it lowers to
+ * an unreachable MIR instruction (hint for range checks and dead-code removal); on the PC it is
+ * __builtin_unreachable() with gcc/clang, __assume(0) with MSVC, so a hit stops the sanitized
+ * host build with UBSan on. The C23 standard puts it in <stddef.h>; dampf.h is enough here.
+ */
+#define unreachable() __dampf_unreachable()
+
+/*
  * DAMPF_ASM("file.s"), after the parameter list of a function definition:
  *     uint16_t random16(uint16_t s) DAMPF_ASM("asm/random16.s") { ... }
  * dampf links the hand-written assembly in the file (relative to this C file) instead of
@@ -102,6 +110,18 @@
 #else
 #define DAMPF_LIKELY(cond) (cond)
 #define DAMPF_UNLIKELY(cond) (cond)
+#endif
+
+/* unreachable(): C23 names it; <stddef.h> brings it in with clang's -std=c23, so guard the
+ * redefinition. On compilers that do not define it, fall back to the builtin. */
+#ifndef unreachable
+#if defined(__GNUC__) || defined(__clang__)
+#define unreachable() __builtin_unreachable()
+#elif defined(_MSC_VER)
+#define unreachable() __assume(0)
+#else
+#define unreachable() ((void)0)
+#endif
 #endif
 
 /*

@@ -193,6 +193,7 @@ public final class ContextCopies {
                 case Stmt.Switch sw -> new Stmt.Switch(expr(sw.value()), sw.body().stream().map(this::stmt).toList(), sw.pos());
                 case Stmt.Case c -> c;
                 case Stmt.Range r -> new Stmt.Range(var(r.variable()), r.lo(), r.hi(), r.pos());
+                case Stmt.Unreachable u -> u;
             };
         }
 

@@ -43,4 +43,11 @@ public sealed interface Stmt {
      * lo..hi here ({@code <dampf.h>}). It makes no code; the bounds are values of v's type.
      */
     record Range(Variable variable, long lo, long hi, SourcePos pos) implements Stmt {}
+
+    /**
+     * C23 {@code unreachable()}: the programmer promises execution does not reach this point.
+     * Lowered to {@link dampf.mir.Instr.Unreachable} at the MIR level and to no code at all by
+     * the naive back end (reaching it is undefined behaviour).
+     */
+    record Unreachable(SourcePos pos) implements Stmt {}
 }

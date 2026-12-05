@@ -141,6 +141,11 @@ exec_c23_typeof.layout.timing a1554041e11f2de426d84ef0
 exec_c23_typeof.mir.s0 acf6019e101b5517d160342d
 exec_c23_typeof.mir.timing a1554041e11f2de426d84ef0
 exec_c23_typeof.naive.s0 a04118ce9b2f4b8b5744d48c
+exec_c23_unreachable.layout.s0 cb5a59c90e5e05c3fa2302fc
+exec_c23_unreachable.layout.timing 0cec3f3ac97c80627f5f462b
+exec_c23_unreachable.mir.s0 cb5a59c90e5e05c3fa2302fc
+exec_c23_unreachable.mir.timing 1e561cb925ed84b8fd9e65e0
+exec_c23_unreachable.naive.s0 0269fdf627c7f837723c4113
 exec_calls.layout.s0 7c0bc8e27a18733872ce41da
 exec_calls.layout.timing 7fffcec4a3ba837bbab40d72
 exec_calls.mir.s0 7c0bc8e27a18733872ce41da

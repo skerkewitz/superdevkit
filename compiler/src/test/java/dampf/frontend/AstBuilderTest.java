@@ -504,5 +504,29 @@ class AstBuilderTest {
         assertEquals(0b10101010L, p.initialScalar(p.global("c")));
         assertEquals(0777L, p.initialScalar(p.global("d")));
     }
+
+    @Test
+    void unreachableCompilesInsideAFunction() throws Exception {
+        build("""
+                #include <stdint.h>
+                #include <dampf.h>
+                static uint8_t pick(uint8_t k) {
+                    switch (k) { case 0: return 1; case 1: return 2; }
+                    unreachable();
+                }
+                void test_main(void) { uint8_t x = pick(0); (void)x; }
+                """);
+    }
+
+    @Test
+    void unreachableWithDirectBuiltinNameRejectsArguments() {
+        // the macro takes 0 arguments (the preprocessor catches extras); the defensive check
+        // in the AstBuilder guards direct calls to the underlying builtin name
+        String msg = fails("""
+                #include <stdint.h>
+                void test_main(void) { __dampf_unreachable(1); }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("unreachable() takes no arguments"), msg);
+    }
 }
 
