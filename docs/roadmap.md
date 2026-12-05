@@ -41,13 +41,21 @@ The order follows the likely gain and what each milestone needs from the one bef
 
 Timing ([timing.md](timing.md#not-built-yet)):
 
-- bounds for more loops: 37 of the game's functions have none; `DAMPF_TRIPS` for loops without
-  a counter (postponed, [hints.md](hints.md)).
+- the costliest C lines in the report and in budget errors, and best and worst case in the
+  comments of lines with a branch (built, [timing.md](timing.md));
+- the measured cycles of budgeted functions checked in the emulator tests (built,
+  `ExamplesTimingTest` and `Timing.check`);
+- the frame as a whole: DRAM refresh, NMI once, IRQ per invocation shown in the report
+  (built, [timing.md](timing.md#the-frame-as-a-whole-level-3)); HDMA at frame level stays
+  open ([timing.md](timing.md#not-built-yet)).
 
 Pair loops keep the measured budget they had: a game guards a pair loop's frame with
 `budget T1 T2` in its `check.txt` (ADR-6GF58DQR). `DAMPF_AT_MOST` stays in
-[hints.md](hints.md) as noted but unbuilt, taken up when a measured program's pair loop cannot
-be guarded by a measured budget.
+[hints.md](hints.md) as noted but unbuilt.
+
+Bounds for more of the loops that stay unbounded today: `DAMPF_TRIPS` postponed, and the
+patterns in the examples (sentinel scan, counter stepped at a value, queue walks) are recorded
+with what would bound each (ADR-6GF5DXN6). Taken up when a measured game needs it.
 
 Better C debugging in Mesen: Mesen shows the C source and the names of global variables from
 the `.dbg` file, and that is all. Of a C symbol (`csym`) it reads only the name and the assembly
