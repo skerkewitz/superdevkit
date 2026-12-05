@@ -18,6 +18,7 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
 - `CLexer.g4`: the `Typeof_unqual` token's literals read `typeof_unqual` /
   `__typeof_unqual__` (upstream has `typeof_unequal` / `__typeof_unequal__`, a typo; the
   C23 keyword is `typeof_unqual`).
+- `CLexer.g4`: the token for `nullptr` is named `Nullptr` (upstream has `Nulptr`, a typo).
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a
