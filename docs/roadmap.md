@@ -57,17 +57,13 @@ Bounds for more of the loops that stay unbounded today: `DAMPF_TRIPS` postponed,
 patterns in the examples (sentinel scan, counter stepped at a value, queue walks) are recorded
 with what would bound each (ADR-6GF5DXN6). Taken up when a measured game needs it.
 
-Better C debugging in Mesen: Mesen shows the C source and the names of global variables from
-the `.dbg` file, and that is all. Of a C symbol (`csym`) it reads only the name and the assembly
-symbol it belongs to, and the type that cc65 and dampf write is always `"00"`. dampf's users
-would gain from variables shown with their C type (`uint8_t`, signed `int16_t`), struct fields,
-and the locals of a function in their direct page places; open is how Mesen shows a place that
-several values share at different times. The cc65 format already has fields
-for part of this (a storage class `sc` and an offset on `csym`) that Mesen ignores. The plan:
-dampf first fills what the format has, then a small patch teaches Mesen to read it, offered to
-MesenCE, where Mesen is maintained now ([ADR-6F3CK1V6](adr/6F3CK1V6-mesence-is-the-emulator-for-the-console-checks.md)); NES developers who use cc65 would gain from it too. The patch waited
-until the dev kit was public, since a patch from a compiler with users is easier to argue for. With it, the code from MIR
-writes the processor state line in the assembly as the naive code generator does.
+Better C debugging in Mesen: the naive backend writes cc65-style hex type codes in `.dbg func`
+and `.dbg sym` (`A0` void, `81` uint8_t, `91` int8_t, `82` uint16_t, `92` int16_t, `83` uint32_t,
+`93` int32_t, `55 <inner>` pointer; ADR-6GF6JD3A). Open on the dampf side: struct and array
+encoding, the `offs` field for direct-page locals, and `.dbg func`/`.dbg sym` emission from
+the MIR backend (its ROMs still show no C symbols in Mesen today). Open on the Mesen side:
+the MesenCE patch that reads the new type codes and the `sc`/`offs` fields, which is upstream
+work (ADR-6GF6M5M8).
 
 ## M12: fine tuning (0.12.0)
 
