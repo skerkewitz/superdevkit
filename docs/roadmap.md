@@ -8,12 +8,14 @@ without a milestone, and ideas. What is done and released is in
 
 M0 to M10 are concluded ([history.md](history.md#where-dampf-stands)); M10 was released as
 0.10.0 on 2026-11-26, Rachael's further picture modes as 0.10.1 on 2026-11-27, and music on
-the SNES with the first rows of M12 as 0.10.2 on 2026-12-03. During play
-the game took 0.594 frames of work per play tick on 2026-11-27 alone and 0.932 with the CPU
-partner, its busiest ticks 1.48 and 2.11, against a goal of 0.6 for the busiest scene, so the
-compiler work goes on while the game reduces its own work in parallel; the numbers and how they
-were measured are in [optimizations.md](optimizations.md#where-things-stand). Next: timing and debugging (M11), then
-fine tuning (M12).
+the SNES with the first rows of M12 as 0.10.2 on 2026-12-03. M11 is done on the dampf side
+(see the M11 section below); 0.11.0 is cut when the deferred items of M11 (HDMA at frame level,
+MIR-backend csyms, the MesenCE patch) are judged "enough for a release" or moved to the open
+list, after a release's documentation steps. During play the game took 0.594 frames of work per
+play tick on 2026-11-27 alone and 0.932 with the CPU partner, its busiest ticks 1.48 and 2.11,
+against a goal of 0.6 for the busiest scene, so the compiler work goes on while the game
+reduces its own work in parallel; the numbers and how they were measured are in
+[optimizations.md](optimizations.md#where-things-stand). Next: fine tuning (M12).
 
 ## Versions
 
@@ -32,8 +34,8 @@ is concluded, it moves to [history.md](history.md).
 
 | Milestone | Goal | Version | State |
 | --- | --- | --- | --- |
-| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Next |
-| M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | Planned |
+| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Mostly done on the dampf side (see below); MesenCE patch is upstream work |
+| M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | Next; plan in ADR-6GF8FHNB |
 
 The order follows the likely gain and what each milestone needs from the one before.
 
