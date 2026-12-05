@@ -43,7 +43,7 @@ public final class Symbols {
     public static Set<String> api(Path headerDir) throws IOException {
         Set<String> names = new HashSet<>();
         List<Path> headers;
-        try (var s = Files.list(headerDir)) {
+        try (var s = Files.walk(headerDir)) {
             headers = s.filter(p -> p.toString().endsWith(".h")).sorted().toList();
         }
         for (Path h : headers) {

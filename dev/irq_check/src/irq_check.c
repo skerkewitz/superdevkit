@@ -1,4 +1,4 @@
-/* The game's IRQ (sdevkit/irq.h) and the kit's NMI (sdevkit/publish.h) on the kit's frame rhythm:
+/* The game's IRQ (sdevkit/irq.h) and the kit's NMI (sdevkit/easy/publish.h) on the kit's frame rhythm:
  * the screen split twice.
  *
  * BG1 is a field of stripes, each pixel column of a tile a colour and each tile a palette by its
@@ -20,7 +20,7 @@
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
 #include "sdevkit/irq.h"
-#include "sdevkit/publish.h"
+#include "sdevkit/easy/publish.h"
 
 #define SPLIT1 72
 #define SPLIT2 150

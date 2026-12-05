@@ -15,7 +15,7 @@
  * @code
  * #include <dampf.h>
  * #include "sdevkit/irq.h"
- * #include "sdevkit/publish.h"
+ * #include "sdevkit/easy/publish.h"
  *
  * struct split { uint16_t top_x; uint16_t bar_x; };
  * SDEVKIT_PUBLISH(struct split, split, tick, vblank)
@@ -89,7 +89,7 @@
  *   counts it as lost.
  * - It uses no HDMA call: Rachael does not draw an HDMA channel changed in the middle of the
  *   picture, and the desktop counts it as a write while the picture is drawn.
- * - game_vblank, or the vertical blank the kit's NMI runs (sdevkit/publish.h), ends before the
+ * - game_vblank, or the vertical blank the kit's NMI runs (sdevkit/easy/publish.h), ends before the
  *   first row the IRQ runs at: a register written there would show in the middle of the picture,
  *   and in game_vblank the IRQ could even come between the two bytes of a scroll register.
  *

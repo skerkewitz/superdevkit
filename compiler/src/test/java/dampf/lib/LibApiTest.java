@@ -24,7 +24,8 @@ import org.junit.jupiter.api.Test;
  */
 class LibApiTest {
 
-    private static final List<Path> HEADERS = List.of("snes.h", "irq.h", "shadow.h", "sprites.h", "queue.h", "input.h", "easy.h")
+    private static final List<Path> HEADERS = List.of("snes.h", "irq.h", "easy/shadow.h", "easy/sprites.h", "easy/queue.h",
+                    "easy/input.h", "easy/commit.h", "easy.h")
             .stream().map(h -> Path.of("lib/include/sdevkit").resolve(h)).toList();
     private static final Path LAYERS = Path.of("lib/layers");
     private static final Path SNES = Path.of("lib/snes");

@@ -8,7 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * The data the tick publishes for interrupt code (lib/include/sdevkit/publish.h, ADR-6FPV1EQV,
+ * The data the tick publishes for interrupt code (lib/include/sdevkit/easy/publish.h, ADR-6FPV1EQV,
  * ADR-6FRDS030, ADR-6FS0T4WB) on the kit's frame rhythm. dev/publish_check plays its check.txt as
  * {@link ExamplesTest} plays an example: on the SNES, where the kit's NMI runs the game's vblank and
  * an IRQ that comes on every line of the vertical blank and the tick in turn, both reading the

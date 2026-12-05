@@ -52,7 +52,7 @@ final class Web {
         List<String> emcc = emcc();
         String tool = Path.of(emcc.getLast()).getFileName().toString();
         List<String> common = new ArrayList<>(emcc);
-        common.addAll(List.of("-std=c99", debug ? "-O0" : "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"));
+        common.addAll(List.of("-std=c23", debug ? "-O0" : "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"));
         if (debug) {
             common.add("-g");
             common.add("-DSDEVKIT_WEB_DEBUG");    // the debug view and its keys, for the game too (ADR-6FD7KEJV)

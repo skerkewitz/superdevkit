@@ -1,5 +1,5 @@
 /*
- * The optional layers above the core (sdevkit/shadow.h, sprites.h, queue.h, input.h, easy.h;
+ * The optional layers above the core (sdevkit/easy/shadow.h, sprites.h, queue.h, input.h, easy.h;
  * ADR-6FNPPCSX), the same on both platforms: included once by lib/snes/layers.c and once by
  * lib/rachael/layers.c, as lib/sound/sfx_voices.h is by the two sfx.c. Everything here reaches
  * the hardware through the core (sdevkit_reg_write, sdevkit_oam_copy, ...), which dampf inlines on
@@ -20,7 +20,7 @@
 
 #include "sdevkit/easy.h"
 
-/* --- The register shadow (sdevkit/shadow.h) --------------------------------------------------- */
+/* --- The register shadow (sdevkit/easy/shadow.h) --------------------------------------------------- */
 /* As the console after the kit's reset, but mode 1 (the hardware's mode 0 is one Rachael does not
  * draw) and every group marked, so the first commit writes them all. */
 sdevkit_ppu_regs sdevkit_ppu = {
@@ -123,7 +123,7 @@ void sdevkit_shadow_commit(void)
     sdevkit_reg_write(SDEVKIT_PPU_INIDISP, sdevkit_ppu.inidisp);
 }
 
-/* --- The sprite list (sdevkit/sprites.h) ------------------------------------------------------ */
+/* --- The sprite list (sdevkit/easy/sprites.h) ------------------------------------------------------ */
 uint8_t sdevkit_oam[SDEVKIT_OAM_BYTES];
 
 static uint8_t sprites_n;      /* entries the list filled in this tick */
@@ -197,7 +197,7 @@ void sdevkit_sprites_commit(void)
     sprites_n = 0;
 }
 
-/* --- The upload queue (sdevkit/queue.h) ------------------------------------------------------- */
+/* --- The upload queue (sdevkit/easy/queue.h) ------------------------------------------------------- */
 /* What the checks may hash (no pointers, no padding); the sources are the platform's. */
 typedef struct {
     uint16_t dest[SDEVKIT_QUEUE_ENTRIES];    /* a VRAM word address or a CGRAM colour */
@@ -283,7 +283,7 @@ static void queue_done(void)
     queue.used = 0;
 }
 
-/* --- The buttons pressed (sdevkit/input.h) ---------------------------------------------------- */
+/* --- The buttons pressed (sdevkit/easy/input.h) ---------------------------------------------------- */
 sdevkit_input_state sdevkit_input;
 
 void sdevkit_input_update(const uint16_t pad[SDEVKIT_PADS])

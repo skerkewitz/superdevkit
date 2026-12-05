@@ -65,13 +65,13 @@ What each function costs on the SNES, in master cycles, is the last column of th
 - **Write VRAM, CGRAM and OAM only in the vertical blank or with the screen off** (forced
   blank), never during the picture: the PPU drops what comes then. Prepare in `game_tick`,
   copy in `game_vblank` (*enforced*: Rachael counts lost bytes, and the Mesen check of an
-  example fails on one). The optional queue (`sdevkit/queue.h`) does it for a game: it queues in
+  example fails on one). The optional queue (`sdevkit/easy/queue.h`) does it for a game: it queues in
   the tick and `sdevkit_commit` copies in the vertical blank.
 - **Write the registers in the vertical blank too**: a scroll or a brightness written while the
   picture is drawn takes effect from that line on, and the picture tears. Only switching the
   screen off may come at any time (*enforced*: Rachael counts a register or an HDMA channel
   written while the picture is drawn, `drawing`, and the desktop check fails on it). The optional
-  register shadow (`sdevkit/shadow.h`) keeps them in memory for the tick and writes the groups
+  register shadow (`sdevkit/easy/shadow.h`) keeps them in memory for the tick and writes the groups
   marked in `sdevkit_marks` in the vertical blank (*enforced*: a group changed without its mark
   is counted, `unmarked`).
 - **Copy with DMA**, never with a loop of the CPU, but for a few bytes, which the CPU writes
@@ -81,7 +81,7 @@ What each function costs on the SNES, in master cycles, is the last column of th
   in the tick, the same on both platforms.
 - **Keep the sprite table in RAM and copy only what changed**: the entries in use and the high
   table's bytes for them, not all 544 bytes, with `sdevkit_oam_copy` from any even byte. The kit
-  copies nothing itself. The optional sprite list (`sdevkit/sprites.h`) copies the entries it
+  copies nothing itself. The optional sprite list (`sdevkit/easy/sprites.h`) copies the entries it
   filled and hides the ones of the tick before.
 - **Upload what changed, not everything**: a row of the map, a tile of an animation. Animate by
   copying a new frame over a tile that the map names in many places (Steinschlag's README shows
@@ -114,7 +114,7 @@ What each function costs on the SNES, in master cycles, is the last column of th
 - **Read the joypads after the automatic read** at the start of the vertical blank: the kit's
   main loop does, and hands them to `game_tick` (*enforced by the kit*).
 - **The game's IRQ** (`sdevkit/irq.h`) runs in the middle of the tick, at any instruction. It
-  reads the game's data only through the published copy (`sdevkit/publish.h`), and writes no
+  reads the game's data only through the published copy (`sdevkit/easy/publish.h`), and writes no
   variable the main code writes too: one of the two writes could be lost (ADR-6FQ4NSHE). It reads
   and decides first, calls `sdevkit_irq_wait_hblank()` and then writes registers: the PPU takes
   a register for a row only in the horizontal blank before it. Measured in Mesen: about 53 CPU
@@ -122,7 +122,7 @@ What each function costs on the SNES, in master cycles, is the last column of th
   line). The desktop check fails on a register written before the wait (*enforced*); a write
   after the window shows a torn row, which only the Mesen check sees (*measured*,
   `dev/compare_example.sh`).
-- **The game's vertical blank in the kit's NMI** (`sdevkit/publish.h`, a game that publishes its
+- **The game's vertical blank in the kit's NMI** (`sdevkit/easy/publish.h`, a game that publishes its
   data) runs in the middle of the tick too, so the same holds: it reads the game's data only
   through the published copy, writes no variable the main code writes, and uses none of the
   optional layers. What it writes depends only on the published data: the NMI runs it again in
