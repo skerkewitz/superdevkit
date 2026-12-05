@@ -2233,6 +2233,20 @@ public final class AstBuilder {
     }
 
     private Expr call(Token name, List<CParser.AssignmentExpressionContext> argCtx) throws CompileError {
+        // Branch-frequency hints used as expressions: DAMPF_LIKELY(cond), DAMPF_UNLIKELY(cond).
+        // Value is the condition; the enclosing branch picks up the hint in MIR lowering.
+        if (name.getText().equals("__dampf_likely") || name.getText().equals("__dampf_unlikely")) {
+            boolean likely = name.getText().equals("__dampf_likely");
+            String macro = likely ? "DAMPF_LIKELY" : "DAMPF_UNLIKELY";
+            if (argCtx.size() != 1) {
+                throw new CompileError(pos(name), macro + " takes one argument (a condition)");
+            }
+            Expr inner = rvalue(assignment(argCtx.getFirst()));
+            if (!Type.isScalar(inner.type())) {
+                throw new CompileError(pos(name), macro + "'s condition must be a scalar");
+            }
+            return new Expr.BranchHint(inner, likely, pos(name));
+        }
         Object o = lookup(name.getText());
         if (o == null) {
             throw new CompileError(pos(name), "implicit declaration of function '" + name.getText() + "'");

@@ -21,6 +21,18 @@
 #define DAMPF_RANGE(v, lo, hi) __dampf_range(v, lo, hi)
 
 /*
+ * DAMPF_LIKELY(cond), DAMPF_UNLIKELY(cond): the condition is usually true (or usually false),
+ * used inside an `if`, `while`, `for` or `do`-`while` condition. The value is the condition
+ * itself; dampf tags the branch so passes that treat "every round" blocks differently (today
+ * loop-invariant code motion) can speculate across the likely branch. The hint is a judgment
+ * about frequency only; a wrong hint only costs a little (the speculation runs a few cycles
+ * on the cold path), never changes behaviour. On the PC it is a plain pass-through (or
+ * __builtin_expect on gcc/clang so the host compiler can use the same hint).
+ */
+#define DAMPF_LIKELY(cond) __dampf_likely(cond)
+#define DAMPF_UNLIKELY(cond) __dampf_unlikely(cond)
+
+/*
  * DAMPF_BUDGET(cycles), in front of a function definition: the function must finish within this
  * many master cycles, calls included (its worst case in the timing report; a CPU cycle is 6 to 8
  * of them, a frame 357,368; up to dampf 0.10.1 the budget counted CPU cycles). A worst case above
@@ -82,6 +94,15 @@
 #define DAMPF_HAS_INTERRUPTS 0
 /* the PC compiles the C body; dampf checks the assembly against it */
 #define DAMPF_ASM(file)
+
+/* on the PC: a pass-through; gcc/clang get __builtin_expect so their own layout benefits too */
+#if defined(__GNUC__) || defined(__clang__)
+#define DAMPF_LIKELY(cond) (__builtin_expect(!!(cond), 1))
+#define DAMPF_UNLIKELY(cond) (__builtin_expect(!!(cond), 0))
+#else
+#define DAMPF_LIKELY(cond) (cond)
+#define DAMPF_UNLIKELY(cond) (cond)
+#endif
 
 /*
  * C23 `constexpr` for scalar objects, mapped to `const` on MSVC.

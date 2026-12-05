@@ -216,6 +216,13 @@ public abstract sealed class Instr implements Value
     public static final class Branch extends Instr {
         public final Block ifTrue;
         public final Block ifFalse;
+        /**
+         * Frequency hint from {@code DAMPF_LIKELY} / {@code DAMPF_UNLIKELY}: {@link Hint#TRUE} when
+         * {@code ifTrue} is usually taken, {@link Hint#FALSE} when {@code ifFalse} is, {@link Hint#NONE}
+         * otherwise. Passes that treat "every round" blocks specially use the hint to allow
+         * speculation across the likely side (today {@link dampf.mir.Licm}).
+         */
+        public Hint hint = Hint.NONE;
 
         public Branch(Value cond, Block ifTrue, Block ifFalse, SourcePos pos) {
             super(MType.VOID, pos, cond);
@@ -223,6 +230,9 @@ public abstract sealed class Instr implements Value
             this.ifFalse = ifFalse;
         }
     }
+
+    /** Branch frequency hint; see {@link Branch#hint}. */
+    public enum Hint { NONE, TRUE, FALSE }
 
     /** Returns operand 0, or nothing. */
     public static final class Ret extends Instr {
