@@ -139,6 +139,14 @@ build with the message after `static assertion failed:`, a non-zero is silent. A
 that cannot be folded (such as a read of a non-`constexpr` variable) is rejected with
 `static_assert needs a compile-time constant condition`.
 
+**Type-based selection.** C11 `_Generic(x, T1: e1, T2: e2, ..., default: eD)` picks one of
+the expressions by the type of the controlling operand `x`, at compile time. The operand
+is not evaluated at run time; only its type after array-to-pointer decay is used. The type
+match is exact (no implicit integer or signed/unsigned conversions), so `_Generic` dispatches
+on the operand's declared type. If no type matches and no `default` is given, it is a
+compile error (`_Generic has no association for type ... and no default`); two associations
+for the same type, or two defaults, are also rejected.
+
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
 types truncate, signed division rounds towards zero, `>>` of a negative value is an arithmetic
