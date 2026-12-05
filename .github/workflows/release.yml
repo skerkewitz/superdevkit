@@ -68,17 +68,6 @@ jobs:
       - name: Check the zip (Linux)
         if: runner.os == 'Linux'
         run: dev/check_release.sh build/release/superdevkit-*-linux-x64.zip
-      - name: MSVC diagnostic (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
-          & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Write-Host
-          $vcPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          $cl = Get-ChildItem "$vcPath\VC\Tools\MSVC" | Sort-Object Name -Descending | Select-Object -First 1
-          Write-Host "MSVC toolset: $($cl.Name)"
-          & "$($cl.FullName)\bin\Hostx64\x64\cl.exe" /nologo 2>&1 | Select-Object -First 3 | Out-Host
       - name: Check the zip (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
