@@ -163,6 +163,10 @@ from `typeof` only in stripping `volatile` from a pointer target.
 **Empty parameter list.** `f()` means `f(void)` (C23), a prototype for a function that
 takes no arguments. The pre-C23 "unspecified K&R parameters" reading is not used.
 
+**Digit separators.** C23 allows a single quote between adjacent digits of an integer
+constant and ignores it: `1'000'000`, `0xFF'FF`, `0b1010'1010`. The separator may not
+appear at the start or the end of the digit sequence.
+
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
 types truncate, signed division rounds towards zero, `>>` of a negative value is an arithmetic
