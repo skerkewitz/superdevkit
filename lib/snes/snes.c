@@ -5,7 +5,7 @@
  * HDMA the channels the game names (1 to 7). And what main.c needs from the hardware: the reset,
  * the wait for the vertical blank, the joypads.
  *
- * The optional layers (sdevkit/shadow.h, sprites.h, queue.h, input.h, easy.h) are layers.c.
+ * The optional layers (sdevkit/easy/shadow.h, sprites.h, queue.h, input.h, easy.h) are layers.c.
  */
 #include "sdevkit/snes.h"
 #include "hw.h"

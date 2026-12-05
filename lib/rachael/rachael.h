@@ -77,7 +77,7 @@ typedef struct {
     uint8_t        oam_latch;              /* the even byte of the low table, written with the odd one */
     uint16_t       drawing;                /* register writes while the picture was drawn, since power on */
     uint8_t        drawing_reg, drawing_value;   /* the first of them */
-    uint16_t       unmarked;               /* sdevkit/shadow.h: groups changed without their mark, since power on */
+    uint16_t       unmarked;               /* sdevkit/easy/shadow.h: groups changed without their mark, since power on */
     uint8_t        unmarked_group;         /* the first of them, SDEVKIT_MARK_* */
     uint16_t       undrawn;                /* register writes Rachael does not draw, since power on */
     uint8_t        irq_on, irq_row;        /* sdevkit/irq.h: the game's IRQ runs before picture row irq_row */

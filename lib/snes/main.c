@@ -8,7 +8,7 @@
  *
  * The loop waits for the vertical blank itself and calls game_vblank. A game may have an IRQ
  * (sdevkit/irq.h, irq.c), which dampf compiles in a context of its own. A game that publishes its
- * data (sdevkit/publish.h, ADR-6FS0T4WB) gets the kit's NMI, which that header defines: its
+ * data (sdevkit/easy/publish.h, ADR-6FS0T4WB) gets the kit's NMI, which that header defines: its
  * game_vblank switches the NMI on and waits until the NMI has run the game's vertical blank, so
  * this loop is the same for every game.
  *

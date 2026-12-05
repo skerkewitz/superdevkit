@@ -17,7 +17,7 @@
  * blank, which take the place of `game_tick` and `game_vblank`:
  *
  * @code
- * #include "sdevkit/publish.h"
+ * #include "sdevkit/easy/publish.h"
  *
  * struct split { uint16_t scroll_x; uint16_t colors[16]; };
  *

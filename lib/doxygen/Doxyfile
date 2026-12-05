@@ -8,6 +8,7 @@ PROJECT_BRIEF          = "The console API: the SNES for a game in C"
 PROJECT_NUMBER         = 0.9.2
 OUTPUT_DIRECTORY       = build/doxygen
 INPUT                  = lib/doxygen/mainpage.md lib/include/sdevkit
+RECURSIVE              = YES
 FILE_PATTERNS          = *.h
 USE_MDFILE_AS_MAINPAGE = lib/doxygen/mainpage.md
 OPTIMIZE_OUTPUT_FOR_C  = YES

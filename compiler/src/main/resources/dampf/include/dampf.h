@@ -35,14 +35,14 @@
  * entry stub and by no C code. It and every function it calls run in a context of their own, with
  * their own frames, direct page and scratch registers and no hardware multiplier; a function
  * called from two contexts is compiled once for each (docs/subset.md, "Interrupt handlers"). A game
- * uses it for its IRQ, game_irq (sdevkit/irq.h); the NMI is the kit's (sdevkit/publish.h).
+ * uses it for its IRQ, game_irq (sdevkit/irq.h); the NMI is the kit's (sdevkit/easy/publish.h).
  */
 #define DAMPF_INTERRUPT(kind) __attribute__((dampf_interrupt(kind)))
 
 /*
  * DAMPF_HAS_INTERRUPTS: 1 where interrupt handlers run, 0 on the PC, where a handler is an
  * ordinary function nothing calls. A constant, for code that does one thing when a handler does
- * the work and another when nothing would (sdevkit/publish.h's game_vblank): dampf drops the
+ * the work and another when nothing would (sdevkit/easy/publish.h's game_vblank): dampf drops the
  * branch not taken, and the code generator from MIR leaves out a function only it called.
  */
 #define DAMPF_HAS_INTERRUPTS 1
@@ -82,6 +82,41 @@
 #define DAMPF_HAS_INTERRUPTS 0
 /* the PC compiles the C body; dampf checks the assembly against it */
 #define DAMPF_ASM(file)
+
+/*
+ * C23 `constexpr` for scalar objects, mapped to `const` on MSVC.
+ *
+ * dampf, gcc 13+ and clang 19+ accept the C23 spelling `constexpr uint16_t X = 0;`
+ * for compile-time scalar constants (N3018; see
+ * https://en.cppreference.com/c/compiler_support/23). As of MSVC 14.52.37025
+ * (Visual Studio 2026, v18) the C compiler still does not: no `/std:` flag
+ * accepts it, and the diagnostic is `error C2054: expected '(' to follow
+ * 'constexpr'` because MSVC's C front end only knows C++'s function specifier
+ * spelling. Microsoft has not announced a date for C23 `constexpr`;
+ * cppreference's table has no MSVC entry for the feature.
+ *
+ * The kit's games are built with the host compiler on the desktop and the web
+ * side (superdevkit build linux, win64 and web). To keep a single source for
+ * all three, fall back to `const` on MSVC: at file scope with a scalar
+ * integer initializer this gives the same observable behaviour MSVC does
+ * accept, and the value still folds in practice (MSVC propagates `static
+ * const` scalar initializers as compile-time constants in the uses the kit
+ * has today). dampf's own build sees the real C23 keyword through the
+ * __DAMPF__ branch above, so SNES code is unaffected.
+ *
+ * What this does not emulate: `constexpr` for non-scalar objects, at block
+ * scope with the strict constant-expression requirement, or in contexts that
+ * demand a constant expression and reject `const`. Nothing in the kit does
+ * that today; if it ever does, this shim stops being enough and the kit
+ * either waits for MSVC to ship C23 `constexpr` or switches Windows to
+ * clang-cl.
+ *
+ * __clang__ is checked so that clang-cl on Windows keeps the real `constexpr`
+ * (the Visual Studio 2026 install ships clang-cl as a component).
+ */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define constexpr const
+#endif
 
 #endif
 

@@ -1,5 +1,5 @@
 /* The data the tick publishes for interrupt code, and the game's vertical blank in the kit's NMI
- * (sdevkit/publish.h): the tick changes a struct with a palette, a 16-bit value whose two bytes
+ * (sdevkit/easy/publish.h): the tick changes a struct with a palette, a 16-bit value whose two bytes
  * change together and a checksum of all of it, every tick, then game_vblank, while an IRQ and the
  * NMI read the published copy (SDEVKIT_PUBLISHED). The NMI is the one SDEVKIT_PUBLISH defines: it
  * switches to a ready copy and runs vblank, which checks the copy as the IRQ does: one tick's
@@ -18,7 +18,7 @@
  * that skipped vblank during a tick fails it, the errors (none) and the data after the last tick. */
 #include <stdint.h>
 #include <dampf.h>
-#include "sdevkit/publish.h"
+#include "sdevkit/easy/publish.h"
 
 #define TICKS 120
 #define COLORS 64

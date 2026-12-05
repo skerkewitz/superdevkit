@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
  * The table of features in lib/SNES_HARDWARE.md says what the kit has: a feature built on the SNES
  * and on Rachael names how a game reaches it, each a name of the public headers (a function, which
  * lib/snes and lib/rachael must both define, a macro, a variable), or a field of the register
- * shadow ({@code sdevkit_ppu.mosaic}) that sdevkit/shadow.h declares. So a row cannot say "built" for
+ * shadow ({@code sdevkit_ppu.mosaic}) that sdevkit/easy/shadow.h declares. So a row cannot say "built" for
  * something a platform lacks or the API does not have.
  */
 class SnesHardwareGuideTest {
@@ -33,7 +33,8 @@ class SnesHardwareGuideTest {
         Set<String> api = LibApiTest.consoleApi();
         Set<String> names = LibNamesTest.publicNames();
         StringBuilder headers = new StringBuilder();
-        for (String h : List.of("snes.h", "irq.h", "shadow.h", "sprites.h", "queue.h", "input.h", "easy.h")) {
+        for (String h : List.of("snes.h", "irq.h", "easy/shadow.h", "easy/sprites.h", "easy/queue.h", "easy/input.h",
+                "easy/commit.h", "easy.h")) {
             headers.append(Files.readString(Path.of("lib/include/sdevkit").resolve(h)));
         }
         String header = headers.toString();

@@ -52,7 +52,13 @@ final class Web {
         List<String> emcc = emcc();
         String tool = Path.of(emcc.getLast()).getFileName().toString();
         List<String> common = new ArrayList<>(emcc);
-        common.addAll(List.of("-std=c99", debug ? "-O0" : "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter"));
+        // force-include dampf.h (absolute path, like the linux and win64 paths do): on the web
+        // emcc uses clang, which accepts C23 constexpr, but the kit keeps the same contract
+        // across all three host builds so dampf.h's shims and host-side hints reach the game
+        // the same way (dampf.h documents the MSVC constexpr shim).
+        String dampfH = kit.dampfInclude().resolve("dampf.h").toString();
+        common.addAll(List.of("-std=c23", debug ? "-O0" : "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter",
+                "-include", dampfH));
         if (debug) {
             common.add("-g");
             common.add("-DSDEVKIT_WEB_DEBUG");    // the debug view and its keys, for the game too (ADR-6FD7KEJV)

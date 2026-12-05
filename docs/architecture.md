@@ -66,7 +66,7 @@ get places, registers and frames is in [optimizations.md](optimizations.md).
 
 Interrupt handlers in C (`DAMPF_INTERRUPT`, ADR-6FM9TXV4) are built in the compiler; games have
 the IRQ through the kit (`sdevkit/irq.h`, ADR-6FRX1GYC), and a game that publishes its data the
-kit's NMI, which runs its vertical blank (`sdevkit/publish.h`, ADR-6FS0T4WB). Each handler is the root of a context, and a function reached from several contexts is
+kit's NMI, which runs its vertical blank (`sdevkit/easy/publish.h`, ADR-6FS0T4WB). Each handler is the root of a context, and a function reached from several contexts is
 copied in the AST once per context before code is generated (`dampf.check.ContextCopies`,
 ADR-6FQ4NSHE; the main code keeps the originals, so a program whose contexts share nothing is not
 changed). Both code generators give a context its own direct page below the stack
@@ -75,7 +75,7 @@ generator from MIR lays out the context's frames from that page with the main co
 places with the context's symbol (`dampf_frame_irq`), and both multiply in software there. The
 runtime gets an entry stub per handler, assembled only into a program that has one
 ([memory-map.md](memory-map.md#interrupt-contexts), [timing.md](timing.md)). Handlers read the
-game's data through the copy the tick publishes, which the kit's header `sdevkit/publish.h` makes
+game's data through the copy the tick publishes, which the kit's header `sdevkit/easy/publish.h` makes
 after every tick into the copy no handler reads, and switches to in the kit's NMI with a volatile
 byte (ADR-6FPV1EQV, ADR-6FRDS030, ADR-6FS0T4WB); no compiler pass knows about it. The one thing
 dampf adds for it is `DAMPF_HAS_INTERRUPTS` in `<dampf.h>`, a constant that tells the header's

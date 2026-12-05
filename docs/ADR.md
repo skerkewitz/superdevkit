@@ -95,7 +95,7 @@ document of its subject.
 | ADR-6FM9TXV4 | [Interrupt handlers run in contexts of their own](adr/6FM9TXV4-interrupt-handlers-run-in-contexts-of-their-own.md) | Accepted; amended by ADR-6FQ4NSHE, ADR-6FRX1GYC, ADR-6FS0T4WB | 2026-11-24 |
 | ADR-6FMATG2V | [Hand-written assembly replaces a C function through DAMPF_ASM and is checked against its body](adr/6FMATG2V-hand-written-assembly-replaces-a-c-function.md) | Accepted | 2026-11-24 |
 | ADR-6FMHDB6H | [The console API is the hardware's state in memory, which the kit commits in the vertical blank](adr/6FMHDB6H-the-console-api-is-the-hardware-s-state-in-memory.md) | Superseded; superseded by ADR-6FNPPCSX | 2026-11-25 |
-| ADR-6FNPPCSX | [The console API is the hardware at once, with optional layers above it](adr/6FNPPCSX-the-console-api-is-the-hardware-at-once-with.md) | Accepted | 2026-11-25 |
+| ADR-6FNPPCSX | [The console API is the hardware at once, with optional layers above it](adr/6FNPPCSX-the-console-api-is-the-hardware-at-once-with.md) | Accepted; amended by ADR-6GEZY5ZV | 2026-11-25 |
 | ADR-6FNWEJAA | [dampf leaves out the functions a program cannot reach](adr/6FNWEJAA-dampf-leaves-out-the-functions-a-program-cannot.md) | Accepted; amended by ADR-6FVMCY48 | 2026-11-25 |
 | ADR-6FPTPCDM | [The SNES facts the compiler asks about live in dampf.target, which knows none of its types](adr/6FPTPCDM-the-snes-facts-the-compiler-asks-about-live-in.md) | Accepted | 2026-11-25 |
 | ADR-6FPV1EQV | [Interrupt code reads a copy of the tick's data that the kit makes after each tick](adr/6FPV1EQV-interrupt-code-reads-a-copy-of-the-tick-s-data.md) | Accepted; amended by ADR-6FRDS030, ADR-6FRX1GYC, ADR-6FS0T4WB | 2026-11-25 |
@@ -116,6 +116,7 @@ document of its subject.
 | ADR-6G426G3P | [Rachael's S-DSP is a port of ares's, checked sample for sample against blargg's](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md) | Accepted | 2026-11-30 |
 | ADR-6GC705EG | [Parts of loops judged by the finished worst case, each on its own](adr/6GC705EG-parts-of-loops-judged-by-the-finished-worst-case.md) | Accepted | 2026-12-03 |
 | ADR-6GEDNF5K | [dampf's constexpr supports scalar integer objects only](adr/6GEDNF5K-dampf-s-constexpr-supports-scalar-integer-objects.md) | Accepted | 2026-12-04 |
+| ADR-6GEZY5ZV | [The library has three tiers: bare metal, easy, optional](adr/6GEZY5ZV-the-library-has-three-tiers-bare-metal-easy.md) | Accepted; amends ADR-6FNPPCSX | 2026-12-05 |
 
 ## Former numbers
 

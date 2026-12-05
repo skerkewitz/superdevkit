@@ -193,7 +193,7 @@ cast from an integer to a pointer is accepted anywhere.
 
 **Interrupt handlers.** A game has an IRQ, `game_irq` (`sdevkit/irq.h`, ADR-6FRX1GYC), which
 runs at a row of the picture on the SNES and on Rachael. The NMI is the kit's: a game that
-publishes its data (`sdevkit/publish.h`) gets it, and it runs the game's vertical blank
+publishes its data (`sdevkit/easy/publish.h`) gets it, and it runs the game's vertical blank
 (ADR-6FS0T4WB).
 `DAMPF_INTERRUPT(nmi)` or `DAMPF_INTERRUPT(irq)` from `<dampf.h>`, in front of a function
 definition, makes the function the handler of that interrupt. It must be `void name(void)`, there
@@ -210,11 +210,11 @@ ordinary function, which the program may call itself in code dampf does not comp
 (`#ifndef __DAMPF__`: `exec/interrupts.c` does, to compute the handlers' results there). A call of
 a handler that dampf sees is an error, also in the branch of `DAMPF_HAS_INTERRUPTS` not taken, so
 that branch calls what the handler calls. A handler reads the game's data through the copy the tick publishes
-(`sdevkit/publish.h`, ADR-6FPV1EQV, ADR-6FRDS030): one struct, copied after every tick into a copy
+(`sdevkit/easy/publish.h`, ADR-6FPV1EQV, ADR-6FRDS030): one struct, copied after every tick into a copy
 no handler reads and switched to in the vertical blank, which a handler always finds complete, and
 writes no game state. `DAMPF_HAS_INTERRUPTS` from `<dampf.h>` is 1 with dampf and 0 on the PC,
 where nothing calls a handler: code that leaves a job to a handler on the SNES and does it itself
-on the PC asks it, and dampf drops the branch not taken (`sdevkit/publish.h`'s `game_vblank`,
+on the PC asks it, and dampf drops the branch not taken (`sdevkit/easy/publish.h`'s `game_vblank`,
 ADR-6FS0T4WB). dampf keeps every store in the program's order and
 removes none, and never reuses or hoists a volatile load; the kit's publishing relies on that
 (`exec/published.c`).

@@ -90,7 +90,7 @@ with one, `$0020-$1CFF`. The naive code generator keeps the frames of C function
 `$2000`, so its contexts take one page each. A program without handlers keeps the whole area.
 
 Interrupt code reads the game's data only through the copies the tick publishes
-(`sdevkit/publish.h`, ADR-6FPV1EQV and ADR-6FRDS030). They are an ordinary
+(`sdevkit/easy/publish.h`, ADR-6FPV1EQV and ADR-6FRDS030). They are an ordinary
 global among the variables from `$2000`, an array of two structs as large as the game's, beside
 the struct itself and three bytes: `sdevkit_publish_side` (16 bits), which says which copy
 interrupt code reads, and `sdevkit_publish_ready`; the kit reserves nothing for a game that does not publish.

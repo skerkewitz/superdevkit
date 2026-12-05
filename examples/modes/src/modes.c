@@ -23,6 +23,7 @@
 #include <string.h>
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
+#include "sdevkit/optional/sintab8_8.h"
 #include "font_gfx.h"
 #include "picture_gfx.h"
 
@@ -30,26 +31,6 @@ constexpr uint8_t  SCREENS      = 9;
 constexpr uint16_t VRAM_SPRITES = 0x6000;  /* the font, for every screen */
 constexpr uint16_t CENTER       = 512;     /* the middle of mode 7's map */
 constexpr uint8_t  EMPTY8       = 192;     /* the empty tile after the picture's 192 */
-
-/* sin(2 pi i / 256) in 8.8 fixed point, as examples/mode7 has it */
-static const int16_t SIN[256] = {
-       0,    6,   13,   19,   25,   31,   38,   44,   50,   56,   62,   68,   74,   80,   86,   92,
-      98,  104,  109,  115,  121,  126,  132,  137,  142,  147,  152,  157,  162,  167,  172,  177,
-     181,  185,  190,  194,  198,  202,  206,  209,  213,  216,  220,  223,  226,  229,  231,  234,
-     237,  239,  241,  243,  245,  247,  248,  250,  251,  252,  253,  254,  255,  255,  256,  256,
-     256,  256,  256,  255,  255,  254,  253,  252,  251,  250,  248,  247,  245,  243,  241,  239,
-     237,  234,  231,  229,  226,  223,  220,  216,  213,  209,  206,  202,  198,  194,  190,  185,
-     181,  177,  172,  167,  162,  157,  152,  147,  142,  137,  132,  126,  121,  115,  109,  104,
-      98,   92,   86,   80,   74,   68,   62,   56,   50,   44,   38,   31,   25,   19,   13,    6,
-       0,   -6,  -13,  -19,  -25,  -31,  -38,  -44,  -50,  -56,  -62,  -68,  -74,  -80,  -86,  -92,
-     -98, -104, -109, -115, -121, -126, -132, -137, -142, -147, -152, -157, -162, -167, -172, -177,
-    -181, -185, -190, -194, -198, -202, -206, -209, -213, -216, -220, -223, -226, -229, -231, -234,
-    -237, -239, -241, -243, -245, -247, -248, -250, -251, -252, -253, -254, -255, -255, -256, -256,
-    -256, -256, -256, -255, -255, -254, -253, -252, -251, -250, -248, -247, -245, -243, -241, -239,
-    -237, -234, -231, -229, -226, -223, -220, -216, -213, -209, -206, -202, -198, -194, -190, -185,
-    -181, -177, -172, -167, -162, -157, -152, -147, -142, -137, -132, -126, -121, -115, -109, -104,
-     -98,  -92,  -86,  -80,  -74,  -68,  -62,  -56,  -50,  -44,  -38,  -31,  -25,  -19,  -13,   -6,
-};
 
 static const char FONT[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.";
 
@@ -674,23 +655,23 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
         for (k = 0; k < 32; k++) {
             uint8_t a = (uint8_t)(k * 8 + ticks * 4);
             opt[k] = (uint16_t)(SDEVKIT_OPT_BG2 | ((k * 12 + ticks) & 0x3F8));
-            opt[32 + k] = (uint16_t)(SDEVKIT_OPT_BG1 | ((uint16_t)(SIN[a] >> 4) & 0x3FF));
+            opt[32 + k] = (uint16_t)(SDEVKIT_OPT_BG1 | ((uint16_t)(SDEVKIT_FX8_8_SIN[a] >> 4) & 0x3FF));
         }
         scroll[0] = (uint16_t)(ticks >> 1);
     } else if (screen == 4) {
         for (k = 0; k < 32; k++) {
             uint8_t a = (uint8_t)(k * 16 + ticks * 3);
             if (k & 1) {
-                opt[k] = (uint16_t)(SDEVKIT_OPT_BG1 | SDEVKIT_OPT_VERTICAL | ((uint16_t)(SIN[a] >> 3) & 0x3FF));
+                opt[k] = (uint16_t)(SDEVKIT_OPT_BG1 | SDEVKIT_OPT_VERTICAL | ((uint16_t)(SDEVKIT_FX8_8_SIN[a] >> 3) & 0x3FF));
             } else {
-                opt[k] = (uint16_t)(SDEVKIT_OPT_BG1 | ((uint16_t)((SIN[a] >> 2) & 0x3F8)));
+                opt[k] = (uint16_t)(SDEVKIT_OPT_BG1 | ((uint16_t)((SDEVKIT_FX8_8_SIN[a] >> 2) & 0x3F8)));
             }
         }
     } else if (screen == 5) {
         mosaic = SDEVKIT_MOSAIC(1 + ((ticks >> 3) & 15), SDEVKIT_BG1_ENABLE | SDEVKIT_BG3_ENABLE);
     } else if (screen == 6 || screen == 7) {
         uint8_t angle = (uint8_t)ticks;
-        int16_t s = SIN[angle], c = SIN[(uint8_t)(angle + 64)];
+        int16_t s = SDEVKIT_FX8_8_SIN[angle], c = SDEVKIT_FX8_8_SIN[(uint8_t)(angle + 64)];
         m7[0] = c;
         m7[1] = s;
         m7[2] = (int16_t)-s;
