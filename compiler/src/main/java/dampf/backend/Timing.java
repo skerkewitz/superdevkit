@@ -410,30 +410,33 @@ final class Timing {
 
     /**
      * The cost of each C line of a function in master cycles, set on its header: the sum of its
-     * instructions when the line is straight code (a range when an access through a pointer may go
-     * to faster or slower memory); none for a line with branches, jumps or labels, whose cost
-     * depends on the path (the bounds of the whole function cover those). Calls count only the
-     * call itself and are marked "+ calls".
+     * instructions, best and worst case. A conditional branch is counted not taken for the best
+     * case and taken for the worst; an unconditional jump at its fixed cost. A line with a label
+     * gets no sum: entry from a branch or jump skips the instructions before the label, so the
+     * cost depends on where the line is entered from (the bounds of the whole function cover those
+     * paths). Calls count only the call itself and are marked "+ calls".
      */
     static void lineCosts(LFunction f, dampf.target.MasterCycles.Code fastRom) {
         LSourceLine header = null;
         Bound sum = new Bound(0, 0);
-        boolean branches = false;
+        boolean labeled = false;
         boolean calls = false;
         for (LBlock b : f.blocks()) {
             for (LItem i : b.items()) {
                 switch (i) {
                     case LSourceLine s -> {
-                        setCost(header, sum, branches, calls);
+                        setCost(header, sum, labeled, calls);
                         header = s;
                         sum = new Bound(0, 0);
-                        branches = false;
+                        labeled = false;
                         calls = false;
                     }
-                    case LLabel l -> branches = true;
+                    case LLabel l -> labeled = true;
                     case LInstr in -> {
-                        if (in.isConditionalBranch() || in.isJump()) {
-                            branches = true;
+                        if (in.isConditionalBranch()) {
+                            dampf.target.MasterCycles.Range nt = in.master(fastRom);
+                            dampf.target.MasterCycles.Range t = in.masterTaken(fastRom);
+                            sum = sum.plus(new Bound(nt.best(), t.worst()));
                         } else {
                             sum = sum.plus(cost(in.master(fastRom)));
                         }
@@ -443,13 +446,91 @@ final class Timing {
                 }
             }
         }
-        setCost(header, sum, branches, calls);
+        setCost(header, sum, labeled, calls);
     }
 
-    private static void setCost(LSourceLine header, Bound sum, boolean branches, boolean calls) {
+    private static void setCost(LSourceLine header, Bound sum, boolean labeled, boolean calls) {
         if (header != null) {
-            header.setCycles(!branches && sum.worst() > 0
+            header.setCycles(!labeled && sum.worst() > 0
                     ? new dampf.target.MasterCycles.Range((int) sum.best(), (int) sum.worst()) : null, calls);
         }
+    }
+
+    /**
+     * The top {@code n} C lines of a function by their upper-bound contribution to its worst case
+     * ({@link TopLine}). The LIR's source line headers must already have their per-visit cost
+     * set by {@link #lineCosts}. Returns an empty list when the function has no bounded worst
+     * case (any line's contribution is unbounded too).
+     */
+    static List<TopLine> topLines(MFunction f, LFunction code, Ranges ranges,
+                                  dampf.target.MasterCycles.Code fastRom, int n) {
+        Map<String, Long> trips = new HashMap<>();
+        for (Block b : f.blocks()) {
+            trips.put(b.name(), 1L);
+        }
+        for (CountedLoops.Loop loop : CountedLoops.find(f)) {
+            long rounds = headRuns(loop, ranges);
+            for (Block b : loop.blocks()) {
+                trips.compute(b.name(), (k, cur) -> cur >= UNBOUNDED || rounds >= UNBOUNDED
+                        ? UNBOUNDED : cur * rounds);
+            }
+        }
+        // the trip count of an LBlock: of the MIR block whose label it has (a label the code
+        // generator added for a fall-through inside a block inherits its predecessor's trips;
+        // we take 1 for safety).
+        Map<String, long[]> byLine = new java.util.LinkedHashMap<>();   // file:line -> {worst}
+        Map<String, TopLine> first = new java.util.LinkedHashMap<>();   // the first occurrence
+        long currentTrips = 1L;
+        for (LBlock lb : code.blocks()) {
+            LLabel l = lb.label();
+            if (l != null) {
+                Long t = trips.get(l.name());
+                currentTrips = t == null ? currentTrips : t;
+            }
+            for (LItem i : lb.items()) {
+                if (!(i instanceof LSourceLine s) || s.cycles() == null) {
+                    continue;
+                }
+                String[] parts = parseSourceLine(s.text());
+                if (parts == null) {
+                    continue;
+                }
+                long contribution = currentTrips >= UNBOUNDED ? UNBOUNDED
+                        : times(currentTrips, s.cycles().worst());
+                String key = parts[0] + ":" + parts[1];
+                long[] slot = byLine.computeIfAbsent(key, k -> new long[] {0});
+                slot[0] = add(slot[0], contribution);
+                first.putIfAbsent(key, new TopLine(parts[0], Integer.parseInt(parts[1]), parts[2], 0));
+            }
+        }
+        List<TopLine> out = new ArrayList<>();
+        for (Map.Entry<String, long[]> e : byLine.entrySet()) {
+            long w = e.getValue()[0];
+            if (w >= UNBOUNDED || w <= 0) {
+                continue;
+            }
+            TopLine f0 = first.get(e.getKey());
+            out.add(new TopLine(f0.file(), f0.line(), f0.text(), w));
+        }
+        out.sort((a, b) -> Long.compare(b.worst(), a.worst()));
+        return out.size() > n ? out.subList(0, n) : out;
+    }
+
+    /** "; file:line   source text" → {file, line, source}; null if the shape does not match. */
+    private static String[] parseSourceLine(String text) {
+        if (!text.startsWith("; ")) {
+            return null;
+        }
+        int colon = text.indexOf(':', 2);
+        if (colon < 0) {
+            return null;
+        }
+        int space = text.indexOf("   ", colon);
+        String src = space < 0 ? "" : text.substring(space + 3);
+        String line = text.substring(colon + 1, space < 0 ? text.length() : space);
+        if (!line.chars().allMatch(Character::isDigit)) {
+            return null;
+        }
+        return new String[] {text.substring(2, colon), line, src};
     }
 }

@@ -8,12 +8,14 @@ without a milestone, and ideas. What is done and released is in
 
 M0 to M10 are concluded ([history.md](history.md#where-dampf-stands)); M10 was released as
 0.10.0 on 2026-11-26, Rachael's further picture modes as 0.10.1 on 2026-11-27, and music on
-the SNES with the first rows of M12 as 0.10.2 on 2026-12-03. During play
-the game took 0.594 frames of work per play tick on 2026-11-27 alone and 0.932 with the CPU
-partner, its busiest ticks 1.48 and 2.11, against a goal of 0.6 for the busiest scene, so the
-compiler work goes on while the game reduces its own work in parallel; the numbers and how they
-were measured are in [optimizations.md](optimizations.md#where-things-stand). Next: timing and debugging (M11), then
-fine tuning (M12).
+the SNES with the first rows of M12 as 0.10.2 on 2026-12-03. M11 is done on the dampf side
+(see the M11 section below); 0.11.0 is cut when the deferred items of M11 (HDMA at frame level,
+MIR-backend csyms, the MesenCE patch) are judged "enough for a release" or moved to the open
+list, after a release's documentation steps. During play the game took 0.594 frames of work per
+play tick on 2026-11-27 alone and 0.932 with the CPU partner, its busiest ticks 1.48 and 2.11,
+against a goal of 0.6 for the busiest scene, so the compiler work goes on while the game
+reduces its own work in parallel; the numbers and how they were measured are in
+[optimizations.md](optimizations.md#where-things-stand). Next: fine tuning (M12).
 
 ## Versions
 
@@ -32,8 +34,8 @@ is concluded, it moves to [history.md](history.md).
 
 | Milestone | Goal | Version | State |
 | --- | --- | --- | --- |
-| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Next |
-| M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | Planned |
+| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Mostly done on the dampf side (see below); MesenCE patch is upstream work |
+| M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | Next; plan in ADR-6GF8FHNB |
 
 The order follows the likely gain and what each milestone needs from the one before.
 
@@ -41,38 +43,29 @@ The order follows the likely gain and what each milestone needs from the one bef
 
 Timing ([timing.md](timing.md#not-built-yet)):
 
-- the costliest path per C line, in the report and in budget errors, and best and worst case in
-  the comments of lines with a branch;
-- bounds for more loops: 37 of the game's functions have none; `DAMPF_TRIPS` for loops without
-  a counter (postponed, [hints.md](hints.md));
-- the measured cycles of budgeted functions checked in the emulator tests;
-- worst cases of pair loops: a path that is rare in every pair (a hit that kills, drops an item,
-  is collected) is counted in every pair, so Er-Tüp's `collide` is 5.4 million cycles at worst
-  and a few thousand in play; its frame is guarded by a measured budget in `check.txt` instead
-  (`budget T1 T2`, ExamplesTest). To be looked into: a hint for how often a path runs per call
-  (`DAMPF_AT_MOST`, [hints.md](hints.md)), or a bound per call chain, would make budgets usable
-  there. This is how impossible path combinations get expressed, a question
-  [timing.md](timing.md#open-questions) left open until the bounds turned out too pessimistic;
-- level 3: DRAM refresh, HDMA and interrupts at frame level. The refresh alone makes a
-  function's measured cycles about 3 % more than the cycle comments add up to (40 master cycles
-  of each line's 1,364; `oam_add` 2,268 a call measured against 2,201 summed over the same
-  instructions, [log](optimizations-log.md#the-games-three-hottest-functions-by-hand-2026-11-27-on-blubber-blasen)). Open is how the budget learns
-  which HDMA channels a game has on, since a game turns them on at run time
-  (`sdevkit_hdma_enable`); the IRQ's window takes it from the game's declaration of its line,
-  which Rachael checks
-  ([ADR-6FVWK4JE](adr/6FVWK4JE-the-build-checks-the-irq-s-writes-after-the-wait.md)).
+- the costliest C lines in the report and in budget errors, and best and worst case in the
+  comments of lines with a branch (built, [timing.md](timing.md));
+- the measured cycles of budgeted functions checked in the emulator tests (built,
+  `ExamplesTimingTest` and `Timing.check`);
+- the frame as a whole: DRAM refresh, NMI once, IRQ per invocation shown in the report
+  (built, [timing.md](timing.md#the-frame-as-a-whole-level-3)); HDMA at frame level stays
+  open ([timing.md](timing.md#not-built-yet)).
 
-Better C debugging in Mesen: Mesen shows the C source and the names of global variables from
-the `.dbg` file, and that is all. Of a C symbol (`csym`) it reads only the name and the assembly
-symbol it belongs to, and the type that cc65 and dampf write is always `"00"`. dampf's users
-would gain from variables shown with their C type (`uint8_t`, signed `int16_t`), struct fields,
-and the locals of a function in their direct page places; open is how Mesen shows a place that
-several values share at different times. The cc65 format already has fields
-for part of this (a storage class `sc` and an offset on `csym`) that Mesen ignores. The plan:
-dampf first fills what the format has, then a small patch teaches Mesen to read it, offered to
-MesenCE, where Mesen is maintained now ([ADR-6F3CK1V6](adr/6F3CK1V6-mesence-is-the-emulator-for-the-console-checks.md)); NES developers who use cc65 would gain from it too. The patch waited
-until the dev kit was public, since a patch from a compiler with users is easier to argue for. With it, the code from MIR
-writes the processor state line in the assembly as the naive code generator does.
+Pair loops keep the measured budget they had: a game guards a pair loop's frame with
+`budget T1 T2` in its `check.txt` (ADR-6GF58DQR). `DAMPF_AT_MOST` stays in
+[hints.md](hints.md) as noted but unbuilt.
+
+Bounds for more of the loops that stay unbounded today: `DAMPF_TRIPS` postponed, and the
+patterns in the examples (sentinel scan, counter stepped at a value, queue walks) are recorded
+with what would bound each (ADR-6GF5DXN6). Taken up when a measured game needs it.
+
+Better C debugging in Mesen: the naive backend writes cc65-style hex type codes in `.dbg func`
+and `.dbg sym` (`A0` void, `81` uint8_t, `91` int8_t, `82` uint16_t, `92` int16_t, `83` uint32_t,
+`93` int32_t, `55 <inner>` pointer; ADR-6GF6JD3A). Open on the dampf side: struct and array
+encoding, the `offs` field for direct-page locals, and `.dbg func`/`.dbg sym` emission from
+the MIR backend (its ROMs still show no C symbols in Mesen today). Open on the Mesen side:
+the MesenCE patch that reads the new type codes and the `sc`/`offs` fields, which is upstream
+work (ADR-6GF6M5M8).
 
 ## M12: fine tuning (0.12.0)
 

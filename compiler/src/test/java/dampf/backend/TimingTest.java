@@ -1,11 +1,17 @@
 package dampf.backend;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+import dampf.lir.LFunction;
+import dampf.lir.LParser;
+import dampf.lir.LSourceLine;
+import dampf.lir.LUnit;
 import dampf.mir.CountedLoops;
 import dampf.mir.MFunction;
 import dampf.mir.MirParser;
 import dampf.mir.Ranges;
+import dampf.target.MasterCycles;
 import org.junit.jupiter.api.Test;
 
 class TimingTest {
@@ -33,5 +39,48 @@ class TimingTest {
                 """;
         MFunction f = MirParser.parse(loop).function("_clear");
         assertEquals(769, Timing.headRuns(CountedLoops.find(f).getFirst(), new Ranges(f)));
+    }
+
+    @Test
+    void aBranchLineGetsBestNotTakenAndWorstTaken() {
+        // if (x) return; — the beq's target is on the next C line, so the branch line's span has
+        // no label inside it and the cost is well-defined.
+        LUnit u = LParser.parse(""
+                + ".proc f\n"
+                + "; a.c:3   if (x) return;\n"
+                + "        lda     z:_x\n"
+                + "        beq     cont\n"
+                + "        rtl\n"
+                + "; a.c:4   y++;\n"
+                + "cont:\n"
+                + "        inc     z:_y\n"
+                + "        rtl\n"
+                + ".endproc\n");
+        LFunction f = u.functions().getFirst();
+        Timing.lineCosts(f, MasterCycles.Code.FAST);
+        LSourceLine header = (LSourceLine) f.blocks().get(0).items().stream()
+                .filter(i -> i instanceof LSourceLine).findFirst().orElseThrow();
+        MasterCycles.Range r = header.cycles();
+        // A conditional branch costs 12 mc not taken and 18 taken, so the branch line's best
+        // case is 6 mc cheaper than its worst case; whatever the other instructions add.
+        assertEquals(r.best() + 6, r.worst(), () -> "best=" + r.best() + " worst=" + r.worst());
+    }
+
+    @Test
+    void aLineWithALabelGetsNoCost() {
+        LUnit u = LParser.parse(""
+                + ".proc f\n"
+                + "; a.c:3   do { y++; } while (--x);\n"
+                + ":\n"
+                + "        inc     z:_y\n"
+                + "        dec     z:_x\n"
+                + "        bne     :-\n"
+                + "        rtl\n"
+                + ".endproc\n");
+        LFunction f = u.functions().getFirst();
+        Timing.lineCosts(f, MasterCycles.Code.FAST);
+        LSourceLine header = (LSourceLine) f.blocks().get(0).items().stream()
+                .filter(i -> i instanceof LSourceLine).findFirst().orElseThrow();
+        assertNull(header.cycles());
     }
 }
