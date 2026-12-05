@@ -690,7 +690,8 @@ public final class AstBuilder {
     private void topLevelDeclaration(CParser.DeclarationContext d) throws CompileError {
         if (d.declarationSpecifiers() == null) {
             if (d.staticAssertDeclaration() != null) {
-                throw unsupported(d, "_Static_assert");
+                staticAssert(d.staticAssertDeclaration());
+                return;
             }
             throw unsupported(d, "this kind of declaration");
         }
@@ -1246,9 +1247,29 @@ public final class AstBuilder {
 
     private void localDeclaration(CParser.DeclarationContext d, List<Stmt> out) throws CompileError {
         if (d.declarationSpecifiers() == null) {
+            if (d.staticAssertDeclaration() != null) {
+                staticAssert(d.staticAssertDeclaration());
+                return;
+            }
             throw unsupported(d, "this kind of declaration");
         }
         localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, out);
+    }
+
+    /**
+     * C11 {@code _Static_assert} and its C23 spelling {@code static_assert}: a compile-time check
+     * whose condition must fold to a non-zero integer constant. The message, which C23 makes
+     * optional, is included in the error if the assertion fails.
+     */
+    private void staticAssert(CParser.StaticAssertDeclarationContext sa) throws CompileError {
+        Long v = fold(conditional(sa.constantExpression().conditionalExpression()));
+        if (v == null) {
+            throw error(sa, "static_assert needs a compile-time constant condition");
+        }
+        if (v == 0) {
+            String msg = sa.StringLiteral() != null ? unescape(sa.StringLiteral().getText()) : "";
+            throw error(sa, "static assertion failed" + (msg.isEmpty() ? "" : ": " + msg));
+        }
     }
 
     private void localDeclaration(CParser.DeclarationSpecifiersContext specs, CParser.InitDeclaratorListContext list,

@@ -200,7 +200,9 @@ public abstract class CParserBase extends Parser {
         if (noSemantics.contains("IsStaticAssertDeclaration")) return true;
         Token token = ((CommonTokenStream) this.getInputStream()).LT(1);
         if (this.debug) System.out.print("IsStaticAssertDeclaration " + token);
-        boolean result = token.getType() == CLexer.Static_assert;
+        // Static_assert is the C23 spelling (static_assert), StaticAssert the C11 one
+        // (_Static_assert); dampf accepts both as a block-scope declaration
+        boolean result = token.getType() == CLexer.Static_assert || token.getType() == CLexer.StaticAssert;
         if (this.debug) System.out.println(" " + result);
         return result;
     }

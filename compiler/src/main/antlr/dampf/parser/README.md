@@ -19,6 +19,10 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
   `__typeof_unqual__` (upstream has `typeof_unequal` / `__typeof_unequal__`, a typo; the
   C23 keyword is `typeof_unqual`).
 - `CLexer.g4`: the token for `nullptr` is named `Nullptr` (upstream has `Nulptr`, a typo).
+- `CParser.g4`: `staticAssertDeclaration` accepts both the C11 spelling (`_Static_assert`)
+  and the C23 spelling (`static_assert`); upstream has only the former.
+- `CParserBase.IsStaticAssertDeclaration` routes both tokens to the declaration branch of
+  `blockItem` (upstream recognises only the C23 spelling `static_assert` there).
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a

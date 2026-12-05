@@ -606,7 +606,7 @@ designator
 
 // ISO C: static_assert-declaration (6.7.12)
 staticAssertDeclaration
-    : '_Static_assert' '(' constantExpression (',' StringLiteral)? ')' ';'
+    : ('_Static_assert' | 'static_assert') '(' constantExpression (',' StringLiteral)? ')' ';'
     ;
 
 // ISO C: attribute-specifier-sequence (6.7.13.2)

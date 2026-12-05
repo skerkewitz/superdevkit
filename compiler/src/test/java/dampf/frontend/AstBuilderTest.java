@@ -328,5 +328,42 @@ class AstBuilderTest {
         buildFiles("#include \"e.h\"\nState state = B;\nState get(void) { return state; }\n",
                 "#include \"e.h\"\nvoid test_main(void) { state = get(); }\n");
     }
+
+    @Test
+    void staticAssertFailsWithTheGivenMessage() {
+        String msg = fails("#include <stdint.h>\nstatic_assert(sizeof(uint8_t) == 2, \"byte should be 1\");\n")
+                .diagnostics().getFirst().message();
+        assertTrue(msg.contains("static assertion failed: byte should be 1"), msg);
+    }
+
+    @Test
+    void staticAssertFailsWithoutAMessageInC23() {
+        String msg = fails("#include <stdint.h>\nstatic_assert(1 == 0);\n").diagnostics().getFirst().message();
+        assertTrue(msg.contains("static assertion failed") && !msg.contains(": "), msg);
+    }
+
+    @Test
+    void c11StaticAssertSpellingStillWorks() throws Exception {
+        build("#include <stdint.h>\n_Static_assert(sizeof(uint8_t) == 1, \"ok\");\nvoid test_main(void) { }\n");
+    }
+
+    @Test
+    void staticAssertInsideAFunctionBodyBothSpellings() throws Exception {
+        build("""
+                #include <stdint.h>
+                void test_main(void) {
+                    static_assert(sizeof(uint16_t) == 2, "u16");
+                    _Static_assert(sizeof(int32_t) == 4);
+                    static_assert(1 + 1 == 2);
+                }
+                """);
+    }
+
+    @Test
+    void staticAssertNeedsAConstantCondition() {
+        String msg = fails("#include <stdint.h>\nuint8_t v = 3;\nstatic_assert(v == 3, \"v is 3\");\n")
+                .diagnostics().getFirst().message();
+        assertTrue(msg.contains("compile-time constant"), msg);
+    }
 }
 
