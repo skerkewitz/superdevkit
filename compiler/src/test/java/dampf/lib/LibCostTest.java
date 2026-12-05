@@ -24,7 +24,8 @@ import org.junit.jupiter.api.io.TempDir;
  * difference fails, so the numbers there are dampf's of today.
  */
 class LibCostTest {
-    private static final List<Path> HEADERS = List.of("snes.h", "irq.h", "shadow.h", "sprites.h", "queue.h", "input.h", "easy.h")
+    private static final List<Path> HEADERS = List.of("snes.h", "irq.h", "easy/shadow.h", "easy/sprites.h", "easy/queue.h",
+                    "easy/input.h", "easy/commit.h", "easy.h")
             .stream().map(h -> Path.of("lib/include/sdevkit").resolve(h)).toList();
     private static final Path README = Path.of("lib/README.md");
     private static final Pattern PROTOTYPE = Pattern.compile("\\b(\\w+)\\s*\\(([^(){};]*)\\)\\s*;");

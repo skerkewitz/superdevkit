@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The game's IRQ (lib/include/sdevkit/irq.h, ADR-6FRX1GYC) and the kit's NMI (sdevkit/publish.h,
+ * The game's IRQ (lib/include/sdevkit/irq.h, ADR-6FRX1GYC) and the kit's NMI (sdevkit/easy/publish.h,
  * ADR-6FS0T4WB): dev/irq_check splits the screen twice with values the tick publishes and changes
  * every tick, with short ticks, long ones (A held) and ticks longer than two frames (B held), in
  * which the NMI runs the game's vblank again.

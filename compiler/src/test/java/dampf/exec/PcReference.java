@@ -17,7 +17,7 @@ import java.util.Map;
 final class PcReference {
     private PcReference() {}
 
-    /** The kit's public headers (lib/include): a test program may include sdevkit/publish.h. */
+    /** The kit's public headers (lib/include): a test program may include sdevkit/easy/publish.h. */
     static final Path KIT_INCLUDE = Path.of("lib/include");
 
     static Map<String, Long> run(Path source, String entry, List<Observed> globals, Path workDir) throws IOException, InterruptedException {

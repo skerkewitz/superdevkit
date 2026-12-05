@@ -16,9 +16,13 @@
 #include <dampf.h>
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
+#include "sdevkit/optional/fixed12_4.h"
 
-static inline int16_t FX(int16_t px) { return (int16_t)(px * 16); }   /* pixels to 12.4 */
-static inline int16_t PX(int16_t v)  { return (int16_t)(v >> 4); }    /* 12.4 to whole pixels, rounded down */
+/* The kit's 12.4 helpers (sdevkit/optional/fixed12_4.h) do the same math and are inlined, so
+ * the game uses FX and PX as before. #116 converted these to static inline functions in this
+ * repository; routing them through the shared header keeps the behaviour and a single home. */
+static inline sdevkit_fx12_4 FX(int16_t px) { return sdevkit_fx12_4_from_int(px); }   /* pixels to 12.4 */
+static inline int16_t        PX(sdevkit_fx12_4 v) { return sdevkit_fx12_4_to_int(v); } /* 12.4 to whole pixels, rounded down */
 
 /* --- the screen ------------------------------------------------------------------------------ */
 constexpr uint16_t SCREEN_W = 256;

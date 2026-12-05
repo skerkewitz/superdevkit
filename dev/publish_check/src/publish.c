@@ -1,4 +1,4 @@
-/* The data the tick publishes for interrupt code (sdevkit/publish.h) on the kit's frame rhythm.
+/* The data the tick publishes for interrupt code (sdevkit/easy/publish.h) on the kit's frame rhythm.
  *
  * Every tick changes a struct with a palette, a 16-bit value whose two bytes change together and
  * a checksum of all of it, and names for the tick's checksum (sdevkit_dbg_hash) the published
@@ -19,7 +19,7 @@
 #include <dampf.h>
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
-#include "sdevkit/publish.h"
+#include "sdevkit/easy/publish.h"
 
 #define COLORS 64
 #define FIRST_LINE 226

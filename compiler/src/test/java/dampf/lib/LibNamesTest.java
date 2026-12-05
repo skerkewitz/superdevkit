@@ -52,17 +52,24 @@ class LibNamesTest {
         }
     }
 
+    /** Every file under dir whose name ends with the suffix, including subdirectories. */
+    private static List<Path> allFiles(Path dir, String suffix) throws IOException {
+        try (Stream<Path> s = Files.walk(dir)) {
+            return s.filter(p -> p.toString().endsWith(suffix)).sorted().toList();
+        }
+    }
+
     /** Every name a public header declares or defines at file scope. */
     static Set<String> publicNames() throws IOException {
         Set<String> names = new TreeSet<>();
-        for (Path h : files(PUBLIC, ".h")) {
+        for (Path h : allFiles(PUBLIC, ".h")) {
             String c = withoutComments(Files.readString(h));
             Matcher d = DEFINE.matcher(c);
             while (d.find()) {
                 names.add(d.group(1));
             }
             // a macro's body declares nothing at file scope: its names are its parameters'
-            // (sdevkit/publish.h's macros define the game's variables)
+            // (sdevkit/easy/publish.h's macros define the game's variables)
             String code = c.replaceAll(DIRECTIVE, " ");
             for (Pattern p : List.of(EXTERN, TYPEDEF, FUNCTION, INLINE)) {
                 Matcher m = p.matcher(code);

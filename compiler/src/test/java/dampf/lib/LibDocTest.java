@@ -31,7 +31,7 @@ class LibDocTest {
     void everythingAGameReachesIsDocumented() throws IOException {
         List<String> missing = new ArrayList<>();
         List<Path> headers;
-        try (Stream<Path> s = Files.list(PUBLIC)) {
+        try (Stream<Path> s = Files.walk(PUBLIC)) {
             headers = s.filter(p -> p.toString().endsWith(".h")).sorted().toList();
         }
         assertTrue(headers.size() >= 7, "the public headers: " + headers);

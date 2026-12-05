@@ -75,9 +75,9 @@
  * SNES (dampf inlines the call and folds the register's address), a copy one DMA. The kit does
  * nothing in the vertical blank a game did not ask for. Above the core, optional layers in
  * portable C, each costing a game only what it calls (dampf leaves out what a program does not
- * call): sdevkit/shadow.h (the registers in memory, written by one call in game_vblank),
- * sdevkit/sprites.h (a sprite list), sdevkit/queue.h (copies queued in game_tick),
- * sdevkit/input.h (the buttons pressed since the last tick), and sdevkit/easy.h, all of them and
+ * call): sdevkit/easy/shadow.h (the registers in memory, written by one call in game_vblank),
+ * sdevkit/easy/sprites.h (a sprite list), sdevkit/easy/queue.h (copies queued in game_tick),
+ * sdevkit/easy/input.h (the buttons pressed since the last tick), and sdevkit/easy.h, all of them and
  * one commit.
  *
  * Units: VRAM addresses count 16-bit words (0x0000..0x7FFF), CGRAM addresses count colours
@@ -135,7 +135,7 @@
  * @brief Writes a PPU register.
  *
  * The PPU's registers are write-only (a game keeps its own copy of what it wrote, or uses
- * sdevkit/shadow.h). A write changes the picture from the line being drawn on, so a game writes
+ * sdevkit/easy/shadow.h). A write changes the picture from the line being drawn on, so a game writes
  * them in game_vblank or with the screen off.
  * @param reg   the low byte of the register's address $21xx: an `SDEVKIT_PPU_*` name, $00..$33
  * @param value the byte, built with the macros below
@@ -611,7 +611,7 @@ void sdevkit_mode7_tiles_copy(uint16_t b, const void *src, uint16_t bytes);
  *
  * On the SNES from the line the picture is at, on the desktop from the bytes copied so far. The
  * two can answer differently for the same game, so a game whose state depends on the answer gets
- * other checksums on each; sdevkit/queue.h decides the same on both.
+ * other checksums on each; sdevkit/easy/queue.h decides the same on both.
  * @param bytes the copy's size
  * @return 1 if it fits, 0 if not (or if the picture is being drawn)
  */

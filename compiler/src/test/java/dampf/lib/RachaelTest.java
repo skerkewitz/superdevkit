@@ -285,7 +285,7 @@ class RachaelTest {
     }
 
     /**
-     * The register shadow's layout (sdevkit/shadow.h) is the same on the PC as dampf's on the SNES:
+     * The register shadow's layout (sdevkit/easy/shadow.h) is the same on the PC as dampf's on the SNES:
      * no padding, the 16-bit fields first, and the groups the marks name each in one piece, in the
      * order lib/rachael/layers.c compares them.
      */

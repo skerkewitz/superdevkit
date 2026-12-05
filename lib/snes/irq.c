@@ -1,5 +1,5 @@
 /* The game's IRQ on the SNES (sdevkit/irq.h, ADR-6FRX1GYC), and the switch for the kit's NMI
- * (sdevkit/publish.h, ADR-6FS0T4WB): NMITIMEN, which the kit owns.
+ * (sdevkit/easy/publish.h, ADR-6FS0T4WB): NMITIMEN, which the kit owns.
  *
  * The timer's IRQ comes at dot HTIME of scanline VTIME (NMITIMEN bits 4 and 5). Picture row r is
  * scanline r + 1, so VTIME is r; HTIME puts the handler's first instruction early enough in that
@@ -43,7 +43,7 @@ void sdevkit_irq_off(void)
 
 /* In the vertical blank (the game_vblank of SDEVKIT_PUBLISH): RDNMI's flag is set since its
  * start and nothing has read it, so the NMI comes right after this write and serves this
- * vertical blank. Declared in sdevkit/publish.h, which is not included here: it declares the
+ * vertical blank. Declared in sdevkit/easy/publish.h, which is not included here: it declares the
  * published data, which only a game that publishes defines. */
 void sdevkit_publish_nmi_on(void);
 void sdevkit_publish_nmi_on(void)

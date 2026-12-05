@@ -5,8 +5,12 @@
  * point, nothing else, so the cycles it takes are those of the arithmetic (and today mostly those
  * of dampf's 32-bit multiplication). The others (Schach, Steinschlag, Er-Tüp) compute on the side.
  *
- * Numbers are 4.12 fixed point in int16_t (4096 is 1.0, from -8 to 8); the products are int32_t,
- * 8.24. z stays small enough: a point is out once |z| > 2, and then |z * z + c| <= 6.
+ * Numbers are 4.12 fixed point (sdevkit_fx4_12, from sdevkit/optional/fixed4_12.h: 4096 is 1.0,
+ * from -8 to 8); the products are int32_t, 8.24. z stays small enough: a point is out once
+ * |z| > 2, and then |z * z + c| <= 6. The products are kept at 32 bits across the whole inner
+ * loop and narrowed once at the end for z's next value, so one less narrowing's worth of bits
+ * is lost; the hand-rolled sibling examples/mandelbrot_handrolled is bit-for-bit identical, and
+ * dev/bench_examples.sh reports the cycles each takes.
  *
  * The picture is 128 x 120 pixels in mode 7: one byte a pixel, tiles 0 to 239 (16 x 15), tile 240
  * empty for everything around it; the matrix shows it at twice the size. It is computed tile by
@@ -25,6 +29,7 @@
 #include <stdint.h>
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
+#include "sdevkit/optional/fixed4_12.h"
 
 constexpr uint8_t  W          = 128;                 /* the picture, pixels */
 constexpr uint8_t  H          = 120;
@@ -39,7 +44,7 @@ constexpr uint8_t  VIEWS      = 4;
 /* A view: the left and top edge of the picture and the step from one pixel to the next, 4.12;
  * and how many iterations a point may take before it counts as inside. */
 typedef struct {
-    int16_t left, top, step;
+    sdevkit_fx4_12 left, top, step;
     uint8_t max_iter;
 } View;
 
@@ -80,7 +85,7 @@ static uint8_t palette_shift, palette_dirty;
 static uint8_t view, showing;
 static uint16_t show_time;
 static uint8_t tile, pixel;                /* the tile being computed, its pixel (0..63) */
-static int16_t row_left, cx, cy, zx, zy;   /* c and z of the pixel */
+static sdevkit_fx4_12 row_left, cx, cy, zx, zy;   /* c and z of the pixel */
 static uint8_t iter;                       /* 0: not tested yet (in_bulbs), then the iteration */
 static uint8_t tile_buf[64];               /* the tile being computed */
 static uint8_t upload[64];                 /* a finished tile, for the vertical blank */
@@ -95,9 +100,9 @@ static void tile_start(void)
     const View *v = &VIEWS_[view];
     uint8_t tx = (uint8_t)(tile & 15), ty = (uint8_t)(tile >> 4);
 
-    row_left = (int16_t)(v->left + (int16_t)(tx * 8) * v->step);
+    row_left = (sdevkit_fx4_12)(v->left + (int16_t)(tx * 8) * v->step);
     cx = row_left;
-    cy = (int16_t)(v->top + (int16_t)(ty * 8) * v->step);
+    cy = (sdevkit_fx4_12)(v->top + (int16_t)(ty * 8) * v->step);
     zx = cx;
     zy = cy;
     iter = 0;
@@ -111,11 +116,11 @@ static void tile_start(void)
 static uint8_t in_bulbs(void)
 {
     int32_t y2 = (int32_t)cy * cy;
-    int16_t xb = (int16_t)(cx + 4096);
+    sdevkit_fx4_12 xb = (sdevkit_fx4_12)(cx + 4096);
 
     if (cx >= -3072 && cx <= 1536 && cy >= -2704 && cy <= 2704) {
-        int16_t xq = (int16_t)(cx - 1024);
-        int16_t q = (int16_t)(((int32_t)xq * xq + y2) >> 12);
+        sdevkit_fx4_12 xq = (sdevkit_fx4_12)(cx - 1024);
+        sdevkit_fx4_12 q = (sdevkit_fx4_12)(((int32_t)xq * xq + y2) >> 12);
         if ((int32_t)q * (int16_t)(q + xq) <= (y2 >> 2)) {
             return 1;
         }
@@ -150,9 +155,9 @@ static uint8_t pixel_done(uint8_t inside)
     pixel++;
     if ((pixel & 7) == 0) {                         /* the next row of the tile */
         cx = row_left;
-        cy = (int16_t)(cy + v->step);
+        cy = (sdevkit_fx4_12)(cy + v->step);
     } else {
-        cx = (int16_t)(cx + v->step);
+        cx = (sdevkit_fx4_12)(cx + v->step);
     }
     zx = cx;
     zy = cy;
@@ -189,8 +194,8 @@ static void compute(void)
             finished = pixel_done(1);
         } else {
             int32_t xy = (int32_t)zx * zy;
-            zx = (int16_t)((int16_t)((x2 - y2) >> 12) + cx);
-            zy = (int16_t)((int16_t)(xy >> 11) + cy);
+            zx = (sdevkit_fx4_12)((int16_t)((x2 - y2) >> 12) + cx);
+            zy = (sdevkit_fx4_12)((int16_t)(xy >> 11) + cy);
             iter++;
             continue;
         }

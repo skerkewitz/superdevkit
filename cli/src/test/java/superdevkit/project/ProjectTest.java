@@ -459,7 +459,7 @@ class ProjectTest {
 
     /**
      * What the symbol check allows is what the public headers declare: a variable declared extern
-     * (sdevkit_publish_side), not the parameters of a macro's body (sdevkit/publish.h's
+     * (sdevkit_publish_side), not the parameters of a macro's body (sdevkit/easy/publish.h's
      * SDEVKIT_PUBLISH declares `tick` and `name` there).
      */
     @Test

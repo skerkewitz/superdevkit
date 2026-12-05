@@ -66,7 +66,7 @@
  * undrawn U unheard H sprites S drawing D unmarked M refused R repeated P"; the exit status is 1
  * when a byte was lost, a register write was one Rachael does not draw (sdevkit__undrawn), a
  * register was written while the picture was drawn, an IRQ line had more HDMA than game_irq
- * declares (SDEVKIT_IRQ_HDMA), a group of sdevkit/shadow.h changed without
+ * declares (SDEVKIT_IRQ_HDMA), a group of sdevkit/easy/shadow.h changed without
  * its mark, a DSP write was one she does not play (sdevkit__sound.unheard), the vertical blank of a
  * game that publishes changed the picture when it ran a second time (repeat_vblank),
  * or the file is a recording and a tick's checksum is not the recorded one. sound.txt there has
@@ -620,11 +620,11 @@ static int load_input(const char *path, Input *in, long default_ticks)
 
 /* The game's interrupt handlers, or NULL: generated next to the program by superdevkit build,
  * which reads the game's objects (game_interrupts.c, beside music_files.c): game_irq, and the NMI
- * handler that SDEVKIT_PUBLISH defines (sdevkit/publish.h). */
+ * handler that SDEVKIT_PUBLISH defines (sdevkit/easy/publish.h). */
 extern void (*const sdevkit__game_irq)(void);
 extern void (*const sdevkit__game_nmi)(void);
 
-/* A check of a game whose vertical blank the SNES's NMI runs (sdevkit/publish.h): after each
+/* A check of a game whose vertical blank the SNES's NMI runs (sdevkit/easy/publish.h): after each
  * game_vblank, the NMI's handler runs once more in a vertical blank of its own, as on the SNES
  * while a tick overruns, and every byte of the picture's state it changes counts. Rachael is
  * then put back as it was, so the check plays on as if it had not run. */
@@ -983,7 +983,7 @@ static void report_timing(FILE *out)
     }
     if (sdevkit__rachael.unmarked > 0) {
         fprintf(out, "%s: %u changes of sdevkit_ppu without their mark, the first in group $%02X "
-                     "(sdevkit/shadow.h: the SNES does not commit them)\n",
+                     "(sdevkit/easy/shadow.h: the SNES does not commit them)\n",
                 GAME_NAME, sdevkit__rachael.unmarked, sdevkit__rachael.unmarked_group);
     }
     if (sdevkit__rachael.irq_hdma > 0) {
@@ -996,7 +996,7 @@ static void report_timing(FILE *out)
     }
     if (repeated > 0) {
         fprintf(out, "%s: %u bytes the vertical blank changed when it ran again on the same published data, "
-                     "the first a %s %u (sdevkit/publish.h: the SNES runs it again while a tick overruns, "
+                     "the first a %s %u (sdevkit/easy/publish.h: the SNES runs it again while a tick overruns, "
                      "and would show something else)\n",
                 GAME_NAME, repeated, repeated_what, repeated_at);
     }
