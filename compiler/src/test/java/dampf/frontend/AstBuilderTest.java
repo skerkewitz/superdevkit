@@ -404,5 +404,35 @@ class AstBuilderTest {
                 """).diagnostics().getFirst().message();
         assertTrue(msg.contains("more than one default"), msg);
     }
+
+    @Test
+    void enumWithFixedUnderlyingTypeHasThatStorage() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                enum Wide : uint16_t { W_A = 1, W_B = 2 };
+                enum Wide w;
+                """);
+        Type t = p.globals().getFirst().type();
+        assertTrue(t instanceof Type.Int i && i.size() == 2 && !i.signed(),
+                () -> "expected uint16 storage, got " + t);
+    }
+
+    @Test
+    void enumRejectsValueOutsideFixedUnderlyingType() {
+        String msg = fails("""
+                #include <stdint.h>
+                enum Narrow : uint8_t { OK = 100, OVERFLOW = 300 };
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("'OVERFLOW'") && msg.contains("uint8_t"), msg);
+    }
+
+    @Test
+    void enumUnderlyingTypeMustBeAnIntegerType() {
+        String msg = fails("""
+                #include <stdint.h>
+                enum Bad : void { X };
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("underlying type must be an integer type"), msg);
+    }
 }
 

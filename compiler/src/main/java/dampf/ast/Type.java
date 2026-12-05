@@ -22,6 +22,7 @@ public sealed interface Type {
     static long pcSize(Type t) {
         return switch (t) {
             case Pointer p -> 8;
+            case Int i when i.enumDef() != null && i.enumDef().fixedUnderlyingType() -> i.size();
             case Int i when i.enumDef() != null -> 4;
             case Array a -> pcSize(a.element()) * Math.max(a.length(), 0);
             case Struct s -> {
@@ -44,6 +45,7 @@ public sealed interface Type {
             case Pointer p -> 8;
             case Array a -> pcAlign(a.element());
             case Struct s -> s.def().fields().stream().mapToLong(f -> pcAlign(f.type())).max().orElse(1);
+            case Int i when i.enumDef() != null && i.enumDef().fixedUnderlyingType() -> Math.max(1, i.size());
             case Int i when i.enumDef() != null -> 4;
             case Int i -> Math.max(1, i.size());
             default -> Math.max(1, t.size());
@@ -245,17 +247,38 @@ public sealed interface Type {
         private final long min;
         private final long max;
         private final Int storage;
+        private final boolean fixedUnderlyingType;
         private String alias;
 
         /** {@code name}: the tag, or a name made from the position for an enum without one. */
         public EnumDef(String name, Map<String, Long> enumerators) {
+            this(name, enumerators, null);
+        }
+
+        /**
+         * {@code explicitStorage}: the underlying type if the enum was declared with one
+         * (C23 {@code enum E : T { ... }}), else {@code null} and the storage is chosen as
+         * the narrowest signed or unsigned type that holds every enumerator.
+         */
+        public EnumDef(String name, Map<String, Long> enumerators, Int explicitStorage) {
             this.name = name;
             this.enumerators = Map.copyOf(enumerators);
             min = enumerators.values().stream().mapToLong(Long::longValue).min().orElse(0);
             max = enumerators.values().stream().mapToLong(Long::longValue).max().orElse(0);
-            int bits = min >= 0 ? (max <= 0xFF ? 8 : max <= 0xFFFF ? 16 : 32)
-                    : (min >= -0x80 && max <= 0x7F ? 8 : min >= -0x8000 && max <= 0x7FFF ? 16 : 32);
-            storage = new Int(bits, min < 0, this);
+            if (explicitStorage != null) {
+                storage = new Int(explicitStorage.bits(), explicitStorage.signed(), this);
+                fixedUnderlyingType = true;
+            } else {
+                int bits = min >= 0 ? (max <= 0xFF ? 8 : max <= 0xFFFF ? 16 : 32)
+                        : (min >= -0x80 && max <= 0x7F ? 8 : min >= -0x8000 && max <= 0x7FFF ? 16 : 32);
+                storage = new Int(bits, min < 0, this);
+                fixedUnderlyingType = false;
+            }
+        }
+
+        /** True if the enum was declared with a C23 underlying type (dampf and gcc agree on the size). */
+        public boolean fixedUnderlyingType() {
+            return fixedUnderlyingType;
         }
 
         public String name() {

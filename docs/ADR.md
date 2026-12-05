@@ -123,6 +123,7 @@ document of its subject.
 | ADR-6GF6M5M8 | [MesenCE patch to read C types from dampf's csyms is upstream work](adr/6GF6M5M8-mesence-patch-to-read-c-types-from-dampf-s-csyms.md) | Accepted | 2026-12-05 |
 | ADR-6GF8FHNB | [M12 plan — per-row state at the start of the branch](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md) | Accepted | 2026-12-05 |
 | ADR-6GGQFFVD | [dampf accepts bool, true, false and nullptr](adr/6GGQFFVD-dampf-accepts-bool-true-false-and-nullptr.md) | Accepted | 2026-12-05 |
+| ADR-6GGZT78Y | [C23 enums with a fixed underlying type](adr/6GGZT78Y-c23-enums-with-a-fixed-underlying-type.md) | Accepted | 2026-12-05 |
 
 ## Former numbers
 

@@ -413,8 +413,8 @@ memberDeclarator
 
 // ISO C: enum-specifier (6.7.3.3)
 enumSpecifier
-    : 'enum' attributeSpecifierSequence? gnuAttributes? Identifier? enumTypeSpecifier? '{' enumeratorList ','? '}'
-    | 'enum' Identifier enumTypeSpecifier?
+    : 'enum' attributeSpecifierSequence? gnuAttributes? Identifier? (':' enumTypeSpecifier)? '{' enumeratorList ','? '}'
+    | 'enum' Identifier (':' enumTypeSpecifier)?
     ;
 
 // ISO C: enumerator-list (6.7.3.3)

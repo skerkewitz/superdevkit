@@ -23,6 +23,8 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
   and the C23 spelling (`static_assert`); upstream has only the former.
 - `CParserBase.IsStaticAssertDeclaration` routes both tokens to the declaration branch of
   `blockItem` (upstream recognises only the C23 spelling `static_assert` there).
+- `CParser.g4`: `enumSpecifier`'s optional underlying type is written `: enumTypeSpecifier`,
+  matching C23 (upstream drops the `:`, which makes `enum E : uint8_t { ... }` unparseable).
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a
