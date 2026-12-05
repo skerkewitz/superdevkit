@@ -893,6 +893,29 @@ public final class MirCodeGen {
     }
 
     /**
+     * The top C lines by their upper-bound contribution to each function's worst case
+     * ({@link TopLine}), by function label; empty for a function whose worst case is unbounded,
+     * or whose body has no source line with a known per-visit cost. After generate().
+     */
+    public Map<String, List<TopLine>> topLines(int n) {
+        Map<String, List<TopLine>> out = new TreeMap<>();
+        for (MFunction f : module.functions()) {
+            if (f.checkOf() != null) {
+                continue;
+            }
+            Written w = written.get(f);
+            if (w == null) {
+                continue;   // no code from MIR (an assembly function)
+            }
+            // a function inlined at every call was never emitted through AsmWriter.text(), so
+            // its LFunction has no per-line cycles yet: set them here (idempotent)
+            Timing.lineCosts(w.code(), code());
+            out.put(f.name(), Timing.topLines(f, w.code(), w.ranges(), code(), n));
+        }
+        return out;
+    }
+
+    /**
      * Each interrupt, by the label of its entry stub ({@code dampf_irq}): from the interrupt being
      * taken to the end of its RTI, the stub's cycles and its handler's bounds. An NMI that comes
      * while the IRQ handler runs adds its own.

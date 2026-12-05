@@ -91,18 +91,24 @@ final class EmulatorRunner {
         return at[1] - at[0];
     }
 
-    /** How many calls were measured, and the first that broke their static bounds. */
+    /** How many calls were measured, and the first that broke their static bounds or a budget. */
     record CallCheck(long calls, List<String> wrong) {}
+
+    /** As {@link #checkCalls(RomBuilder.Rom, Map, Map)} with no budgets. */
+    CallCheck checkCalls(RomBuilder.Rom rom, Map<String, long[]> timing) throws IOException {
+        return checkCalls(rom, timing, Map.of());
+    }
 
     /**
      * Runs the ROM and measures every call of every function (and runtime routine) with static
      * bounds, in master cycles: from its first instruction to the instruction after the JSL that called it. Each
-     * must lie within the bounds (best, worst; worst -1: unbounded). The cycles of interrupts that
+     * must lie within the bounds (best, worst; worst -1: unbounded), and a budgeted function's
+     * measured cycles must also stay within its {@code DAMPF_BUDGET}. The cycles of interrupts that
      * came during a call are not the call's. An interrupt whose entry stub has bounds
      * ({@code dampf_irq}, {@code dampf_nmi}) is measured too, from its first cycle to the end of
      * its RTI, without an interrupt that came during it.
      */
-    CallCheck checkCalls(RomBuilder.Rom rom, Map<String, long[]> timing) throws IOException {
+    CallCheck checkCalls(RomBuilder.Rom rom, Map<String, long[]> timing, Map<String, Long> budgets) throws IOException {
         Map<Long, String> starts = new HashMap<>();
         for (Map.Entry<String, Long> e : labels(rom.labels()).entrySet()) {
             if (timing.containsKey(e.getKey())) {
@@ -126,6 +132,10 @@ final class EmulatorRunner {
                 long[] b = timing.get(c.function());
                 if ((took < b[0] || b[1] >= 0 && took > b[1]) && wrong.size() < 10) {
                     wrong.add(c.function() + " took " + took + " master cycles, bounds " + b[0] + ".." + (b[1] < 0 ? "unbounded" : b[1]));
+                }
+                Long budget = budgets.get(c.function());
+                if (budget != null && took > budget && wrong.size() < 10) {
+                    wrong.add(c.function() + " took " + took + " master cycles, over its budget of " + budget + " (DAMPF_BUDGET)");
                 }
                 calls[0]++;
             }

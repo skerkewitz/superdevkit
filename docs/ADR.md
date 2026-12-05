@@ -117,6 +117,11 @@ document of its subject.
 | ADR-6GC705EG | [Parts of loops judged by the finished worst case, each on its own](adr/6GC705EG-parts-of-loops-judged-by-the-finished-worst-case.md) | Accepted | 2026-12-03 |
 | ADR-6GEDNF5K | [dampf's constexpr supports scalar integer objects only](adr/6GEDNF5K-dampf-s-constexpr-supports-scalar-integer-objects.md) | Accepted | 2026-12-04 |
 | ADR-6GEZY5ZV | [The library has three tiers: bare metal, easy, optional](adr/6GEZY5ZV-the-library-has-three-tiers-bare-metal-easy.md) | Accepted; amends ADR-6FNPPCSX | 2026-12-05 |
+| ADR-6GF58DQR | [Pair loops use measured budgets, DAMPF_AT_MOST deferred](adr/6GF58DQR-pair-loops-use-measured-budgets-dampf-at-most.md) | Accepted | 2026-12-05 |
+| ADR-6GF5DXN6 | [Unbounded loop patterns and what would bound them](adr/6GF5DXN6-unbounded-loop-patterns-and-what-would-bound-them.md) | Accepted | 2026-12-05 |
+| ADR-6GF6JD3A | [dampf writes C types in .dbg func and sym, with cc65 encoding](adr/6GF6JD3A-dampf-writes-c-types-in-dbg-func-and-sym-with-cc65.md) | Accepted | 2026-12-05 |
+| ADR-6GF6M5M8 | [MesenCE patch to read C types from dampf's csyms is upstream work](adr/6GF6M5M8-mesence-patch-to-read-c-types-from-dampf-s-csyms.md) | Accepted | 2026-12-05 |
+| ADR-6GF8FHNB | [M12 plan — per-row state at the start of the branch](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md) | Accepted | 2026-12-05 |
 
 ## Former numbers
 
