@@ -49,15 +49,7 @@ Timing ([timing.md](timing.md#not-built-yet)):
   (`budget T1 T2`, ExamplesTest). To be looked into: a hint for how often a path runs per call
   (`DAMPF_AT_MOST`, [hints.md](hints.md)), or a bound per call chain, would make budgets usable
   there. This is how impossible path combinations get expressed, a question
-  [timing.md](timing.md#open-questions) left open until the bounds turned out too pessimistic;
-- level 3: DRAM refresh, HDMA and interrupts at frame level. The refresh alone makes a
-  function's measured cycles about 3 % more than the cycle comments add up to (40 master cycles
-  of each line's 1,364; `oam_add` 2,268 a call measured against 2,201 summed over the same
-  instructions, [log](optimizations-log.md#the-games-three-hottest-functions-by-hand-2026-11-27-on-blubber-blasen)). Open is how the budget learns
-  which HDMA channels a game has on, since a game turns them on at run time
-  (`sdevkit_hdma_enable`); the IRQ's window takes it from the game's declaration of its line,
-  which Rachael checks
-  ([ADR-6FVWK4JE](adr/6FVWK4JE-the-build-checks-the-irq-s-writes-after-the-wait.md)).
+  [timing.md](timing.md#open-questions) left open until the bounds turned out too pessimistic.
 
 Better C debugging in Mesen: Mesen shows the C source and the names of global variables from
 the `.dbg` file, and that is all. Of a C symbol (`csym`) it reads only the name and the assembly

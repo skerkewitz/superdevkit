@@ -144,6 +144,25 @@ sum.c:5: error: 'sum' takes up to 7468 master cycles, over its budget of 7467 (D
 case 108; its hot line is sum.c:8 (up to 7168 master cycles), see the .timing.txt file
 ```
 
+### The frame as a whole (level 3)
+
+After the per-function lines and the IRQ window, the report shows how the 357,368 master cycles
+of one NTSC frame are spent: the CPU loses 10,480 to DRAM refresh (40 of each scanline), the
+NMI handler runs once per frame if the program has one, and the IRQ handler runs as often as
+the game raises it (so its per-invocation cost is shown, not multiplied). What is left is for
+the game's code. HDMA is set up at run time and is not accounted for here (an open question).
+
+```
+# The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt
+# handlers, out of the 357,368 master cycles a frame has.
+      357368               one NTSC frame (262 scanlines of 1,364)
+      -10480               DRAM refresh (40 of each scanline)
+         -N                dampf_nmi once per frame
+                     -N    dampf_irq per invocation (the game decides how often)
+      ======
+       34xxxx               for the game's code, before IRQ invocations and HDMA
+```
+
 ### Budgets
 
 `DAMPF_BUDGET(n)` from `<dampf.h>`, in front of a function definition
@@ -248,7 +267,10 @@ really run forever in C; they need a hint. Examples, in CPU cycles as counted th
 
 ### Not built yet
 
-- Level 3: DRAM refresh, HDMA and interrupts at frame level.
+- Full HDMA at frame level: today the per-frame section of the report accounts for DRAM refresh
+  and the NMI once per frame, and shows the IRQ's per-invocation cost. HDMA channels are
+  switched on and off at run time, so an HDMA-per-frame line would need a declaration like the
+  IRQ's `SDEVKIT_IRQ_HDMA` (ADR-6FVWK4JE), which is left open.
 - The naive code generator (`--backend naive`) writes no report and checks no budget.
 - `DAMPF_TRIPS(n)` for loops without a counter.
 

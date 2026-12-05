@@ -612,6 +612,44 @@ public final class Compiler {
             out.append(String.format("%12d %12s  %s%n", w.room(), w.worst() == dampf.backend.IrqWindow.NONE ? "no write"
                     : w.bounded() ? Long.toString(w.worst()) : "unbounded", label + "   (after the wait; room, worst)"));
         });
+        writeFrameBudget(out, timing);
         Files.writeString(file, out);
+    }
+
+    /** One NTSC frame in master cycles: 262 scanlines of 1,364 each (docs/timing.md). */
+    static final long FRAME = 262L * 1364;
+    /** The CPU is halted for 40 master cycles per scanline for DRAM refresh (docs/timing.md). */
+    static final long DRAM_REFRESH_PER_FRAME = 262L * 40;
+
+    /**
+     * Level 3 (docs/timing.md): the frame as a whole. The frame has {@link #FRAME} master cycles;
+     * DRAM refresh costs {@link #DRAM_REFRESH_PER_FRAME}, and the interrupt handlers their worst
+     * case once each (the NMI runs once per frame; an IRQ runs as often as the game raises it,
+     * so its cost per invocation is shown, not multiplied). HDMA is set up at run time and is not
+     * accounted for here.
+     */
+    private static void writeFrameBudget(StringBuilder out, Map<String, long[]> timing) {
+        long accounted = DRAM_REFRESH_PER_FRAME;
+        List<String[]> rows = new java.util.ArrayList<>();
+        rows.add(new String[] {Long.toString(FRAME), "", "one NTSC frame (262 scanlines of 1,364)"});
+        rows.add(new String[] {"-" + DRAM_REFRESH_PER_FRAME, "", "DRAM refresh (40 of each scanline)"});
+        long[] nmi = timing.get("dampf_nmi");
+        if (nmi != null && nmi[1] > 0) {
+            rows.add(new String[] {"-" + nmi[1], "", "dampf_nmi once per frame"});
+            accounted += nmi[1];
+        }
+        long[] irq = timing.get("dampf_irq");
+        if (irq != null && irq[1] > 0) {
+            rows.add(new String[] {"", "-" + irq[1], "dampf_irq per invocation (the game decides how often)"});
+        }
+        if (rows.size() <= 1) {
+            return;
+        }
+        out.append("\n# The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt\n"
+                + "# handlers, out of the 357,368 master cycles a frame has.\n");
+        for (String[] r : rows) {
+            out.append(String.format("%12s %12s  %s%n", r[0], r[1], r[2]));
+        }
+        out.append(String.format("%12d %12s  %s%n", FRAME - accounted, "", "for the game's code, before IRQ invocations and HDMA"));
     }
 }
