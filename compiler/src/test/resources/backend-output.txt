@@ -106,6 +106,11 @@ exec_c23_bool.layout.timing 1b2db53e8086f55272133bf8
 exec_c23_bool.mir.s0 df4dbd970dae2f45342a46be
 exec_c23_bool.mir.timing 1b2db53e8086f55272133bf8
 exec_c23_bool.naive.s0 4aa5adb0753af4b71874f5e5
+exec_c23_enum_underlying.layout.s0 89f301aac6c4f446bef79352
+exec_c23_enum_underlying.layout.timing 14bd78a82d9ff44bbab01410
+exec_c23_enum_underlying.mir.s0 89f301aac6c4f446bef79352
+exec_c23_enum_underlying.mir.timing 14bd78a82d9ff44bbab01410
+exec_c23_enum_underlying.naive.s0 1fa256e2dd7905fc52298a45
 exec_c23_nullptr.layout.s0 c77491bd0f8add7a3d6e94ff
 exec_c23_nullptr.layout.timing c6e8bdb3572d4b613b62f066
 exec_c23_nullptr.mir.s0 c77491bd0f8add7a3d6e94ff

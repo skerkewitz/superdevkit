@@ -107,8 +107,8 @@ and `extern` as in C99. Plain `int`, `short`, `long`, `unsigned`, `signed`, `lon
 `float`, `double`, unions and bit fields are rejected, in casts as well; the one exception
 is `int main(void)`, which the PC build needs (on the SNES the return value is ignored).
 There are no 64-bit types (`<stdint.h>` has no `uint64_t`). Also rejected today:
-`restrict`, `register`, enums with a fixed underlying type, flexible array members, anonymous
-struct members, typedefs of function types, and attributes other than those of `DAMPF_BUDGET`,
+`restrict`, `register`, flexible array members, anonymous struct members,
+typedefs of function types, and attributes other than those of `DAMPF_BUDGET`,
 `DAMPF_ASM` ([hints.md](hints.md)) and `DAMPF_INTERRUPT`. Plain
 integer types are rejected because their size differs between compilers: `int` is 32 bit on the
 PC and 16 bit with the other 65816 compilers (816-tcc, Calypsi). dampf itself gives `int` its PC
@@ -138,6 +138,13 @@ fold to an integer constant expression (the same rules as `constexpr`); a zero f
 build with the message after `static assertion failed:`, a non-zero is silent. A condition
 that cannot be folded (such as a read of a non-`constexpr` variable) is rejected with
 `static_assert needs a compile-time constant condition`.
+
+**Enums with a fixed underlying type.** C23 `enum E : T { ... }` pins the storage of enum
+objects to `T` regardless of the enumerator range (ADR-6GGZT78Y). `T` is any dampf integer
+type (`int8_t` through `uint32_t`, or a `typedef` of one); `char`, `bool`, pointers and
+other enums are rejected. Every enumerator must fit in `T`. `sizeof(enum E)` is allowed
+for the fixed-underlying form (dampf and clang in `-std=c23` return the same size); the
+pre-C23 form (ADR-6FKZFDJ3) keeps its auto-sizing and its `sizeof` restriction.
 
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower

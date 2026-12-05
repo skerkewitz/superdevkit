@@ -369,8 +369,16 @@ public final class AstBuilder {
      */
     private Type enumType(CParser.EnumSpecifierContext es) throws CompileError {
         String tag = es.Identifier() != null ? es.Identifier().getText() : null;
+        Type.Int fixedUnderlying = null;
         if (es.enumTypeSpecifier() != null) {
-            throw unsupported(es, "enums with a fixed underlying type");
+            // C23: enum E : T { ... } fixes the storage type to T, regardless of how large the
+            // enumerators are. T must be an integer type.
+            Type u = specs(es.enumTypeSpecifier().specifierQualifierList().typeSpecifierQualifier(),
+                    es.enumTypeSpecifier()).type();
+            if (!(u instanceof Type.Int ui) || ui.enumDef() != null || ui.plainChar()) {
+                throw error(es.enumTypeSpecifier(), "an enum's underlying type must be an integer type, not " + u);
+            }
+            fixedUnderlying = ui;
         }
         if (es.enumeratorList() == null) {
             Type t = enumTags.get(tag);
@@ -396,6 +404,9 @@ public final class AstBuilder {
             if (value < Type.I32.min() || value > Type.I32.max()) {
                 throw error(en, "the value of '" + name + "' does not fit in an int");
             }
+            if (fixedUnderlying != null && (value < fixedUnderlying.min() || value > fixedUnderlying.max())) {
+                throw error(en, "the value of '" + name + "' does not fit in the enum's underlying type " + fixedUnderlying);
+            }
             if (scope.containsKey(name)) {
                 throw error(en, "'" + name + "' is already declared");
             }
@@ -406,7 +417,8 @@ public final class AstBuilder {
             next = value + 1;
         }
         // the same header gives the same name in every file
-        Type.EnumDef def = new Type.EnumDef(tag != null ? tag : "<anonymous at " + pos(es) + ">", values);
+        Type.EnumDef def = new Type.EnumDef(tag != null ? tag : "<anonymous at " + pos(es) + ">",
+                values, fixedUnderlying);
         for (String name : names) {
             scope.put(name, new EnumConst(name, values.get(name), def));
         }
