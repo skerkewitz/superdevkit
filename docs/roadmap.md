@@ -42,14 +42,12 @@ The order follows the likely gain and what each milestone needs from the one bef
 Timing ([timing.md](timing.md#not-built-yet)):
 
 - bounds for more loops: 37 of the game's functions have none; `DAMPF_TRIPS` for loops without
-  a counter (postponed, [hints.md](hints.md));
-- worst cases of pair loops: a path that is rare in every pair (a hit that kills, drops an item,
-  is collected) is counted in every pair, so Er-Tüp's `collide` is 5.4 million cycles at worst
-  and a few thousand in play; its frame is guarded by a measured budget in `check.txt` instead
-  (`budget T1 T2`, ExamplesTest). To be looked into: a hint for how often a path runs per call
-  (`DAMPF_AT_MOST`, [hints.md](hints.md)), or a bound per call chain, would make budgets usable
-  there. This is how impossible path combinations get expressed, a question
-  [timing.md](timing.md#open-questions) left open until the bounds turned out too pessimistic.
+  a counter (postponed, [hints.md](hints.md)).
+
+Pair loops keep the measured budget they had: a game guards a pair loop's frame with
+`budget T1 T2` in its `check.txt` (ADR-6GF58DQR). `DAMPF_AT_MOST` stays in
+[hints.md](hints.md) as noted but unbuilt, taken up when a measured program's pair loop cannot
+be guarded by a measured budget.
 
 Better C debugging in Mesen: Mesen shows the C source and the names of global variables from
 the `.dbg` file, and that is all. Of a C symbol (`csym`) it reads only the name and the assembly
