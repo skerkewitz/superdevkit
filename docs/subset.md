@@ -100,17 +100,24 @@ in `game.h`. These are the roots of the call graph.
 ## The subset
 
 **Types.** `int8_t`, `uint8_t`, `int16_t`, `uint16_t`, `int32_t`, `uint32_t`, `char` (text
-only, see below), `void`, pointers, arrays (also multi-dimensional), pointers to arrays
-(`const uint8_t (*rows)[16]`), structs, enums and `typedef`s of these. `const`, `static` and `extern` as in C99. Plain `int`, `short`, `long`,
-`unsigned`, `signed`, `long long`, `float`, `double`, `_Bool`, unions and bit fields are rejected, in casts as
-well; the one exception is `int main(void)`, which the PC build needs (on the SNES the return value
-is ignored). There are no 64-bit types (`<stdint.h>` has no `uint64_t`). Also rejected today:
+only, see below), `bool` (also `_Bool`; one byte, same storage as `uint8_t`,
+ADR-6GGQFFVD), `void`, pointers, arrays (also multi-dimensional), pointers to arrays
+(`const uint8_t (*rows)[16]`), structs, enums and `typedef`s of these. `const`, `static`
+and `extern` as in C99. Plain `int`, `short`, `long`, `unsigned`, `signed`, `long long`,
+`float`, `double`, unions and bit fields are rejected, in casts as well; the one exception
+is `int main(void)`, which the PC build needs (on the SNES the return value is ignored).
+There are no 64-bit types (`<stdint.h>` has no `uint64_t`). Also rejected today:
 `restrict`, `register`, enums with a fixed underlying type, flexible array members, anonymous
 struct members, typedefs of function types, and attributes other than those of `DAMPF_BUDGET`,
 `DAMPF_ASM` ([hints.md](hints.md)) and `DAMPF_INTERRUPT`. Plain
 integer types are rejected because their size differs between compilers: `int` is 32 bit on the
 PC and 16 bit with the other 65816 compilers (816-tcc, Calypsi). dampf itself gives `int` its PC
 meaning in the integer promotions, but game code says what width it means.
+
+**Predefined constants.** C23 `true`, `false` and `nullptr` are accepted anywhere an
+integer constant is (ADR-6GGQFFVD). `true` and `false` have value 1 and 0; `nullptr` has
+value 0 and converts to any pointer type (`uint8_t *p = nullptr;`, `p == nullptr`), the
+same path as the integer constant 0 in a pointer context.
 
 **Named constants.** C23 `constexpr` on a scalar integer declaration makes the name a typed
 compile-time constant (ADR-6GEDNF5K): `constexpr uint8_t MAX_LIVES = 3;` replaces
