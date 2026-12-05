@@ -124,6 +124,7 @@ document of its subject.
 | ADR-6GF8FHNB | [M12 plan — per-row state at the start of the branch](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md) | Accepted; amended by ADR-6GGVXQK8 | 2026-12-05 |
 | ADR-6GGQFFVD | [dampf accepts bool, true, false and nullptr](adr/6GGQFFVD-dampf-accepts-bool-true-false-and-nullptr.md) | Accepted | 2026-12-05 |
 | ADR-6GGVXQK8 | [M12 rows 13, 14, 15, 16 — synthetic probes do not reproduce BB's bad codegen](adr/6GGVXQK8-m12-rows-13-14-15-16-synthetic-probes-do-not.md) | Accepted; amends ADR-6GF8FHNB | 2026-12-05 |
+| ADR-6GGXPSPP | [Speculative LICM — 14 % on adversarial probe, 0.06–0.17 % regression on the examples](adr/6GGXPSPP-speculative-licm-measured-14-on-adversarial-0-06-0.md) | Accepted | 2026-12-05 |
 | ADR-6GGZT78Y | [C23 enums with a fixed underlying type](adr/6GGZT78Y-c23-enums-with-a-fixed-underlying-type.md) | Accepted | 2026-12-05 |
 
 ## Former numbers
