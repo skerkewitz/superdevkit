@@ -154,6 +154,12 @@ other enums are rejected. Every enumerator must fit in `T`. `sizeof(enum E)` is 
 for the fixed-underlying form (dampf and clang in `-std=c23` return the same size); the
 pre-C23 form (ADR-6FKZFDJ3) keeps its auto-sizing and its `sizeof` restriction.
 
+**typeof.** C23 `typeof(x)` and `typeof_unqual(x)` are accepted as type specifiers in a
+declaration or inside `sizeof`. The operand is either an expression (whose type is used,
+after array-to-pointer decay) or a type name. The operand is not evaluated at run time;
+only its type is used. dampf's `Type` does not carry `const`, so `typeof_unqual` differs
+from `typeof` only in stripping `volatile` from a pointer target.
+
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
 types truncate, signed division rounds towards zero, `>>` of a negative value is an arithmetic

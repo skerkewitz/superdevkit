@@ -126,6 +126,11 @@ exec_c23_static_assert.layout.timing 831ad508a593eb1ad9ecf866
 exec_c23_static_assert.mir.s0 418609604f45ca3e614c75d8
 exec_c23_static_assert.mir.timing 831ad508a593eb1ad9ecf866
 exec_c23_static_assert.naive.s0 455483dc9476364781f16c71
+exec_c23_typeof.layout.s0 acf6019e101b5517d160342d
+exec_c23_typeof.layout.timing a1554041e11f2de426d84ef0
+exec_c23_typeof.mir.s0 acf6019e101b5517d160342d
+exec_c23_typeof.mir.timing a1554041e11f2de426d84ef0
+exec_c23_typeof.naive.s0 a04118ce9b2f4b8b5744d48c
 exec_calls.layout.s0 7c0bc8e27a18733872ce41da
 exec_calls.layout.timing 7fffcec4a3ba837bbab40d72
 exec_calls.mir.s0 7c0bc8e27a18733872ce41da
