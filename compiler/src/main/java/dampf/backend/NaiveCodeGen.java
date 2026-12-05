@@ -1018,6 +1018,7 @@ public final class NaiveCodeGen {
             case Expr.PointerDiff p -> out.ins("lda", gen32(p), null);
             case Expr.PointerCast c -> out.ins("lda", gen32(c), null);
             case Expr.PointerToInt c -> out.ins("lda", gen32(c), "A = the address (low word)");
+            case Expr.BranchHint h -> genA(h.inner());   // the hint affects branches, not values
         }
     }
 
@@ -1285,6 +1286,9 @@ public final class NaiveCodeGen {
                 copy32("z:R8", t, ExprPrinter.print(p));
                 return t;
             }
+            case Expr.BranchHint h -> {
+                return gen32(h.inner());   // the hint affects branches, not values
+            }
             default -> throw new IllegalStateException("no 32-bit value for " + e);
         }
     }
@@ -1437,6 +1441,7 @@ public final class NaiveCodeGen {
                 }
             }
             case Expr.LogicalNot n -> branch(n.operand(), target, !when);
+            case Expr.BranchHint h -> branch(h.inner(), target, when);   // naive ignores the hint
             case Expr.Logical l -> {
                 if (l.and() != when) {
                     // && jumping when false, || jumping when true: either operand decides alone

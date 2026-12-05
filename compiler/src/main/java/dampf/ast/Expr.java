@@ -11,6 +11,20 @@ public sealed interface Expr {
 
     record Const(long value, Type.Int type, SourcePos pos) implements Expr {}
 
+    /**
+     * {@code DAMPF_LIKELY(cond)} or {@code DAMPF_UNLIKELY(cond)}: carries the inner expression's
+     * value, and the hint that the condition is usually true (or usually false). Lowered as a
+     * marker on the enclosing branch's MIR instruction, so passes that treat "every round"
+     * blocks differently can speculate across the likely side. A wrong hint changes nothing but
+     * the speculation's cost ({@link dampf.mir.Licm}).
+     */
+    record BranchHint(Expr inner, boolean likely, SourcePos pos) implements Expr {
+        @Override
+        public Type type() {
+            return inner.type();
+        }
+    }
+
     record Var(Variable variable, SourcePos pos) implements Expr {
         @Override
         public Type type() {

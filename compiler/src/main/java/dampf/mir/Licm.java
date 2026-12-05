@@ -51,16 +51,35 @@ public final class Licm {
                     every.add(b);
                 }
             }
+            // Blocks the author marked as hot through DAMPF_LIKELY / DAMPF_UNLIKELY: the likely
+            // successor of a Branch in an already-speculatable block is itself speculatable, so
+            // pure invariant work moves there too (loads still need the stricter {@code every}).
+            Set<Block> speculate = new HashSet<>(every);
+            boolean grew = true;
+            while (grew) {
+                grew = false;
+                for (Block b : new ArrayList<>(speculate)) {
+                    if (b.terminator() instanceof Instr.Branch br) {
+                        Block likely = br.hint == Instr.Hint.TRUE ? br.ifTrue
+                                : br.hint == Instr.Hint.FALSE ? br.ifFalse : null;
+                        if (likely != null && loop.blocks().contains(likely) && speculate.add(likely)) {
+                            grew = true;
+                        }
+                    }
+                }
+            }
             boolean moved = true;
             while (moved) {
                 moved = false;
                 for (Block b : loop.blocks()) {
-                    if (!every.contains(b)) {
+                    boolean canSpeculate = speculate.contains(b);
+                    if (!canSpeculate) {
                         continue;
                     }
+                    boolean inEvery = every.contains(b);
                     for (Instr i : new ArrayList<>(b.instrs())) {
-                        boolean load = i instanceof Instr.Load l && writes != null && invariant(i, loop)
-                                && loadMovable(l, b, loop, m, writes);
+                        boolean load = inEvery && i instanceof Instr.Load l && writes != null
+                                && invariant(i, loop) && loadMovable(l, b, loop, m, writes);
                         if (load || movable(i) && invariant(i, loop)) {
                             b.remove(i);
                             pre.insertBefore(pre.terminator(), i);

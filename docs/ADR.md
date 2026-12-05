@@ -126,6 +126,7 @@ document of its subject.
 | ADR-6GGVXQK8 | [M12 rows 13, 14, 15, 16 — synthetic probes do not reproduce BB's bad codegen](adr/6GGVXQK8-m12-rows-13-14-15-16-synthetic-probes-do-not.md) | Accepted; amends ADR-6GF8FHNB | 2026-12-05 |
 | ADR-6GGXPSPP | [Speculative LICM — 14 % on adversarial probe, 0.06–0.17 % regression on the examples](adr/6GGXPSPP-speculative-licm-measured-14-on-adversarial-0-06-0.md) | Accepted | 2026-12-05 |
 | ADR-6GGZT78Y | [C23 enums with a fixed underlying type](adr/6GGZT78Y-c23-enums-with-a-fixed-underlying-type.md) | Accepted | 2026-12-05 |
+| ADR-6GH54YWC | [DAMPF_LIKELY and DAMPF_UNLIKELY: opt-in speculative LICM](adr/6GH54YWC-dampf-likely-and-dampf-unlikely-opt-in-speculative.md) | Accepted | 2026-12-05 |
 
 ## Former numbers
 

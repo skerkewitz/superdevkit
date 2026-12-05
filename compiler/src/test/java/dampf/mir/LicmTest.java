@@ -56,6 +56,31 @@ class LicmTest {
             }
         }
     }
+
+    @Test
+    void aLikelyBranchLetsInvariantHoistFromTheRareSuccessor() {
+        // The same program, but the `br %6, b3_rare, b4_latch` is tagged TRUE: DAMPF_LIKELY on the
+        // condition, so b3_rare is on the hot path. Licm hoists the xor it was keeping out.
+        MModule plain = MirParser.parse(PROGRAM);
+        MModule m = MirParser.parse(PROGRAM);
+        MFunction f = m.function("_main");
+        for (Block b : f.blocks()) {
+            if (b.terminator() instanceof Instr.Branch br && br.ifTrue.name().equals("b3_rare")) {
+                br.hint = Instr.Hint.TRUE;
+            }
+        }
+        assertTrue(Licm.run(f));
+        Verifier.verify(m);
+        Block entry = f.entry();
+        String moved = entry.instrs().stream().map(Printer::instr).toList().toString();
+        assertTrue(moved.contains("xor"), "expected xor hoisted when the rare branch is LIKELY: " + moved);
+        for (long a : new long[] {0, 5, 1000, 65535}) {
+            for (long b : new long[] {0, 3, 40000}) {
+                assertEquals(new Interpreter(plain, 10_000).call("_main", List.of(a, b)),
+                        new Interpreter(m, 10_000).call("_main", List.of(a, b)));
+            }
+        }
+    }
     @Test
     void aLoadNothingInTheLoopWritesMovesOut() {
         // the bound in a global moves; the one the loop stores to stays; a call of a function that

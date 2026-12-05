@@ -143,10 +143,13 @@ Not built hints, each taken up when a measured program asks for it
 - **`DAMPF_AT_MOST(N)`** for a branch taken at most N times per call, so pair loops with a rare
   path (hit kills, drop, pickup) get usable budgets (ADR-6GF58DQR). Measured pair loops today
   use `budget T1 T2` in `check.txt` instead.
-- **`DAMPF_SPLIT`**, **`DAMPF_DP`**, **`DAMPF_TABLE`**, **`DAMPF_PIN_X`**,
-  **`DAMPF_LIKELY`** / **`DAMPF_UNLIKELY`** and the other transforming hints
-  ([hints.md](hints.md)). Each is one pass in the compiler, built when the row of M12 it
-  belongs to asks for it.
+- **`DAMPF_SPLIT`**, **`DAMPF_DP`**, **`DAMPF_TABLE`**, **`DAMPF_PIN_X`** and the other
+  transforming hints ([hints.md](hints.md)). Each is one pass in the compiler, built when the
+  row of M12 it belongs to asks for it. **`DAMPF_LIKELY`** / **`DAMPF_UNLIKELY`** are built
+  (ADR-6GH54YWC, measured on the probe of ADR-6GGXPSPP at −14.0 % with no example regression):
+  the enclosing branch carries the hint and Licm hoists pure invariants from the likely
+  successor as if it were on every round. Open: block layout should also use the hint so the
+  taken branch falls through.
 - **Subrange types** (`DAMPF_RANGED`, `DAMPF_AS`): only when a profile shows a hot value
   whose range dampf cannot infer
   ([subrange-types.md](subrange-types.md),

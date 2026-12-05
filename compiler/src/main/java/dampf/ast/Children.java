@@ -29,6 +29,7 @@ public final class Children {
             case Expr.Convert c -> List.of(c.operand());
             case Expr.Assign a -> List.of(a.target(), a.value());
             case Expr.Call c -> c.args();
+            case Expr.BranchHint h -> List.of(h.inner());
         };
     }
 

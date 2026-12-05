@@ -251,6 +251,11 @@ exec_interrupts.layout.timing fcc8ea0e5a68359a9a8f6d5b
 exec_interrupts.mir.s0 ad2c8b60f89c0ab0cd967036
 exec_interrupts.mir.timing 9a7fdf41f060be2f219c3ef7
 exec_interrupts.naive.s0 9f9d9b7bff53a46af3cf2df7
+exec_licm_likely.layout.s0 f40f9238b2c75e86a09013c7
+exec_licm_likely.layout.timing 2b3550dcb72e620ac1f1577c
+exec_licm_likely.mir.s0 843d23bfbccf764bed5f7e1e
+exec_licm_likely.mir.timing 7b4b60dd1ec742d75ba5793f
+exec_licm_likely.naive.s0 e3cc39c744d9eea5c3e31415
 exec_locals.layout.s0 05028a7130b71f063dc3f116
 exec_locals.layout.timing 5167dd9c2e8f99ff142fbee4
 exec_locals.mir.s0 05028a7130b71f063dc3f116
