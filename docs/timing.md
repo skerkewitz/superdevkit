@@ -130,6 +130,20 @@ CPU whatever it runs (level 3 below).
   measures every call it makes and stops the build if one lies outside these bounds, so a bound
   comment set too low is found.
 
+### The costliest C lines per function
+
+After each function, the report lists the top C lines by their upper-bound contribution to the
+function's worst case: the per-visit cost of the line times the maximum visits of its block, the
+product of the rounds of all loops that contain the block. It is an upper bound (not every path
+reaches every line, and a line with a conditional branch is counted taken for the worst case even
+where a path would miss the heavy branch), but points at the lines where there is most to save.
+A budget error names the top line in its message:
+
+```
+sum.c:5: error: 'sum' takes up to 7468 master cycles, over its budget of 7467 (DAMPF_BUDGET); best
+case 108; its hot line is sum.c:8 (up to 7168 master cycles), see the .timing.txt file
+```
+
 ### Budgets
 
 `DAMPF_BUDGET(n)` from `<dampf.h>`, in front of a function definition
@@ -236,7 +250,6 @@ really run forever in C; they need a hint. Examples, in CPU cycles as counted th
 - Level 3: DRAM refresh, HDMA and interrupts at frame level.
 - The naive code generator (`--backend naive`) writes no report and checks no budget.
 - `DAMPF_TRIPS(n)` for loops without a counter.
-- The costliest path per C line, in the report and in the budget error message.
 - Checking the measured cycles of budgeted functions in the emulator tests.
 
 ## Design

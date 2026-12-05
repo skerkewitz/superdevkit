@@ -6,6 +6,7 @@ import dampf.ast.Type;
 import dampf.ast.Variable;
 import dampf.backend.MirCodeGen;
 import dampf.backend.NaiveCodeGen;
+import dampf.backend.TopLine;
 import dampf.backend.VariableBanks;
 import dampf.mir.Lower;
 import dampf.check.CallGraph;
@@ -292,10 +293,11 @@ public final class Compiler {
             for (Function f : program.functions()) {
                 windows.computeIfPresent(f.label(), (k, w) -> w.withHdma(f.irqHdmaChannels(), f.irqHdmaBytes()));
             }
-            writeTiming(timing, notes, asmFunctions, windows, outDir.resolve(baseName + ".timing.txt"));
+            Map<String, List<TopLine>> topLines = gen.topLines(3);
+            writeTiming(timing, topLines, notes, asmFunctions, windows, outDir.resolve(baseName + ".timing.txt"));
             // with a pass limit, the passes that prove a loop's bound may not have run: a budget
             // that cannot be guaranteed is then a warning, so the program can still be bisected
-            checkBudgets(program, timing, why, warnings, limit.limited());
+            checkBudgets(program, timing, topLines, why, warnings, limit.limited());
             checkIrqWindow(program, windows, warnings, limit.limited());
         } else {
             NaiveCodeGen naive = new NaiveCodeGen(program, entry, asmFunctions.keySet(), debugName).interrupts(contexts);
@@ -522,7 +524,9 @@ public final class Compiler {
      * master cycles (ADR-6FVMDV79): when the worst case is over the budget by at most
      * {@link #OLD_UNIT} times, the error says so, since such a budget may be one in the old unit.
      */
-    private static void checkBudgets(Program program, Map<String, long[]> timing, Map<String, String> why,
+    private static void checkBudgets(Program program, Map<String, long[]> timing,
+                                     Map<String, List<TopLine>> topLines,
+                                     Map<String, String> why,
                                      List<String> warnings, boolean onlyWarn) throws CompileError {
         List<dampf.frontend.Diagnostic> errors = new java.util.ArrayList<>();
         for (Function f : program.functions()) {
@@ -539,6 +543,7 @@ public final class Compiler {
             } else if (t[1] > budget) {
                 errors.add(new dampf.frontend.Diagnostic(dampf.frontend.Diagnostic.Severity.ERROR, at, "'" + f.name() + "' takes up to " + t[1]
                         + " master cycles, over its budget of " + budget + " (DAMPF_BUDGET); best case " + t[0]
+                        + topLineClause(topLines.get(f.label()))
                         + ", see the .timing.txt file"
                         + (t[1] <= OLD_UNIT * budget ? "; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to"
                         + " dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)" : "")));
@@ -555,8 +560,18 @@ public final class Compiler {
         }
     }
 
+    /** "; its hot line is file.c:12 (up to 1234 master cycles)" when the top line is known; empty otherwise. */
+    private static String topLineClause(List<TopLine> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return "";
+        }
+        TopLine top = lines.getFirst();
+        return "; its hot line is " + top.file() + ":" + top.line() + " (up to " + top.worst() + " master cycles)";
+    }
+
     /** The timing report: every function's best and worst case, the most expensive first. */
-    private static void writeTiming(Map<String, long[]> timing, Map<String, String> why, Map<String, AsmFunctions.Asm> asm,
+    private static void writeTiming(Map<String, long[]> timing, Map<String, List<TopLine>> topLines,
+                                    Map<String, String> why, Map<String, AsmFunctions.Asm> asm,
                                     Map<String, dampf.backend.IrqWindow.Result> windows, Path file) throws IOException {
         Map<String, String> notes = new java.util.HashMap<>(why);
         asm.values().forEach(a -> notes.put(a.function().label(), "assembly, " + a.name()));
@@ -566,7 +581,9 @@ public final class Compiler {
                 # calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
                 # a loop without a known bound on the way; the first such loop in the function, or the
                 # first call of a function without a bound, is named after it. "never": the function
-                # never returns.
+                # never returns. Under a function, its top C lines by their upper-bound contribution
+                # to the worst case (cost per visit times the maximum visits of their block, the
+                # product of enclosing loop rounds): the lines where there is most to save.
                 """);
         out.append(String.format("%12s %12s  %s%n", "best", "worst", "function"));
         timing.entrySet().stream()
@@ -577,6 +594,13 @@ public final class Compiler {
                     out.append(String.format("%12s %12s  %s%s%n", e.getValue()[0] < 0 ? "never" : Long.toString(e.getValue()[0]),
                             e.getValue()[1] < 0 ? "unbounded" : Long.toString(e.getValue()[1]), e.getKey(),
                             reason == null ? "" : "   (" + reason + ")"));
+                    List<TopLine> top = topLines.get(e.getKey());
+                    if (top != null) {
+                        for (TopLine tl : top) {
+                            out.append(String.format("%12s %12d    %s:%d   %s%n", "", tl.worst(),
+                                    tl.file(), tl.line(), tl.text()));
+                        }
+                    }
                 });
         windows.forEach((label, w) -> {
             if (!w.waits()) {

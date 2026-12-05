@@ -41,8 +41,6 @@ The order follows the likely gain and what each milestone needs from the one bef
 
 Timing ([timing.md](timing.md#not-built-yet)):
 
-- the costliest path per C line, in the report and in budget errors, and best and worst case in
-  the comments of lines with a branch;
 - bounds for more loops: 37 of the game's functions have none; `DAMPF_TRIPS` for loops without
   a counter (postponed, [hints.md](hints.md));
 - the measured cycles of budgeted functions checked in the emulator tests;
