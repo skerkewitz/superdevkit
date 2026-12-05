@@ -602,6 +602,10 @@ public final class NaiveCodeGen {
             case Stmt.Range r -> {
                 // a hint: no code (the naive code generator does not use it)
             }
+            case Stmt.Unreachable u -> {
+                // C23 unreachable(): the programmer promises execution does not reach here, so
+                // the naive back end emits nothing. Reaching it is undefined behaviour.
+            }
         }
     }
 

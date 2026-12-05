@@ -451,6 +451,10 @@ public final class Lower {
             case Stmt.Switch sw -> switchStatement(sw);
             case Stmt.Case c -> throw new IllegalStateException("case label outside a switch body");
             case Stmt.Range r -> rangeHint(r);
+            case Stmt.Unreachable u -> {
+                emit(new Instr.Unreachable(u.pos()));
+                deadBlock();
+            }
         }
     }
 

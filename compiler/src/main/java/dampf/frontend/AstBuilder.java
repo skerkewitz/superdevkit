@@ -2066,6 +2066,12 @@ public final class AstBuilder {
         if (name.equals("__dampf_irq_hdma")) {
             return irqHdma(args, at);
         }
+        if (name.equals("__dampf_unreachable")) {
+            if (!args.isEmpty()) {
+                throw new CompileError(at, "unreachable() takes no arguments");
+            }
+            return new Stmt.Unreachable(at);
+        }
         if (!name.equals("__dampf_range")) {
             throw new CompileError(at, "unknown hint '" + name + "'");
         }

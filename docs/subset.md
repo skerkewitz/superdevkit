@@ -167,6 +167,13 @@ takes no arguments. The pre-C23 "unspecified K&R parameters" reading is not used
 constant and ignores it: `1'000'000`, `0xFF'FF`, `0b1010'1010`. The separator may not
 appear at the start or the end of the digit sequence.
 
+**unreachable().** C23's `unreachable()` (from `<stddef.h>` in the standard, from
+`<dampf.h>` here) is the programmer's promise that control does not reach this point.
+dampf lowers it to an MIR unreachable terminator (a hint for range analysis and dead-code
+removal); on the PC `<dampf.h>` maps it to `__builtin_unreachable()` or `__assume(0)` so
+UBSan catches a wrong hint in the host build. Reaching the statement is undefined
+behaviour on both sides.
+
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
 types truncate, signed division rounds towards zero, `>>` of a negative value is an arithmetic

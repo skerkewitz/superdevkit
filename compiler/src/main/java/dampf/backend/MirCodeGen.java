@@ -1578,7 +1578,11 @@ public final class MirCodeGen {
                 }
             }
             case Instr.Switch s -> sel.switches.chain(s, next);
-            case Instr.Unreachable u -> throw new IllegalStateException("the checks of hints are taken out before code generation");
+            case Instr.Unreachable u -> {
+                // C23 unreachable(): the programmer promised control does not reach here, so
+                // nothing has to follow; if it does reach (undefined behaviour), execution falls
+                // through to whatever the layout puts next.
+            }
             case Instr.Ret r -> {
                 if (!r.operands().isEmpty()) {
                     Value v = r.op(0);
