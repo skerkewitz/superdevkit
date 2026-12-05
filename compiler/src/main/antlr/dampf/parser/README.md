@@ -15,6 +15,9 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
   tags in a namespace of their own; declaring them broke `typedef struct S {...} S;`);
 - `SymbolTable` is `final`: its constructor calls `define`, which javac's `this-escape` check
   reports as long as a subclass could override it, and the build treats warnings as errors.
+- `CLexer.g4`: the `Typeof_unqual` token's literals read `typeof_unqual` /
+  `__typeof_unqual__` (upstream has `typeof_unequal` / `__typeof_unequal__`, a typo; the
+  C23 keyword is `typeof_unqual`).
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a

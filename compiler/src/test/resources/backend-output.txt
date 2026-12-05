@@ -96,6 +96,11 @@ exec_byte_loops.layout.timing 9631d59a38b0876cd9c3533b
 exec_byte_loops.mir.s0 ea8ce0c708692fd03102fd27
 exec_byte_loops.mir.timing e0fe998f3186cc5c052305a4
 exec_byte_loops.naive.s0 b2fbaa980cb5c8ce53652d4b
+exec_c23_binary_literals.layout.s0 a772b1138edaf805c1176f50
+exec_c23_binary_literals.layout.timing ea17afa53a93e764441b5f38
+exec_c23_binary_literals.mir.s0 a772b1138edaf805c1176f50
+exec_c23_binary_literals.mir.timing ea17afa53a93e764441b5f38
+exec_c23_binary_literals.naive.s0 01e64bb0d35e44a379a9ae3a
 exec_calls.layout.s0 7c0bc8e27a18733872ce41da
 exec_calls.layout.timing 7fffcec4a3ba837bbab40d72
 exec_calls.mir.s0 7c0bc8e27a18733872ce41da
