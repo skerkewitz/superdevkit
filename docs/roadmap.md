@@ -109,12 +109,6 @@ Also in M12:
   `sdevkit_reg_write_twice` instead of a second load and a register to keep it (7 cycles less: 22
   instead of 29 for a scroll register from a struct's field, measured before `Widths` stored
   both bytes in 8 bits, which took 6 cycles off already);
-- the CPU's hardware divider (16 by 8 bits) for a division by a variable whose divisor dampf's
-  value ranges prove to fit a byte, chosen automatically, built when a measured program divides
-  by variables on a hot path (the examples do it once: Schach's opening book). It replaces the
-  intrinsics planned in M10 (dropped on 2026-11-24): the multiplier is used for every product
-  since M9, a division by a constant is a multiplication, DMA and the wait for the vertical
-  blank are console API calls, and dampf places constant data in its banks itself;
 - subset decision 3, 16-bit pointers into RAM ([subset.md](subset.md); moved from M10 on
   2026-11-24): a pointer stored in a struct field, a global or an array takes 4 bytes today, and
   a pointer that provably points only into bank `$7E` could take 2, with cheaper loads and
@@ -300,6 +294,13 @@ ADR-6GF6JD3A). What is still open:
   ([timing.md](timing.md#the-frame-as-a-whole-level-3)) counts DRAM refresh, the NMI once and
   the IRQ per invocation; HDMA channels are turned on at run time, so an HDMA-per-frame line
   would need a declaration like the IRQ's `SDEVKIT_IRQ_HDMA` (ADR-6FVWK4JE).
+
+**The CPU's hardware divider (16 by 8 bits)** at `$4204`–`$4206`, for a division by a variable
+whose divisor dampf's value ranges prove to fit a byte. 16 cycles against ~150–250 for the
+software routine, but every real case we have divides by a constant (the multiplier handles
+that since M9) or by a value over 255. The examples divide by a variable once (Schach's opening
+book, cold path), and no in-repo workload makes the divider pay. Moved out of M12 on 2026-12-06;
+built when a measured program divides by a byte-sized variable on a hot path.
 
 ## Not scheduled for the dev kit
 
