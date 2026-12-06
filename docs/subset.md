@@ -117,7 +117,9 @@ meaning in the integer promotions, but game code says what width it means.
 **Predefined constants.** C23 `true`, `false` and `nullptr` are accepted anywhere an
 integer constant is (ADR-6GGQFFVD). `true` and `false` have value 1 and 0; `nullptr` has
 value 0 and converts to any pointer type (`uint8_t *p = nullptr;`, `p == nullptr`), the
-same path as the integer constant 0 in a pointer context.
+same path as the integer constant 0 in a pointer context. `nullptr` in a non-pointer
+target (`int x = nullptr;`) is a compile error (ADR-6GK64V8X); write `0` or `false` in
+that case.
 
 **Named constants.** C23 `constexpr` on a scalar integer declaration makes the name a typed
 compile-time constant (ADR-6GEDNF5K): `constexpr uint8_t MAX_LIVES = 3;` replaces
