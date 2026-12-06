@@ -146,7 +146,7 @@ the hint is for the branch alone.
 (`uint16_t random16(void) DAMPF_ASM("asm/random16.s") { ... }`): the function is written by hand
 in 65816 assembly, in that file, relative to the C file
 ([ADR-6FMATG2V](adr/6FMATG2V-hand-written-assembly-replaces-a-c-function.md) records why it
-looks so). dampf expands it to `__attribute__((dampf_asm("file.s")))` and links the file in place
+looks so). dampf expands it to `[[dampf::asm("file.s")]]` and links the file in place
 of the compiled body; the PC compiles the body. The body stays the specification. On a
 declaration that is not a definition, and on the entry function, it is an error; parameters and
 results are integers and pointers. `dampf build --replace name=file.s` does the same from the

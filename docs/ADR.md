@@ -93,7 +93,7 @@ document of its subject.
 | ADR-6FM063YZ | [Plain `char` is text: a `char` value is only copied, tested and compared with `==` and `!=`](adr/6FM063YZ-plain-char-is-text-a-char-value-is-only-copied.md) | Accepted | 2026-11-24 |
 | ADR-6FM7MWGX | [A switch becomes a jump table where that costs fewer cycles than its compares](adr/6FM7MWGX-a-switch-becomes-a-jump-table-where-that-costs.md) | Accepted | 2026-11-24 |
 | ADR-6FM9TXV4 | [Interrupt handlers run in contexts of their own](adr/6FM9TXV4-interrupt-handlers-run-in-contexts-of-their-own.md) | Accepted; amended by ADR-6FQ4NSHE, ADR-6FRX1GYC, ADR-6FS0T4WB | 2026-11-24 |
-| ADR-6FMATG2V | [Hand-written assembly replaces a C function through DAMPF_ASM and is checked against its body](adr/6FMATG2V-hand-written-assembly-replaces-a-c-function.md) | Accepted | 2026-11-24 |
+| ADR-6FMATG2V | [Hand-written assembly replaces a C function through DAMPF_ASM and is checked against its body](adr/6FMATG2V-hand-written-assembly-replaces-a-c-function.md) | Accepted; amended by ADR-6GKK31NY | 2026-11-24 |
 | ADR-6FMHDB6H | [The console API is the hardware's state in memory, which the kit commits in the vertical blank](adr/6FMHDB6H-the-console-api-is-the-hardware-s-state-in-memory.md) | Superseded; superseded by ADR-6FNPPCSX | 2026-11-25 |
 | ADR-6FNPPCSX | [The console API is the hardware at once, with optional layers above it](adr/6FNPPCSX-the-console-api-is-the-hardware-at-once-with.md) | Accepted; amended by ADR-6GEZY5ZV | 2026-11-25 |
 | ADR-6FNWEJAA | [dampf leaves out the functions a program cannot reach](adr/6FNWEJAA-dampf-leaves-out-the-functions-a-program-cannot.md) | Accepted; amended by ADR-6FVMCY48 | 2026-11-25 |
@@ -133,6 +133,7 @@ document of its subject.
 | ADR-6GK5F9HT | [embed parameters: limit, prefix, suffix, if_empty](adr/6GK5F9HT-embed-parameters-limit-prefix-suffix-if-empty.md) | Accepted | 2026-12-06 |
 | ADR-6GK64V8X | [nullptr rejects non-pointer targets](adr/6GK64V8X-nullptr-rejects-non-pointer-targets.md) | Accepted | 2026-12-06 |
 | ADR-6GKA36KM | [_Generic picks a function to call without a function pointer](adr/6GKA36KM-generic-picks-a-function-to-call-without-a.md) | Accepted | 2026-12-06 |
+| ADR-6GKK31NY | [dampf hints use C23 attribute spelling](adr/6GKK31NY-dampf-hints-use-c23-attribute-spelling.md) | Accepted | 2026-12-06 |
 
 ## Former numbers
 

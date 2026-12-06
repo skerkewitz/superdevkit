@@ -202,8 +202,10 @@ compile error so unknown attributes do not silently go nowhere.
   raises for any local or parameter that is never read in the function body.
 
 Implementation-namespace attributes (`gnu::...`, `clang::...`, with the `::`) are
-accepted and ignored. `__attribute__((dampf_budget))`, `__attribute__((dampf_interrupt))`
-and `__attribute__((dampf_asm))` continue to use the GNU spelling.
+accepted and ignored. dampf's own hints `[[dampf::budget(n)]]`,
+`[[dampf::interrupt(nmi|irq)]]` and `[[dampf::asm("file.s")]]` carry the three
+function-level hints the kit calls `DAMPF_BUDGET`, `DAMPF_INTERRUPT` and `DAMPF_ASM`;
+`<dampf.h>` expands the macros to these on the dampf side and to nothing on the PC side.
 
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
