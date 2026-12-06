@@ -174,11 +174,18 @@ final class MemorySelection {
     }
 
     void copy(Instr.Copy c) {
+        int size = c.size;
+        Integer srcBank = staticBank(c.op(1));
+        Integer dstBank = staticBank(c.op(0));
+        if (srcBank != null && dstBank != null && dstBank == SnesTarget.FRAME_BANK
+                && size >= MVN_THRESHOLD) {
+            emitMvn(c, srcBank, dstBank);
+            return;
+        }
         sel.pointer(c.op(1), Selection.P);
         sel.pointer(c.op(0), Selection.Q);
         sel.ptrP = c.op(1);
         sel.ptrQ = c.op(0);
-        int size = c.size;
         if (size % 2 == 1) {
             sel.ins("ldy", Selection.imm(size - 1));
             sel.ins("sep", "#$20");
@@ -197,5 +204,46 @@ final class MemorySelection {
             sel.ins("dey");
             sel.ins("bpl", loop);
         }
+    }
+
+    /**
+     * Copies of at least this many bytes between two statically-banked addresses emit MVN (7
+     * cycles per byte) instead of a [dp],y loop (~10 cycles per byte, plus a pointer each side).
+     * Under eight bytes the loop is laid out as a small unroll and MVN's setup cost catches up.
+     */
+    private static final int MVN_THRESHOLD = 8;
+
+    /**
+     * The bank byte a pointer value is known to point into, or null when it is not statically
+     * knowable: pointer parameters, and pointers made from a number ({@code (uint8_t *)0x1234}).
+     * Follows {@link Instr.PtrAdd} back to its base: adding a byte offset within the kit's
+     * variable areas (globals in bank $7E, slots in bank $7E) stays in the same bank.
+     */
+    private Integer staticBank(Value v) {
+        Value base = v;
+        while (base instanceof Instr.PtrAdd p) {
+            base = p.op(0);
+        }
+        if (base instanceof Value.GlobalAddr g) {
+            return sel.bankOf(g.symbol());
+        }
+        if (base instanceof Value.SlotAddr) {
+            return SnesTarget.FRAME_BANK;
+        }
+        return null;
+    }
+
+    /**
+     * MVN for a copy whose source and destination banks are known: {@code mvn srcBank, dstBank}
+     * copies A + 1 bytes from (srcBank:X) to (dstBank:Y). The destination bank must equal DBR,
+     * which the kit keeps at {@link SnesTarget#FRAME_BANK} ($7E); MVN leaves it set to dstBank.
+     */
+    private void emitMvn(Instr.Copy c, int srcBank, int dstBank) {
+        sel.ins("ldx", sel.operand(c.op(1), 0));
+        sel.ins("ldy", sel.operand(c.op(0), 0));
+        sel.ins("lda", Selection.imm(c.size - 1));
+        sel.ins("mvn", new LOperand.Raw(String.format("#$%02X,#$%02X", srcBank, dstBank)));
+        sel.xHolds = null;   // X and Y advance by c.size bytes; A ends at $FFFF.
+        sel.yHolds = null;
     }
 }

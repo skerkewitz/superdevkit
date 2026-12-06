@@ -1,0 +1,9 @@
+ticks 300
+splash 1
+splash 16
+splash 31
+splash 120
+shot 60
+shot 180
+shot 299
+budget 10 300

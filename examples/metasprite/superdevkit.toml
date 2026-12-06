@@ -1,0 +1,6 @@
+name = "metasprite"
+kit = "../.."
+sources = ["src"]
+
+[graphics]
+tiles = ["assets/sprite_gfx.png"]
