@@ -283,7 +283,7 @@ static void creatures()
     }
 }
 
-uint8_t hero_turn(uint8_t dir)
+[[nodiscard]] uint8_t hero_turn(uint8_t dir)
 {
     uint8_t nx = (uint8_t)(hero_x + STEP_X[dir]);
     uint8_t ny = (uint8_t)(hero_y + STEP_Y[dir]);

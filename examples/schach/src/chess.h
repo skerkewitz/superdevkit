@@ -78,23 +78,23 @@ extern const uint8_t PHASE_OF[8];
 extern const int16_t PIECE_VALUE[8];   /* centipawns, by type */
 
 void chess_init();                  /* tables: Zobrist keys, piece squares; once */
-uint8_t set_fen(const char *fen);       /* 1 when the FEN was read */
+[[nodiscard]] uint8_t set_fen(const char *fen);       /* 1 when the FEN was read */
 void set_start();
-uint8_t attacked(uint8_t sq, uint8_t by);
-uint8_t in_check();                 /* the side to move */
-uint8_t left_in_check();            /* after make_move: the side that moved */
-uint8_t illegal_after(uint8_t from, uint8_t was_in_check);   /* the same, cheaper */
-uint8_t gave_check();               /* after make_move: the side to move is in check */
+[[nodiscard]] uint8_t attacked(uint8_t sq, uint8_t by);
+[[nodiscard]] uint8_t in_check();                 /* the side to move */
+[[nodiscard]] uint8_t left_in_check();            /* after make_move: the side that moved */
+[[nodiscard]] uint8_t illegal_after(uint8_t from, uint8_t was_in_check);   /* the same, cheaper */
+[[nodiscard]] uint8_t gave_check();               /* after make_move: the side to move is in check */
 /* Appends the moves of the side to move to the move list: GEN_ALL, GEN_CAPTURES (with every
  * promotion) or GEN_QUIETS (the rest); check says whether the side is in check (no castling). */
 enum { GEN_ALL, GEN_CAPTURES, GEN_QUIETS };
 void gen_moves(uint8_t kind, uint8_t check);
 void make_move(uint8_t from, uint8_t to, uint8_t flag);
 void unmake_move();
-uint8_t repeated();                 /* the position was there before, same side to move */
+[[nodiscard]] uint8_t repeated();                 /* the position was there before, same side to move */
 void make_null();                   /* the search's null move: the other side moves again */
 void unmake_null();
-uint8_t has_pieces();               /* the side to move has more than king and pawns */
+[[nodiscard]] uint8_t has_pieces();               /* the side to move has more than king and pawns */
 
 /* perft: the number of legal move sequences of a depth; divide[] gets the count per first move. */
 constexpr uint8_t DIVIDE_MAX = 64;

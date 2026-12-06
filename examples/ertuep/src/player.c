@@ -308,7 +308,7 @@ void ship_hit()
     lose_life();
 }
 
-static uint8_t ship_in_wall()
+[[nodiscard]] static uint8_t ship_in_wall()
 {
     int16_t px = PX(ship_x), py = PX(ship_y);
 

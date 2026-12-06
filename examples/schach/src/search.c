@@ -542,7 +542,7 @@ void search_start(uint16_t limit, uint8_t max_depth)
     start_iteration();
 }
 
-uint8_t search_run(uint16_t steps)
+[[nodiscard]] uint8_t search_run(uint16_t steps)
 {
     while (!done && steps != 0) {
         steps--;

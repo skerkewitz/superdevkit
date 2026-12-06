@@ -56,7 +56,7 @@ static int8_t cell_y(const Actor *a)
 
 /* Whether an actor on a cell may go one cell in dir; the door and the house only for cats that
  * leave the house or go back to it. */
-static uint8_t can_go(const Actor *a, uint8_t dir, uint8_t through_door)
+[[nodiscard]] static uint8_t can_go(const Actor *a, uint8_t dir, uint8_t through_door)
 {
     uint8_t c = maze_cell((int8_t)(cell_x(a) + DX[dir]), (int8_t)(cell_y(a) + DY[dir]));
     if (c == CELL_WALL) {

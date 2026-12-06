@@ -33,7 +33,7 @@ void test_main()
     given_back = 1;
     for (i = 0; i < RUNS; i++) {
         uint32_t before;
-        set_fen(RUN_FEN[i]);
+        (void)set_fen(RUN_FEN[i]);
         before = chess_hash();
         search_clear();
         search_start(600, 30);

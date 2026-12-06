@@ -237,7 +237,7 @@ int16_t boss_aim_y()
 }
 
 /* --- what hits it ------------------------------------------------------------------------------ */
-static uint8_t in_box(int16_t x, int16_t y, int16_t x0, int16_t y0, int16_t x1, int16_t y1)
+[[nodiscard]] static uint8_t in_box(int16_t x, int16_t y, int16_t x0, int16_t y0, int16_t x1, int16_t y1)
 {
     return (uint8_t)(x >= x0 && x < x1 && y >= y0 && y < y1);
 }

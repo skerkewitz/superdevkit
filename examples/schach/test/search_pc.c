@@ -41,7 +41,7 @@ static int positions()
     for (i = 0; i < SEARCH_POSITIONS; i++) {
         char got[6];
         int ok;
-        set_fen(SEARCH_FEN[i]);
+        (void)set_fen(SEARCH_FEN[i]);
         search_clear();
         think();
         name(best_from, best_to, best_flag, got);

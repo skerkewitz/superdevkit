@@ -28,7 +28,7 @@ static uint16_t next_random()
     return book_rnd;
 }
 
-uint8_t book_find()
+[[nodiscard]] uint8_t book_find()
 {
     uint16_t lo = 0, hi = BOOK_ENTRIES, i, first;
     uint16_t total = 0, pick;
