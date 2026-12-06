@@ -193,12 +193,16 @@ public final class Main {
                 return;
             } catch (CompileError e) {
                 e.diagnostics().forEach(System.err::println);
+                if (e.diagnostics().stream().anyMatch(Diagnostic::subsetViolation)) {
+                    System.err.println("note: dampf accepts a subset of C: docs/subset.md");
+                }
                 System.exit(1);
             }
         }
         if (args[0].equals("check")) {
             // every file on its own, so one unsupported construct does not hide the others
             int ok = 0;
+            boolean hadSubsetViolation = false;
             List<Parser.Result> passed = new ArrayList<>();
             for (Path f : files) {
                 try {
@@ -212,6 +216,9 @@ public final class Main {
                 } catch (CompileError e) {
                     System.err.println("FAILS   " + e.diagnostics().getFirst());
                     e.diagnostics().stream().skip(1).forEach(d -> System.err.println("        " + d));
+                    if (e.diagnostics().stream().anyMatch(Diagnostic::subsetViolation)) {
+                        hadSubsetViolation = true;
+                    }
                 }
             }
             System.err.printf("%d of %d file(s) pass the front end%n", ok, files.size());
@@ -235,7 +242,13 @@ public final class Main {
                 } catch (CompileError e) {
                     whole = false;
                     System.err.println("FAILS   " + e.diagnostics().getFirst() + "   (the " + passed.size() + " file(s) together)");
+                    if (e.diagnostics().stream().anyMatch(Diagnostic::subsetViolation)) {
+                        hadSubsetViolation = true;
+                    }
                 }
+            }
+            if (hadSubsetViolation) {
+                System.err.println("note: dampf accepts a subset of C: docs/subset.md");
             }
             System.exit(ok == files.size() && whole ? 0 : 1);
         }

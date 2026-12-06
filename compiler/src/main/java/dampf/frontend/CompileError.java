@@ -17,6 +17,11 @@ public final class CompileError extends Exception {
         this(List.of(new Diagnostic(Diagnostic.Severity.ERROR, pos, message)));
     }
 
+    /** An error for a construct that is outside dampf's C subset. */
+    public static CompileError subset(SourcePos pos, String message) {
+        return new CompileError(List.of(new Diagnostic(Diagnostic.Severity.ERROR, pos, message, true)));
+    }
+
     public List<Diagnostic> diagnostics() {
         return diagnostics;
     }

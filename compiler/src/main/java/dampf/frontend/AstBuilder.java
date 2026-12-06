@@ -321,9 +321,9 @@ public final class AstBuilder {
         for (String k : kw) {
             switch (k) {
                 case "signed", "unsigned", "char", "short", "int" -> { }
-                case "long" -> throw new CompileError(pos(where),
+                case "long" -> throw CompileError.subset(pos(where),
                         "'long' is not supported: use int32_t or uint32_t (long is 64 bit on the PC)");
-                case "float", "double" -> throw new CompileError(pos(where), "'" + k + "' is not supported: dampf has no floating point");
+                case "float", "double" -> throw CompileError.subset(pos(where), "'" + k + "' is not supported: dampf has no floating point");
                 case "bool", "_Bool" -> throw new CompileError(pos(where),
                         "'" + k + "' cannot be combined with another type: write plain '" + k + "'");
                 default -> throw unsupported(where, "type '" + k + "'");
@@ -342,7 +342,7 @@ public final class AstBuilder {
             t = unsigned ? Type.U32 : Type.I32;
         }
         if (!inSystemHeader(where)) {
-            throw new CompileError(pos(where), "'" + String.join(" ", kw) + "' is not allowed: use " + t
+            throw CompileError.subset(pos(where), "'" + String.join(" ", kw) + "' is not allowed: use " + t
                     + " (plain C integer types differ between the PC and the SNES)");
         }
         return t;
@@ -436,7 +436,7 @@ public final class AstBuilder {
     /** A struct type; its fields are laid out one after the other, without padding. */
     private Type structType(CParser.StructOrUnionSpecifierContext ss) throws CompileError {
         if (ss.structOrUnion().getText().equals("union")) {
-            throw new CompileError(pos(ss), "unions are not supported");
+            throw CompileError.subset(pos(ss), "unions are not supported");
         }
         String tag = ss.Identifier() != null ? ss.Identifier().getText() : null;
         boolean hasBody = ss.getText().contains("{");
@@ -477,7 +477,7 @@ public final class AstBuilder {
                 }
                 for (CParser.MemberDeclaratorContext m : md.memberDeclaratorList().memberDeclarator()) {
                     if (m.declarator() == null || m.constantExpression() != null) {
-                        throw new CompileError(pos(m), "bit fields are not supported");
+                        throw CompileError.subset(pos(m), "bit fields are not supported");
                     }
                     Declared d = declare(s, m.declarator());
                     if (d.isFunction() || d.type() instanceof Type.Void || !complete(d.type())) {
@@ -776,7 +776,7 @@ public final class AstBuilder {
 
     private List<Param> parameters(CParser.ParameterTypeListContext ptl) throws CompileError {
         if (ptl.parameterList() == null || ptl.getText().endsWith("...")) {
-            throw new CompileError(pos(ptl), "variadic functions are not supported");
+            throw CompileError.subset(pos(ptl), "variadic functions are not supported");
         }
         List<Param> params = new ArrayList<>();
         List<CParser.ParameterDeclarationContext> decls = ptl.parameterList().parameterDeclaration();
@@ -826,7 +826,7 @@ public final class AstBuilder {
                 t = new Type.Pointer(a.element()); // an array parameter is a pointer
             }
             if (t instanceof Type.Struct) {
-                throw new CompileError(p, "structs passed by value are not supported: pass a pointer");
+                throw CompileError.subset(p, "structs passed by value are not supported: pass a pointer");
             }
             if (t instanceof Type.Void) {
                 throw new CompileError(p, "a parameter cannot have type void");
@@ -1297,7 +1297,7 @@ public final class AstBuilder {
             throw error(fd, "expected a function");
         }
         if (dec.type() instanceof Type.Struct) {
-            throw new CompileError(dec.pos(), "structs returned by value are not supported");
+            throw CompileError.subset(dec.pos(), "structs returned by value are not supported");
         }
         Function f = declareFunction(dec, s);
         if (f.isDefined()) {
@@ -1985,7 +1985,7 @@ public final class AstBuilder {
         }
         Expr.BinOp bop = Expr.BinOp.of(op);
         if (bop == null) {
-            throw new CompileError(pos, "operator '" + op + "' is not supported yet");
+            throw CompileError.subset(pos, "operator '" + op + "' is not supported yet");
         }
         boolean lp = left.type() instanceof Type.Pointer;
         boolean rp = right.type() instanceof Type.Pointer;
@@ -2255,7 +2255,7 @@ public final class AstBuilder {
                 }
                 yield new Expr.Unary(op.equals("-") ? Expr.UnOp.NEG : Expr.UnOp.NOT, conv, t, p);
             }
-            default -> throw new CompileError(p, "operator '" + op + "' is not supported yet");
+            default -> throw CompileError.subset(p, "operator '" + op + "' is not supported yet");
         };
     }
 
@@ -2489,7 +2489,7 @@ public final class AstBuilder {
             throw new CompileError(pos(name), "'" + name.getText() + "' is not a function");
         }
         if (f.returnType() instanceof Type.Struct) {
-            throw new CompileError(pos(name), "calls to functions that return a struct by value are not supported");
+            throw CompileError.subset(pos(name), "calls to functions that return a struct by value are not supported");
         }
         if (argCtx.size() != f.paramTypes().size()) {
             throw new CompileError(pos(name), "'" + f.name() + "' takes " + f.paramTypes().size() + " argument(s), not " + argCtx.size());
@@ -2692,7 +2692,7 @@ public final class AstBuilder {
         boolean unsigned = false;
         while (text.endsWith("u") || text.endsWith("l")) {
             if (text.endsWith("l")) {
-                throw new CompileError(pos(tok), "the 'l' suffix is not supported: on the PC it makes a 64-bit long");
+                throw CompileError.subset(pos(tok), "the 'l' suffix is not supported: on the PC it makes a 64-bit long");
             }
             unsigned = true;
             text = text.substring(0, text.length() - 1);
@@ -2730,7 +2730,7 @@ public final class AstBuilder {
     private Expr characterConstant(Token tok) throws CompileError {
         String s = tok.getText();
         if (!s.startsWith("'")) {
-            throw new CompileError(pos(tok), "wide character constants are not supported");
+            throw CompileError.subset(pos(tok), "wide character constants are not supported");
         }
         String body = s.substring(1, s.length() - 1);
         long v;
@@ -2749,14 +2749,14 @@ public final class AstBuilder {
                     if (body.startsWith("\\x")) {
                         yield Long.parseLong(body.substring(2), 16);
                     }
-                    throw new CompileError(pos(tok), "character constant " + s + " is not supported");
+                    throw CompileError.subset(pos(tok), "character constant " + s + " is not supported");
                 }
             };
         } else {
-            throw new CompileError(pos(tok), "multi-character constants are not supported");
+            throw CompileError.subset(pos(tok), "multi-character constants are not supported");
         }
         if (v > 127) {
-            throw new CompileError(pos(tok), "character constants above 127 are not supported (their value depends on the signedness of char)");
+            throw CompileError.subset(pos(tok), "character constants above 127 are not supported (their value depends on the signedness of char)");
         }
         return new Expr.Const(v, Type.I32, pos(tok));
     }
@@ -2992,13 +2992,13 @@ public final class AstBuilder {
     /** A plain char used as a number. */
     private static CompileError charAsNumber(Expr e, SourcePos pos) {
         String name = e instanceof Expr.Var v ? v.variable().name() : "c";
-        return new CompileError(pos, CHAR_RULE + ": use uint8_t or int8_t for a number, or cast the char: (uint8_t)" + name);
+        return CompileError.subset(pos, CHAR_RULE + ": use uint8_t or int8_t for a number, or cast the char: (uint8_t)" + name);
     }
 
     /** A cast of a plain char to a wider type (or a pointer), which shows its signedness. */
     private static void checkCharCast(Expr operand, Type t, SourcePos pos) throws CompileError {
         if (isPlainChar(operand) && !asciiConstant(operand)) {
-            throw new CompileError(pos, "a cast of a plain char to " + t + " depends on whether char is signed, which differs "
+            throw CompileError.subset(pos, "a cast of a plain char to " + t + " depends on whether char is signed, which differs "
                     + "between PCs: cast to uint8_t or int8_t first, as in (" + t + ")(uint8_t)c");
         }
     }
@@ -3099,7 +3099,7 @@ public final class AstBuilder {
     }
 
     private CompileError unsupported(ParserRuleContext ctx, String what) {
-        return new CompileError(pos(ctx), "not supported yet: " + what);
+        return CompileError.subset(pos(ctx), "not supported yet: " + what);
     }
 
     private CompileError error(ParserRuleContext ctx, String message) {
