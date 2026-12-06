@@ -264,6 +264,34 @@ class PreprocessTest {
     }
 
     @Test
+    void embedDirectiveExpandsAFileToCommaSeparatedBytes() throws Exception {
+        Path bin = tmp.resolve("data.bin");
+        Files.write(bin, new byte[] { 1, 2, (byte) 0xFF, 42 });
+        String text = run("const uint8_t d[] = {\n#embed \"data.bin\"\n};\n");
+        assertEquals("const uint8_t d [ ] = { 1 , 2 , 255 , 42 } ;", tokens(text));
+    }
+
+    @Test
+    void embedDirectiveOfAnEmptyFileExpandsToNoTokens() throws Exception {
+        Path bin = tmp.resolve("empty.bin");
+        Files.write(bin, new byte[0]);
+        String text = run("const uint8_t d[] = { 0,\n#embed \"empty.bin\"\n};\n");
+        assertEquals("const uint8_t d [ ] = { 0 , } ;", tokens(text));
+    }
+
+    @Test
+    void embedDirectiveRejectsParametersForNow() {
+        PpException e = assertThrows(PpException.class, () -> run("#embed \"x.bin\" limit(4)\n"));
+        assertTrue(e.getMessage().contains("parameters are not supported yet"), e.getMessage());
+    }
+
+    @Test
+    void embedDirectiveReportsAMissingFile() {
+        PpException e = assertThrows(PpException.class, () -> run("#embed \"no-such-file.bin\"\n"));
+        assertTrue(e.getMessage().contains("No such file or directory"), e.getMessage());
+    }
+
+    @Test
     void errorsNameTheirPlace() {
         PpException e = assertThrows(PpException.class, () -> run("int x;\n#if 1\n"));
         assertEquals("unterminated #if", e.getMessage());

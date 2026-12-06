@@ -116,6 +116,11 @@ exec_c23_digit_separators.layout.timing 19f9cdd3a27a290bb8217f97
 exec_c23_digit_separators.mir.s0 b4c33fce28b4ef1b119d3377
 exec_c23_digit_separators.mir.timing 19f9cdd3a27a290bb8217f97
 exec_c23_digit_separators.naive.s0 655f8020b1f08a9f0582f62a
+exec_c23_embed.layout.s0 c9c4fe1b687d2f1679eb1d27
+exec_c23_embed.layout.timing 0a90480ed4133660e102801a
+exec_c23_embed.mir.s0 c9c4fe1b687d2f1679eb1d27
+exec_c23_embed.mir.timing 0a90480ed4133660e102801a
+exec_c23_embed.naive.s0 8c978c4cacef1ea034e870f5
 exec_c23_empty_parens.layout.s0 de25dccfbf8e621ba776ea9e
 exec_c23_empty_parens.layout.timing 320e0bf946545664968a2f52
 exec_c23_empty_parens.mir.s0 de25dccfbf8e621ba776ea9e

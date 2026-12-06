@@ -128,6 +128,7 @@ document of its subject.
 | ADR-6GGZT78Y | [C23 enums with a fixed underlying type](adr/6GGZT78Y-c23-enums-with-a-fixed-underlying-type.md) | Accepted | 2026-12-05 |
 | ADR-6GH54YWC | [DAMPF_LIKELY and DAMPF_UNLIKELY: opt-in speculative LICM](adr/6GH54YWC-dampf-likely-and-dampf-unlikely-opt-in-speculative.md) | Accepted | 2026-12-05 |
 | ADR-6GHHW1GV | [Anonymous struct members in dampf](adr/6GHHW1GV-anonymous-struct-members-in-dampf.md) | Accepted | 2026-12-06 |
+| ADR-6GHKSC00 | [C23 embed brings binary data into the compiled program](adr/6GHKSC00-c23-embed-brings-binary-data-into-the-compiled.md) | Accepted | 2026-12-06 |
 
 ## Former numbers
 
