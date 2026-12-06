@@ -573,6 +573,24 @@ class AstBuilderTest {
     }
 
     @Test
+    void assignedButNeverReadIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                void test_main(void) { uint8_t x; x = 5; }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("variable 'x' is assigned but never read"), msg);
+    }
+
+    @Test
+    void takingTheAddressCountsAsARead() throws Exception {
+        build("""
+                #include <stdint.h>
+                static void in(uint8_t *p) { (void)p; }
+                void test_main(void) { uint8_t x = 5; in(&x); }
+                """);
+    }
+
+    @Test
     void maybeUnusedSilencesTheUnusedError() throws Exception {
         build("""
                 #include <stdint.h>

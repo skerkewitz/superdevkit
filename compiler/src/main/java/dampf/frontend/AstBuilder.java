@@ -700,12 +700,15 @@ public final class AstBuilder {
     }
 
     /**
-     * Locals and parameters declared in the current function that have never been read. A
-     * variable is removed when an {@code Expr.Var} referencing it is built; what is left at the
-     * end of the function body is the unused set that gets the error (unless the declaration
-     * carried {@code [[maybe_unused]]}, which never adds the variable here).
+     * Locals and parameters declared in the current function and whether they have been read
+     * or written. A variable that is never read is reported at the end of the function: if it
+     * was never written either it is "unused", if it was written but not read it is "assigned
+     * but never read" (clang's {@code -Wunused-but-set-variable}). {@code [[maybe_unused]]}
+     * silences the rejection.
      */
     private final java.util.LinkedHashMap<Variable, SourcePos> possiblyUnused = new java.util.LinkedHashMap<>();
+    private final java.util.Set<Variable> written = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Set<Variable> read = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     private void trackPossiblyUnused(Variable v, boolean maybeUnused) {
         if (!maybeUnused && (v.kind() == Variable.Kind.PARAM || v.kind() == Variable.Kind.LOCAL)) {
@@ -713,8 +716,23 @@ public final class AstBuilder {
         }
     }
 
-    private void markUsed(Variable v) {
-        possiblyUnused.remove(v);
+    private void markRead(Variable v) {
+        read.add(v);
+    }
+
+    private void markWritten(Variable v) {
+        written.add(v);
+    }
+
+    /**
+     * The target of an {@code Expr.Assign} is a write of its base variable, if that is a plain
+     * {@code Expr.Var}. Field, index and dereference targets are more complex and are not
+     * modelled here (they also read the base, which reaches {@link #markRead} the regular way).
+     */
+    private void noteAssignTarget(Expr target) {
+        if (target instanceof Expr.Var v) {
+            markWritten(v.variable());
+        }
     }
 
     /** A type name (in casts and sizeof): specifiers, optionally followed by pointers. */
@@ -1314,15 +1332,26 @@ public final class AstBuilder {
      * from the start, so it does not reach this point.
      */
     private void reportUnused() throws CompileError {
-        if (possiblyUnused.isEmpty()) {
-            return;
+        try {
+            for (var e : possiblyUnused.entrySet()) {
+                Variable v = e.getKey();
+                if (read.contains(v)) {
+                    continue;
+                }
+                String kind = v.kind() == Variable.Kind.PARAM ? "parameter" : "variable";
+                String tail = ": mark it [[maybe_unused]] to silence";
+                if (written.contains(v)) {
+                    throw new CompileError(e.getValue(),
+                            kind + " '" + v.name() + "' is assigned but never read" + tail);
+                }
+                throw new CompileError(e.getValue(),
+                        "unused " + kind + " '" + v.name() + "'" + tail);
+            }
+        } finally {
+            possiblyUnused.clear();
+            read.clear();
+            written.clear();
         }
-        var first = possiblyUnused.entrySet().iterator().next();
-        Variable v = first.getKey();
-        possiblyUnused.clear();
-        String kind = v.kind() == Variable.Kind.PARAM ? "parameter" : "variable";
-        throw new CompileError(first.getValue(), "unused " + kind + " '" + v.name()
-                + "': mark it [[maybe_unused]] to silence");
     }
 
     private static final java.util.regex.Pattern DAMPF_ASM =
@@ -1493,7 +1522,7 @@ public final class AstBuilder {
                 Expr init = rvalue(assignment(id.initializer().assignmentExpression()));
                 constantFits(init, t, id.initializer());
                 Expr value = assignConvert(init, t, pos(id.initializer()));
-                out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), value, dec.pos()), pos(d)));
+                markWritten(v); out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), value, dec.pos()), pos(d)));
                 continue;
             }
             // an array or struct with an initializer: copied from a constant template in ROM
@@ -1506,7 +1535,7 @@ public final class AstBuilder {
             currentLocals.add(v);
             trackPossiblyUnused(v, maybeUnused);
             scope.put(dec.name(), v);
-            out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), new Expr.Var(template, dec.pos()), dec.pos()), pos(d)));
+            markWritten(v); markRead(template); out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), new Expr.Var(template, dec.pos()), dec.pos()), pos(d)));
         }
     }
 
@@ -1642,7 +1671,7 @@ public final class AstBuilder {
     private Expr incremented(Expr target, boolean increment, SourcePos p) throws CompileError {
         Expr one = new Expr.Const(1, Type.I32, p);
         Expr sum = binaryOp(increment ? "+" : "-", target, one, p);
-        return new Expr.Assign(target, assignConvert(sum, target.type(), p), p);
+        noteAssignTarget(target); return new Expr.Assign(target, assignConvert(sum, target.type(), p), p);
     }
 
     private Stmt loop(CParser.IterationStatementContext it) throws CompileError {
@@ -1847,13 +1876,13 @@ public final class AstBuilder {
         Expr rhs = rvalue(assignment(a.assignmentExpression()));
         if (op.getText().equals("=")) {
             constantFits(rhs, target.type(), a.assignmentExpression());
-            return new Expr.Assign(target, assignConvert(rhs, target.type(), p), p);
+            noteAssignTarget(target); return new Expr.Assign(target, assignConvert(rhs, target.type(), p), p);
         }
         if (hasSideEffects(target)) {
             throw unsupported(a, "compound assignment to an lvalue with side effects");
         }
         String bin = op.getText().substring(0, op.getText().length() - 1);
-        return new Expr.Assign(target, assignConvert(binaryOp(bin, target, rhs, p), target.type(), p), p);
+        noteAssignTarget(target); return new Expr.Assign(target, assignConvert(binaryOp(bin, target, rhs, p), target.type(), p), p);
     }
 
     private void checkAssignable(Expr target, ParserRuleContext where) throws CompileError {
@@ -2177,7 +2206,7 @@ public final class AstBuilder {
             if (!Expr.isLvalue(operand)) {
                 throw error(where, "'&' needs a variable or an element");
             }
-            return new Expr.AddressOf(operand, new Type.Pointer(operand.type()), p);
+            if (operand instanceof Expr.Var aov) { markRead(aov.variable()); markWritten(aov.variable()); } return new Expr.AddressOf(operand, new Type.Pointer(operand.type()), p);
         }
         operand = rvalue(operand);
         if (op.equals("*")) {
@@ -2346,6 +2375,9 @@ public final class AstBuilder {
                             throw new CompileError(sp, "'->' needs a pointer to a struct");
                         }
                         base = new Expr.Deref(base, pt.target(), sp);
+                    } else if (base instanceof Expr.Var v) {
+                        // reading a struct field reads the struct as a whole
+                        markRead(v.variable());
                     }
                     if (!(base.type() instanceof Type.Struct st)) {
                         throw new CompileError(sp, "'" + suffix + "' needs a struct");
@@ -2367,6 +2399,10 @@ public final class AstBuilder {
                     }
                     if (isPlainChar(e)) {
                         throw charAsNumber(e, sp);
+                    }
+                    if (e instanceof Expr.Var v) {
+                        markRead(v.variable());
+                        markWritten(v.variable());
                     }
                     e = new Expr.PostIncDec(e, suffix.equals("++"), step, sp);
                     i += 1;
@@ -2391,6 +2427,9 @@ public final class AstBuilder {
         Type element;
         if (b.type() instanceof Type.Array a) {
             element = a.element();
+            if (b instanceof Expr.Var v) {
+                markRead(v.variable());
+            }
         } else if (b.type() instanceof Type.Pointer pt) {
             element = pt.target();
             b = rvalue(b);
@@ -2446,7 +2485,8 @@ public final class AstBuilder {
             String name = prim.Identifier().getText();
             Object o = lookup(name);
             if (o instanceof Variable v) {
-                markUsed(v);
+                // A read is recorded by rvalue() when the Expr.Var flows through there;
+                // the LHS of an assignment bypasses rvalue() and so is not counted as a read.
                 return new Expr.Var(v, pos(prim));
             }
             if (o instanceof EnumConst k) {
@@ -2651,7 +2691,10 @@ public final class AstBuilder {
     // ---------------------------------------------------------------- conversions and helpers
 
     /** An array used as a value becomes a pointer to its first element; everything else stays. */
-    private static Expr rvalue(Expr e) {
+    private Expr rvalue(Expr e) {
+        if (e instanceof Expr.Var v) {
+            markRead(v.variable());
+        }
         if (e.type() instanceof Type.Array a) {
             return new Expr.Decay(e, new Type.Pointer(a.element()), e.pos());
         }
