@@ -19,7 +19,7 @@ uint8_t ship_alive, ship_tilt, ship_speed, ship_blink;
 int16_t crate_x, crate_y;
 static int16_t crate_vx;
 uint8_t crate_state, crate_bottles;
-uint8_t has_sekt;
+bool has_sekt;
 uint8_t charge;
 static uint8_t charge_spent;               /* the bottle foamed over: B must be let go first */
 static uint8_t cooldown;
@@ -308,7 +308,7 @@ void ship_hit()
     lose_life();
 }
 
-static uint8_t ship_in_wall()
+static bool ship_in_wall()
 {
     int16_t px = PX(ship_x), py = PX(ship_y);
 

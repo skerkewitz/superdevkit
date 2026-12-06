@@ -10,7 +10,7 @@
 
 void book_init();
 void book_seed(uint16_t seed);
-uint8_t book_find();                /* 1 when the book has a move for the position */
+bool book_find();                /* 1 when the book has a move for the position */
 extern uint8_t book_from, book_to, book_flag;
 
 #endif

@@ -171,7 +171,7 @@ static void set_view(uint16_t angle, uint16_t zoom)
 static const uint8_t SPLIT_MODE[5] = { 16, BGMODE_HUD, 1, SDEVKIT_BG_MODE7, 0 };
 static const uint8_t SPLIT_TM[5] = { 16, SDEVKIT_BG3_ENABLE | SDEVKIT_OBJ_ENABLE, 1, SDEVKIT_BG1_ENABLE | SDEVKIT_OBJ_ENABLE, 0 };
 
-uint8_t festzelt_on;                       /* VRAM below 0x4000 and sheet B's lower half are stage 3's */
+bool festzelt_on;                       /* VRAM below 0x4000 and sheet B's lower half are stage 3's */
 uint8_t oompah;                            /* frames of the tuba's blast: the floor jumps */
 static uint8_t which;                      /* 0: the tent is loaded, 1: the carousel */
 
@@ -193,7 +193,7 @@ void festzelt_load()
     sdevkit_reg_write(SDEVKIT_PPU_M7SEL, SDEVKIT_M7_WRAP);
     sdevkit_cgram_set(0, SDEVKIT_RGB8(24, 16, 10));
     split_on();
-    festzelt_on = 1;
+    festzelt_on = true;
     which = 0;
     oompah = 0;
     view_zoom = 256;
@@ -257,7 +257,7 @@ void festzelt_vblank()
 void festzelt_unload()
 {
     sdevkit_hdma_enable(0);
-    festzelt_on = 0;
+    festzelt_on = false;
 }
 
 /* --- das Kettenkarussell ------------------------------------------------------------------------- */
