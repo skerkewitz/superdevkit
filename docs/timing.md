@@ -167,7 +167,7 @@ the game's code. HDMA is set up at run time and is not accounted for here (an op
 
 `DAMPF_BUDGET(n)` from `<dampf.h>`, in front of a function definition
 (`DAMPF_BUDGET(45000) void vblank_handler(void) { ... }`), gives the function a budget in master
-cycles, calls included (a frame has 357,368). It expands to `__attribute__((dampf_budget(n)))` for dampf and to nothing
+cycles, calls included (a frame has 357,368). It expands to `[[dampf::budget(n)]]` for dampf and to nothing
 on the PC; `n` must be a number. After the timing, `dampf build` checks it on the function as
 compiled on its own:
 

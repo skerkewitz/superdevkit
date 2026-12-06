@@ -180,11 +180,10 @@ public final class AstBuilder {
 
     private enum Storage { NONE, STATIC, EXTERN, TYPEDEF, CONSTEXPR }
 
-    /** Whether specs() may meet DAMPF_BUDGET (only for a function definition), and what it found. */
-    private boolean budgetAllowed;
-    private Long budget; // NOPMD SingularField: set by specs() from DAMPF_BUDGET, read by functionDefinition()
-    /** The interrupt DAMPF_INTERRUPT names in front of a function definition, found by specs(). */
-    private Interrupt interrupt; // NOPMD SingularField: set by specs(), read by functionDefinition()
+    /** Set while a function definition's declarator is being read, so {@link #declare} skips the
+     * trailing-attribute rejection: budget/interrupt/asm are valid there, and functionDefinition()
+     * has already extracted them. */
+    private boolean inFunctionDefinition;
 
     /** Declaration specifiers: storage class, base type, and whether {@code const} or {@code volatile} was given. */
     private record Specs(Storage storage, Type type, boolean isConst, boolean isVolatile) {
@@ -264,31 +263,6 @@ public final class AstBuilder {
                     } else {
                         keywords.add(ts.getText());
                     }
-                }
-                case CParser.FunctionSpecifierContext fs when fs.gnuAttribute() != null
-                        && fs.getText().startsWith("__attribute__((dampf_budget") -> {
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("__attribute__\\(\\(dampf_budget\\((\\d+)[uU]?\\)\\)\\)")
-                            .matcher(fs.getText());
-                    if (!m.matches()) {
-                        throw error(fs, "DAMPF_BUDGET needs a number of master cycles");
-                    }
-                    if (!budgetAllowed) {
-                        throw error(fs, "DAMPF_BUDGET belongs in front of a function definition");
-                    }
-                    budget = Long.parseLong(m.group(1));
-                }
-                case CParser.FunctionSpecifierContext fs when fs.gnuAttribute() != null
-                        && fs.getText().startsWith("__attribute__((dampf_interrupt") -> {
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("__attribute__\\(\\(dampf_interrupt\\((\\w+)\\)\\)\\)")
-                            .matcher(fs.getText());
-                    Interrupt kind = m.matches() ? Interrupt.of(m.group(1)) : null;
-                    if (kind == null) {
-                        throw error(fs, "DAMPF_INTERRUPT needs 'nmi' or 'irq'");
-                    }
-                    if (!budgetAllowed) {
-                        throw error(fs, "DAMPF_INTERRUPT belongs in front of a function definition");
-                    }
-                    interrupt = kind;
                 }
                 case CParser.FunctionSpecifierContext fs -> {
                     if (!fs.getText().equals("inline")) {
@@ -539,11 +513,17 @@ public final class AstBuilder {
                         throw unsupported(p, "this kind of pointer");
                     }
                 }
-            } else if (c instanceof CParser.GccDeclaratorExtensionContext && isAsmHint(c)) {
-                throw error(d, "DAMPF_ASM belongs on a function's definition, after its parameter list");
             } else if (c instanceof CParser.DeclarationSpecifiersContext || c instanceof CParser.GnuAttributeContext
                     || c instanceof CParser.GccDeclaratorExtensionContext) {
                 throw unsupported(d, "attributes and extensions in declarators");
+            }
+        }
+        // Trailing C23 attributes on the directDeclarator's function-declarator slot: dampf hints
+        // belong only on a function definition, where functionDefinition() extracts them first.
+        // Everywhere else they are rejected here.
+        if (!inFunctionDefinition) {
+            for (CParser.AttributeSpecifierSequenceContext ass : trailingAttributes(d.directDeclarator())) {
+                rejectDampfHints(attributes(ass), d);
             }
         }
         if (baseVolatile && !pointers) {
@@ -570,7 +550,9 @@ public final class AstBuilder {
                     }
                     outer.add(n.intValue());
                 } else if (c instanceof CParser.AttributeSpecifierSequenceContext) {
-                    throw unsupported(dd, "attributes");
+                    // C23 trailing attributes on this declarator. Everything useful here is a
+                    // dampf hint; non-dampf is ignored. declare()'s trailing-attribute loop handles
+                    // the rejection for positions where dampf hints do not belong.
                 }
             }
             Type inside = t;
@@ -617,7 +599,9 @@ public final class AstBuilder {
                     params = parameters(ptl);
                 }
             } else if (c instanceof CParser.AttributeSpecifierSequenceContext) {
-                throw unsupported(dd, "attributes");
+                // C23 trailing attributes on this declarator. declare()'s trailing-attribute
+                // loop reads them; an asmFile belongs in that slot on a function definition and
+                // nowhere else.
             }
         }
         for (int i = dims.size() - 1; i >= 0; i--) {
@@ -663,33 +647,104 @@ public final class AstBuilder {
     /**
      * The known C23 standard attribute names on {@code attributeSpecifierSequence}.
      * Unrecognised attributes from the {@code std::} namespace are an error; attributes in
-     * an implementation namespace (e.g. {@code gnu::packed}) are accepted and ignored.
+     * a vendor namespace other than {@code dampf::} are accepted and ignored.
      */
     private static final java.util.Set<String> KNOWN_C23_ATTRIBUTES =
             java.util.Set.of("nodiscard", "fallthrough", "maybe_unused");
 
-    private java.util.Set<String> c23Attributes(CParser.AttributeSpecifierSequenceContext ass) throws CompileError {
+    /**
+     * What an {@code attributeSpecifierSequence} carried: the standard attributes by name
+     * ({@code nodiscard}, {@code fallthrough}, {@code maybe_unused}) and the dampf hints
+     * ({@code [[dampf::budget(n)]]}, {@code [[dampf::interrupt(kind)]]},
+     * {@code [[dampf::asm("file.s")]]}). Callers that cannot use a dampf hint in their position
+     * check the fields and report {@link #DAMPF_HINT_WRONG_POSITION}.
+     */
+    private record Attrs(java.util.Set<String> standard, Long budget, Interrupt interrupt, String asmFile) {
+        static final Attrs EMPTY = new Attrs(java.util.Set.of(), null, null, null);
+    }
+
+    private Attrs attributes(CParser.AttributeSpecifierSequenceContext ass) throws CompileError {
         if (ass == null) {
-            return java.util.Set.of();
+            return Attrs.EMPTY;
         }
-        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        java.util.Set<String> standard = new java.util.LinkedHashSet<>();
+        Long budget = null;
+        Interrupt interrupt = null;
+        String asmFile = null;
         for (CParser.AttributeSpecifierContext as : ass.attributeSpecifier()) {
             if (as.attributeList() == null) continue;
             for (CParser.AttributeContext a : as.attributeList().attribute()) {
                 CParser.AttributeTokenContext tok = a.attributeToken();
                 if (tok == null) continue;
-                List<org.antlr.v4.runtime.tree.TerminalNode> ids = tok.Identifier();
-                if (ids.size() == 2) {
-                    continue; // implementation namespace (gnu::packed etc.), accepted and ignored
+                if (tok.getChildCount() > 1) {
+                    // Vendor-prefixed attribute `Identifier::<name>`. Only `dampf::X` has meaning;
+                    // the rest are ignored. `<name>` is an Identifier or an Asm keyword (dampf::asm).
+                    String ns = tok.getChild(0).getText();
+                    if (!"dampf".equals(ns)) continue;
+                    String name = tok.getChild(tok.getChildCount() - 1).getText();
+                    String args = attributeArgs(a);
+                    switch (name) {
+                        case "budget" -> {
+                            if (args == null || !args.matches("\\d+[uU]?")) {
+                                throw error(a, "DAMPF_BUDGET needs a number of master cycles");
+                            }
+                            budget = Long.parseLong(args.replaceAll("[uU]$", ""));
+                        }
+                        case "interrupt" -> {
+                            Interrupt kind = args == null ? null : Interrupt.of(args);
+                            if (kind == null) {
+                                throw error(a, "DAMPF_INTERRUPT needs 'nmi' or 'irq'");
+                            }
+                            interrupt = kind;
+                        }
+                        case "asm" -> {
+                            if (args == null || !args.startsWith("\"") || !args.endsWith("\"")) {
+                                throw error(a, "DAMPF_ASM needs one string, the assembly file: DAMPF_ASM(\"asm/f.s\")");
+                            }
+                            String file;
+                            try {
+                                file = unescape(args);
+                            } catch (IllegalArgumentException e) {
+                                throw error(a, "DAMPF_ASM: " + e.getMessage());
+                            }
+                            if (file.isBlank()) {
+                                throw error(a, "DAMPF_ASM needs the name of the assembly file");
+                            }
+                            if (asmFile != null) {
+                                throw error(a, "a function has at most one DAMPF_ASM");
+                            }
+                            asmFile = file;
+                        }
+                        default -> throw unsupported(a, "attribute 'dampf::" + name + "'");
+                    }
+                    continue;
                 }
-                String name = ids.get(0).getText();
+                String name = tok.getChild(0).getText();
                 if (!KNOWN_C23_ATTRIBUTES.contains(name)) {
                     throw unsupported(a, "attribute '" + name + "'");
                 }
-                out.add(name);
+                standard.add(name);
             }
         }
-        return out;
+        return new Attrs(standard, budget, interrupt, asmFile);
+    }
+
+    /** The text inside a {@code [[...]]} attribute's argument clause, or null if there is none. */
+    private static String attributeArgs(CParser.AttributeContext a) {
+        CParser.AttributeArgumentClauseContext arg = a.attributeArgumentClause();
+        if (arg == null || arg.balancedTokenSequence() == null) return null;
+        return arg.balancedTokenSequence().getText();
+    }
+
+    /**
+     * Rejects a dampf hint found in a position it does not belong. The three dampf hints decorate
+     * a function definition (budget and interrupt in front of it, asm after the parameter list);
+     * nowhere else.
+     */
+    private void rejectDampfHints(Attrs a, ParserRuleContext where) throws CompileError {
+        if (a.budget != null) throw error(where, "DAMPF_BUDGET belongs in front of a function definition");
+        if (a.interrupt != null) throw error(where, "DAMPF_INTERRUPT belongs in front of a function definition");
+        if (a.asmFile != null) throw error(where, "DAMPF_ASM belongs on a function's definition after the parameter list");
     }
 
     /**
@@ -784,7 +839,9 @@ public final class AstBuilder {
             if (pd.declarationSpecifiers() == null) {
                 throw error(pd, "missing parameter type");
             }
-            boolean maybeUnused = c23Attributes(pd.attributeSpecifierSequence()).contains("maybe_unused");
+            Attrs pattrs = attributes(pd.attributeSpecifierSequence());
+            rejectDampfHints(pattrs, pd);
+            boolean maybeUnused = pattrs.standard().contains("maybe_unused");
             Specs s = specs(pd.declarationSpecifiers().declarationSpecifier(), pd);
             if (s.storage() != Storage.NONE) {
                 throw error(pd, "storage class on a parameter");
@@ -844,6 +901,7 @@ public final class AstBuilder {
             }
             throw unsupported(d, "this kind of declaration");
         }
+        rejectDampfHints(attributes(d.attributeSpecifierSequence()), d);
         CParser.InitDeclaratorListContext idl = d.initDeclaratorList();
         boolean main = idl != null && idl.initDeclarator().size() == 1 && isMain(idl.initDeclarator(0).declarator());
         Specs s = specs(d.declarationSpecifiers().declarationSpecifier(), d, main);
@@ -1274,25 +1332,25 @@ public final class AstBuilder {
         if (fd.declarationSpecifiers() == null) {
             throw error(fd, "missing return type (C99 has no implicit int)");
         }
-        boolean nodiscard = c23Attributes(fd.attributeSpecifierSequence()).contains("nodiscard");
-        budgetAllowed = true;
-        budget = null;
-        interrupt = null;
-        Specs s;
-        try {
-            s = specs(fd.declarationSpecifiers().declarationSpecifier(), fd, isMain(fd.declarator()));
-        } finally {
-            budgetAllowed = false;
+        Attrs leading = attributes(fd.attributeSpecifierSequence());
+        boolean nodiscard = leading.standard().contains("nodiscard");
+        Long cycles = leading.budget();
+        Interrupt handles = leading.interrupt();
+        if (leading.asmFile() != null) {
+            throw error(fd, "DAMPF_ASM belongs on a function's definition after the parameter list");
         }
-        Long cycles = budget;
-        budget = null;
-        Interrupt handles = interrupt;
-        interrupt = null;
+        Specs s = specs(fd.declarationSpecifiers().declarationSpecifier(), fd, isMain(fd.declarator()));
         if (s.storage() == Storage.TYPEDEF) {
             throw error(fd, "a function definition cannot be a typedef");
         }
         String asmFile = asmFile(fd.declarator());
-        Declared dec = declare(s, fd.declarator());
+        inFunctionDefinition = true;
+        Declared dec;
+        try {
+            dec = declare(s, fd.declarator());
+        } finally {
+            inFunctionDefinition = false;
+        }
         if (!dec.isFunction()) {
             throw error(fd, "expected a function");
         }
@@ -1371,43 +1429,33 @@ public final class AstBuilder {
         }
     }
 
-    private static final java.util.regex.Pattern DAMPF_ASM =
-            java.util.regex.Pattern.compile("__attribute__\\(\\(dampf_asm\\((\".*\")\\)\\)\\)", java.util.regex.Pattern.DOTALL);
-
     /**
-     * DAMPF_ASM("file.s") after a definition's parameter list: the file as written (null if there
-     * is none). The attribute is taken out of the declarator, which accepts no other.
+     * {@code DAMPF_ASM("file.s")} after a definition's parameter list: the file as written, or
+     * null if the declarator has no such hint. In the C23 spelling the hint sits in the
+     * directDeclarator's trailing {@code attributeSpecifierSequence?}, right after
+     * {@code ( parameterTypeList? )}. budget/interrupt in that slot are rejected (they belong in
+     * front of the function definition).
      */
     private String asmFile(CParser.DeclaratorContext d) throws CompileError {
         String file = null;
-        if (d.children == null) {
-            return null;
-        }
-        for (ParseTree c : List.copyOf(d.children)) {
-            if (c instanceof CParser.GccDeclaratorExtensionContext ext && isAsmHint(ext)) {
-                java.util.regex.Matcher m = DAMPF_ASM.matcher(ext.getText());
-                if (!m.matches()) {
-                    throw error(ext, "DAMPF_ASM needs one string, the assembly file: DAMPF_ASM(\"asm/f.s\")");
-                }
-                if (file != null) {
-                    throw error(ext, "a function has at most one DAMPF_ASM");
-                }
-                try {
-                    file = unescape(m.group(1));
-                } catch (IllegalArgumentException e) {
-                    throw error(ext, "DAMPF_ASM: " + e.getMessage());
-                }
-                if (file.isBlank()) {
-                    throw error(ext, "DAMPF_ASM needs the name of the assembly file");
-                }
-                d.children.remove(c);
+        for (CParser.AttributeSpecifierSequenceContext ass : trailingAttributes(d.directDeclarator())) {
+            Attrs a = attributes(ass);
+            if (!a.standard().isEmpty()) {
+                throw error(ass, "attribute '" + a.standard().iterator().next() + "' belongs in front of the function, not after the parameter list");
             }
+            if (a.budget() != null) throw error(ass, "DAMPF_BUDGET belongs in front of a function definition");
+            if (a.interrupt() != null) throw error(ass, "DAMPF_INTERRUPT belongs in front of a function definition");
+            if (a.asmFile() == null) continue;
+            if (file != null) throw error(ass, "a function has at most one DAMPF_ASM");
+            file = a.asmFile();
         }
         return file;
     }
 
-    private static boolean isAsmHint(ParseTree t) {
-        return t.getText().startsWith("__attribute__((dampf_asm");
+    /** Every {@code attributeSpecifierSequence} that appears in a directDeclarator's postfix slots. */
+    private static List<CParser.AttributeSpecifierSequenceContext> trailingAttributes(CParser.DirectDeclaratorContext dd) {
+        if (dd == null) return List.of();
+        return dd.attributeSpecifierSequence();
     }
 
     private Stmt.Block block(CParser.CompoundStatementContext cs) throws CompileError {
@@ -1437,19 +1485,22 @@ public final class AstBuilder {
             }
             if (d.attributeDeclaration() != null) {
                 // C23 [[fallthrough]]; and friends: appear as an attributeDeclaration in blockItem.
-                java.util.Set<String> attrs = c23Attributes(d.attributeDeclaration().attributeSpecifierSequence());
-                if (attrs.contains("fallthrough")) {
+                Attrs block = attributes(d.attributeDeclaration().attributeSpecifierSequence());
+                rejectDampfHints(block, d);
+                if (block.standard().contains("fallthrough")) {
                     out.add(new Stmt.Fallthrough(pos(d)));
                     return;
                 }
-                if (attrs.isEmpty()) {
+                if (block.standard().isEmpty()) {
                     return; // an attributeDeclaration without a known-C23 attribute: ignored
                 }
-                throw error(d, "'[[" + attrs.iterator().next() + "]];' has no meaning as a declaration on its own");
+                throw error(d, "'[[" + block.standard().iterator().next() + "]];' has no meaning as a declaration on its own");
             }
             throw unsupported(d, "this kind of declaration");
         }
-        boolean maybeUnused = c23Attributes(d.attributeSpecifierSequence()).contains("maybe_unused");
+        Attrs dattrs = attributes(d.attributeSpecifierSequence());
+        rejectDampfHints(dattrs, d);
+        boolean maybeUnused = dattrs.standard().contains("maybe_unused");
         localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, out, maybeUnused);
     }
 

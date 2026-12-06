@@ -39,7 +39,7 @@
  * it, or none at all, is a compile error (a warning with --opt-limit); above 90 % of it, a
  * warning. A number, not an expression.
  */
-#define DAMPF_BUDGET(cycles) __attribute__((dampf_budget(cycles)))
+#define DAMPF_BUDGET(cycles) [[dampf::budget(cycles)]]
 
 /*
  * DAMPF_INTERRUPT(nmi) or DAMPF_INTERRUPT(irq), in front of a function definition: the function is
@@ -49,7 +49,7 @@
  * called from two contexts is compiled once for each (docs/subset.md, "Interrupt handlers"). A game
  * uses it for its IRQ, game_irq (sdevkit/irq.h); the NMI is the kit's (sdevkit/easy/publish.h).
  */
-#define DAMPF_INTERRUPT(kind) __attribute__((dampf_interrupt(kind)))
+#define DAMPF_INTERRUPT(kind) [[dampf::interrupt(kind)]]
 
 /*
  * DAMPF_HAS_INTERRUPTS: 1 where interrupt handlers run, 0 on the PC, where a handler is an
@@ -74,7 +74,7 @@
  * compiling the body; the body stays what the PC compiles and what dampf checks the assembly
  * against. The convention and the checks: docs/hints.md, "DAMPF_ASM".
  */
-#define DAMPF_ASM(file) __attribute__((dampf_asm(file)))
+#define DAMPF_ASM(file) [[dampf::asm(file)]]
 
 #else
 

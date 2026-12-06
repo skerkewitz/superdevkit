@@ -631,10 +631,13 @@ attribute
     : attributeToken attributeArgumentClause?
     ;
 
-// ISO C: attribute-token (6.7.13.2)
+// ISO C: attribute-token (6.7.13.2). Deviation: the second component of a vendor-prefixed
+// attribute may be `Asm`, so `[[dampf::asm("file.s")]]` parses (ANTLR lexes `asm` as `Asm`
+// unconditionally, and C23 lets a vendor-prefixed attribute token be any identifier-shaped
+// word, keyword or not).
 attributeToken
     : Identifier
-    | Identifier ':' ':' Identifier
+    | Identifier ':' ':' (Identifier | Asm)
     ;
 
 // ISO C: standard-attribute (6.7.13.2) - No ANTLR4 rule
@@ -651,12 +654,15 @@ balancedTokenSequence
     : balancedToken+
     ;
 
-// ISO C: balanced-token (6.7.13.2)
+// ISO C: balanced-token (6.7.13.2). Deviation: the "any other token" alternative is spelled
+// out, so attribute argument clauses like `[[dampf::budget(1000)]]` parse. Upstream left it as
+// a comment only, which rejected every attribute that carried a non-balanced token as an
+// argument.
 balancedToken
     : '(' balancedTokenSequence? ')'
     | '[' balancedTokenSequence? ']'
     | '{' balancedTokenSequence? '}'
-    // any token other than a parenthesis, bracket, or brace
+    | ~('(' | ')' | '[' | ']' | '{' | '}')
     ;
 
 // ISO C: statement (6.8.1)

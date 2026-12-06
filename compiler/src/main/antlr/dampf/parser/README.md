@@ -37,6 +37,14 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
 - `CParser.g4`: `declaration` accepts a leading `attributeSpecifierSequence?` on the
   declaration-specifiers form, so `[[maybe_unused]] uint8_t x;` parses; upstream has
   leading attributes only on `functionDefinition`.
+- `CParser.g4`: `attributeToken`'s vendor-prefixed form accepts `Asm` as the second
+  component, so `[[dampf::asm("file.s")]]` parses (ANTLR lexes `asm` as the `Asm` token
+  unconditionally, and C23 lets a vendor-prefixed attribute token be any
+  identifier-shaped word, keyword or not).
+- `CParser.g4`: `balancedToken`'s "any other token" alternative is spelled out as
+  `~('(' | ')' | '[' | ']' | '{' | '}')`; upstream leaves it as a comment only, which
+  rejected every attribute carrying a non-balanced token as an argument, such as
+  `[[dampf::budget(1000)]]`.
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a
