@@ -107,7 +107,7 @@ and `extern` as in C99. Plain `int`, `short`, `long`, `unsigned`, `signed`, `lon
 `float`, `double`, unions and bit fields are rejected, in casts as well; the one exception
 is `int main(void)`, which the PC build needs (on the SNES the return value is ignored).
 There are no 64-bit types (`<stdint.h>` has no `uint64_t`). Also rejected today:
-`restrict`, `register`, flexible array members, anonymous struct members,
+`restrict`, `register`, flexible array members,
 typedefs of function types, and attributes other than those of `DAMPF_BUDGET`,
 `DAMPF_ASM` ([hints.md](hints.md)) and `DAMPF_INTERRUPT`. Plain
 integer types are rejected because their size differs between compilers: `int` is 32 bit on the
@@ -173,6 +173,13 @@ dampf lowers it to an MIR unreachable terminator (a hint for range analysis and 
 removal); on the PC `<dampf.h>` maps it to `__builtin_unreachable()` or `__assume(0)` so
 UBSan catches a wrong hint in the host build. Reaching the statement is undefined
 behaviour on both sides.
+
+**Anonymous struct members.** C11's `struct { ... };` inside another struct (no tag, no
+field name) is accepted (ADR-6GHHW1GV). Its members are accessed directly on the outer
+struct and the fields are flattened in-place at the current offset; nested anonymous
+structs flatten all the way out. A duplicate name (outer and flattened inner, or two
+flattened inner names) is a compile error. Anonymous unions are still rejected by the
+"unions are not supported" rule.
 
 **Standard attributes.** Three C23 standard attributes are accepted and enforced; any
 other attribute name from the standard namespace (one identifier inside `[[ ]]`) is a

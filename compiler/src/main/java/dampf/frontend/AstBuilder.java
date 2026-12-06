@@ -457,7 +457,23 @@ public final class AstBuilder {
                 }
                 Specs s = specs(md.specifierQualifierList().typeSpecifierQualifier(), md);
                 if (md.memberDeclaratorList() == null) {
-                    throw unsupported(md, "anonymous struct members");
+                    // C11 anonymous struct member: `struct { ... };` with no tag and no field
+                    // name. The inner struct's fields are flattened into the outer at the
+                    // current offset (ADR-6GHHW1GV). An anonymous union has already been
+                    // rejected by the "unions are not supported" error.
+                    if (!(s.type() instanceof Type.Struct inner) || !inner.def().complete()) {
+                        throw error(md, "an anonymous member must be a complete struct");
+                    }
+                    for (Type.Field f : inner.def().fields()) {
+                        for (Type.Field existing : fields) {
+                            if (existing.name().equals(f.name())) {
+                                throw error(md, "duplicate field '" + f.name() + "' (from anonymous struct)");
+                            }
+                        }
+                        fields.add(new Type.Field(f.name(), f.type(), offset + f.offset()));
+                    }
+                    offset += inner.size();
+                    continue;
                 }
                 for (CParser.MemberDeclaratorContext m : md.memberDeclaratorList().memberDeclarator()) {
                     if (m.declarator() == null || m.constantExpression() != null) {
