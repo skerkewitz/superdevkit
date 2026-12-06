@@ -12,6 +12,23 @@ A game for the SNES needs nothing more; for the desktop a C compiler (on Windows
 Visual Studio with "Desktop development with C++"), for the web Emscripten's `emcc`. The book's
 [Getting started](docs/book/guide/getting-started.md) is the first game.
 
+## Your first ROM
+
+Five steps from the download to a ROM running in an emulator:
+
+1. Unpack the zip and put its `bin/` on your `PATH`. On Linux, for a home in
+   `~/superdevkit-0.10.2`, add `export PATH="$HOME/superdevkit-0.10.2/bin:$PATH"` to `~/.bashrc`;
+   on Windows, the zip's `QUICKSTART.md` has the PowerShell line.
+2. `superdevkit init mygame` — a new folder, a copy of the `hello` example.
+3. `cd mygame`
+4. `superdevkit build snes` — writes `build/snes/mygame.sfc`.
+5. Open the `.sfc` in [MesenCE](https://github.com/SourMesen/Mesen2/releases); with the
+   `mygame.dbg` file next to it, the debugger steps through the C source.
+
+`superdevkit run` without a target builds and plays the desktop version in a window; the arrows,
+Z, X, A, S, Q, W and Enter are the joypad. The book's
+[Getting started](docs/book/guide/getting-started.md) is the full walkthrough.
+
 A development kit for SNES games written in C. A game is written once, against the kit's console
 API, and runs on the Super Nintendo and, with the same picture pixel for pixel, as a program for
 Linux and Windows and as a page in the browser. The kit holds:
