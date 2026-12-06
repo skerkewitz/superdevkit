@@ -1,0 +1,2012 @@
+<!doctype html>
+<!-- Pixel Lab, node-based prototype. Same pipeline as pixel_lab.html, but every stage is a
+     node in our in-house nodeflow.js library (also vendored beside this file; no network).
+     Add colour correction anywhere, mask areas (later), preview from any node. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pixel Lab (nodes)</title>
+<style>
+  :root { --bg:#16181d; --panel:#1e2128; --line:#2c3039; --fg:#d9dce3; --dim:#8a909c; --acc:#e0b84c; --warn:#e07a5f; --ok:#7fb77e; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:13px/1.4 system-ui, sans-serif; overflow:hidden; }
+  body { display:flex; flex-direction:column; }
+  .toolbar { display:flex; gap:10px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); background:var(--panel); flex:none; }
+  .toolbar h1 { margin:0; font-size:14px; } .toolbar h1 small { color:var(--dim); font-weight:normal; }
+  .toolbar .sp { flex:1; } .toolbar label { color:var(--dim); } .toolbar select { background:#111317; color:var(--fg); border:1px solid var(--line); padding:2px 4px; border-radius:3px; }
+  button { background:#2a2e37; color:var(--fg); border:1px solid #3a3f4b; border-radius:4px; padding:4px 10px; cursor:pointer; font:inherit; }
+  button:hover { border-color:var(--acc); } button.primary { background:#4a3f1c; border-color:var(--acc); }
+  #main { flex:1; display:flex; flex-direction:column; min-height:0; }
+  #topRow { flex:1 1 auto; display:flex; min-height:0; min-width:0; }
+  #graphWrap { flex:0 0 32%; min-height:140px; position:relative; background:#121318; }
+  #graphCanvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  #splitter { height:6px; flex:none; background:var(--line); cursor:row-resize; position:relative; }
+  #splitter:hover, #splitter.dragging { background:var(--acc); }
+  #splitter::after { content:""; position:absolute; left:50%; top:1px; height:4px; width:40px; background:#444; border-radius:2px; transform:translateX(-50%); }
+  #viewer { flex:1 1 45%; min-width:280px; display:flex; flex-direction:column; background:var(--panel); min-height:0; }
+  #viewer.dual.horizontal { flex-direction:row; }
+  #viewer.dual.vertical { flex-direction:column; }
+  .vpane { flex:1 1 50%; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
+  #viewer.dual .vpane + .vpane { border-top:1px solid var(--line); }
+  #viewer.dual.horizontal .vpane + .vpane { border-top:0; border-left:1px solid var(--line); }
+  .vhead { padding:6px 10px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dim); flex:none; }
+  .vhead b { color:var(--fg); } .vhead .tag { background:#2a2e37; color:var(--acc); padding:1px 5px; border-radius:3px; font-size:10px; margin-right:4px; }
+  .vhead .zbtn { padding:1px 6px; font-size:11px; }
+  .vhead .zoomlbl { color:var(--fg); font-variant-numeric:tabular-nums; min-width:3.5em; text-align:right; }
+  .vdesc { padding:6px 10px; border-bottom:1px solid var(--line); font-size:12px; color:var(--fg); background:#191b21; max-height:30%; overflow:auto; flex:none; }
+  .vdesc .title { color:var(--acc); font-weight:600; margin-bottom:2px; }
+  .vdesc .text { color:var(--dim); line-height:1.35; }
+  .vbody { flex:1; overflow:hidden; padding:0; background: repeating-conic-gradient(#1a1b20 0 25%, #202126 0 50%) 0 0 / 16px 16px; display:block; min-height:0; min-width:0; position:relative; }
+  .vcanvas { position:absolute; inset:0; image-rendering: pixelated; display:block; }
+  .vpalette { display:flex; flex-wrap:wrap; gap:3px; align-items:flex-start; width:100%; }
+  .vpalette .ramp { display:flex; gap:3px; flex-basis:100%; margin-bottom:3px; }
+  .sw { width:28px; height:28px; border:1px solid #000; outline:1px solid #444; }
+  .sw.t { background: repeating-conic-gradient(#666 0 25%, #999 0 50%) 0 0 / 10px 10px; }
+  .vstats { padding:6px 10px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; font-size:12px; color:var(--dim); flex:none; max-height:30%; overflow:auto; }
+  .vstats b { color:var(--fg); } .vstats .warn { color:var(--warn); } .vstats .ok { color:var(--ok); }
+  #splitter2 { width:6px; flex:none; background:var(--line); cursor:col-resize; position:relative; }
+  #splitter2:hover, #splitter2.dragging { background:var(--acc); }
+  #splitter2::after { content:""; position:absolute; top:50%; left:1px; width:4px; height:40px; background:#444; border-radius:2px; transform:translateY(-50%); }
+  #inspector { flex:0 0 340px; min-width:240px; background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  #inspector.collapsed { flex:0 0 0; min-width:0; overflow:hidden; }
+  .iHead { padding:8px 10px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px; }
+  .iHead .tag { background:#2a2e37; color:var(--acc); padding:1px 6px; border-radius:3px; font-size:10px; }
+  .iHead b { flex:1; color:var(--fg); font-size:13px; }
+  .iHead button { padding:2px 7px; font-size:12px; }
+  .iHead button.active { background:#4a3f1c; border-color:var(--acc); }
+  .iDesc { padding:8px 10px; border-bottom:1px solid var(--line); background:#191b21; color:var(--dim); font-size:12px; line-height:1.4; flex:none; max-height:30%; overflow:auto; }
+  .iBody { flex:1; overflow:auto; padding:6px 10px 20px; }
+  .iBody .empty { color:var(--dim); padding:20px 4px; text-align:center; font-style:italic; }
+  .iRow { display:grid; grid-template-columns:6.5em 1fr; gap:6px; align-items:center; margin:3px 0; min-height:22px; }
+  .iRow > label { color:var(--dim); font-size:11px; user-select:none; }
+  .iRow > label.scrub { cursor:ew-resize; }
+  .iRow > label.scrub:hover { color:var(--acc); }
+  .iRow input[type=range] { width:100%; height:16px; }
+  .iRow .num { display:flex; gap:4px; align-items:center; }
+  .iRow .num input[type=range] { flex:1; min-width:40px; }
+  .iRow .num input[type=number] { width:4.2em; background:#111317; color:var(--fg); border:1px solid var(--line); border-radius:3px; padding:1px 3px; font:inherit; font-size:11px; }
+  .iRow select, .iRow input[type=text] { width:100%; background:#111317; color:var(--fg); border:1px solid var(--line); border-radius:3px; padding:2px 4px; font:inherit; font-size:11px; }
+  .iRow input[type=checkbox] { width:14px; height:14px; }
+  .iRow .rgbwrap { display:flex; gap:3px; }
+  .iRow .rgbcol { display:flex; align-items:center; gap:2px; flex:1; min-width:0; }
+  .iRow .rgbcol .chlbl { font-size:9px; color:var(--dim); user-select:none; cursor:ew-resize; padding:0 2px; }
+  .iRow .rgbcol .chlbl:hover { color:var(--acc); }
+  .iRow .rgbcol input[type=number] { width:100%; min-width:0; }
+  .iTools { display:flex; gap:4px; margin:6px 0; flex-wrap:wrap; }
+  .iTools button { padding:3px 8px; font-size:11px; }
+  .iInfo { font-size:11px; color:var(--dim); margin:4px 2px; }
+  .palgrid { display:flex; flex-direction:column; gap:3px; margin:4px 0 8px; }
+  .palrow { display:flex; gap:3px; flex-wrap:wrap; }
+  .palsw { width:22px; height:22px; border:1px solid #000; outline:1px solid #444; cursor:pointer; position:relative; }
+  .palsw.sel { outline:2px solid var(--acc); outline-offset:1px; z-index:1; }
+  .palsw.del { opacity:0.35; }
+  .palsw.del::after { content:"✕"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#fff; font-size:13px; text-shadow:0 0 2px #000; font-weight:700; }
+  .iSection { color:var(--acc); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.08em; padding:12px 2px 4px; border-bottom:1px solid var(--line); margin:4px 0 4px; }
+  #addPopup { position:fixed; z-index:1000; background:#1a1c22; border:1px solid var(--acc); border-radius:4px; box-shadow:0 8px 32px rgba(0,0,0,0.55); width:360px; padding:6px; display:flex; flex-direction:column; }
+  #addPopup input { background:#111317; color:var(--fg); border:1px solid var(--line); border-radius:3px; padding:5px 8px; font:inherit; outline:none; }
+  #addPopup input:focus { border-color:var(--acc); }
+  #addList { margin-top:4px; max-height:300px; overflow:auto; }
+  #addList .item { padding:5px 8px; border-radius:3px; cursor:pointer; display:flex; gap:8px; align-items:baseline; }
+  #addList .item:hover, #addList .item.sel { background:#2a2e37; }
+  #addList .item .t { color:var(--fg); font-weight:600; min-width:9em; }
+  #addList .item .k { color:var(--dim); font-size:11px; }
+  #addList .empty { color:var(--dim); padding:10px; text-align:center; }
+  #helpOverlay { position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:900; display:flex; align-items:center; justify-content:center; }
+  #helpBox { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:18px 22px; max-width:720px; max-height:80vh; overflow:auto; box-shadow:0 10px 40px rgba(0,0,0,0.6); }
+  #helpBox h2 { margin:0 0 8px; font-size:16px; color:var(--acc); }
+  #helpBox h3 { margin:16px 0 6px; font-size:13px; color:var(--acc); }
+  #helpBox table { border-collapse:collapse; margin:4px 0; }
+  #helpBox td { padding:3px 10px 3px 0; vertical-align:top; font-size:12px; }
+  #helpBox td.k { color:var(--acc); font-family:ui-monospace,monospace; white-space:nowrap; }
+  #helpBox p, #helpBox li { font-size:12px; line-height:1.45; margin:4px 0; color:var(--fg); }
+  #helpBox ul { padding-left:20px; margin:4px 0; }
+  #helpBox .close { position:absolute; top:12px; right:14px; background:#2a2e37; border:1px solid #3a3f4b; color:var(--fg); border-radius:3px; padding:3px 9px; cursor:pointer; }
+  #status { color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <h1>Pixel Lab <small>nodes · prototype</small></h1>
+  <button class="primary" id="btnOpen">Open picture…</button>
+  <button id="btnTest">Test picture</button>
+  <button id="btnReset">Reset graph</button>
+  <input type="file" id="file" accept="image/*" hidden>
+  <span class="sp"></span>
+  <button id="btnInspector" class="active" title="Toggle the inspector panel">Inspector</button>
+  <label>View <select id="vMode"><option value="single">single</option><option value="dual" selected>A + final</option></select></label>
+  <label id="vDirLabel">Split <select id="vDir"><option value="vertical">vertical (stack)</option><option value="horizontal" selected>horizontal (side)</option></select></label>
+  <label><input type="checkbox" id="tv87" checked> 8:7 preview</label>
+  <button class="primary" id="btnPng">PNG…</button>
+  <button id="btnHelp" title="Shortcuts and help (H)">?</button>
+  <span id="status"></span>
+</div>
+<div id="main">
+  <div id="topRow">
+  <div id="viewer" class="dual horizontal">
+    <div class="vpane" data-pane="A">
+      <div class="vhead">
+        <span class="tag">A · selected</span> <b class="vname">—</b>
+        <span class="sp" style="flex:1"></span>
+        <span class="vhover"></span>
+        <span class="zoomlbl">fit</span>
+        <button class="zbtn vFit" title="Fit image to viewer (F)">Fit</button>
+        <button class="zbtn vOne" title="100% — one source pixel per screen pixel (1)">1:1</button>
+      </div>
+      <div class="vdesc"><div class="title">—</div><div class="text">Click a node to see what it does.</div></div>
+      <div class="vbody"><canvas class="vcanvas"></canvas><div class="vpalette" hidden></div></div>
+      <div class="vstats">No picture yet. Open or paste one, or click Test picture.</div>
+    </div>
+    <div class="vpane" data-pane="B">
+      <div class="vhead">
+        <span class="tag">B · final</span> <b class="vname">—</b>
+        <span class="sp" style="flex:1"></span>
+        <span class="vhover"></span>
+        <span class="zoomlbl">fit</span>
+        <button class="zbtn vFit" title="Fit image to viewer (F)">Fit</button>
+        <button class="zbtn vOne" title="100% — one source pixel per screen pixel (1)">1:1</button>
+      </div>
+      <div class="vdesc"><div class="title">—</div><div class="text">Shows the farthest-downstream node (default: Tiles).</div></div>
+      <div class="vbody"><canvas class="vcanvas"></canvas><div class="vpalette" hidden></div></div>
+      <div class="vstats">—</div>
+    </div>
+  </div>
+  <div id="splitter2" title="Drag to resize the inspector"></div>
+  <aside id="inspector">
+    <div class="iHead">
+      <span class="tag">Inspector</span>
+      <b id="iTitle">—</b>
+      <button id="iPin" title="Pin this node: inspector stays on it while you select others">📌</button>
+    </div>
+    <div class="iDesc" id="iDesc">Click a node to edit its parameters here.</div>
+    <div class="iBody" id="iBody"><div class="empty">No node selected</div></div>
+  </aside>
+  </div>
+  <div id="splitter" title="Drag to resize the graph pane"></div>
+  <div id="graphWrap"><canvas id="graphCanvas" tabindex="0"></canvas></div>
+</div>
+<div id="addPopup" hidden>
+  <input id="addInput" type="text" placeholder="Add node… (type to search, Enter to add, Esc to cancel)" autocomplete="off">
+  <div id="addList"></div>
+</div>
+<div id="helpOverlay" hidden>
+  <div id="helpBox" style="position:relative">
+    <button class="close" onclick="document.getElementById('helpOverlay').hidden = true">Close</button>
+    <h2>Pixel Lab — shortcuts and help</h2>
+    <p>Pixel Lab turns a picture into a palette-indexed PNG the SNES can show. Every stage is a node — connect them to build a pipeline.</p>
+    <h3>The pipeline (default graph)</h3>
+    <p><b>Source → Scale → Palette → Map + dither → Clean-up → Tiles</b>. Palette also feeds Map, Clean-up and Tiles so they know the colours. Insert <i>Colour correct (image)</i> before Palette to warm/cool the picture, or <i>Colour correct (palette)</i> after Palette to fade the whole palette.</p>
+    <h3>Socket colours (data types)</h3>
+    <p>Three socket types; sockets only connect to matching colours. Hover any socket for its name + type. While dragging a wire, compatible sockets get a green ring and incompatible ones fade; the wire turns red dashed if you're over something it can't connect to.</p>
+    <table>
+      <tr><td><span style="display:inline-block;width:14px;height:14px;background:#8aa7e0;border-radius:50%;vertical-align:middle;margin-right:6px"></span></td><td><b>image</b> — a picture. Carries its own format in metadata: <code>rgba8</code> from Source, <code>lab_float</code> after Scale. Nodes that need Lab (Palette, Map, Colour correct) auto-convert on input.</td></tr>
+      <tr><td><span style="display:inline-block;width:14px;height:14px;background:#e07a5f;border-radius:50%;vertical-align:middle;margin-right:6px"></span></td><td><b>palette</b> — the chosen SNES palette (colours, ramps). From Palette, Colour correct (palette).</td></tr>
+      <tr><td><span style="display:inline-block;width:14px;height:14px;background:#c48ad6;border-radius:50%;vertical-align:middle;margin-right:6px"></span></td><td><b>indexmap</b> — per-pixel palette index. From Map, Clean-up, Tiles.</td></tr>
+    </table>
+    <h3>Add a node</h3>
+    <p><b>Nuke-style insert:</b> if you have <i>exactly one node selected</i>, adding a new node via Tab or a letter shortcut will <b>insert</b> it after the selection — connecting it to the selected node's output, and diverting any downstream wires through the new node. Select Scale, press G → Grade slots in between Scale and everything it was feeding. Right-click in empty space bypasses this and places the node at the cursor as before.</p>
+    <table>
+      <tr><td class="k">Tab</td><td>Open the add-node popup. Type to search, Enter to insert.</td></tr>
+      <tr><td class="k">R</td><td>Add Source (Read)</td></tr>
+      <tr><td class="k">S</td><td>Add Scale / crop</td></tr>
+      <tr><td class="k">G</td><td>Add Grade (Nuke-style: bp/wp/lift/gain/multiply/offset/gamma per RGB)</td></tr>
+      <tr><td class="k">Shift+G</td><td>Add Colour correct (palette)</td></tr>
+      <tr><td class="k">via Tab: “cc”</td><td>Colour correct (image) — the simpler 4-slider variant</td></tr>
+      <tr><td class="k">A</td><td>Add Palette</td></tr>
+      <tr><td class="k">D</td><td>Add Map + dither</td></tr>
+      <tr><td class="k">C</td><td>Add Clean-up</td></tr>
+      <tr><td class="k">T</td><td>Add Tiles</td></tr>
+      <tr><td class="k">V</td><td>Add Viewer (watchpoint — pick any wire to preview, including specific output slots)</td></tr>
+      <tr><td class="k">via Tab: "edit"</td><td>Edit palette (delete colours; freeze locks the input)</td></tr>
+      <tr><td class="k">via Tab: "strip"</td><td>Palette strip (palette → image; one pixel per colour)</td></tr>
+    </table>
+    <h3>Load pictures</h3>
+    <table>
+      <tr><td class="k">Double-click a Source</td><td>Open the file picker for that Source node.</td></tr>
+      <tr><td class="k">Open… / drop / paste</td><td>Goes to the currently-selected Source (or the Source upstream of what you're previewing, or the first Source).</td></tr>
+    </table>
+    <h3>Viewer panes</h3>
+    <table>
+      <tr><td class="k">Click a node</td><td>Preview it in pane A.</td></tr>
+      <tr><td class="k">2</td><td>Pin the selected node to pane B (A/B compare).</td></tr>
+      <tr><td class="k">1 (in graph)</td><td>Unpin pane B (back to auto-finding the final node).</td></tr>
+    </table>
+    <h3>Viewer zoom &amp; pan (per pane; mouse over the pane you want)</h3>
+    <table>
+      <tr><td class="k">Wheel</td><td>Zoom in / out, centred on the cursor.</td></tr>
+      <tr><td class="k">Middle-drag / Space+drag</td><td>Pan.</td></tr>
+      <tr><td class="k">F</td><td>Fit the image to the pane.</td></tr>
+      <tr><td class="k">1</td><td>100% — one source pixel per screen pixel (centred).</td></tr>
+      <tr><td class="k">Fit / 1:1 buttons</td><td>Same as F / 1, in the pane header.</td></tr>
+    </table>
+    <h3>Inspector</h3>
+    <table>
+      <tr><td class="k">I</td><td>Toggle the inspector panel.</td></tr>
+      <tr><td class="k">📌 (pin button)</td><td>Freeze the inspector on one node while clicking around.</td></tr>
+    </table>
+    <h3>Graph navigation</h3>
+    <table>
+      <tr><td class="k">Scroll wheel</td><td>Zoom (centres on the cursor).</td></tr>
+      <tr><td class="k">Middle-drag / Space+drag</td><td>Pan the graph.</td></tr>
+      <tr><td class="k">Drag a socket</td><td>Create a connection. Only matching types connect.</td></tr>
+      <tr><td class="k">Drag a connected input</td><td>Picks up the wire from the source end (re-route).</td></tr>
+      <tr><td class="k">Drag empty canvas</td><td>Rubber-band select.</td></tr>
+      <tr><td class="k">Right-click</td><td>Open the Tab add-node popup at the cursor.</td></tr>
+      <tr><td class="k">Del / Backspace</td><td>Delete selected node(s).</td></tr>
+      <tr><td class="k">Shift+click</td><td>Add to multi-selection.</td></tr>
+      <tr><td class="k">F</td><td>Fit the graph to view.</td></tr>
+    </table>
+    <h3>Export</h3>
+    <p>PNG button exports the currently-previewed indexmap (prefers pane B = final result). The resulting PNG is palette-indexed, ready for <code>superdevkit png</code>.</p>
+    <h3>Why the layout</h3>
+    <p>Horizontal graph flow at the bottom (like Blender / Fusion), image previews on top (for horizontal pixels), inspector on the right (tall and narrow fits parameters). Nuke-ish shortcuts: Tab-to-add is the fast path.</p>
+  </div>
+</div>
+<script src="nodeflow.js"></script>
+<script>
+"use strict";
+
+// =========================================================== colour math (copied from pixel_lab.html)
+const LIN = new Float32Array(256);
+for (let i = 0; i < 256; i++) { const c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+function lin2lab(r, g, b, out, o) {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  out[o] = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  out[o + 1] = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  out[o + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+}
+function lab2lin(L, a, b) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+          -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+          -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
+}
+const lin2srgb = c => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+const inGamut = v => v[0] >= -1e-4 && v[0] <= 1.0001 && v[1] >= -1e-4 && v[1] <= 1.0001 && v[2] >= -1e-4 && v[2] <= 1.0001;
+const rgb5to8 = v => (v << 3) | (v >> 2);
+function labToRgb5(L, a, b) {
+  L = Math.min(1, Math.max(0, L));
+  let v = lab2lin(L, a, b);
+  if (!inGamut(v)) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 14; i++) { const f = (lo + hi) / 2; if (inGamut(lab2lin(L, a * f, b * f))) lo = f; else hi = f; }
+    v = lab2lin(L, a * lo, b * lo);
+  }
+  return v.map(c => Math.max(0, Math.min(31, Math.round(lin2srgb(Math.max(0, Math.min(1, c))) * 31))));
+}
+function rgb5ToLab(c5) { const o = new Float32Array(3); lin2lab(LIN[rgb5to8(c5[0])], LIN[rgb5to8(c5[1])], LIN[rgb5to8(c5[2])], o, 0); return o; }
+function labToRgb8(L, a, b) { return labToRgb5(L, a, b).map(rgb5to8); }
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// =========================================================== image format helpers (option 3: one image type)
+// Every image on an "image" socket is one of these shapes. Helpers convert on demand.
+//   { format: "rgba8",     colorspace: "srgb", w, h, source: HTMLImageElement, name }
+//   { format: "lab_float", colorspace: "lab",  w, h, L, A, B, op }
+function makeImageFromHTML(htmlImg, name) {
+  return { format: "rgba8", colorspace: "srgb", w: htmlImg.width, h: htmlImg.height, source: htmlImg, name: name || "picture" };
+}
+// Lazy decode of rgba8 bytes from the HTMLImage source. Cached on the image object.
+// Images synthesised in-code (e.g. the palette strip) carry _bytes directly and skip this path.
+function rgba8Bytes(img) {
+  if (img._bytes) return img._bytes;
+  const cv = document.createElement("canvas"); cv.width = img.w; cv.height = img.h;
+  cv.getContext("2d", { willReadFrequently: true }).drawImage(img.source, 0, 0);
+  img._bytes = cv.getContext("2d").getImageData(0, 0, img.w, img.h).data;
+  return img._bytes;
+}
+// Build an rgba8 "strip" image from a palette: one pixel per colour, N × 1.
+function palette2image(pal) {
+  if (!pal || !pal.n) return null;
+  const w = pal.n, h = 1;
+  const bytes = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < pal.n; i++) {
+    const rgb = pal.cols[i].rgb;
+    bytes[i * 4]     = rgb[0];
+    bytes[i * 4 + 1] = rgb[1];
+    bytes[i * 4 + 2] = rgb[2];
+    bytes[i * 4 + 3] = 255;
+  }
+  return { format: "rgba8", colorspace: "srgb", w, h, _bytes: bytes, source: null, name: "palette" };
+}
+// Convert any image to lab_float at its native resolution. No-op if already lab_float.
+function ensureLab(img, alphaThr) {
+  if (!img) return null;
+  if (img.format === "lab_float") return img;
+  if (img.format === "rgba8") {
+    const bytes = rgba8Bytes(img);
+    const n = img.w * img.h;
+    const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), op = new Uint8Array(n);
+    const tmp = new Float32Array(3), thr = alphaThr != null ? alphaThr : 128;
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      if (bytes[p + 3] < thr) continue;
+      op[i] = 1;
+      lin2lab(LIN[bytes[p]], LIN[bytes[p + 1]], LIN[bytes[p + 2]], tmp, 0);
+      L[i] = tmp[0]; A[i] = tmp[1]; B[i] = tmp[2];
+    }
+    return { format: "lab_float", colorspace: "lab", w: img.w, h: img.h, L, A, B, op };
+  }
+  throw new Error("ensureLab: unknown image format " + img.format);
+}
+
+// =========================================================== stage 1: scale (pure, params explicit)
+function stageScale(srcImg, p) {
+  const W = srcImg.width, H = srcImg.height, par = p.tv87 ? 8 / 7 : 1;
+  const w = Math.max(8, Math.round(p.w / 8) * 8);
+  const h = p.autoH ? Math.max(8, Math.round(w * par * H / W / 8) * 8) : Math.max(8, Math.round(p.h / 8) * 8);
+  const fit = p.autoH ? "cover" : p.fit;
+  const sc = (fit === "cover" ? Math.max(w * par / W, h / H) : Math.min(w * par / W, h / H)) * p.cropZoom;
+  const dw = W * sc / par, dh = H * sc;
+  const ox = (w - dw) * (p.panX + 1) / 2, oy = (h - dh) * (p.panY + 1) / 2;
+  const k = Math.max(1, Math.min(8, Math.round(W / dw)));
+  const cv = document.createElement("canvas"); cv.width = w * k; cv.height = h * k;
+  const cx = cv.getContext("2d", { willReadFrequently: true });
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = "high";
+  cx.drawImage(srcImg, ox * k, oy * k, dw * k, dh * k);
+  const data = cx.getImageData(0, 0, w * k, h * k).data;
+  const n = w * h, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n), op = new Uint8Array(n);
+  const ss = k * k, sL = new Float32Array(ss), sA = new Float32Array(ss), sB = new Float32Array(ss), tmp = new Float32Array(3);
+  const keys = new Int32Array(ss), idx = new Int32Array(ss);
+  const cw = w * k;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let cnt = 0;
+    for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) {
+      const q = ((y * k + j) * cw + x * k + i) * 4;
+      if (data[q + 3] < p.alphaThr) continue;
+      lin2lab(LIN[data[q]], LIN[data[q + 1]], LIN[data[q + 2]], tmp, 0);
+      sL[cnt] = tmp[0]; sA[cnt] = tmp[1]; sB[cnt] = tmp[2]; cnt++;
+    }
+    const o = y * w + x;
+    if (cnt * 2 < ss) continue;
+    op[o] = 1;
+    if (p.downscale === "nearest") {
+      const c = ((k >> 1) * k + (k >> 1)) % cnt; L[o] = sL[c]; A[o] = sA[c]; B[o] = sB[c];
+    } else if (p.downscale === "average") {
+      let a = 0, b = 0, l = 0; for (let i = 0; i < cnt; i++) { l += sL[i]; a += sA[i]; b += sB[i]; }
+      L[o] = l / cnt; A[o] = a / cnt; B[o] = b / cnt;
+    } else if (p.downscale === "median") {
+      const med = arr => Array.from(arr.subarray(0, cnt)).sort((p, q) => p - q)[cnt >> 1];
+      L[o] = med(sL); A[o] = med(sA); B[o] = med(sB);
+    } else {
+      for (let i = 0; i < cnt; i++) {
+        const lq = Math.min(11, Math.max(0, (sL[i] * 12) | 0)), aq = Math.min(15, Math.max(0, ((sA[i] + 0.4) * 20) | 0)), bq = Math.min(15, Math.max(0, ((sB[i] + 0.4) * 20) | 0));
+        keys[i] = lq * 256 + aq * 16 + bq; idx[i] = i;
+      }
+      let best = -1, bestN = 0;
+      const sorted = Array.from(keys.subarray(0, cnt)).sort((p, q) => p - q);
+      for (let i = 0; i < cnt;) { let j = i; while (j < cnt && sorted[j] === sorted[i]) j++; if (j - i > bestN) { bestN = j - i; best = sorted[i]; } i = j; }
+      let a = 0, b = 0, l = 0, m = 0;
+      for (let i = 0; i < cnt; i++) if (keys[i] === best) { l += sL[i]; a += sA[i]; b += sB[i]; m++; }
+      L[o] = l / m; A[o] = a / m; B[o] = b / m;
+    }
+  }
+  return { format: "lab_float", colorspace: "lab", w, h, L, A, B, op, origCanvas: cv };
+}
+
+// =========================================================== stage: colour correction on an image
+function stageAdjustImage(sc, p) {
+  const n = sc.w * sc.h, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+  const c = 1 + p.contrast, sat = 1 + p.sat;
+  for (let i = 0; i < n; i++) {
+    let l = (sc.L[i] - 0.5) * c + 0.5 + p.bright;
+    l = Math.pow(Math.min(1, Math.max(0, l)), p.gamma);
+    L[i] = l; A[i] = sc.A[i] * sat; B[i] = sc.B[i] * sat;
+  }
+  return { format: "lab_float", colorspace: "lab", w: sc.w, h: sc.h, L, A, B, op: sc.op, origCanvas: sc.origCanvas };
+}
+
+// =========================================================== stage: Nuke-style Grade
+// Nuke formula per RGB channel:
+//   A = multiply * (gain - lift) / (whitepoint - blackpoint)
+//   B = offset + lift - A * blackpoint
+//   out = pow(A * in + B, 1/gamma)
+// Reverse mode applies the inverse. Clamps optional. Operates in linear RGB (Lab -> linear -> grade -> Lab).
+function gradeChannel(x, bp, wp, lift, gain, mul, off, gam, reverse) {
+  const denom = (wp - bp);
+  const A = denom !== 0 ? mul * (gain - lift) / denom : 0;
+  const B = off + lift - A * bp;
+  if (!reverse) {
+    const v = A * x + B;
+    if (gam === 1) return v;
+    return v > 0 ? Math.pow(v, 1 / gam) : v;
+  } else {
+    const v = gam === 1 ? x : (x > 0 ? Math.pow(x, gam) : x);
+    return A !== 0 ? (v - B) / A : v;
+  }
+}
+function stageGrade(img, p) {
+  const sc = ensureLab(img);
+  const n = sc.w * sc.h;
+  const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+  const tmp = new Float32Array(3);
+  const rev = !!p.reverse, bc = !!p.blackClamp, wc = !!p.whiteClamp;
+  const bp = p.blackpoint, wp = p.whitepoint, lf = p.lift, gn = p.gain, mu = p.multiply, of = p.offset, ga = p.gamma;
+  for (let i = 0; i < n; i++) {
+    const rgb = lab2lin(sc.L[i], sc.A[i], sc.B[i]);
+    let r = gradeChannel(rgb[0], bp.r, wp.r, lf.r, gn.r, mu.r, of.r, ga.r, rev);
+    let g = gradeChannel(rgb[1], bp.g, wp.g, lf.g, gn.g, mu.g, of.g, ga.g, rev);
+    let b = gradeChannel(rgb[2], bp.b, wp.b, lf.b, gn.b, mu.b, of.b, ga.b, rev);
+    if (bc) { if (r < 0) r = 0; if (g < 0) g = 0; if (b < 0) b = 0; }
+    if (wc) { if (r > 1) r = 1; if (g > 1) g = 1; if (b > 1) b = 1; }
+    lin2lab(r, g, b, tmp, 0);
+    L[i] = tmp[0]; A[i] = tmp[1]; B[i] = tmp[2];
+  }
+  return { format: "lab_float", colorspace: "lab", w: sc.w, h: sc.h, L, A, B, op: sc.op };
+}
+
+// =========================================================== stage 2: palette
+function kmeans(P, n, k, iters, rng) {
+  k = Math.max(1, Math.min(k, n));
+  const C = new Float32Array(k * 3), D = new Float32Array(n).fill(Infinity), asg = new Int32Array(n);
+  let c0 = (rng() * n) | 0; C[0] = P[c0 * 3]; C[1] = P[c0 * 3 + 1]; C[2] = P[c0 * 3 + 2];
+  for (let c = 1; c < k; c++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const d0 = P[i * 3] - C[(c - 1) * 3], d1 = P[i * 3 + 1] - C[(c - 1) * 3 + 1], d2 = P[i * 3 + 2] - C[(c - 1) * 3 + 2];
+      const d = d0 * d0 + d1 * d1 + d2 * d2; if (d < D[i]) D[i] = d; sum += D[i];
+    }
+    let r = rng() * sum, pick = n - 1;
+    for (let i = 0; i < n; i++) { r -= D[i]; if (r <= 0) { pick = i; break; } }
+    C[c * 3] = P[pick * 3]; C[c * 3 + 1] = P[pick * 3 + 1]; C[c * 3 + 2] = P[pick * 3 + 2];
+  }
+  const sum = new Float64Array(k * 3), cnt = new Int32Array(k);
+  for (let it = 0; it < iters; it++) {
+    sum.fill(0); cnt.fill(0);
+    for (let i = 0; i < n; i++) {
+      let best = 0, bd = Infinity;
+      for (let c = 0; c < k; c++) {
+        const d0 = P[i * 3] - C[c * 3], d1 = P[i * 3 + 1] - C[c * 3 + 1], d2 = P[i * 3 + 2] - C[c * 3 + 2];
+        const d = d0 * d0 + d1 * d1 + d2 * d2; if (d < bd) { bd = d; best = c; }
+      }
+      asg[i] = best; cnt[best]++; sum[best * 3] += P[i * 3]; sum[best * 3 + 1] += P[i * 3 + 1]; sum[best * 3 + 2] += P[i * 3 + 2];
+    }
+    for (let c = 0; c < k; c++) if (cnt[c]) { C[c * 3] = sum[c * 3] / cnt[c]; C[c * 3 + 1] = sum[c * 3 + 1] / cnt[c]; C[c * 3 + 2] = sum[c * 3 + 2] / cnt[c]; }
+  }
+  return { C, asg, cnt, k };
+}
+function rotateToward(h, target, maxRad) {
+  let d = target - h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  return h + Math.sign(d) * Math.min(Math.abs(d), maxRad);
+}
+function stagePalette(sc, p) {
+  // Decide transparency
+  let hasTrans = false; for (let i = 0; i < sc.w * sc.h; i++) if (!sc.op[i]) { hasTrans = true; break; }
+  const useTrans = p.index0 === "trans" || (p.index0 === "auto" && hasTrans);
+  const bpp = Number(p.bpp), cap = (1 << bpp) - (useTrans ? 1 : 0);
+
+  const rng = mulberry32(p.seed * 7919);
+  const opaque = []; for (let i = 0; i < sc.w * sc.h; i++) if (sc.op[i] || !useTrans) opaque.push(i);
+  const stride = Math.max(1, Math.ceil(opaque.length / 20000));
+  const pick = []; for (let i = 0; i < opaque.length; i += stride) pick.push(opaque[i]);
+  const n = pick.length;
+  const base = { list: [], ramps: [] };
+  if (n === 0) return finalizePalette(base, { useTrans, bpp, cap, hasTrans });
+  if (p.palMode === "kmeans") {
+    const k = Math.min(cap, p.colors);
+    const P = new Float32Array(n * 3);
+    pick.forEach((q, i) => { P[i * 3] = sc.L[q]; P[i * 3 + 1] = sc.A[q]; P[i * 3 + 2] = sc.B[q]; });
+    const km = kmeans(P, n, k, 12, rng);
+    for (let c = 0; c < km.k; c++) if (km.cnt[c]) base.list.push({ c5: labToRgb5(km.C[c * 3], km.C[c * 3 + 1], km.C[c * 3 + 2]), ramp: -1, step: 0 });
+    return finalizePalette(base, { useTrans, bpp, cap, hasTrans });
+  }
+  // ramps
+  const wL = 0.35, wC = 2;
+  const P = new Float32Array(n * 3);
+  pick.forEach((q, i) => { P[i * 3] = sc.L[q] * wL; P[i * 3 + 1] = sc.A[q] * wC; P[i * 3 + 2] = sc.B[q] * wC; });
+  const km = kmeans(P, n, Math.min(p.ramps, cap), 12, rng);
+  const clusters = [];
+  for (let c = 0; c < km.k; c++) if (km.cnt[c]) clusters.push({ c, Ls: [], ma: 0, mb: 0, mc: 0, size: km.cnt[c] });
+  const byId = {}; clusters.forEach(cl => byId[cl.c] = cl);
+  for (let i = 0; i < n; i++) {
+    const cl = byId[km.asg[i]], q = pick[i];
+    cl.Ls.push(sc.L[q]); cl.ma += sc.A[q]; cl.mb += sc.B[q]; cl.mc += Math.hypot(sc.A[q], sc.B[q]);
+  }
+  clusters.sort((a, b) => b.size - a.size);
+  const steps = clusters.map(() => p.steps);
+  let total = steps.reduce((a, b) => a + b, 0);
+  while (total > cap) {
+    let j = -1; for (let i = clusters.length - 1; i >= 0; i--) if (steps[i] > 2) { j = i; break; }
+    if (j >= 0) { steps[j]--; total--; } else { total -= steps.pop(); clusters.pop(); }
+  }
+  const lo = 0.25 * (1 - p.rampSpread) + 0.02 * p.rampSpread, hi = 1 - lo;
+  const shadow = 265 * Math.PI / 180, light = 100 * Math.PI / 180, maxShift = p.hueShift * 50 * Math.PI / 180;
+  clusters.forEach((cl, r) => {
+    cl.Ls.sort((a, b) => a - b);
+    const m = cl.Ls.length, Llo = cl.Ls[Math.floor(lo * (m - 1))], Lhi = cl.Ls[Math.ceil(hi * (m - 1))];
+    const h0 = Math.atan2(cl.mb, cl.ma), C0 = cl.mc / m * p.rampSat;
+    const ramp = [];
+    for (let s = 0; s < steps[r]; s++) {
+      const t = steps[r] === 1 ? 0.5 : s / (steps[r] - 1);
+      const L = Llo + (Lhi - Llo) * t;
+      const C = C0 * (1 - 0.3 * (2 * t - 1) * (2 * t - 1));
+      const hh = t < 0.5 ? rotateToward(h0, shadow, maxShift * (1 - 2 * t)) : rotateToward(h0, light, maxShift * (2 * t - 1));
+      ramp.push(base.list.length);
+      base.list.push({ c5: labToRgb5(L, C * Math.cos(hh), C * Math.sin(hh)), ramp: r, step: s });
+    }
+    base.ramps.push(ramp);
+  });
+  return finalizePalette(base, { useTrans, bpp, cap, hasTrans });
+}
+function finalizePalette(base, meta) {
+  // merge identical c5 colours
+  const seen = new Map(), cols = [], remap = [];
+  base.list.forEach((e, i) => {
+    const key = e.c5.join(",");
+    if (seen.has(key)) { remap[i] = seen.get(key); return; }
+    seen.set(key, cols.length); remap[i] = cols.length;
+    cols.push({ c5: e.c5, ramp: e.ramp, step: e.step });
+  });
+  const n = cols.length, L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+  cols.forEach((c, i) => { const lab = rgb5ToLab(c.c5); L[i] = lab[0]; A[i] = lab[1]; B[i] = lab[2]; c.rgb = c.c5.map(rgb5to8); });
+  const ramps = base.ramps.map(r => { const out = []; for (const i of r) if (out[out.length - 1] !== remap[i]) out.push(remap[i]); return out; });
+  const rampOf = new Int16Array(n).fill(-1), stepOf = new Int16Array(n);
+  ramps.forEach((r, ri) => r.forEach((ci, s) => { if (rampOf[ci] < 0) { rampOf[ci] = ri; stepOf[ci] = s; } }));
+  return { n, cols, L, A, B, ramps, rampOf, stepOf, ...meta };
+}
+
+// =========================================================== stage: colour correction on a palette
+function stageAdjustPalette(pal, p) {
+  const c = 1 + p.contrast, sat = 1 + p.sat;
+  const base = { list: [], ramps: pal.ramps.map(r => r.slice()) };
+  for (const col of pal.cols) {
+    const lab = rgb5ToLab(col.c5);
+    let l = (lab[0] - 0.5) * c + 0.5 + p.bright;
+    l = Math.pow(Math.min(1, Math.max(0, l)), p.gamma);
+    const a = lab[1] * sat, b = lab[2] * sat;
+    base.list.push({ c5: labToRgb5(l, a, b), ramp: col.ramp, step: col.step });
+  }
+  return finalizePalette(base, { useTrans: pal.useTrans, bpp: pal.bpp, cap: pal.cap, hasTrans: pal.hasTrans });
+}
+
+// =========================================================== stage 3: map + dither
+function bayer(n) {
+  let M = [0], s = 1; const b2 = [0, 2, 3, 1];
+  while (s < n) {
+    const N = new Array(4 * s * s), s2 = s * 2;
+    for (let y = 0; y < s2; y++) for (let x = 0; x < s2; x++) N[y * s2 + x] = 4 * M[(y % s) * s + (x % s)] + b2[((y / s) | 0) * 2 + ((x / s) | 0)];
+    M = N; s = s2;
+  }
+  return { n, m: M.map(v => (v + 0.5) / (n * n)) };
+}
+const BAYER = { bayer2: bayer(2), bayer4: bayer(4), bayer8: bayer(8), checker: { n: 2, m: [0.25, 0.75, 0.75, 0.25] } };
+function nearest(pal, l, a, b) {
+  let best = 0, bd = Infinity;
+  for (let c = 0; c < pal.n; c++) { const d0 = l - pal.L[c], d1 = a - pal.A[c], d2 = b - pal.B[c], d = d0 * d0 + d1 * d1 + d2 * d2; if (d < bd) { bd = d; best = c; } }
+  return best;
+}
+function edgeMap(sc) {
+  const { w, h } = sc, E = new Float32Array(w * h);
+  const Lat = (x, y) => sc.L[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const gx = Lat(x + 1, y - 1) + 2 * Lat(x + 1, y) + Lat(x + 1, y + 1) - Lat(x - 1, y - 1) - 2 * Lat(x - 1, y) - Lat(x - 1, y + 1);
+    const gy = Lat(x - 1, y + 1) + 2 * Lat(x, y + 1) + Lat(x + 1, y + 1) - Lat(x - 1, y - 1) - 2 * Lat(x, y - 1) - Lat(x + 1, y - 1);
+    E[y * w + x] = Math.hypot(gx, gy) / 4;
+  }
+  return E;
+}
+function stageMap(sc, pal, p) {
+  const { w, h, op } = sc, n = w * h, out = new Int16Array(n).fill(-1);
+  if (pal.n === 0) return { w, h, idx: out };
+  // handle transparency: if palette has no transparent slot, fold transparent pixels into palette too
+  let L = sc.L, A = sc.A, B = sc.B, opU = op;
+  if (!pal.useTrans && pal.hasTrans) {
+    // copy and mark everything opaque, blacken transparent pixels (they'll map to the darkest palette entry)
+    L = L.slice(); A = A.slice(); B = B.slice(); opU = new Uint8Array(n).fill(1);
+    for (let i = 0; i < n; i++) if (!op[i]) { L[i] = 0; A[i] = 0; B[i] = 0; }
+  }
+  const E = edgeMap({ w, h, L });
+  const eThr = p.edgeProtect > 0 ? 0.02 + (1 - p.edgeProtect) * 0.3 : Infinity;
+  const mode = p.dither, str = p.dStrength;
+  if (mode === "fs" || mode === "atkinson") {
+    const LL = L.slice(), AA = A.slice(), BB = B.slice();
+    const K = mode === "fs" ? [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]]
+                            : [[1, 0, 1 / 8], [2, 0, 1 / 8], [-1, 1, 1 / 8], [0, 1, 1 / 8], [1, 1, 1 / 8], [0, 2, 1 / 8]];
+    for (let y = 0; y < h; y++) {
+      const rev = y & 1;
+      for (let xx = 0; xx < w; xx++) {
+        const x = rev ? w - 1 - xx : xx, i = y * w + x;
+        if (!opU[i]) continue;
+        const c = nearest(pal, LL[i], AA[i], BB[i]); out[i] = c;
+        if (E[i] > eThr) continue;
+        const eL = (LL[i] - pal.L[c]) * str, eA = (AA[i] - pal.A[c]) * str, eB = (BB[i] - pal.B[c]) * str;
+        for (const [dx, dy, f] of K) {
+          const nx = x + (rev ? -dx : dx), ny = y + dy;
+          if (nx < 0 || nx >= w || ny >= h) continue;
+          const j = ny * w + nx; if (!opU[j]) continue;
+          LL[j] += eL * f; AA[j] += eA * f; BB[j] += eB * f;
+        }
+      }
+    }
+    return { w, h, idx: out };
+  }
+  const bm = BAYER[mode], lev = Number(p.dLevels);
+  const all = Array.from({ length: pal.n }, (_, i) => i);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (!opU[i]) continue;
+    const l = L[i], a = A[i], b = B[i];
+    const c1 = nearest(pal, l, a, b); out[i] = c1;
+    if (!bm || E[i] > eThr || str <= 0) continue;
+    let cands = all;
+    if (p.dRamp && pal.rampOf[c1] >= 0) {
+      const r = pal.ramps[pal.rampOf[c1]], s = pal.stepOf[c1]; cands = [];
+      if (s > 0) cands.push(r[s - 1]); if (s < r.length - 1) cands.push(r[s + 1]);
+    }
+    const pL = l - pal.L[c1], pA = a - pal.A[c1], pB = b - pal.B[c1];
+    let best = -1, bestT = 0, bestScore = Math.sqrt(pL * pL + pA * pA + pB * pB);
+    for (const c2 of cands) {
+      if (c2 === c1) continue;
+      const dL = pal.L[c2] - pal.L[c1], dA = pal.A[c2] - pal.A[c1], dB = pal.B[c2] - pal.B[c1];
+      const dd = dL * dL + dA * dA + dB * dB; if (dd < 1e-9) continue;
+      const t = Math.max(0, Math.min(0.5, (pL * dL + pA * dA + pB * dB) / dd));
+      const eL = pL - t * dL, eA = pA - t * dA, eB = pB - t * dB;
+      const score = Math.sqrt(eL * eL + eA * eA + eB * eB) + 0.25 * Math.sqrt(dd) * t;
+      if (score < bestScore) { bestScore = score; best = c2; bestT = t; }
+    }
+    if (best < 0) continue;
+    let t = bestT * str;
+    if (lev > 1) t = Math.round(t / 0.5 * (lev - 1)) / (lev - 1) * 0.5;
+    if (bm.m[(y % bm.n) * bm.n + (x % bm.n)] < t) out[i] = best;
+  }
+  return { w, h, idx: out };
+}
+
+// =========================================================== stage 4: cleanup
+function despeckle(idx, w, h, iters) {
+  for (let it = 0; it < iters; it++) {
+    const src = idx.slice();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, c = src[i]; if (c < 0) continue;
+      let same = 0;
+      if (x > 0 && src[i - 1] === c) same++; if (x < w - 1 && src[i + 1] === c) same++;
+      if (y > 0 && src[i - w] === c) same++; if (y < h - 1 && src[i + w] === c) same++;
+      if (same) continue;
+      const cnt = new Map();
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const v = src[ny * w + nx]; if (v >= 0) cnt.set(v, (cnt.get(v) || 0) + 1);
+      }
+      let m = -1, mc = 0; for (const [v, k] of cnt) if (k > mc) { mc = k; m = v; }
+      if (mc >= 3) idx[i] = m;
+    }
+  }
+}
+function darkerOf(pal, c, how) {
+  let gd = 0; for (let i = 1; i < pal.n; i++) if (pal.L[i] < pal.L[gd]) gd = i;
+  if (how === "global") return gd;
+  if (pal.rampOf[c] >= 0) { const r = pal.ramps[pal.rampOf[c]]; return how === "darkest" ? r[0] : r[Math.max(0, pal.stepOf[c] - 1)]; }
+  let best = -1, bs = Infinity;
+  for (let i = 0; i < pal.n; i++) {
+    if (pal.L[i] >= pal.L[c] - 0.03) continue;
+    const da = pal.A[i] - pal.A[c], db = pal.B[i] - pal.B[c], chroma = da * da + db * db;
+    const score = how === "darkest" ? (chroma < 0.004 ? pal.L[i] : 9) : chroma * 4 + (pal.L[c] - pal.L[i] - 0.12) ** 2;
+    if (score < bs) { bs = score; best = i; }
+  }
+  return best >= 0 && bs < 9 ? best : (how === "darkest" ? gd : c);
+}
+function outline(idx, w, h, pal, p) {
+  const M = new Uint8Array(w * h), thr = p.outlineInner;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, c = idx[i]; if (c < 0) continue;
+    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+    for (const j of nb) {
+      if (j < 0) continue; const q = idx[j];
+      if (q < 0) { if (p.outlineOuter) { M[i] = 1; break; } continue; }
+      if (thr > 0 && q !== c && pal.L[c] < pal.L[q]) {
+        const d = Math.hypot(pal.L[c] - pal.L[q], pal.A[c] - pal.A[q], pal.B[c] - pal.B[q]);
+        if (d > thr) { M[i] = 1; break; }
+      }
+    }
+  }
+  if (p.pixelPerfect) {
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x; if (!M[i]) continue;
+      const n = M[i - w], s = M[i + w], we = M[i - 1], e = M[i + 1];
+      if (n + s + we + e === 2 && ((n && we) || (n && e) || (s && we) || (s && e))) M[i] = 0;
+    }
+  }
+  for (let i = 0; i < w * h; i++) if (M[i]) idx[i] = darkerOf(pal, idx[i], p.outlineColor);
+}
+function stageCleanup(idxMap, pal, p) {
+  const w = idxMap.w, h = idxMap.h, idx = idxMap.idx.slice();
+  if (p.despeckle) despeckle(idx, w, h, p.despeckle);
+  if (pal.n && (p.outlineOuter || p.outlineInner > 0)) outline(idx, w, h, pal, p);
+  return { w, h, idx };
+}
+
+// =========================================================== stage 5: tiles
+function tileKey(idx, w, tx, ty, o) {
+  let s = "";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+    const sx = o & 1 ? 7 - x : x, sy = o & 2 ? 7 - y : y;
+    s += String.fromCharCode(idx[(ty * 8 + sy) * w + tx * 8 + sx] + 2);
+  }
+  return s;
+}
+function countTiles(idx, w, h) {
+  const set = new Set();
+  for (let ty = 0; ty < h / 8; ty++) for (let tx = 0; tx < w / 8; tx++) {
+    let m = null; for (let o = 0; o < 4; o++) { const k = tileKey(idx, w, tx, ty, o); if (m === null || k < m) m = k; }
+    set.add(m);
+  }
+  return set.size;
+}
+function mergeTiles(idx, w, h, pal, thr) {
+  const n = pal.n, T = n;
+  const D = new Float32Array((n + 1) * (n + 1));
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++)
+    D[i * (n + 1) + j] = i === j ? 0 : (i === T || j === T) ? 1 : Math.hypot(pal.L[i] - pal.L[j], pal.A[i] - pal.A[j], pal.B[i] - pal.B[j]);
+  const reps = [], limit = thr * 64;
+  const tw = w / 8, th = h / 8, cur = new Int16Array(64);
+  for (let ty = 0; ty < th; ty++) for (let tx = 0; tx < tw; tx++) {
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const v = idx[(ty * 8 + y) * w + tx * 8 + x]; cur[y * 8 + x] = v < 0 ? T : v; }
+    let best = null, bo = 0, bd = Infinity;
+    for (const r of reps) for (let o = 0; o < 4; o++) {
+      let d = 0;
+      for (let y = 0; y < 8 && d < bd && d <= limit; y++) for (let x = 0; x < 8; x++) {
+        const sx = o & 1 ? 7 - x : x, sy = o & 2 ? 7 - y : y;
+        d += D[cur[y * 8 + x] * (n + 1) + r[sy * 8 + sx]];
+      }
+      if (d < bd) { bd = d; best = r; bo = o; }
+    }
+    if (best && bd <= limit) {
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+        const sx = bo & 1 ? 7 - x : x, sy = bo & 2 ? 7 - y : y, v = best[sy * 8 + sx];
+        idx[(ty * 8 + y) * w + tx * 8 + x] = v === T ? -1 : v;
+      }
+    } else reps.push(cur.slice());
+  }
+}
+function stageTiles(idxMap, pal, p) {
+  const w = idxMap.w, h = idxMap.h, idx = idxMap.idx.slice();
+  const tilesBefore = countTiles(idx, w, h);
+  if (p.tileMerge > 0 && pal.n) mergeTiles(idx, w, h, pal, p.tileMerge);
+  const tiles = p.tileMerge > 0 ? countTiles(idx, w, h) : tilesBefore;
+  return { w, h, idx, tilesBefore, tiles };
+}
+
+// =========================================================== NodeFlow setup
+const nf = new NodeFlow(document.getElementById("graphCanvas"), {
+  flow: "horizontal",
+  theme: { socketType: { image: "#8aa7e0", palette: "#e07a5f", indexmap: "#c48ad6" } },
+});
+const graph = nf.graph;
+
+// =========================================================== cache: per-node (upstream version + params hash)
+const graphData = new Map(); // node.id -> { version, output, key, error }
+let versionCounter = 1;
+
+function paramsOf(node) {
+  const p = {};
+  for (const w of node._widgets || []) if (w.type !== "section") p[w.name] = w.value;
+  return p;
+}
+function paramsHash(node) { return JSON.stringify(paramsOf(node)); }
+
+// Resolve a cached output to a specific slot. compute() may return either a single
+// value (treated as slot-0) or an array indexed by output slot.
+function outputAtSlot(out, slot) {
+  if (Array.isArray(out)) return out[slot];
+  return slot === 0 ? out : null;
+}
+function pull(node) {
+  if (!node) return null;
+  const inputs = [], inputVersions = [];
+  for (let i = 0; i < (node.inputs || []).length; i++) {
+    const conn = graph.getInputConnection(node, i);
+    if (!conn) { inputs.push(null); inputVersions.push("-"); continue; }
+    const src = graph.getNode(conn.srcId);
+    pull(src);
+    const d = graphData.get(src.id);
+    inputs.push(d ? outputAtSlot(d.output, conn.srcSlot) : null);
+    inputVersions.push(d ? d.version + ":" + conn.srcSlot : "-");
+  }
+  const key = paramsHash(node) + "|" + inputVersions.join(",");
+  const prev = graphData.get(node.id);
+  if (prev && prev.key === key && !prev.error) return prev.output;
+  let output = null, error = null;
+  try { output = node.compute ? node.compute(inputs) : null; }
+  catch (e) { error = e; console.error("Node", node.title, "failed:", e); }
+  const version = ++versionCounter;
+  graphData.set(node.id, { version, output, key, error });
+  return output;
+}
+
+// =========================================================== widgets (schema, rendered by inspector)
+function schedule() { clearTimeout(schedule._t); schedule._t = setTimeout(renderCurrent, 40); }
+function addW(node, type, name, value, opts) {
+  if (!node._widgets) node._widgets = [];
+  // Value-change callback must NOT rebuild the inspector: that destroys the DOM element
+  // currently being dragged. Each HTML control updates its siblings via its own oninput.
+  const w = { type, name, value, callback: () => { graphData.delete(node.id); schedule(); } };
+  if (type === "combo") w.options = { values: opts };
+  else if (type === "toggle" || type === "section") w.options = {};
+  else if (type === "rgb") { const o = opts || {}; w.options = { min: o.min, max: o.max, step: o.step || 0.001, precision: o.precision != null ? o.precision : 3 }; }
+  else { const o = opts || {}; w.options = { min: o.min, max: o.max, step: o.step || 1, precision: o.precision != null ? o.precision : 2 }; }
+  node._widgets.push(w);
+  return w;
+}
+function clampToRange(v, o) {
+  if (o.min != null && v < o.min) return o.min;
+  if (o.max != null && v > o.max) return o.max;
+  return v;
+}
+// Make an element drag-scrubbable: mousedown + horizontal drag → onDelta(dx).
+function wireDragScrub(el, onDelta) {
+  let dragging = false, lastX = 0;
+  el.addEventListener("mousedown", e => { dragging = true; lastX = e.clientX; document.body.style.cursor = "ew-resize"; e.preventDefault(); });
+  addEventListener("mousemove", e => { if (!dragging) return; const dx = e.clientX - lastX; if (dx) { onDelta(dx); lastX = e.clientX; } });
+  addEventListener("mouseup", () => { if (!dragging) return; dragging = false; document.body.style.cursor = ""; });
+}
+function addSection(node, title) { return addW(node, "section", title, null); }
+
+// =========================================================== node types
+nf.registerNodeType("pixellab/source", {
+  title: "Source",
+  description: "The picture to work on. Load from the toolbar (Open / Test / drop / paste) or double-click. Outputs an rgba8 image; downstream nodes auto-convert to Lab if they need it.",
+  outputs: [{ name: "img", type: "image" }],
+  bodyHeight: 16,
+  onCreate(n) {
+    n.img = null; n.imgName = "";
+    n.setImage = function(img, name) { this.img = img; this.imgName = name || "picture"; graphData.delete(this.id); schedule(); };
+    n.compute = function() { return this.img ? makeImageFromHTML(this.img, this.imgName) : null; };
+  },
+  onDrawBody(n, ctx, r) {
+    ctx.fillStyle = "#8a909c"; ctx.font = "11px system-ui, sans-serif";
+    ctx.textBaseline = "top"; ctx.textAlign = "left";
+    ctx.fillText(n.img ? n.imgName : "(no picture)", r.x, r.y + 2);
+  },
+  onDblClick(n) { openFileForNode(n); },
+});
+
+nf.registerNodeType("pixellab/scale", {
+  title: "Scale / crop",
+  description: "Crops and downscales the source to the final pixel size. Picks one colour per output pixel from k×k source pixels (nearest, average, median, or dominant for pixel-art). Output is in Lab colour space with an opacity mask. Requires an rgba8 image input (from Source).",
+  inputs: [{ name: "img", type: "image" }],
+  outputs: [{ name: "img", type: "image" }],
+  onCreate(n) {
+    addW(n, "slider", "w", 128, { min: 8, max: 512, step: 8, precision: 0 });
+    addW(n, "toggle", "autoH", true);
+    addW(n, "slider", "h", 112, { min: 8, max: 512, step: 8, precision: 0 });
+    addW(n, "combo",  "fit", "contain", ["contain", "cover"]);
+    addW(n, "slider", "cropZoom", 1, { min: 1, max: 4, step: 0.05 });
+    addW(n, "slider", "panX", 0, { min: -1, max: 1, step: 0.01 });
+    addW(n, "slider", "panY", 0, { min: -1, max: 1, step: 0.01 });
+    addW(n, "toggle", "tv87", true);
+    addW(n, "combo",  "downscale", "dominant", ["nearest", "average", "median", "dominant"]);
+    addW(n, "slider", "alphaThr", 128, { min: 1, max: 255, step: 1, precision: 0 });
+    n.compute = function([img]) {
+      if (!img) return null;
+      if (img.format !== "rgba8" || !img.source) return null; // Scale needs a raster source for drawImage
+      return stageScale(img.source, paramsOf(this));
+    };
+  },
+});
+
+nf.registerNodeType("pixellab/cc_image", {
+  title: "Colour correct (image)",
+  description: "Brightness / contrast / saturation / gamma on the continuous image, before the palette is picked. Use this to warm, cool, or flatten the picture so the palette picks better colours.",
+  inputs: [{ name: "img", type: "image" }],
+  outputs: [{ name: "img", type: "image" }],
+  onCreate(n) {
+    addW(n, "slider", "bright",   0,   { min: -0.3, max: 0.3, step: 0.01 });
+    addW(n, "slider", "contrast", 0.1, { min: -0.5, max: 1,   step: 0.01 });
+    addW(n, "slider", "sat",      0.2, { min: -1,   max: 1.5, step: 0.01 });
+    addW(n, "slider", "gamma",    1,   { min: 0.5,  max: 2,   step: 0.01 });
+    n.compute = function([img]) { if (!img) return null; return stageAdjustImage(ensureLab(img), paramsOf(this)); };
+  },
+});
+
+nf.registerNodeType("pixellab/grade", {
+  title: "Grade",
+  description: "Nuke's Grade: per-RGB-channel blackpoint/whitepoint/lift/gain/multiply/offset/gamma. The formula maps blackpoint→(lift), whitepoint→(gain), then multiply + offset + gamma. Reverse applies the inverse. Operates in linear RGB internally.",
+  inputs: [{ name: "img", type: "image" }],
+  outputs: [{ name: "img", type: "image" }],
+  onCreate(n) {
+    const triple = v => ({ r: v, g: v, b: v });
+    addSection(n, "Range");
+    addW(n, "rgb", "blackpoint", triple(0), { min: -1, max: 1,    step: 0.001 });
+    addW(n, "rgb", "whitepoint", triple(1), { min: -1, max: 4,    step: 0.001 });
+    addSection(n, "Correction");
+    addW(n, "rgb", "lift",       triple(0), { min: -1, max: 1,    step: 0.001 });
+    addW(n, "rgb", "gain",       triple(1), { min: -2, max: 4,    step: 0.001 });
+    addW(n, "rgb", "multiply",   triple(1), { min: -4, max: 4,    step: 0.001 });
+    addW(n, "rgb", "offset",     triple(0), { min: -1, max: 1,    step: 0.001 });
+    addW(n, "rgb", "gamma",      triple(1), { min: 0.01, max: 4,  step: 0.001 });
+    addSection(n, "Options");
+    addW(n, "toggle", "reverse",    false);
+    addW(n, "toggle", "blackClamp", false);
+    addW(n, "toggle", "whiteClamp", false);
+    n.compute = function([img]) { if (!img) return null; return stageGrade(img, paramsOf(this)); };
+  },
+});
+
+nf.registerNodeType("pixellab/palette", {
+  title: "Palette",
+  description: "Picks the SNES palette from the image. “ramps” builds artist-style colour ramps (hue shift from shadow to light); “kmeans” picks N best-fitting colours. bpp caps the palette (4 = 15 colours + optional transparent). To see the palette as a picture, use a Palette strip node.",
+  inputs: [{ name: "img", type: "image" }],
+  outputs: [{ name: "pal", type: "palette" }],
+  onCreate(n) {
+    addW(n, "combo",  "bpp", "4",      ["2", "4", "8"]);
+    addW(n, "combo",  "index0", "auto", ["auto", "trans", "color"]);
+    addW(n, "combo",  "palMode", "ramps", ["ramps", "kmeans"]);
+    addW(n, "slider", "colors", 16,    { min: 2,  max: 255, step: 1,    precision: 0 });
+    addW(n, "slider", "ramps", 4,      { min: 1,  max: 16,  step: 1,    precision: 0 });
+    addW(n, "slider", "steps", 4,      { min: 2,  max: 8,   step: 1,    precision: 0 });
+    addW(n, "slider", "hueShift", 0.4, { min: 0,  max: 1,   step: 0.01 });
+    addW(n, "slider", "rampSat", 1.1,  { min: 0,  max: 2,   step: 0.01 });
+    addW(n, "slider", "rampSpread", 0.85, { min: 0, max: 1, step: 0.01 });
+    addW(n, "slider", "seed", 1,       { min: 1,  max: 9999, step: 1,   precision: 0 });
+    n.compute = function([img]) {
+      if (!img) return null;
+      return stagePalette(ensureLab(img), paramsOf(this));
+    };
+  },
+});
+
+nf.registerNodeType("pixellab/palette_strip", {
+  title: "Palette strip",
+  description: "Turns a palette into a picture — an N × 1 strip, one pixel per colour. Add a Viewer or wire into Scale to see it big, or compose it with other images.",
+  inputs:  [{ name: "pal", type: "palette" }],
+  outputs: [{ name: "img", type: "image" }],
+  onCreate(n) {
+    n.compute = function([pal]) { return pal ? palette2image(pal) : null; };
+  },
+});
+
+// Drop selected source indices from a palette; rebuild ramps + L/A/B via finalizePalette.
+function applyPaletteDeletes(pal, deletedArr) {
+  if (!deletedArr || !deletedArr.length) return pal;
+  const deleted = new Set(deletedArr);
+  const base = { list: [], ramps: [] };
+  const remap = [];
+  for (let i = 0; i < pal.n; i++) {
+    if (deleted.has(i)) { remap[i] = null; continue; }
+    const col = pal.cols[i];
+    remap[i] = base.list.length;
+    base.list.push({ c5: col.c5, ramp: col.ramp, step: col.step });
+  }
+  for (const r of pal.ramps) {
+    const newRamp = [];
+    for (const idx of r) if (remap[idx] != null) newRamp.push(remap[idx]);
+    if (newRamp.length) base.ramps.push(newRamp);
+  }
+  return finalizePalette(base, { useTrans: pal.useTrans, bpp: pal.bpp, cap: pal.cap, hasTrans: pal.hasTrans });
+}
+// Snapshot a palette into a JSON-safe form (strips typed arrays). Rebuild with reconstitutePalette.
+function snapshotPalette(pal) {
+  return {
+    list: pal.cols.map(c => ({ c5: c.c5.slice(), ramp: c.ramp, step: c.step })),
+    ramps: pal.ramps.map(r => r.slice()),
+    useTrans: pal.useTrans, bpp: pal.bpp, cap: pal.cap, hasTrans: pal.hasTrans,
+  };
+}
+function reconstitutePalette(snap) {
+  return finalizePalette({ list: snap.list, ramps: snap.ramps }, { useTrans: snap.useTrans, bpp: snap.bpp, cap: snap.cap, hasTrans: snap.hasTrans });
+}
+
+nf.registerNodeType("pixellab/edit_palette", {
+  title: "Edit palette",
+  description: "Select palette colours and delete them. Freeze the input to lock the palette so upstream changes don't wipe your edits. Map+Dither will re-map pixels into whatever remains.",
+  inputs:  [{ name: "pal", type: "palette" }],
+  outputs: [{ name: "pal", type: "palette" }],
+  onCreate(n) {
+    n.properties.frozen = false;
+    n.properties.frozenPalette = null;    // snapshot captured on freeze-on
+    n.properties.deleted = [];             // source indices (into the input palette) to drop
+    n.compute = function([pal]) {
+      const src = (this.properties.frozen && this.properties.frozenPalette)
+        ? reconstitutePalette(this.properties.frozenPalette) : pal;
+      if (!src) return null;
+      return applyPaletteDeletes(src, this.properties.deleted || []);
+    };
+  },
+  onBuildInspector(node, body) { buildEditPaletteInspector(node, body); },
+});
+
+function buildEditPaletteInspector(node, body) {
+  const props = node.properties;
+  props.deleted = props.deleted || [];
+  const selected = new Set();
+  const deletedSet = new Set(props.deleted);
+
+  // ---- Freeze row
+  const frow = document.createElement("div"); frow.className = "iRow";
+  const flbl = document.createElement("label"); flbl.textContent = "freeze input";
+  const fcb = document.createElement("input"); fcb.type = "checkbox"; fcb.checked = !!props.frozen;
+  fcb.oninput = () => {
+    props.frozen = fcb.checked;
+    if (fcb.checked && !props.frozenPalette) {
+      // pull upstream and cache its palette
+      const conn = graph.getInputConnection(node, 0);
+      if (conn) {
+        const src = graph.getNode(conn.srcId);
+        if (src) {
+          pull(src);
+          const d = graphData.get(src.id);
+          const pal = d ? outputAtSlot(d.output, conn.srcSlot) : null;
+          if (pal) props.frozenPalette = snapshotPalette(pal);
+        }
+      }
+    }
+    if (!fcb.checked) props.frozenPalette = null;
+    graphData.delete(node.id); schedule();
+    rebuildInspector();
+  };
+  frow.appendChild(flbl); frow.appendChild(fcb); body.appendChild(frow);
+  if (props.frozen) {
+    const info = document.createElement("div"); info.className = "iInfo";
+    info.textContent = props.frozenPalette ? `Frozen at ${props.frozenPalette.list.length} colours.` : "Frozen, but no input was captured.";
+    body.appendChild(info);
+  }
+
+  // ---- Toolbar
+  const tb = document.createElement("div"); tb.className = "iTools";
+  const delBtn  = document.createElement("button"); delBtn.textContent  = "Delete";  delBtn.disabled  = true;
+  const undoBtn = document.createElement("button"); undoBtn.textContent = "Restore"; undoBtn.disabled = true;
+  const clrBtn  = document.createElement("button"); clrBtn.textContent  = "Clear all edits";
+  tb.appendChild(delBtn); tb.appendChild(undoBtn); tb.appendChild(clrBtn); body.appendChild(tb);
+
+  // ---- Status + grid
+  const stat = document.createElement("div"); stat.className = "iInfo"; body.appendChild(stat);
+  const grid = document.createElement("div"); grid.className = "palgrid"; body.appendChild(grid);
+
+  // Resolve the source palette: frozen snapshot, or current upstream output.
+  let srcPal = null;
+  if (props.frozen && props.frozenPalette) {
+    srcPal = reconstitutePalette(props.frozenPalette);
+  } else {
+    const conn = graph.getInputConnection(node, 0);
+    if (conn) {
+      const src = graph.getNode(conn.srcId); if (src) pull(src);
+      const d = src ? graphData.get(src.id) : null;
+      srcPal = d ? outputAtSlot(d.output, conn.srcSlot) : null;
+    }
+  }
+  if (!srcPal) {
+    stat.textContent = "No palette on input — wire a Palette node first.";
+    clrBtn.disabled = props.deleted.length === 0;
+    clrBtn.onclick = () => { props.deleted = []; graphData.delete(node.id); schedule(); rebuildInspector(); };
+    return;
+  }
+
+  const refreshToolbar = () => {
+    delBtn.disabled  = selected.size === 0;
+    undoBtn.disabled = !(selected.size && [...selected].some(i => deletedSet.has(i)));
+    clrBtn.disabled  = props.deleted.length === 0;
+    const kept = srcPal.n - deletedSet.size;
+    stat.textContent = `${srcPal.n} in · ${deletedSet.size} deleted · ${kept} out · ${selected.size} selected`;
+  };
+  const renderGrid = () => {
+    grid.innerHTML = "";
+    const added = new Set();
+    const rowOf = (indices) => {
+      const d = document.createElement("div"); d.className = "palrow";
+      for (const i of indices) {
+        const sw = document.createElement("div"); sw.className = "palsw";
+        const c = srcPal.cols[i];
+        sw.style.background = `rgb(${c.rgb.join(",")})`;
+        if (deletedSet.has(i)) sw.classList.add("del");
+        if (selected.has(i))   sw.classList.add("sel");
+        sw.title = `#${i} · rgb(${c.rgb.join(",")})${deletedSet.has(i) ? " · deleted" : ""}`;
+        sw.onclick = (e) => {
+          if (!e.shiftKey) selected.clear();
+          if (selected.has(i)) selected.delete(i); else selected.add(i);
+          renderGrid(); refreshToolbar();
+        };
+        d.appendChild(sw); added.add(i);
+      }
+      grid.appendChild(d);
+    };
+    for (const r of srcPal.ramps) rowOf(r);
+    const rest = []; for (let i = 0; i < srcPal.n; i++) if (!added.has(i)) rest.push(i);
+    if (rest.length) rowOf(rest);
+  };
+  delBtn.onclick = () => {
+    for (const i of selected) deletedSet.add(i);
+    props.deleted = [...deletedSet]; selected.clear();
+    graphData.delete(node.id); schedule(); renderGrid(); refreshToolbar();
+  };
+  undoBtn.onclick = () => {
+    for (const i of selected) deletedSet.delete(i);
+    props.deleted = [...deletedSet];
+    graphData.delete(node.id); schedule(); renderGrid(); refreshToolbar();
+  };
+  clrBtn.onclick = () => {
+    deletedSet.clear(); props.deleted = []; selected.clear();
+    graphData.delete(node.id); schedule(); renderGrid(); refreshToolbar();
+  };
+  renderGrid(); refreshToolbar();
+}
+
+nf.registerNodeType("pixellab/cc_palette", {
+  title: "Colour correct (palette)",
+  description: "Same knobs as the image correction, but applied to the N palette entries instead of every pixel. Cheap. This is how SNES games do fades and mood shifts (changing CGRAM, not pixels).",
+  inputs: [{ name: "pal", type: "palette" }],
+  outputs: [{ name: "pal", type: "palette" }],
+  onCreate(n) {
+    addW(n, "slider", "bright",   0, { min: -0.3, max: 0.3, step: 0.01 });
+    addW(n, "slider", "contrast", 0, { min: -0.5, max: 1,   step: 0.01 });
+    addW(n, "slider", "sat",      0, { min: -1,   max: 1.5, step: 0.01 });
+    addW(n, "slider", "gamma",    1, { min: 0.5,  max: 2,   step: 0.01 });
+    n.compute = function([pal]) { if (!pal) return null; return stageAdjustPalette(pal, paramsOf(this)); };
+  },
+});
+
+nf.registerNodeType("pixellab/map", {
+  title: "Map + dither",
+  description: "Maps every image pixel to the closest palette colour. Dithering (ordered Bayer, Floyd-Steinberg, Atkinson) fakes in-between colours by alternating neighbours. Edge-protect skips dithering on strong edges.",
+  inputs: [{ name: "img", type: "image" }, { name: "pal", type: "palette" }],
+  outputs: [{ name: "idx", type: "indexmap" }],
+  onCreate(n) {
+    addW(n, "combo",  "dither", "bayer4", ["none", "checker", "bayer2", "bayer4", "bayer8", "fs", "atkinson"]);
+    addW(n, "slider", "dStrength", 0.7, { min: 0, max: 1, step: 0.01 });
+    addW(n, "combo",  "dLevels", "3", ["0", "2", "3", "5"]);
+    addW(n, "toggle", "dRamp", true);
+    addW(n, "slider", "edgeProtect", 0.5, { min: 0, max: 1, step: 0.01 });
+    n.compute = function([img, pal]) { if (!img || !pal) return null; return stageMap(ensureLab(img), pal, paramsOf(this)); };
+  },
+});
+
+nf.registerNodeType("pixellab/cleanup", {
+  title: "Clean-up",
+  description: "Removes lone speckle pixels (reads their neighbours) and optionally draws outlines (outer: next to transparency; inner: between palette colours that differ enough). Pixel-perfect removes L-shaped corner artefacts.",
+  inputs: [{ name: "idx", type: "indexmap" }, { name: "pal", type: "palette" }],
+  outputs: [{ name: "idx", type: "indexmap" }],
+  onCreate(n) {
+    addW(n, "slider", "despeckle", 1, { min: 0, max: 3, step: 1, precision: 0 });
+    addW(n, "toggle", "outlineOuter", false);
+    addW(n, "slider", "outlineInner", 0, { min: 0, max: 0.5, step: 0.01 });
+    addW(n, "combo",  "outlineColor", "darkest", ["darkest", "step", "global"]);
+    addW(n, "toggle", "pixelPerfect", true);
+    n.compute = function([idx, pal]) { if (!idx || !pal) return null; return stageCleanup(idx, pal, paramsOf(this)); };
+  },
+});
+
+nf.registerNodeType("pixellab/viewer", {
+  title: "Viewer",
+  description: "Preview any wire — image, palette, or indexmap. Accepts any type on its input; passthrough output so you can chain Viewers like a watchpoint. Use this to view a specific output slot (e.g. Palette's img strip) that click-to-preview can't reach directly.",
+  inputs:  [{ name: "in",  type: "*" }],
+  outputs: [{ name: "out", type: "*" }],
+  bodyHeight: 14,
+  onCreate(n) {
+    n.compute = function([v]) { return v != null ? v : null; };
+  },
+  onDrawBody(n, ctx, r) {
+    ctx.fillStyle = "#8a909c"; ctx.font = "11px system-ui, sans-serif";
+    ctx.textBaseline = "top"; ctx.textAlign = "left";
+    const hasInput = n.inputs && n.inputs[0] && n.inputs[0].connection;
+    ctx.fillText(hasInput ? "watching upstream" : "(no input)", r.x, r.y + 2);
+  },
+});
+
+nf.registerNodeType("pixellab/tiles", {
+  title: "Tiles",
+  description: "Counts unique 8×8 tiles (flips count as the same) and optionally merges tiles that are within tileMerge in colour distance. The SNES tile map has 1024 entries; the count must fit.",
+  inputs: [{ name: "idx", type: "indexmap" }, { name: "pal", type: "palette" }],
+  outputs: [{ name: "idx", type: "indexmap" }],
+  onCreate(n) {
+    addW(n, "slider", "tileMerge", 0, { min: 0, max: 0.15, step: 0.005 });
+    n.compute = function([idx, pal]) { if (!idx || !pal) return null; return stageTiles(idx, pal, paramsOf(this)); };
+  },
+});
+
+// =========================================================== viewer / preview-from-any-node (two panes)
+function makePane(el) {
+  return {
+    el, name: el.querySelector(".vname"),
+    descTitle: el.querySelector(".vdesc .title"), descText: el.querySelector(".vdesc .text"),
+    body: el.querySelector(".vbody"), canvas: el.querySelector(".vcanvas"),
+    ctx: el.querySelector(".vcanvas").getContext("2d"),
+    palette: el.querySelector(".vpalette"), stats: el.querySelector(".vstats"),
+    hover: el.querySelector(".vhover"),
+    zoomLbl: el.querySelector(".zoomlbl"),
+    node: null,          // which node this pane is showing
+    lastIndex: null,     // {ix, pal} if the current output is an indexmap, for export + hover
+    lastCanvas: null,    // the content canvas rendered from the node output (to re-draw on pan/zoom without recompute)
+    lastW: 0, lastH: 0,  // image dimensions (for keeping zoom/pan sensible)
+    viewZoom: null,      // null = fit; else explicit zoom factor (1 = one source pixel per screen pixel, before tv87 aspect)
+    viewPanX: 0, viewPanY: 0,  // screen-space offset (only used when viewZoom is not null)
+    overlays: [],        // future: mask shapes, handles, etc. drawn over the image
+  };
+}
+const paneA = makePane(document.querySelector('.vpane[data-pane="A"]'));
+const paneB = makePane(document.querySelector('.vpane[data-pane="B"]'));
+paneB.pinnedNode = null; // null = auto-find final; else the node to show
+let hoverPane = null;    // which pane the mouse is currently over (for F/1 shortcuts)
+let currentNode = null;
+let viewerMode = "dual", viewerDir = "horizontal";
+
+function imageToCanvas(img) {
+  if (img.format === "rgba8") {
+    const cv = document.createElement("canvas"); cv.width = img.w; cv.height = img.h;
+    const cx = cv.getContext("2d");
+    if (img._bytes) cx.putImageData(new ImageData(new Uint8ClampedArray(img._bytes), img.w, img.h), 0, 0);
+    else if (img.source) cx.drawImage(img.source, 0, 0);
+    return cv;
+  }
+  // lab_float
+  const { w, h, L, A, B, op } = img;
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const cx = cv.getContext("2d"), im = cx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    if (!op[i]) continue;
+    const rgb = labToRgb8(L[i], A[i], B[i]);
+    im.data[i * 4] = rgb[0]; im.data[i * 4 + 1] = rgb[1]; im.data[i * 4 + 2] = rgb[2]; im.data[i * 4 + 3] = 255;
+  }
+  cx.putImageData(im, 0, 0);
+  return cv;
+}
+function indexMapToCanvas(ix, pal) {
+  const { w, h, idx } = ix;
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const cx = cv.getContext("2d"), im = cx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    const v = idx[i]; if (v < 0) continue;
+    const c = pal.cols[v].rgb;
+    im.data[i * 4] = c[0]; im.data[i * 4 + 1] = c[1]; im.data[i * 4 + 2] = c[2]; im.data[i * 4 + 3] = 255;
+  }
+  cx.putImageData(im, 0, 0);
+  return cv;
+}
+function paneAspect() { return document.getElementById("tv87").checked ? 8 / 7 : 1; }
+// Current effective zoom (resolved from pane.viewZoom = null → fit).
+function paneEffectiveZoom(pane) {
+  if (!pane.lastCanvas) return 1;
+  if (pane.viewZoom != null) return pane.viewZoom;
+  const par = paneAspect();
+  const bw = pane.body.clientWidth, bh = pane.body.clientHeight;
+  if (bw <= 0 || bh <= 0) return 1;
+  return Math.max(0.05, Math.min(bw / (pane.lastW * par), bh / pane.lastH));
+}
+function paneFit(pane) { pane.viewZoom = null; redrawPane(pane); }
+function paneOneToOne(pane) {
+  if (!pane.lastCanvas) return;
+  pane.viewZoom = 1;
+  pane.viewPanX = (pane.body.clientWidth  - pane.lastW * paneAspect()) / 2;
+  pane.viewPanY = (pane.body.clientHeight - pane.lastH) / 2;
+  redrawPane(pane);
+}
+function updateZoomLabel(pane) {
+  const z = paneEffectiveZoom(pane);
+  const txt = pane.viewZoom == null ? `fit (${Math.round(z * 100)}%)` : `${Math.round(z * 100)}%`;
+  pane.zoomLbl.textContent = txt;
+}
+// Compose: background + image at zoom/pan + overlays. Idempotent; call whenever view changes.
+function redrawPane(pane) {
+  const bw = Math.max(1, pane.body.clientWidth);
+  const bh = Math.max(1, pane.body.clientHeight);
+  // Only resize the canvas (which clears it) when the dimensions actually change — this is what caused the flicker.
+  if (pane.canvas.width !== bw)  pane.canvas.width  = bw;
+  if (pane.canvas.height !== bh) pane.canvas.height = bh;
+  const ctx = pane.ctx;
+  ctx.clearRect(0, 0, bw, bh);
+  if (!pane.lastCanvas) { updateZoomLabel(pane); return; }
+  const par = paneAspect();
+  const z = paneEffectiveZoom(pane);
+  const drawW = pane.lastW * z * par, drawH = pane.lastH * z;
+  let x, y;
+  if (pane.viewZoom == null) { x = (bw - drawW) / 2; y = (bh - drawH) / 2; }
+  else                       { x = pane.viewPanX; y = pane.viewPanY; }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(pane.lastCanvas, x, y, drawW, drawH);
+  for (const o of pane.overlays) o(ctx, { zoom: z, par, panX: x, panY: y, w: pane.lastW, h: pane.lastH });
+  updateZoomLabel(pane);
+}
+function drawToPane(canvas, pane) {
+  // store the source for pan/zoom re-draws, trigger auto-fit if image dimensions changed
+  const dimsChanged = pane.lastW !== canvas.width || pane.lastH !== canvas.height;
+  pane.lastCanvas = canvas; pane.lastW = canvas.width; pane.lastH = canvas.height;
+  if (dimsChanged) { pane.viewZoom = null; pane.viewPanX = 0; pane.viewPanY = 0; }
+  redrawPane(pane);
+}
+
+// Screen (canvas) coords → image-pixel coords (x,y in source pixels). Returns null if outside.
+function paneScreenToImage(pane, sx, sy) {
+  if (!pane.lastCanvas) return null;
+  const par = paneAspect();
+  const z = paneEffectiveZoom(pane);
+  const bw = pane.canvas.width, bh = pane.canvas.height;
+  const drawW = pane.lastW * z * par, drawH = pane.lastH * z;
+  const ox = pane.viewZoom == null ? (bw - drawW) / 2 : pane.viewPanX;
+  const oy = pane.viewZoom == null ? (bh - drawH) / 2 : pane.viewPanY;
+  const ix = Math.floor((sx - ox) / (z * par));
+  const iy = Math.floor((sy - oy) / z);
+  if (ix < 0 || iy < 0 || ix >= pane.lastW || iy >= pane.lastH) return null;
+  return [ix, iy];
+}
+// Zoom at a screen point, keeping that image pixel under the cursor.
+function paneZoomAt(pane, newZoom, sx, sy) {
+  if (!pane.lastCanvas) return;
+  const par = paneAspect();
+  // image coords under cursor BEFORE
+  const zb = paneEffectiveZoom(pane);
+  const bw = pane.canvas.width, bh = pane.canvas.height;
+  const drawWb = pane.lastW * zb * par, drawHb = pane.lastH * zb;
+  const oxb = pane.viewZoom == null ? (bw - drawWb) / 2 : pane.viewPanX;
+  const oyb = pane.viewZoom == null ? (bh - drawHb) / 2 : pane.viewPanY;
+  const imgX = (sx - oxb) / (zb * par);
+  const imgY = (sy - oyb) / zb;
+  // set new zoom and pan so (imgX, imgY) stays under (sx, sy)
+  pane.viewZoom = Math.max(0.05, Math.min(64, newZoom));
+  pane.viewPanX = sx - imgX * pane.viewZoom * par;
+  pane.viewPanY = sy - imgY * pane.viewZoom;
+  redrawPane(pane);
+}
+function showPaletteSwatches(pal, pane) {
+  pane.palette.innerHTML = ""; pane.palette.hidden = false; pane.canvas.hidden = true;
+  if (pal.useTrans) {
+    const s = document.createElement("div"); s.className = "sw t"; s.title = "Index 0: transparent"; pane.palette.appendChild(s);
+  }
+  const added = new Set();
+  const row = (indices) => {
+    const d = document.createElement("div"); d.className = "ramp";
+    for (const i of indices) {
+      const s = document.createElement("div"); s.className = "sw";
+      const c = pal.cols[i];
+      s.style.background = `rgb(${c.rgb.join(",")})`;
+      s.title = `#${i} · ${c.c5.map(v => v.toString()).join(",")}` + (c.ramp >= 0 ? ` · ramp ${c.ramp + 1}, step ${c.step + 1}` : "");
+      d.appendChild(s); added.add(i);
+    }
+    pane.palette.appendChild(d);
+  };
+  for (const r of pal.ramps) row(r);
+  const rest = []; for (let i = 0; i < pal.n; i++) if (!added.has(i)) rest.push(i);
+  if (rest.length) row(rest);
+}
+function fmtStatsImage(img) {
+  const tag = img.format === "rgba8" ? `rgba8 · ${img.colorspace}${img.name ? ` · “${img.name}”` : ""}`
+           :  img.format === "lab_float" ? `lab float · ${img.colorspace}`
+           : img.format;
+  return `<b>${img.w}×${img.h}</b> px · ${tag}`;
+}
+function fmtStatsPalette(pal) {
+  return `<b>${pal.n}</b> colours · cap ${pal.cap}${pal.useTrans ? " (+ transparent)" : ""} · bpp ${pal.bpp} · ramps ${pal.ramps.length}`;
+}
+function fmtStatsIndex(ix, pal) {
+  const total = (ix.w / 8) * (ix.h / 8);
+  const bytes = (ix.tiles || total) * 8 * (pal ? pal.bpp : 4), mapBytes = total * 2;
+  const used = new Int32Array(pal ? pal.n : 0); for (const v of ix.idx) if (v >= 0 && pal && v < pal.n) used[v]++;
+  const usedN = pal ? used.filter(v => v > 0).length : 0;
+  const tilesTxt = ix.tiles != null
+    ? `Unique tiles: ${ix.tilesBefore != null && ix.tilesBefore !== ix.tiles ? ix.tilesBefore + " → " : ""}<b class="${ix.tiles > 1024 ? "warn" : "ok"}">${ix.tiles}</b> of ${total}`
+    : `Tiles: (run Tiles node)`;
+  return `<b>${ix.w}×${ix.h}</b> px · ${ix.w / 8}×${ix.h / 8} tiles · colours used: <b>${usedN}</b> of ${pal ? pal.n : "?"} · ${tilesTxt} · VRAM ~${((bytes + mapBytes) / 1024).toFixed(1)} KB`;
+}
+
+// =========================================================== inspector
+let iTarget = null;     // the node currently shown in the inspector
+let iPinned = false;    // if true, inspector ignores selection changes
+
+function rebuildInspector() {
+  const title = document.getElementById("iTitle");
+  const desc = document.getElementById("iDesc");
+  const body = document.getElementById("iBody");
+  const pinBtn = document.getElementById("iPin");
+  pinBtn.classList.toggle("active", iPinned);
+  if (!iTarget) {
+    title.textContent = "—";
+    desc.innerHTML = "Click a node to edit its parameters here.";
+    body.innerHTML = '<div class="empty">No node selected</div>';
+    return;
+  }
+  title.textContent = iTarget.title;
+  desc.textContent = (iTarget.def && iTarget.def.description) || "(no description)";
+  body.innerHTML = "";
+  const widgets = iTarget._widgets || [];
+  const hasCustom = iTarget.def && typeof iTarget.def.onBuildInspector === "function";
+  if (!widgets.length && !hasCustom) {
+    body.innerHTML = '<div class="empty">This node has no parameters.</div>';
+    return;
+  }
+  for (const w of widgets) body.appendChild(buildRow(w));
+  if (hasCustom) iTarget.def.onBuildInspector(iTarget, body);
+}
+
+function buildRow(w) {
+  if (w.type === "section") {
+    const h = document.createElement("div"); h.className = "iSection"; h.textContent = w.name;
+    return h;
+  }
+  const row = document.createElement("div"); row.className = "iRow";
+  const label = document.createElement("label"); label.textContent = w.name; row.appendChild(label);
+  const fire = () => { w.callback && w.callback(w.value); };
+  if (w.type === "toggle") {
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!w.value;
+    cb.oninput = () => { w.value = cb.checked; fire(); };
+    row.appendChild(cb);
+  } else if (w.type === "combo") {
+    const sel = document.createElement("select");
+    for (const v of w.options.values) {
+      const opt = document.createElement("option"); opt.value = v; opt.textContent = v;
+      if (String(v) === String(w.value)) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.oninput = () => { w.value = sel.value; fire(); };
+    row.appendChild(sel);
+  } else if (w.type === "rgb") {
+    // One row: three compact number boxes (R / G / B). Label drag scrubs all three together.
+    const wrap = document.createElement("div"); wrap.className = "rgbwrap";
+    const o = w.options, step = o.step || 0.001, prec = o.precision;
+    const boxes = {};
+    for (const ch of ["r", "g", "b"]) {
+      const col = document.createElement("div"); col.className = "rgbcol";
+      const chLbl = document.createElement("span"); chLbl.className = "chlbl"; chLbl.textContent = ch.toUpperCase();
+      const n = document.createElement("input"); n.type = "number";
+      n.min = o.min; n.max = o.max; n.step = step;
+      n.value = fmtNum(w.value[ch], prec);
+      n.oninput = () => { const v = Number(n.value); if (isNaN(v)) return; w.value[ch] = v; fire(); };
+      n.addEventListener("wheel", e => {
+        e.preventDefault();
+        w.value[ch] = clampToRange(w.value[ch] + (e.deltaY < 0 ? step : -step), o);
+        n.value = fmtNum(w.value[ch], prec); fire();
+      }, { passive: false });
+      // drag the channel letter to scrub that one channel
+      wireDragScrub(chLbl, dx => {
+        w.value[ch] = clampToRange(w.value[ch] + dx * step, o);
+        n.value = fmtNum(w.value[ch], prec); fire();
+      });
+      col.appendChild(chLbl); col.appendChild(n);
+      wrap.appendChild(col); boxes[ch] = n;
+    }
+    row.appendChild(wrap);
+    // drag the main label to move all three in lockstep
+    label.classList.add("scrub");
+    wireDragScrub(label, dx => {
+      for (const ch of ["r", "g", "b"]) {
+        w.value[ch] = clampToRange(w.value[ch] + dx * step, o);
+        boxes[ch].value = fmtNum(w.value[ch], prec);
+      }
+      fire();
+    });
+  } else { // scalar slider
+    const wrap = document.createElement("div"); wrap.className = "num";
+    const o = w.options, step = o.step || 0.01;
+    const range = document.createElement("input"); range.type = "range";
+    range.min = o.min; range.max = o.max; range.step = step;
+    range.value = w.value;
+    const num = document.createElement("input"); num.type = "number";
+    num.min = o.min; num.max = o.max; num.step = step;
+    num.value = fmtNum(w.value, o.precision);
+    range.oninput = () => { w.value = Number(range.value); num.value = fmtNum(w.value, o.precision); fire(); };
+    num.oninput   = () => { const v = Number(num.value); if (isNaN(v)) return; w.value = v; range.value = v; fire(); };
+    num.addEventListener("wheel", e => {
+      e.preventDefault();
+      w.value = clampToRange(w.value + (e.deltaY < 0 ? step : -step), o);
+      num.value = fmtNum(w.value, o.precision); range.value = w.value; fire();
+    }, { passive: false });
+    wrap.appendChild(range); wrap.appendChild(num);
+    row.appendChild(wrap);
+    // drag the label to scrub
+    label.classList.add("scrub");
+    wireDragScrub(label, dx => {
+      w.value = clampToRange(w.value + dx * step, o);
+      num.value = fmtNum(w.value, o.precision); range.value = w.value; fire();
+    });
+  }
+  return row;
+}
+function fmtNum(v, precision) {
+  if (precision === 0) return String(Math.round(v));
+  return Number(v).toFixed(precision != null ? precision : 2);
+}
+function setInspectorTarget(node) {
+  if (iPinned) return;
+  iTarget = node;
+  rebuildInspector();
+}
+document.getElementById("iPin").onclick = () => { iPinned = !iPinned; rebuildInspector(); };
+document.getElementById("btnInspector").onclick = () => {
+  const insp = document.getElementById("inspector");
+  insp.classList.toggle("collapsed");
+  document.getElementById("btnInspector").classList.toggle("active", !insp.classList.contains("collapsed"));
+};
+
+function renderPane(node, pane) {
+  pane.node = node;
+  pane.lastIndex = null;
+  if (!node) {
+    pane.name.textContent = "—";
+    pane.descTitle.textContent = "—"; pane.descText.textContent = "Click a node to see what it does.";
+    pane.stats.innerHTML = "<span class=\"warn\">(nothing to show)</span>";
+    pane.ctx.clearRect(0, 0, pane.canvas.width, pane.canvas.height);
+    pane.palette.hidden = true; pane.canvas.hidden = false;
+    return;
+  }
+  pane.name.textContent = node.title;
+  pane.descTitle.textContent = node.title;
+  pane.descText.textContent = (node.def && node.def.description) || "(no description)";
+  pull(node);
+  const out = outputAtSlot(graphData.get(node.id) && graphData.get(node.id).output, 0);
+  pane.palette.hidden = true; pane.canvas.hidden = false;
+  if (!out) {
+    pane.stats.innerHTML = "<span class=\"warn\">(no output — connect a Source and open a picture)</span>";
+    pane.ctx.clearRect(0, 0, pane.canvas.width, pane.canvas.height);
+    return;
+  }
+  // Prefer the declared socket type. If it's "*" (Viewer / watchpoint), infer from the data shape.
+  let type = node.outputs && node.outputs[0] && node.outputs[0].type;
+  if (type === "*" || !type) {
+    if (out && typeof out === "object") {
+      if (out.format) type = "image";          // rgba8 or lab_float
+      else if (out.ramps) type = "palette";
+      else if (out.idx) type = "indexmap";
+    }
+  }
+  if (type === "image") {
+    drawToPane(imageToCanvas(out), pane);
+    pane.stats.innerHTML = fmtStatsImage(out);
+  } else if (type === "palette") {
+    showPaletteSwatches(out, pane);
+    pane.stats.innerHTML = fmtStatsPalette(out);
+  } else if (type === "indexmap") {
+    const pal = findUpstreamPalette(node);
+    if (pal) {
+      drawToPane(indexMapToCanvas(out, pal), pane);
+      pane.stats.innerHTML = fmtStatsIndex(out, pal);
+      pane.lastIndex = { ix: out, pal };
+    } else {
+      pane.stats.innerHTML = "<span class=\"warn\">(no palette on this branch)</span>";
+    }
+  }
+}
+// pick the farthest-downstream node: leaf (no outgoing links), prefer indexmap, then image, then palette; rightmost.
+function findFinalNode() {
+  const prio = { indexmap: 4, image: 3, palette: 2 };
+  const nodes = graph.allNodes();
+  const leaves = nodes.filter(n => {
+    if (!n.outputs || !n.outputs.length) return false;
+    for (const o of n.outputs) if (o.links && o.links.length) return false;
+    return true;
+  });
+  if (!leaves.length) return null;
+  leaves.sort((a, b) => {
+    const pa = prio[a.outputs[0].type] || 0, pb = prio[b.outputs[0].type] || 0;
+    if (pa !== pb) return pb - pa;
+    return ((b.pos && b.pos[0]) || 0) - ((a.pos && a.pos[0]) || 0);
+  });
+  return leaves[0];
+}
+function renderAll() {
+  renderPane(currentNode, paneA);
+  if (viewerMode === "dual") {
+    const bTarget = paneB.pinnedNode || findFinalNode();
+    renderPane(bTarget, paneB);
+  }
+}
+// backward-compatible alias used elsewhere in this file
+const renderCurrent = renderAll;
+function findUpstreamPalette(node) {
+  // breadth-first across upstream looking for a palette-typed output (any slot)
+  const seen = new Set(), queue = [node];
+  while (queue.length) {
+    const n = queue.shift(); if (seen.has(n.id)) continue; seen.add(n.id);
+    for (let i = 0; i < (n.inputs || []).length; i++) {
+      const conn = graph.getInputConnection(n, i); if (!conn) continue;
+      const src = graph.getNode(conn.srcId); if (!src) continue;
+      const srcSlot = conn.srcSlot;
+      if (src.outputs[srcSlot] && src.outputs[srcSlot].type === "palette") {
+        const d = graphData.get(src.id);
+        if (d && d.output) { const o = outputAtSlot(d.output, srcSlot); if (o) return o; }
+      }
+      queue.push(src);
+    }
+  }
+  return null;
+}
+
+// =========================================================== graph bootstrap (nf was constructed earlier)
+// selection: pane A follows the selected node; inspector too (unless pinned)
+nf.on("nodeSelected", (node) => { currentNode = node; setInspectorTarget(node); renderCurrent(); });
+nf.on("graphChanged", () => schedule());
+nf.on("nodeDblClick", (node, e) => {
+  const def = node.def; if (def && def.onDblClick) def.onDblClick(node, e);
+});
+nf.on("contextMenu", (info) => { openAddPopupAt(info.screenX, info.screenY, info.graphX, info.graphY); });
+
+function fitCanvas() { nf.resize(); }
+addEventListener("resize", () => { fitCanvas(); renderCurrent(); });
+
+// draggable splitters. axis: "row" = horizontal drag (resize columns); "col" = vertical drag (resize rows).
+// target: the element whose flex-basis we change. edge: which edge of the target the splitter sits on.
+function makeSplitter(spId, targetId, axis, edge, minPx) {
+  const sp = document.getElementById(spId), target = document.getElementById(targetId);
+  const cursor = axis === "row" ? "col-resize" : "row-resize";
+  sp.style.cursor = cursor;
+  let dragging = false;
+  sp.addEventListener("mousedown", e => { dragging = true; sp.classList.add("dragging"); document.body.style.cursor = cursor; e.preventDefault(); });
+  addEventListener("mouseup", () => { if (!dragging) return; dragging = false; sp.classList.remove("dragging"); document.body.style.cursor = ""; fitCanvas(); renderCurrent(); });
+  addEventListener("mousemove", e => {
+    if (!dragging) return;
+    const rect = target.getBoundingClientRect();
+    let size;
+    if (axis === "row") size = edge === "right" ? rect.right - e.clientX : e.clientX - rect.left;
+    else                size = edge === "bottom" ? rect.bottom - e.clientY : e.clientY - rect.top;
+    size = Math.max(minPx, size);
+    target.style.flex = `0 0 ${size}px`;
+    fitCanvas();
+    refitPanes();
+  });
+}
+// first splitter: between topRow (viewer+inspector) and graphWrap (at the bottom). Resize the graph.
+makeSplitter("splitter", "graphWrap", "col", "bottom", 140);
+// second splitter: between viewer and inspector. Resize the inspector.
+makeSplitter("splitter2", "inspector", "row", "right", 240);
+
+function defaultGraph() {
+  graph.clear(); graphData.clear();
+  const place = (type, x) => { const n = nf.createNode(type); n.pos = [x, 40]; graph.add(n); return n; };
+  const src = place("pixellab/source", 40);
+  const sca = place("pixellab/scale",  240);
+  const pal = place("pixellab/palette", 520);
+  const map = place("pixellab/map",    800);
+  const cln = place("pixellab/cleanup", 1080);
+  const til = place("pixellab/tiles",  1360);
+  graph.connect(src, 0, sca, 0);
+  graph.connect(sca, 0, pal, 0);
+  graph.connect(sca, 0, map, 0);
+  graph.connect(pal, 0, map, 1);
+  graph.connect(map, 0, cln, 0);
+  graph.connect(pal, 0, cln, 1);
+  graph.connect(cln, 0, til, 0);
+  graph.connect(pal, 0, til, 1);
+  viewNode(til);
+}
+function viewNode(n) { nf.selectNode(n); currentNode = n; setInspectorTarget(n); renderCurrent(); }
+
+// =========================================================== I/O: open, drop, paste, test, PNG
+// Route image loads to a specific Source node. Resolution order:
+// 1. currentNode if it's a Source (user selected the target);
+// 2. the Source feeding the currently previewed node's upstream chain;
+// 3. the first Source in the graph.
+function allSourceNodes() { return (graph.allNodes()).filter(n => n.title === "Source"); }
+function activeSourceNode() {
+  if (currentNode && currentNode.title === "Source") return currentNode;
+  if (currentNode) {
+    const seen = new Set(), q = [currentNode];
+    while (q.length) {
+      const n = q.shift(); if (seen.has(n.id)) continue; seen.add(n.id);
+      if (n.title === "Source") return n;
+      for (let i = 0; i < (n.inputs || []).length; i++) {
+        const src = graph.getInputNode(n, i); if (!src) continue;
+        q.push(src);
+      }
+    }
+  }
+  return allSourceNodes()[0] || null;
+}
+
+let pendingSourceForFile = null;
+function openFileForNode(node) { pendingSourceForFile = node || activeSourceNode(); document.getElementById("file").click(); }
+function loadFileIntoNode(f, node) {
+  if (!f || !node) return;
+  if (!f.type.startsWith("image/")) return;
+  const img = new Image();
+  img.onload = () => { node.setImage(img, f.name || "picture.png"); renderAll(); };
+  img.onerror = () => alert("The browser cannot read this picture.");
+  img.src = URL.createObjectURL(f);
+}
+document.getElementById("btnOpen").onclick = () => openFileForNode(activeSourceNode());
+document.getElementById("file").onchange = e => {
+  const n = pendingSourceForFile || activeSourceNode();
+  loadFileIntoNode(e.target.files[0], n);
+  pendingSourceForFile = null; e.target.value = "";
+};
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); loadFileIntoNode(e.dataTransfer.files[0], activeSourceNode()); });
+addEventListener("paste", e => { for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { loadFileIntoNode(it.getAsFile(), activeSourceNode()); break; } });
+
+function testImage() {
+  const c = document.createElement("canvas"); c.width = 800; c.height = 600; const x = c.getContext("2d");
+  let g = x.createLinearGradient(0, 0, 0, 380); g.addColorStop(0, "#2b5aa8"); g.addColorStop(0.7, "#f2a46b"); g.addColorStop(1, "#f7d79a");
+  x.fillStyle = g; x.fillRect(0, 0, 800, 600);
+  g = x.createRadialGradient(560, 300, 10, 560, 300, 140); g.addColorStop(0, "#fff8d0"); g.addColorStop(0.3, "rgba(255,220,120,0.8)"); g.addColorStop(1, "rgba(255,180,80,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 800, 600);
+  const rnd = mulberry32(3);
+  for (const [base, col1, col2, amp] of [[360, "#5d7a4a", "#2f4a2c", 60], [430, "#4e6b33", "#1f3318", 40], [500, "#6b5a3a", "#3a2c1c", 25]]) {
+    x.beginPath(); x.moveTo(0, 600);
+    for (let X = 0; X <= 800; X += 8) x.lineTo(X, base - amp * Math.sin(X / 120 + base) - amp * 0.4 * Math.sin(X / 37) - rnd() * 6);
+    x.lineTo(800, 600); g = x.createLinearGradient(0, base - amp, 0, 600); g.addColorStop(0, col1); g.addColorStop(1, col2); x.fillStyle = g; x.fill();
+  }
+  g = x.createRadialGradient(205, 395, 8, 240, 430, 90); g.addColorStop(0, "#ffd2d2"); g.addColorStop(0.35, "#d23c3c"); g.addColorStop(1, "#3c0a14");
+  x.fillStyle = g; x.beginPath(); x.arc(240, 430, 85, 0, 7); x.fill();
+  x.fillStyle = "#fff"; x.font = "bold 46px sans-serif"; x.fillText("SNES", 560, 540);
+  const img = new Image(); img.onload = () => { const n = activeSourceNode(); if (n) { n.setImage(img, "test_picture.png"); renderAll(); } }; img.src = c.toDataURL();
+}
+document.getElementById("btnTest").onclick = testImage;
+document.getElementById("btnReset").onclick = () => defaultGraph();
+document.getElementById("tv87").onchange = renderCurrent;
+
+// PNG export: finds the farthest-downstream Tiles/Cleanup/Map output and encodes it
+const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+function crc32(bytes) { let c = 0xFFFFFFFF; for (const b of bytes) c = CRC[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function chunk(type, data) {
+  const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+  dv.setUint32(0, data.length); for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+  out.set(data, 8); dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length))); return out;
+}
+async function encodeIndexedPng(w, h, pix, pal, trns) {
+  const raw = new Uint8Array(h * (w + 1));
+  for (let y = 0; y < h; y++) raw.set(pix.subarray(y * w, y * w + w), y * (w + 1) + 1);
+  const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const ihdr = new Uint8Array(13), dv = new DataView(ihdr.buffer); dv.setUint32(0, w); dv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 3;
+  const plte = new Uint8Array(pal.length * 3); pal.forEach((c, i) => plte.set(c, i * 3));
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("PLTE", plte)];
+  if (trns) parts.push(chunk("tRNS", trns));
+  parts.push(chunk("IDAT", z), chunk("IEND", new Uint8Array(0)));
+  return new Blob(parts, { type: "image/png" });
+}
+function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+document.getElementById("btnPng").onclick = async () => {
+  // prefer pane B (final), fall back to pane A
+  const li = (paneB.lastIndex && viewerMode === "dual") ? paneB.lastIndex : paneA.lastIndex;
+  if (!li) { alert("No indexmap to export. Select the Tiles (or Cleanup / Map) node."); return; }
+  const { ix, pal } = li;
+  const off = pal.useTrans ? 1 : 0;
+  const cols = (pal.useTrans ? [[0, 0, 0]] : []).concat(pal.cols.map(c => c.rgb));
+  const pix = new Uint8Array(ix.w * ix.h); for (let i = 0; i < pix.length; i++) pix[i] = ix.idx[i] < 0 ? 0 : ix.idx[i] + off;
+  const blob = await encodeIndexedPng(ix.w, ix.h, pix, cols, pal.useTrans ? new Uint8Array([0]) : null);
+  const activeSrc = activeSourceNode();
+  const name = (activeSrc && activeSrc.imgName || "picture").replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_]/g, "_") || "picture";
+  download(blob, name + "_gfx.png");
+};
+
+// per-pane: hover readout, wheel zoom, pan, resize, Fit/1:1 buttons
+let _spaceHeld = false;
+addEventListener("keydown", e => { if (e.key === " " && !isTextInputFocused()) _spaceHeld = true; });
+addEventListener("keyup",   e => { if (e.key === " ") _spaceHeld = false; });
+
+function wirePane(pane) {
+  const cv = pane.canvas;
+  let panning = false, panStartX = 0, panStartY = 0, basePanX = 0, basePanY = 0;
+
+  cv.addEventListener("mouseenter", () => { hoverPane = pane; });
+  cv.addEventListener("mouseleave", () => { pane.hover.textContent = ""; if (hoverPane === pane) hoverPane = null; });
+
+  cv.addEventListener("mousemove", e => {
+    const sx = e.offsetX, sy = e.offsetY;
+    if (panning) {
+      // switch to explicit zoom if we were in fit mode (resolve current zoom first)
+      if (pane.viewZoom == null) {
+        pane.viewZoom = paneEffectiveZoom(pane);
+        pane.viewPanX = (pane.canvas.width  - pane.lastW * pane.viewZoom * paneAspect()) / 2;
+        pane.viewPanY = (pane.canvas.height - pane.lastH * pane.viewZoom) / 2;
+        basePanX = pane.viewPanX; basePanY = pane.viewPanY;
+      }
+      pane.viewPanX = basePanX + (sx - panStartX);
+      pane.viewPanY = basePanY + (sy - panStartY);
+      redrawPane(pane);
+      return;
+    }
+    // hover readout — works for indexmap, image (shows pixel coords)
+    const ip = paneScreenToImage(pane, sx, sy);
+    if (!ip) { pane.hover.textContent = ""; return; }
+    const [x, y] = ip;
+    if (pane.lastIndex) {
+      const { ix } = pane.lastIndex;
+      const v = ix.idx[y * ix.w + x];
+      pane.hover.textContent = `x ${x}, y ${y} · Tile ${(x >> 3)},${(y >> 3)}` + (v >= 0 ? ` · #${v}` : " · transparent");
+    } else {
+      pane.hover.textContent = `x ${x}, y ${y}`;
+    }
+  });
+
+  cv.addEventListener("mousedown", e => {
+    if (e.button === 1 || (e.button === 0 && _spaceHeld)) {
+      panning = true; panStartX = e.offsetX; panStartY = e.offsetY;
+      basePanX = pane.viewPanX; basePanY = pane.viewPanY;
+      cv.style.cursor = "grabbing"; e.preventDefault();
+    }
+  });
+  addEventListener("mouseup", () => { if (panning) { panning = false; cv.style.cursor = ""; } });
+
+  cv.addEventListener("wheel", e => {
+    if (!pane.lastCanvas) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    paneZoomAt(pane, paneEffectiveZoom(pane) * factor, e.offsetX, e.offsetY);
+  }, { passive: false });
+
+  pane.el.querySelector(".vFit").onclick = () => paneFit(pane);
+  pane.el.querySelector(".vOne").onclick = () => paneOneToOne(pane);
+}
+wirePane(paneA); wirePane(paneB);
+
+// Re-fit panes when the window (or a splitter) resizes, if they were in fit mode.
+function refitPanes() { for (const p of [paneA, paneB]) if (p.viewZoom == null) redrawPane(p); }
+addEventListener("resize", refitPanes);
+
+// viewer mode + split direction
+function applyViewerMode() {
+  const viewer = document.getElementById("viewer");
+  viewer.classList.toggle("dual", viewerMode === "dual");
+  viewer.classList.toggle("horizontal", viewerMode === "dual" && viewerDir === "horizontal");
+  viewer.classList.toggle("vertical", viewerMode === "dual" && viewerDir === "vertical");
+  paneB.el.hidden = (viewerMode !== "dual");
+  document.getElementById("vDirLabel").style.visibility = (viewerMode === "dual") ? "" : "hidden";
+  renderAll();
+}
+document.getElementById("vMode").onchange = e => { viewerMode = e.target.value; applyViewerMode(); };
+document.getElementById("vDir").onchange = e => { viewerDir = e.target.value; applyViewerMode(); };
+
+// =========================================================== add-node popup (Tab)
+const NODE_CATALOG = [
+  { type: "pixellab/source",     title: "Source",                   keys: "source read image load" },
+  { type: "pixellab/scale",      title: "Scale / crop",             keys: "scale resize crop downscale" },
+  { type: "pixellab/cc_image",   title: "Colour correct (image)",   keys: "cc color colour correct simple brightness contrast image" },
+  { type: "pixellab/grade",      title: "Grade",                    keys: "grade nuke blackpoint whitepoint lift gain multiply offset gamma" },
+  { type: "pixellab/palette",    title: "Palette",                  keys: "palette quantize kmeans ramps" },
+  { type: "pixellab/cc_palette", title: "Colour correct (palette)", keys: "cc color colour correct grade palette fade" },
+  { type: "pixellab/edit_palette",  title: "Edit palette",   keys: "edit palette delete remove freeze lock" },
+  { type: "pixellab/palette_strip", title: "Palette strip",  keys: "palette strip image visualize visualization picture" },
+  { type: "pixellab/map",        title: "Map + dither",             keys: "map dither bayer floyd steinberg atkinson" },
+  { type: "pixellab/cleanup",    title: "Clean-up",                 keys: "cleanup despeckle outline" },
+  { type: "pixellab/tiles",      title: "Tiles",                    keys: "tiles merge" },
+  { type: "pixellab/viewer",     title: "Viewer",                   keys: "viewer watch preview inspect" },
+];
+const addPopup = document.getElementById("addPopup");
+const addInput = document.getElementById("addInput");
+const addList  = document.getElementById("addList");
+let addFiltered = [], addSelIdx = 0;
+
+let addGraphPos = null; // optional override for where the newly added node is placed
+function openAddPopup() {
+  const gc = document.getElementById("graphCanvas").getBoundingClientRect();
+  openAddPopupAt(gc.left + nf.mouse.sx, gc.top + nf.mouse.sy, nf.mouse.gx, nf.mouse.gy);
+}
+function openAddPopupAt(screenX, screenY, graphX, graphY) {
+  addPopup.hidden = false;
+  const w = 360, h = 320;
+  const x = Math.max(10, Math.min(innerWidth - w - 10, screenX));
+  const y = Math.max(10, Math.min(innerHeight - h - 10, screenY));
+  addPopup.style.left = x + "px"; addPopup.style.top = y + "px";
+  addGraphPos = (graphX != null && graphY != null) ? [graphX, graphY] : null;
+  addInput.value = ""; refreshAddList();
+  setTimeout(() => addInput.focus(), 0);
+}
+function closeAddPopup() { addPopup.hidden = true; }
+function refreshAddList() {
+  const q = addInput.value.trim().toLowerCase();
+  addFiltered = NODE_CATALOG.filter(n => !q || (n.title + " " + n.keys).toLowerCase().includes(q));
+  addSelIdx = 0;
+  addList.innerHTML = "";
+  if (!addFiltered.length) { addList.innerHTML = '<div class="empty">No node matches</div>'; return; }
+  addFiltered.forEach((n, i) => {
+    const row = document.createElement("div"); row.className = "item" + (i === 0 ? " sel" : "");
+    row.innerHTML = `<span class="t">${n.title}</span><span class="k">${n.keys}</span>`;
+    row.onclick = () => { addSelIdx = i; commitAdd(); };
+    addList.appendChild(row);
+  });
+}
+function commitAdd() {
+  const pick = addFiltered[addSelIdx]; if (!pick) return;
+  closeAddPopup();
+  addNodeAt(pick.type, addGraphPos);
+  addGraphPos = null;
+}
+function addNodeAt(typeName, graphPos) {
+  const n = nf.createNode(typeName);
+  if (!n) return null;
+  // Nuke-style insert: if exactly one node is selected AND the popup wasn't opened at an explicit
+  // graph position (right-click), insert the new node after the selection: connect source→new,
+  // divert any downstream connections through new.
+  const sel = nf.getSelection();
+  if (sel.length === 1 && !graphPos) {
+    graph.add(n);
+    insertAfter(n, sel[0]);
+    viewNode(n);
+    return n;
+  }
+  const p = graphPos || [nf.mouse.gx, nf.mouse.gy];
+  n.pos = [p[0] - n.size[0] / 2, p[1] - n.size[1] / 2];
+  graph.add(n);
+  viewNode(n);
+  return n;
+}
+
+// Insert newNode after atNode: connect atNode→newNode on the first matching type pair,
+// then divert every downstream connection of atNode on that slot to come from newNode's
+// matching output. Leaves anything that can't be matched alone.
+function insertAfter(newNode, atNode) {
+  // find first (srcSlot, dstSlot) on (atNode.outputs, newNode.inputs) whose types match
+  let srcSlot = -1, dstSlot = -1;
+  outer: for (let i = 0; i < atNode.outputs.length; i++) {
+    for (let j = 0; j < newNode.inputs.length; j++) {
+      const a = atNode.outputs[i].type, b = newNode.inputs[j].type;
+      if (a === "*" || b === "*" || a === b) { srcSlot = i; dstSlot = j; break outer; }
+    }
+  }
+  if (srcSlot < 0) {
+    // no compatible connection — just place next to atNode so the user can wire manually
+    newNode.pos = [atNode.pos[0] + atNode.size[0] + 40, atNode.pos[1]];
+    return;
+  }
+  // snapshot downstream BEFORE we touch anything (graph.connect replaces downstream input's existing wire)
+  const downstream = (atNode.outputs[srcSlot].connections || []).slice();
+  // place to the right of atNode, slightly below if that spot would overlap
+  newNode.pos = [atNode.pos[0] + atNode.size[0] + 40, atNode.pos[1]];
+  graph.connect(atNode, srcSlot, newNode, dstSlot);
+  // divert
+  for (const conn of downstream) {
+    const dstNode = graph.getNode(conn.dstId); if (!dstNode) continue;
+    const dstInSlot = conn.dstSlot;
+    const needType = dstNode.inputs[dstInSlot].type;
+    // find matching output on newNode
+    let newOutSlot = -1;
+    for (let i = 0; i < newNode.outputs.length; i++) {
+      const t = newNode.outputs[i].type;
+      if (t === "*" || needType === "*" || t === needType) { newOutSlot = i; break; }
+    }
+    if (newOutSlot < 0) continue; // can't divert this one, leave the old connection in place
+    graph.disconnect(conn);
+    graph.connect(newNode, newOutSlot, dstNode, dstInSlot);
+  }
+}
+addInput.addEventListener("input", refreshAddList);
+addInput.addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); closeAddPopup(); }
+  else if (e.key === "Enter") { e.preventDefault(); commitAdd(); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); addSelIdx = Math.min(addFiltered.length - 1, addSelIdx + 1); updateAddSel(); }
+  else if (e.key === "ArrowUp")   { e.preventDefault(); addSelIdx = Math.max(0, addSelIdx - 1); updateAddSel(); }
+});
+function updateAddSel() {
+  [...addList.children].forEach((el, i) => el.classList.toggle("sel", i === addSelIdx));
+  const sel = addList.children[addSelIdx]; if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+addEventListener("mousedown", e => { if (!addPopup.hidden && !addPopup.contains(e.target)) closeAddPopup(); });
+
+// =========================================================== keyboard shortcuts
+function isTextInputFocused() {
+  const t = document.activeElement; if (!t) return false;
+  const tag = t.tagName;
+  return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || t.isContentEditable;
+}
+const ADD_KEYS = { r: "pixellab/source", s: "pixellab/scale", g: "pixellab/grade",
+                   a: "pixellab/palette", d: "pixellab/map", c: "pixellab/cleanup", t: "pixellab/tiles",
+                   v: "pixellab/viewer" };
+addEventListener("keydown", e => {
+  if (!addPopup.hidden) return; // popup handles its own keys
+  if (!document.getElementById("helpOverlay").hidden) {
+    if (e.key === "Escape") document.getElementById("helpOverlay").hidden = true;
+    return;
+  }
+  if (isTextInputFocused()) return;
+  // shift+G adds the palette variant
+  if (e.shiftKey && (e.key === "G" || e.key === "g")) { e.preventDefault(); addNodeAt("pixellab/cc_palette"); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (e.key === "Tab") { e.preventDefault(); openAddPopup(); return; }
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); nf.deleteSelection(); return; }
+  if (k === "i") { e.preventDefault(); document.getElementById("btnInspector").click(); return; }
+  if (k === "h" || k === "?") { e.preventDefault(); document.getElementById("helpOverlay").hidden = false; return; }
+  if (k === "1") {
+    e.preventDefault();
+    if (hoverPane) paneOneToOne(hoverPane);                      // 1:1 the hovered viewer pane
+    else { paneB.pinnedNode = null; renderAll(); }               // in the graph area, 1 still unpins B
+    return;
+  }
+  if (k === "2") { e.preventDefault(); if (currentNode) paneB.pinnedNode = currentNode; renderAll(); return; }
+  if (k === "f") {
+    e.preventDefault();
+    if (hoverPane) paneFit(hoverPane);                           // F = fit the hovered viewer pane
+    else nf.fitToView();                                         // in the graph area, F = fit the graph
+    return;
+  }
+  if (ADD_KEYS[k] && !e.shiftKey) { e.preventDefault(); addNodeAt(ADD_KEYS[k]); return; }
+});
+document.getElementById("btnHelp").onclick = () => { document.getElementById("helpOverlay").hidden = false; };
+
+// =========================================================== boot
+fitCanvas();
+defaultGraph();
+applyViewerMode();
+testImage(); // kick with a test picture so the viewer has something immediately
+
+window.pixelLab = { graph, graphData, pull, renderCurrent, activeSourceNode };
+</script>
+</body>
+</html>
