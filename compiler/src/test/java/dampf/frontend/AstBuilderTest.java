@@ -656,5 +656,24 @@ class AstBuilderTest {
                 """).diagnostics().getFirst().message();
         assertTrue(msg.contains("unions are not supported"), msg);
     }
+
+    @Test
+    void nullptrCannotBeAssignedToAnInteger() {
+        // C23: nullptr is nullptr_t; converting to an integer (other than bool) is ill-formed.
+        String msg = fails("""
+                #include <stdint.h>
+                uint16_t x = nullptr;
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("'nullptr' can only be converted to a pointer"), msg);
+    }
+
+    @Test
+    void nullptrCanBeAssignedToAPointer() throws Exception {
+        build("""
+                #include <stdint.h>
+                uint8_t *p = nullptr;
+                void test_main(void) { if (p == nullptr) { p = nullptr; } }
+                """);
+    }
 }
 
