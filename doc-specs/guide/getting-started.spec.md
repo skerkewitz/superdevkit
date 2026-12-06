@@ -35,7 +35,15 @@ folder with the compiler, the `superdevkit` command, the kit's library, the tool
 and this book; a game lives in a folder of its own, with a `superdevkit.toml` that names the
 kit's version, and the home's `superdevkit` command builds it.
 
-1. **What you need** – per target, from the table in `cli/src/dist/README.md`: the SNES needs
+1. **Which environment to use** – a short block, before **What you need**, so a Windows user
+   does not pick the wrong zip. Three cases: native Linux takes the Linux zip; native Windows
+   takes the Windows zip and runs Mesen without any path trick; WSL takes the Linux zip and
+   works for everything, `build snes` and `build linux` (WSLg shows the window) as well as
+   `build win64`, which shells out to the Windows MSVC that `Desktop.java` finds through
+   `vswhere` under `/mnt/c/...` and translates the paths with `wslpath` (ADR-6F60Z709). From
+   WSL, Mesen is the Windows Mesen started through `\\wsl.localhost\...` (the `MESEN` and
+   `run snes` details stay in **Look at it in Mesen**).
+2. **What you need** – per target, from the table in `cli/src/dist/README.md`: the SNES needs
    nothing but the download, which brings its own Java and raylib; Windows needs Visual Studio
    with "Desktop development with C++"; Linux a C compiler with the OpenGL and X11 development
    libraries; the web Emscripten's `emcc`. Any SNES emulator plays the ROM; for source-level
@@ -43,7 +51,7 @@ kit's version, and the home's `superdevkit` command builds it.
    [releases page](https://github.com/nesdev-org/MesenCE/releases). ca65,
    ld65 and clang are needed only to develop the kit; say so in one sentence and point to the
    README of the repository.
-2. **Get superdevkit** – download the zip for your system from the
+3. **Get superdevkit** – download the zip for your system from the
    [releases](https://github.com/skerkewitz/superdevkit/releases)
    (`superdevkit-<version>-linux-x64.zip` or `-windows-x64.zip`) and unpack it anywhere; that
    folder is the home. Show how `<home>/bin` goes on the `PATH`: one `export` line for a Linux
@@ -52,11 +60,11 @@ kit's version, and the home's `superdevkit` command builds it.
    `build/install/superdevkit`. The page writes `<home>` for the folder and `superdevkit` and
    `dampf` from then on. Running the tests is for developing the kit: one sentence, a link to
    [Testing](/inside/testing).
-3. **What is in the home** – the folders as a table, each with a phrase, from the distribution
+4. **What is in the home** – the folders as a table, each with a phrase, from the distribution
    and the task `releaseZip` in `cli/build.gradle.kts` (what they copy where, with `jre/`,
    `raylib/` and `VERSION`) and its `README.md` (`cli/src/dist`);
    `docs/` is this book.
-4. **A first game** – `superdevkit init mygame` makes the game's folder, a copy of `hello`
+5. **A first game** – `superdevkit init mygame` makes the game's folder, a copy of `hello`
    (`--from` names another example); say what it changes (the name, the kit's version instead
    of the examples' path, a `CLAUDE.md`), show what it prints and the `superdevkit.toml` it
    writes. After the TOML example, name the keys it has (`name`, `superdevkit`, `sources`,
@@ -67,15 +75,15 @@ kit's version, and the home's `superdevkit` command builds it.
    what it prints. Show the short structure of `src/hello.c`
    (`game_init`, `game_tick`, `game_vblank`) with a link to
    [The console API](/reference/console-api), not the whole file.
-5. **What you get** – the files the build writes into `build/` (`build/snes/` with the ROM and
+6. **What you get** – the files the build writes into `build/` (`build/snes/` with the ROM and
    the args file, `build/gen/`, `build/compile_commands.json`), in a short list, each with a
    phrase; link [The generated files](/reference/output-files).
-6. **On the desktop** – the same game built with `superdevkit build linux` (on Windows
+7. **On the desktop** – the same game built with `superdevkit build linux` (on Windows
    `superdevkit build win64`) and played in a window with `superdevkit run`, which on Windows
    needs Visual Studio; without it, `superdevkit build snes` still works; the keys of the joypad from the example's README; link
    [The desktop](/guide/the-desktop). Then, in a sentence or two, the browser:
    `superdevkit build web` and `superdevkit run web`, with a link to [The web](/guide/the-web).
-7. **Look at it in Mesen** – say in one sentence that any SNES emulator plays the ROM, and that
+8. **Look at it in Mesen** – say in one sentence that any SNES emulator plays the ROM, and that
    the page uses MesenCE because of its C-source stepping, with a link to the
    [MesenCE releases](https://github.com/nesdev-org/MesenCE/releases). Open the ROM with the
    `.dbg` file next to it (or
@@ -83,7 +91,7 @@ kit's version, and the home's `superdevkit` command builds it.
    (Run.java), with one example of setting `MESEN` for the Linux Mesen; `run snes` hands Mesen
    a Linux path, so the Windows Mesen from WSL opens the ROM through `\\wsl.localhost` instead), step
    through `game_tick` in the C source; link [Debugging in Mesen](/guide/debugging) for more.
-8. **When something goes wrong** – the failures a new user meets, each with its fix, in short
+9. **When something goes wrong** – the failures a new user meets, each with its fix, in short
    subsections so the page can be skimmed:
    - the command run outside the game's folder (no `superdevkit.toml`);
    - a header not found (dampf's preprocessor sees no PC headers);
