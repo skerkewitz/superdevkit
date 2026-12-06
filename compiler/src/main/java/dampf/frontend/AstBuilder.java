@@ -2355,16 +2355,23 @@ public final class AstBuilder {
         Expr e = null;
         int i = 1;
         if (n > 1 && p.getChild(1).getText().equals("(")) {
-            if (prim.Identifier() == null) {
-                throw unsupported(p, "calls through expressions");
-            }
             List<CParser.AssignmentExpressionContext> args = List.of();
             i = 3;
             if (p.getChild(2) instanceof CParser.ArgumentExpressionListContext al) {
                 args = al.assignmentExpression();
                 i = 4;
             }
-            e = call(prim.Identifier().getSymbol(), args);
+            if (prim.Identifier() != null) {
+                e = call(prim.Identifier().getSymbol(), args);
+            } else if (prim.genericSelection() != null) {
+                // C23: _Generic(...)(args) — resolve the type-dispatched selection at compile
+                // time to the chosen branch, which must be a plain function identifier, and
+                // build a direct call. Keeps dampf free of function pointers.
+                Token fn = resolveGenericFunction(prim.genericSelection());
+                e = call(fn, args);
+            } else {
+                throw unsupported(p, "calls through expressions");
+            }
         } else {
             e = primary(prim);
         }
@@ -2583,6 +2590,50 @@ public final class AstBuilder {
             throw error(g, "_Generic has no association for type " + controllingType + " and no default");
         }
         return assignment(chosen.assignmentExpression());
+    }
+
+    /**
+     * {@code _Generic(x, T1: f1, T2: f2, ...)(args)}: picks the chosen branch's expression — it
+     * must be a bare function name — and returns that identifier token. dampf then builds the
+     * call at the surrounding postfix site, so no function pointer is ever created. Any other
+     * branch shape (a value, an expression that is not a plain identifier, an identifier that
+     * is not a function) is rejected.
+     */
+    private Token resolveGenericFunction(CParser.GenericSelectionContext g) throws CompileError {
+        Type controllingType = rvalue(assignment(g.assignmentExpression())).type();
+        CParser.GenericAssociationContext matched = null;
+        CParser.GenericAssociationContext def = null;
+        for (CParser.GenericAssociationContext a : g.genericAssocList().genericAssociation()) {
+            if (a.typeName() != null) {
+                Type t = typeName(a.typeName());
+                if (t.equals(controllingType)) {
+                    if (matched != null) {
+                        throw error(a, "_Generic has two associations for type " + t);
+                    }
+                    matched = a;
+                }
+            } else {
+                if (def != null) {
+                    throw error(a, "_Generic has more than one default");
+                }
+                def = a;
+            }
+        }
+        CParser.GenericAssociationContext chosen = matched != null ? matched : def;
+        if (chosen == null) {
+            throw error(g, "_Generic has no association for type " + controllingType + " and no default");
+        }
+        // The chosen branch must be a plain identifier naming a function.
+        CParser.PostfixExpressionContext pfx = postfixOf(chosen.assignmentExpression());
+        if (pfx == null || pfx.getChildCount() != 1 || pfx.primaryExpression() == null
+                || pfx.primaryExpression().Identifier() == null) {
+            throw unsupported(chosen, "_Generic branch in a call position must be a plain function name");
+        }
+        Token name = pfx.primaryExpression().Identifier().getSymbol();
+        if (!(lookup(name.getText()) instanceof Function)) {
+            throw error(chosen, "'" + name.getText() + "' is not a function");
+        }
+        return name;
     }
 
     /** A string literal: an anonymous const char array in ROM. */

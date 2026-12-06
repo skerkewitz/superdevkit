@@ -147,7 +147,9 @@ is not evaluated at run time; only its type after array-to-pointer decay is used
 match is exact (no implicit integer or signed/unsigned conversions), so `_Generic` dispatches
 on the operand's declared type. If no type matches and no `default` is given, it is a
 compile error (`_Generic has no association for type ... and no default`); two associations
-for the same type, or two defaults, are also rejected.
+for the same type, or two defaults, are also rejected. In a call position
+`_Generic(x, T: f_T, ...)(args)` dampf resolves the pick to the chosen function and calls it
+directly (ADR-6GKA36KM); the chosen branch must be a plain function name, not a value.
 
 **Enums with a fixed underlying type.** C23 `enum E : T { ... }` pins the storage of enum
 objects to `T` regardless of the enumerator range (ADR-6GGZT78Y). `T` is any dampf integer
