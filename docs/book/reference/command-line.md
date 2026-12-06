@@ -26,7 +26,7 @@ Use `dampf --version`, or `dampf version`, to see which dampf you have. It print
 the standard output and exits with status 0:
 
 ```
-dampf 0.10.2
+dampf 0.12.0
 ```
 
 The commands `build`, `check` and `parse` print everything on the standard error stream;
@@ -331,7 +331,7 @@ A function whose worst case is above its budget stops the build with an error at
 and dampf exits with status 1. With `DAMPF_BUDGET(140)` in the file above:
 
 ```
-budget.c:7:6: error: 'add_points' takes up to 150 master cycles, over its budget of 140 (DAMPF_BUDGET); best case 150, see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
+budget.c:7:6: error: 'add_points' takes up to 150 master cycles, over its budget of 140 (DAMPF_BUDGET); best case 150; its hot line is budget.c:9 (up to 108 master cycles), see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
 ```
 
 So does a function with a budget but no worst case, such as one with a loop that has no known
@@ -362,6 +362,7 @@ it, one at most per top-level declaration. A file's [warnings](#warnings) are in
 ```
 FAILS   score.c:12:5: error: 'float' is not supported: dampf has no floating point
 0 of 1 file(s) pass the front end
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
 For the file `scores.c` in [Messages](#messages), which has three errors:
@@ -371,6 +372,7 @@ FAILS   scores.c:7:5: error: 'float' is not supported: dampf has no floating poi
         scores.c:13:5: error: 'double' is not supported: dampf has no floating point
         scores.c:19:5: error: 'long' is not supported: use int32_t or uint32_t (long is 64 bit on the PC)
 0 of 1 file(s) pass the front end
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
 For the file `lives.c` in [Warnings](#warnings):
@@ -408,6 +410,7 @@ void count(uint16_t n)
 ok      rec.c
 1 of 1 file(s) pass the front end
 FAILS   rec.c:5:16: error: recursion is not supported: count → count   (the 1 file(s) together)
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
 The exit status is 0 if every file passes and the files pass together, and 1 otherwise; warnings
@@ -555,6 +558,7 @@ void main(void)
 
 ```
 score.c:12:5: error: 'float' is not supported: dampf has no floating point
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
 dampf reports every error of a run, in all files, so that one error does not hide the next.
@@ -591,6 +595,7 @@ void main(void)
 scores.c:7:5: error: 'float' is not supported: dampf has no floating point
 scores.c:13:5: error: 'double' is not supported: dampf has no floating point
 scores.c:19:5: error: 'long' is not supported: use int32_t or uint32_t (long is 64 bit on the PC)
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
 Recursion is only looked for once the front end has found no error, so `build` reports it

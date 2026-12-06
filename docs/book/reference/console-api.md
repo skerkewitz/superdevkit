@@ -24,17 +24,18 @@ target's library together with the game (see
 [The superdevkit command](/reference/superdevkit#build)).
 Every name a game can use starts with `sdevkit_` or `SDEVKIT_`; the functions a game defines
 start with `game_`, and no name of the kit does. The headers, `sdevkit/snes.h`, `loop.h`,
-`shadow.h`, `sprites.h`, `queue.h`, `input.h`, `easy.h`, `irq.h` and `publish.h`, are the final
-word on every declaration below, and they explain the hardware at the names that reach it.
+`irq.h`, `easy.h` and the layer headers under `sdevkit/easy/`, are the final word on every
+declaration below, and they explain the hardware at the names that reach it.
 
 The API has two levels. The core, `sdevkit/snes.h`, writes the hardware at once: a register
 write is one store on the SNES, a copy one DMA, and the kit does nothing in the
 [vertical blank](/glossary#vertical-blank) that a game did not ask for. It is for a game that
 wants every cycle and knows the vertical blank's rules. Above it are optional layers in portable
-C: the registers kept in memory (`sdevkit/shadow.h`), a sprite list (`sprites.h`), copies queued
-in the tick (`queue.h`), the buttons pressed since the last tick (`input.h`), and all of them
-with one commit (`easy.h`). They are for a game that wants none of the vertical blank's rules. A
-game uses a layer by calling it, and a layer it does not call costs it nothing, since "dampf
+C: the registers kept in memory (`sdevkit/easy/shadow.h`), a sprite list (`easy/sprites.h`),
+copies queued in the tick (`easy/queue.h`), the buttons pressed since the last tick
+(`easy/input.h`), and all of them with one commit (`sdevkit/easy.h`). They are for a game that
+wants none of the vertical blank's rules. A game uses a layer by calling it, and a layer it
+does not call costs it nothing, since "dampf
 leaves out the functions a program cannot reach" (ADR-6FNWEJAA). Why the API has this shape,
 and the shadow state that was tried before it and measured, is in the decision record "The
 console API is the hardware at once, with optional layers above it" (ADR-6FNPPCSX).
@@ -965,7 +966,7 @@ void game_vblank(void)
 
 ## The register shadow
 
-The register shadow, `sdevkit/shadow.h`, is an optional layer: the PPU's registers and the HDMA
+The register shadow, `sdevkit/easy/shadow.h`, is an optional layer: the PPU's registers and the HDMA
 channels kept in memory, laid out as the hardware has them. `game_tick` writes and reads them
 whenever it likes, and one call in `game_vblank` writes them into the hardware. A register's
 meaning, its bits and the macros for its values are at its `SDEVKIT_PPU_*` name under
@@ -1033,7 +1034,7 @@ The program below scrolls BG1 with the joypad through the shadow:
 ```c
 #include <stdint.h>
 #include "sdevkit/loop.h"
-#include "sdevkit/shadow.h"
+#include "sdevkit/easy/shadow.h"
 
 void game_init(uint16_t seed)
 {
@@ -1060,7 +1061,7 @@ void game_vblank(void)
 
 ## The sprite list and the queue
 
-The sprite list (`sdevkit/sprites.h`) is for a game that draws its sprites anew every tick: it
+The sprite list (`sdevkit/easy/sprites.h`) is for a game that draws its sprites anew every tick: it
 appends them in `game_tick`, and one call in `game_vblank` copies into OAM what the list filled
 and hides what it filled the tick before and not in this one. Only the entries in use are copied.
 The sprites' tiles and sizes are those of `OBSEL` ([Sprites](#sprites)).
@@ -1099,7 +1100,7 @@ DMAs, 544 bytes at most: the entries filled (4 bytes each) and their bytes of th
 then the entries of the tick before to hide and theirs, zero. A tick that appends nothing hides
 what the tick before showed. Cost: 398 to 3,452 master cycles besides the DMAs.
 
-The upload queue (`sdevkit/queue.h`) is for copies into VRAM and CGRAM that a tick asks for
+The upload queue (`sdevkit/easy/queue.h`) is for copies into VRAM and CGRAM that a tick asks for
 where it knows what changed. The commit makes them in `game_vblank`, in the order queued. Each
 function returns 1 when the copy fits into that vertical blank and 0, with nothing queued, when
 it does not: the game then asks again in the next tick. What fits is decided when the game asks,
@@ -1217,7 +1218,7 @@ stays set when the queue refuses the copy, so the copy is asked for again in the
 ## The buttons pressed and the one commit
 
 `game_tick` gets the buttons held; a menu or a jump wants the ones pressed now and not in the
-tick before. The input layer, `sdevkit/input.h`, keeps both:
+tick before. The input layer, `sdevkit/easy/input.h`, keeps both:
 
 ```c
 typedef struct {
@@ -1682,7 +1683,7 @@ function on the SNES; in a game dampf removes the call, and the loops left empty
 
 Two kinds of interrupt code reach the hardware while a tick runs, both optional: the game's IRQ
 (`sdevkit/irq.h`), which runs at a row of the picture while it is drawn, and the vertical blank
-of a game that publishes its data (`sdevkit/publish.h`), which the kit's NMI runs. Interrupt code
+of a game that publishes its data (`sdevkit/easy/publish.h`), which the kit's NMI runs. Interrupt code
 runs in the middle of the tick, at any instruction. If it read the game's variables there, it
 could find a 16-bit value with its low byte new and its high byte old, or half of a palette. So
 the tick publishes what interrupt code needs: one struct, which the tick writes as an ordinary
@@ -1719,7 +1720,7 @@ The same C runs on every platform; dampf leaves out the PC's branch (`DAMPF_HAS_
 `<dampf.h>`), and the checksums of the ticks are the same on the SNES, the desktop and the web.
 
 ```c
-#include "sdevkit/publish.h"
+#include "sdevkit/easy/publish.h"
 
 struct split { uint16_t scroll_x; uint16_t colors[16]; };
 
@@ -1958,7 +1959,7 @@ the bar, whose rows are in another palette. The handler reads nothing, so it wai
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
 #include "sdevkit/irq.h"
-#include "sdevkit/publish.h"
+#include "sdevkit/easy/publish.h"
 
 #define BAR_ROW  192           /* the status bar: rows 192 to 223, map rows 24 to 27 */
 #define VRAM_MAP 0x1000

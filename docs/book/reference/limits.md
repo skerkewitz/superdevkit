@@ -1,14 +1,13 @@
 <!-- GENERATED from doc-specs/reference/limits.spec.md by /docs-gen. Do not edit; change the spec or its sources. -->
 # Limits
 
-superdevkit, and dampf with it, is at version 0.10.2: milestones M0 to M10 are concluded. dampf
-is the compiler of superdevkit, a [development kit](/glossary#dev-kit) for SNES games. The
-milestones named on this page are the open ones: M11 for timing and debugging, and M12 for fine
-tuning.
-Some items below belong to no milestone at all. They are on the [Roadmap](/inside/roadmap),
-which also has their state and their order; nothing here goes beyond it. Every version before
-1.0 is a pre-release, so [the subset](/glossary#subset), the command line and the files dampf
-writes may change from one version to the next.
+superdevkit, and dampf with it, is at version 0.12.0: milestones M0 to M11 are concluded.
+dampf is the compiler of superdevkit, a [development kit](/glossary#dev-kit) for SNES games.
+The only open milestone is M12 for fine tuning; some items below belong to no milestone at all.
+They are on the [Roadmap](/inside/roadmap), which also has their state and their order; nothing
+here goes beyond it. Every version before 1.0 is a pre-release, so
+[the subset](/glossary#subset), the command line and the files dampf writes may change from one
+version to the next.
 
 ## Not built yet
 
@@ -89,20 +88,22 @@ subset](/reference/c-subset)). Four things are not built:
 **Hints.** A [hint](/glossary#hint) is a macro that tells dampf something it cannot infer, such
 as `DAMPF_RANGE(i, 0, 15)` for "`i` is always between 0 and 15". In the [PC
 build](/glossary#pc-build) a hint that states a fact becomes a checked assertion, so a wrong
-hint is caught on the PC before it does damage on the SNES. Three hints from `<dampf.h>` are
-built, `DAMPF_RANGE`, `DAMPF_BUDGET` (a cycle budget for a function, see [Exact
-timing](/inside/timing)) and `DAMPF_ASM` (hand-written assembly in place of a function's body);
-all three are described in [Hints](/reference/hints). The names of the
-others are decided, but none of them is built, so you cannot use them yet. `DAMPF_TRIPS(16)`,
-for a loop that runs at most 16 times, is postponed to M11: on the PC it would have to count the
-rounds per entry into the loop, and a macro cannot see that entry without changing the loop.
-Meanwhile a [`DAMPF_RANGE`](/reference/hints) on a counter in the loop gives the loop its bound,
-and a loop without a counter can be given one. The hints that request a transformation
-(`DAMPF_TABLE`, `DAMPF_PIN_X`, `DAMPF_LIKELY` and the others) belong to M12. dampf also infers
-[value ranges](/glossary#value-range) itself from constants, operations, conditions and loops,
-so a range hint is needed only where it cannot. Declared subrange types (`DAMPF_RANGED`,
-`DAMPF_AS`) are listed in M12 as well, but they are built only when a profile shows a hot value
-whose range dampf cannot infer.
+hint is caught on the PC before it does damage on the SNES. Six hints from `<dampf.h>` are
+built: `DAMPF_RANGE`, `DAMPF_BUDGET` (a cycle budget for a function, see [Exact
+timing](/inside/timing)), `DAMPF_ASM` (hand-written assembly in place of a function's body),
+`DAMPF_LIKELY` and `DAMPF_UNLIKELY` (branch probability, used by loop-invariant code motion), and
+the C23 attribute spelling `[[dampf::budget(n)]]` and `[[dampf::asm("file.s")]]` as alternatives
+to the macro form; all are described in [Hints](/reference/hints). The names of the others are
+decided, but none of them is built, so you cannot use them yet. `DAMPF_TRIPS(16)`, for a loop
+that runs at most 16 times, is postponed: on the PC it would have to count the rounds per entry
+into the loop, and a macro cannot see that entry without changing the loop. Meanwhile a
+[`DAMPF_RANGE`](/reference/hints) on a counter in the loop gives the loop its bound, and a loop
+without a counter can be given one. The hints that request a transformation (`DAMPF_TABLE`,
+`DAMPF_PIN_X` and the others) belong to M12. dampf also infers [value
+ranges](/glossary#value-range) itself from constants, operations, conditions and loops, so a
+range hint is needed only where it cannot. Declared subrange types (`DAMPF_RANGED`, `DAMPF_AS`)
+are listed in M12 as well, but they are built only when a profile shows a hot value whose range
+dampf cannot infer.
 
 **`restrict`.** dampf rejects `restrict`, so you cannot tell it that two pointers never
 overlap, and no milestone adds it: with every pointer treated as `restrict`, the most such a hint
@@ -110,16 +111,16 @@ could promise, the work per tick of the kit's examples changed by 0.01 % at most
 [pointer compression](/glossary#pointer-compression) and inlining already tell dampf where the
 pointers point.
 
-**Intrinsics and the divider.** An [intrinsic](/glossary#intrinsic) would give C code access to
-the SNES hardware. dampf has none, and none are planned: it multiplies two variables on the CPU's
-8 x 8 multiplier itself, without a call when both are bytes, a division by a constant becomes a
+**Intrinsics.** An [intrinsic](/glossary#intrinsic) would give C code access to the SNES
+hardware. dampf has none, and none are planned: it multiplies two variables on the CPU's 8 x 8
+multiplier itself, without a call when both are bytes, a division by a constant becomes a
 multiplication, DMA and the wait for the vertical blank are calls of the console API, and dampf
 places constant data in its ROM banks itself. The kit's library on the SNES reaches the I/O
 registers through pointers to `volatile` memory, and casts a pointer to an integer to get the
 SNES address a DMA channel copies from ([The C subset](/reference/c-subset)). The CPU's hardware
-divider is not used yet. M12 is to use it, chosen by dampf, for a division by a variable whose
-divisor its value ranges prove to fit a byte, once a measured program divides by variables
-on a hot path.
+divider is not used and is a future idea: every measured case divides by a constant or by a
+value over 255, so no workload has yet made it pay; it will be built when a measured program
+divides by a byte-sized variable on a hot path.
 
 **Timing outside the CPU.** dampf computes a best and a worst case for every function, writes
 them to the [timing report](/glossary#timing-report) and checks `DAMPF_BUDGET` at build time
@@ -127,24 +128,24 @@ them to the [timing report](/glossary#timing-report) and checks `DAMPF_BUDGET` a
 includes the speed of each memory region ([FastROM, SlowROM](/glossary#fastrom-and-slowrom),
 WRAM, I/O). It does not account for the time lost outside the CPU: DRAM refresh, DMA, HDMA and
 interrupts. The refresh alone makes a function's measured cycles about 3 % more than its cycle
-comments add up to. The report gives each interrupt a line of its own, its entry stub and
-handler, but a function's bounds leave out the interrupts that come while it runs, and budgets
-for a whole frame, which would add the cost of the handlers, are not built; how such a budget
-learns which HDMA channels a game has on is open, since a game turns them on at run time. Nor is
-a check of the measured cycles of budgeted functions in the emulator built. The comments of the
-generated assembly carry the master clocks of each instruction, and each straight-line C line
-their sum; a line with branches does not show its best and worst case yet, and neither the
-report nor a budget error shows the costliest path line by line. A loop whose bound dampf cannot
-find in the code makes a worst case "unbounded", which was so for 37 functions of [Blubber
+comments add up to. The report gives the frame as a whole — DRAM refresh, NMI once, IRQ per
+invocation — after the per-function lines, so you can see what the interrupt handlers cost and
+how much is left for the game's code. A function's bounds leave out the interrupts that come
+while it runs, and budgets for a whole frame, which would add the cost of the handlers, are not
+built; how such a budget learns which HDMA channels a game has on is open, since a game turns
+them on at run time. Nor is a check of the measured cycles of budgeted functions in the emulator
+built for functions outside `ExamplesTimingTest`. A write through a pointer is not seen by the
+IRQ window check, and no milestone changes that. A loop whose bound dampf cannot find in the
+code makes a worst case "unbounded", which was so for 37 functions of [Blubber
 Blasen](/glossary#blubber-blasen) when it was last measured (2026-11-18); such a loop needs a
 hint, as described above. A loop over pairs of objects gets a worst case far above what play
 takes, because a path that is rare in every pair, such as a hit that kills or drops an item, is
 counted in every pair, so a `DAMPF_BUDGET` is of no use there: Er-Tüp, one of the kit's
 examples, guards the frame of its `collide` function with a budget measured in its check
-instead. All of this is M11: the costliest path per C line, bounds for more loops, a hint for how
-often a path runs or a bound per call chain for pair loops, the measured cycles checked, and DRAM
-refresh, HDMA and interrupts at frame level. For measured cycles per function, use
-`dampf profile` ([Command line](/reference/command-line)), which counts CPU cycles.
+instead. What is in M12: bounds for more loops, a hint for how often a path runs or a bound per
+call chain for pair loops, DRAM refresh and HDMA at frame level, and faster code for a register
+write. For measured cycles per function, use `dampf profile`
+([Command line](/reference/command-line)), which counts CPU cycles.
 
 **The preprocessor's subset.** dampf preprocesses the C source with a preprocessor of its own,
 so building for the SNES needs nothing besides a release zip, which brings its own Java; from
@@ -183,7 +184,8 @@ expect:
 
 - **A small library.** dampf ships `<stdint.h>`, `<dampf.h>` and a `<string.h>` with only
   `memset` and `memcpy`, which take a byte value and a 16-bit size. Both copy byte by byte in
-  C; copies with `MVN` come in M12.
+  C; for struct assignments between two statically-banked addresses dampf uses `MVN`
+  (a DMA-free block copy) since 0.12.0. Copies of raw memory regions with `MVN` belong to M12.
 - **`goto`** and labels are rejected, and that is decided (decision 4 of the subset). If real
   code needs `goto`, dampf may allow a form that only jumps forward and out of statements, such
   as out of two loops to a label after them. That form keeps every loop with a single entry, so
@@ -215,16 +217,20 @@ expect:
   a state the program has, so it can pass a wrong function and fail a correct one. None of this
   has a milestone.
 - **Warnings.** dampf is to warn where gcc warns by default, and goes on with the build; it has
-  one such warning so far: gcc's `-Woverflow` on a constant that does not fit the type it is
-  converted to, such as `uint8_t w[] = { 420 }`. gcc's warning about an overflow while it folds
-  a constant, and its other default warnings, are not built yet and have no milestone; the
+  two such warnings so far: gcc's `-Woverflow` on a constant that does not fit the type it is
+  converted to, such as `uint8_t w[] = { 420 }`, and the "assigned but never read" check, which
+  fires when a local variable is written but its value is never used anywhere in the function
+  body (silence it with `[[maybe_unused]]`). gcc's warning about an overflow while it folds a
+  constant, and its other default warnings, are not built yet and have no milestone; the
   warnings of the desktop build show them.
 - **Memory for a compile:** compiling Blubber Blasen took 1.8 GB. Less has no milestone: dampf's
   own speed and memory are tuned once it is more or less feature complete.
-- **Locals in Mesen:** Mesen shows the C source and the names of globals, but not the locals
-  that live in fixed direct page slots, nor the C type of a variable. Better C debugging in
-  Mesen is planned for M11: dampf first fills what the debug format has, then a small patch is
-  to teach Mesen to read it.
+- **Locals in Mesen:** Mesen shows the C source and the names of globals, and since 0.12.0 the
+  debug file carries C types in cc65-style hex encoding for the naive backend. A richer view —
+  struct fields, function-local types, the MesenCE patch that reads the new fields — is under
+  future ideas: it has not been needed in practice, since Rachael covers the debugging
+  day-to-day. The MIR backend does not emit C types yet: a MIR build shows no C symbols in
+  Mesen.
 - **Speed.** The goal is that the game logic of a tick fits in 60 % of a frame. On the dev
   kit's examples, measured on 2026-11-28, the work per tick, FastROM, averages 127,288
   [master clocks](/glossary#master-clock) in Er-Tüp (a frame is 357,368), 248,627 in its
@@ -241,21 +247,17 @@ expect:
   `video.c` costs on the hardware. Your code may gain less from an optimization
   than the game did: the optimizations that made Blubber Blasen's play 13 % faster made the
   execution tests only 0.9 % faster, and the block order, chosen on the game, is still to be
-  checked on the examples. The optimizer goes on in M12,
-  the fine tuning. Register allocation is built in part (values go to the X or Y register by
-  cost, also for the common part of a loop), and so is the [`M` flag](/glossary#m-and-x-flags)
-  followed across blocks; left are the switches between 8-bit and 16-bit mode placed where the
-  high byte of A is known to be 0, arrays of structs stored as one array per field once a
-  measured loop gains from it, 8-bit index registers with arrays aligned to pages, a calling
-  convention with the first argument in A, and 32-bit arithmetic and ordered comparisons, which
-  still go through frame slots; [Writing fast C](/guide/writing-fast-c) measures that gap and
-  says how to write around it. Also in M12 are global pointers read without a copy into the
-  frame, loop-invariant code across a loop nest, jump threading over flags that are tested after
-  other work, a constant field offset as the displacement of an indexed access, the layout of
-  blocks by a profile by default (it is built, but opt-in, and made the game's play with the
-  CPU partner 0.7 % slower, which is to be understood first), a superoptimizer for short hot
-  sequences, `MVN` for copies, profile-guided inlining, and a tuning option that tries the
-  inlining limit and the block order on your own workload.
+  checked on the examples. The optimizer goes on in M12, the fine tuning. What is built since
+  0.10.2 and 0.12.0: signed comparisons by subtraction (saves 62 to 86 master cycles per
+  compare), `x * 256` as `XBA`, folding of constant array elements, the accumulator's width
+  placed across blocks by a minimum cut (`Widths`), 16-bit stretches in 8 bits where the high
+  byte of A is known to be 0 (`HighByteZero`), `MVN` for struct copies, and
+  `DAMPF_LIKELY`/`DAMPF_UNLIKELY`. What remains in M12: register allocation for values live
+  across calls and in loops with a rare `switch`, 8-bit index registers with aligned arrays,
+  loop-invariant code across a loop nest, jump threading over flags, constant field offsets as
+  indexed displacements, global pointer reads without a copy into the frame, 32-bit arithmetic
+  and ordered comparisons, and profile-guided inlining; [Writing fast C](/guide/writing-fast-c)
+  measures that gap and says how to write around it.
 
 ## Never planned
 
@@ -268,7 +270,8 @@ These are non-goals of dampf, not gaps that a later milestone closes.
 - **Other CPUs or targets.** dampf compiles for the 65816 in the SNES and nothing else. Its code
   keeps the 65816 core and the SNES target apart, but nothing is built for a second target.
 - **An own debugger.** dampf leaves debugging to Mesen, which shows the C source from the
-  debug file dampf writes.
+  debug file dampf writes. A richer view in Mesen (struct fields, locals, C types) is under
+  future ideas, not in a milestone.
 - **Floating point.** `float` and `double` are rejected and will stay so.
 
 Fast compilation is not a goal either; a game the size of Blubber Blasen compiles in seconds.

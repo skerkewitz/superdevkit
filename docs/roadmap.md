@@ -6,14 +6,14 @@ before, so rows here cite ADRs and documents for the detail.
 
 ## Where things stand
 
-M0 to M10 are concluded ([history.md](history.md#where-dampf-stands)); M10 was released as
-0.10.0 on 2026-11-26, Rachael's further picture modes as 0.10.1 on 2026-11-27, and music on
-the SNES with the first rows of M12 as 0.10.2 on 2026-12-03. M11's rows are built on the dampf
-side (see below); 0.11.0 is cut when the deferred items are judged enough for a release.
-During play the game took 0.594 frames of work per play tick on 2026-11-27 alone and 0.932 with
-the CPU partner, its busiest ticks 1.48 and 2.11, against a goal of 0.6 for the busiest scene,
-so the compiler work goes on while the game reduces its own work in parallel
-([optimizations.md](optimizations.md#where-things-stand)). Next: fine tuning (M12).
+M0 to M11 are concluded ([history.md](history.md#where-dampf-stands)); M10 was released as
+0.10.0 on 2026-11-26, Rachael's further picture modes as 0.10.1 on 2026-11-27, music on the
+SNES with the first rows of M12 as 0.10.2 on 2026-12-03, and M11 and a large batch of C23
+features as 0.12.0 on 2026-12-06. During play the game took 0.594 frames of work per play tick
+on 2026-11-27 alone and 0.932 with the CPU partner, its busiest ticks 1.48 and 2.11, against a
+goal of 0.6 for the busiest scene, so the compiler work goes on while the game reduces its own
+work in parallel ([optimizations.md](optimizations.md#where-things-stand)). Next: fine tuning
+(M12).
 
 ## Versions
 
@@ -32,32 +32,9 @@ is concluded, it moves to [history.md](history.md).
 
 | Milestone | Goal | Version | State |
 | --- | --- | --- | --- |
-| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.11.0 | Pending release: rows built on the dampf side; the Mesen-side work (MesenCE patch, further csym encoding) is parked under "Future ideas" since it has not been needed in practice — Rachael covers the debugging day-to-day |
-| M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | Next; plan in [ADR-6GF8FHNB](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md) |
+| M12 | Fine tuning: what was left of M4 and M9, until the frame budget is met | 0.12.0 | In progress; plan in [ADR-6GF8FHNB](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md) |
 
 The order follows the likely gain and what each milestone needs from the one before.
-
-## M11: pending 0.11.0 release
-
-Built on the dampf side (`.timing.txt`, the budget error, the `.dbg` file). What a user notices
-is described in [timing.md](timing.md):
-
-- the costliest C lines in the report and in budget errors, and best and worst case in the
-  comments of lines with a branch;
-- the measured cycles of budgeted functions checked in the emulator tests
-  (`ExamplesTimingTest`, `Timing.check`);
-- the frame as a whole in the report: DRAM refresh, NMI once, IRQ per invocation
-  ([timing.md](timing.md#the-frame-as-a-whole-level-3)); HDMA at frame level stays open;
-- the naive backend writes cc65-style hex type codes in `.dbg func` and `.dbg sym` so the
-  MesenCE patch can show C types in the debugger (ADR-6GF6JD3A).
-
-The decisions taken during M11 stay in the roadmap as ADRs cited from "Hints" below and
-"Future ideas".
-
-Before 0.11.0: `./gradlew checkBook` and `/docs-gen stale` for the stale pages
-(ADR-6F60ZB4N), the version in `build.gradle.kts` and the status line of `README.md`, the
-release notes in `docs/releases/0.11.0.md` (ADR-6FHSWZ2F), M11 moved to
-[history.md](history.md).
 
 ## M12: fine tuning (0.12.0)
 

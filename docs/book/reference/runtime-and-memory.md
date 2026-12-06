@@ -104,7 +104,7 @@ The byte at `$7E:FFFF` stays free, for the reason given under [Pointers](#pointe
 
 The pages of the interrupt contexts take the top of the frames' region, so the main code's
 frames end below them; [Interrupt handlers](#interrupt-handlers) gives the addresses. The data a
-game publishes for its interrupt code (`sdevkit/publish.h`) is an ordinary global among the
+game publishes for its interrupt code (`sdevkit/easy/publish.h`) is an ordinary global among the
 variables from `$2000`: an array of two copies of the game's struct, beside the struct itself,
 and three bytes, `sdevkit_publish_side` (16 bits), which says which copy interrupt code reads,
 and `sdevkit_publish_ready`. A game that does not publish has none of it.

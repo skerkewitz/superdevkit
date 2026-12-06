@@ -49,12 +49,12 @@ superdevkit build web: mygame (kit <home>)
   png    tiles assets/ball_gfx.png ball_gfx build/gen
   raylib 5.5 for web in <home>/raylib/web
   mkdir  build/web/obj
-  emcc   emcc -std=c99 -O2 ... -c src/hello.c -o build/web/obj/src_hello.o
-  emcc   emcc -std=c99 -O2 ... -c build/gen/ball_gfx.c -o build/web/obj/gen_ball_gfx.o
-  emcc   emcc -std=c99 -O2 ... -c build/gen/font_gfx.c -o build/web/obj/gen_font_gfx.o
+  emcc   emcc -std=c23 -O2 ... -c src/hello.c -o build/web/obj/src_hello.o
+  emcc   emcc -std=c23 -O2 ... -c build/gen/ball_gfx.c -o build/web/obj/gen_ball_gfx.o
+  emcc   emcc -std=c23 -O2 ... -c build/gen/font_gfx.c -o build/web/obj/gen_font_gfx.o
   music  0 tracks into build/web/music, their list build/web/obj/music_files.c
   check  the game's objects call nothing but lib/include/sdevkit (ADR-6F3CK2AR); whether they define game_irq and sdevkit_publish_nmi (game_interrupts.c)
-  emcc   emcc -std=c99 -O2 ... -o build/web/index.html
+  emcc   emcc -std=c23 -O2 ... -o build/web/index.html
   write  build/compile_commands.json
 everything the build needs is there
 ```

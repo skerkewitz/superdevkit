@@ -1,4 +1,4 @@
-<!-- GENERATED from doc-specs/inside/optimizations.spec.md by /docs-gen. Do not edit; change the spec or its sources. -->
+<!-- GENERATED from doc-specs/inside/optimizations.spec.md by /docs-gen. 2026-12-06. Do not edit; change the spec or its sources. -->
 
 # Optimizations
 
@@ -123,14 +123,14 @@ optimization with a letter. The letters map to this page as follows:
 | C | Inlining and calling convention | `Inline`, arguments in place, returns copied into each path; parameters in registers and tail calls not built |
 | D | Data layout (one array per field) | not built |
 | E | 8.8 fixed point as byte accesses | `ByteLoads`; `<<8` not built |
-| F | Loops | `Induction`, `Licm`, `Collapse`, loop counters in X, `INC`/`DEC` steps, loop rotation; unrolling not built |
+| F | Loops | `Induction`, `Licm`, `Collapse`, loop counters in X, `INC`/`DEC` steps, loop rotation, speculative `Licm` for the likely successor (`DAMPF_LIKELY`/`DAMPF_UNLIKELY`); unrolling not built |
 | G | Branches | compare and branch, signed comparisons by subtraction, `AbsDiff`, jump threading, `BitSelect`, `RangeChecks`, block layout (also by a profile), short branches, `BRA` |
 | H | Standard optimizations | `Simplify`, `ConstLoads`, `Gvn`, `DeadCode`, `DeadLoops`, `SinkCompares`, `IndexParams`; loop-invariant code under F |
 | I | Multiply and divide | `StrengthReduce`, multiplication in A (`XBA` for eight shifts), two variables on the CPU's multiplier; the divider and Mode 7's multiplier not built |
 | J | Banks and placement | FastROM for all code and constant data, registers at constant addresses |
 | K | Peephole | A remembers every place it equals, `INC`/`DEC`, `STZ`, no `CMP #0`, `CPX #0` or `CPY #0` where the flags are set, `Peephole`, `KnownCarry` |
 | L | `switch` as jump table | `SwitchSelection`, where the table costs fewer cycles than the compares |
-| M | Copy and fill with `MVN`/`MVP` or DMA | not built |
+| M | Copy and fill with `MVN`/`MVP` or DMA | Partly. A C struct assignment between two statically-banked addresses is `MVN`, a DMA-free block copy (ADR-6GHN6628); `examples/metasprite` 7.5 % faster. `MVP` and DMA copies not built. |
 | N | Values in X/Y | loop counters in X, a second index in Y, loop-invariant indexes in Y, an index through a pointer in Y, what A, X and Y hold across blocks, loads as transfers, `RegisterChoice` (also for part of a loop) |
 
 The optimizations not built yet (milestone M12) are on the [Roadmap](/inside/roadmap).
@@ -1079,7 +1079,7 @@ column on the right gives each instruction's [master clocks](/glossary#master-cl
 code in FastROM (a branch: not taken/taken):
 
 ```asm
-b2_body:
+b4_bubbles_move0_body:
         lda     _bubbles,x          ;                                                          40
         adc     #$0001              ;                                                          18
         sta     _bubbles,x          ;                                                          40
@@ -1087,9 +1087,9 @@ b2_body:
         clc                         ;                                                          12
         adc     #$0006              ;                                                          18
         tax                         ;                                                          12
-b1_for:
+b3_bubbles_move0_for:
         cpx     #$005B              ;                                                          18
-        bcc     b2_body             ;                                                       12/18
+        bcc     b4_bubbles_move0_body ;                                                     12/18
 ```
 
 The offset lives in X for the whole loop and is all that is left of the counter, the comparison
@@ -1223,7 +1223,7 @@ includes its callees' code. What each rule is, with what it brought during play:
           bvc     @L0                 ;                                                       12/18
           eor     #$8000              ;                                                          18
   @L0:
-          bpl     b2_endif            ;                                                       12/18
+          bpl     b4_check_order0_endif ;                                                   12/18
   ```
 
   Where the subtraction overflowed, N is the opposite of the sign, and the `EOR` turns it round.
@@ -1386,16 +1386,16 @@ includes its callees' code. What each rule is, with what it brought during play:
   b0_entry:
           lda     _state              ;                                                          34
           and     #$00FF              ;                                                          18
-          beq     b2_case             ;                                                       12/18
+          beq     b4_step_state0_case ;                                                      12/18
           cmp     #$0007              ;                                                          18
-          bcs     b1_endswitch        ;                                                       12/18
+          bcs     b3_step_state0_endswitch ;                                                 12/18
           asl     a                   ;                                                          12
           tax                         ;                                                          12
           jmp     (.loword(b0_entry_table),x) ;                                                  36
   ; ...
   b0_entry_table:
-          .word   .loword(b2_case), .loword(b3_case), .loword(b4_case), .loword(b5_case)
-          .word   .loword(b6_case), .loword(b7_case), .loword(b8_case)
+          .word   .loword(b4_step_state0_case), .loword(b5_step_state0_case), .loword(b6_step_state0_case), .loword(b7_step_state0_case)
+          .word   .loword(b8_step_state0_case), .loword(b9_step_state0_case), .loword(b10_step_state0_case)
   ```
 
   Measured in dampf's emulator against the chain, with every case equally often, the table wins

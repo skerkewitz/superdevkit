@@ -133,8 +133,8 @@ function also uses as many bytes of the vertical blank's budget as it copies.
   the data in `game_tick` and upload it in `game_vblank`; `game_init` runs with the screen off.
   Rachael counts the bytes written during the picture as lost, and the desktop check and the
   Mesen check of an example fail on a lost byte (*enforced*). The optional upload queue
-  (`sdevkit/queue.h`) does it for a game: it queues in the tick, and `sdevkit_commit` copies in
-  the vertical blank.
+  (`sdevkit/easy/queue.h`) does it for a game: it queues in the tick, and `sdevkit_commit`
+  copies in the vertical blank.
 - **Write the registers in the vertical blank too.** A scroll or a brightness written while the
   picture is drawn takes effect from that line on, and the picture tears. Only switching the
   screen off may come at any time. Rachael counts every register or HDMA channel written while
@@ -147,9 +147,9 @@ function also uses as many bytes of the vertical blank's budget as it copies.
   frames 3 ticks 3 lost 0 undrawn 0 unheard 0 sprites 0 drawing 6 unmarked 0 refused 0 repeated 0
   ```
 
-  The optional register shadow (`sdevkit/shadow.h`) keeps the registers in memory for the tick
-  and writes the groups marked in `sdevkit_marks` in the vertical blank; a group changed without
-  its mark is counted as `unmarked`, and the check fails on it too (*enforced*).
+  The optional register shadow (`sdevkit/easy/shadow.h`) keeps the registers in memory for the
+  tick and writes the groups marked in `sdevkit_marks` in the vertical blank; a group changed
+  without its mark is counted as `unmarked`, and the check fails on it too (*enforced*).
 - **Copy with DMA, never with a loop of the CPU**, but for a few bytes, which the CPU writes
   cheaper than a DMA's setup (one colour, one sprite). A vertical blank takes about 6,300 bytes
   of DMA when the game does nothing else in it: 37 lines of 1,364
@@ -159,8 +159,8 @@ function also uses as many bytes of the vertical blank's budget as it copies.
   it in the tick, the same on both platforms.
 - **Keep the sprite table in RAM and copy only what changed**: the entries in use and the high
   table's bytes for them, not all 544 bytes, with `sdevkit_oam_copy` from any even byte. The kit
-  copies nothing itself. The optional sprite list (`sdevkit/sprites.h`) copies the entries it
-  filled and hides those of the tick before (*documented*).
+  copies nothing itself. The optional sprite list (`sdevkit/easy/sprites.h`) copies the entries
+  it filled and hides those of the tick before (*documented*).
 - **Upload what changed, not everything**: a row of the map, a tile of an animation. Animate by
   copying a new picture over a tile that the map names in many places (*documented*).
 
@@ -195,17 +195,17 @@ function also uses as many bytes of the vertical blank's budget as it copies.
   blank. The kit's main loop does it and hands the pads to `game_tick` (*enforced by the kit*).
 - **The game's IRQ** (`sdevkit/irq.h`) runs in the middle of the tick, at any instruction. It
   reads the game's data only through the copy the tick publishes (`SDEVKIT_PUBLISHED`,
-  `sdevkit/publish.h`), and writes no variable the main code writes too: one of the two writes
-  could be lost. It reads and decides first, calls `sdevkit_irq_wait_hblank()` and then writes
-  registers: the PPU takes a register for a row only in the horizontal blank before it. Measured
-  in Mesen, the handler has about 53 CPU cycles before the wait and about 25 after it, less about
-  6 for each HDMA channel of a byte on the line. The desktop check fails on a register written
-  before the wait (*enforced*). dampf checks the time after the wait when it builds: the timing
-  report gives the master clocks from the wait to the last register write, and the build fails
-  above 158, less the HDMA the handler declares for its line with `SDEVKIT_IRQ_HDMA`; one
-  channel of one byte takes 42 of them (*enforced*). Without a declaration the line has no HDMA,
-  and the desktop check fails when more runs there than declared. A game called `split` whose
-  channel 1 writes `COLDATA` on row 100, where its IRQ runs, and whose `game_irq` declares
+  `sdevkit/easy/publish.h`), and writes no variable the main code writes too: one of the two
+  writes could be lost. It reads and decides first, calls `sdevkit_irq_wait_hblank()` and then
+  writes registers: the PPU takes a register for a row only in the horizontal blank before it.
+  Measured in Mesen, the handler has about 53 CPU cycles before the wait and about 25 after it,
+  less about 6 for each HDMA channel of a byte on the line. The desktop check fails on a register
+  written before the wait (*enforced*). dampf checks the time after the wait when it builds:
+  the timing report gives the master clocks from the wait to the last register write, and the
+  build fails above 158, less the HDMA the handler declares for its line with `SDEVKIT_IRQ_HDMA`;
+  one channel of one byte takes 42 of them (*enforced*). Without a declaration the line has no
+  HDMA, and the desktop check fails when more runs there than declared. A game called `split`
+  whose channel 1 writes `COLDATA` on row 100, where its IRQ runs, and whose `game_irq` declares
   nothing, gets in a check of three ticks:
 
   ```
@@ -217,10 +217,10 @@ function also uses as many bytes of the vertical blank's budget as it copies.
   passes and the build counts the channel. A handler that reaches the wait too late, after the
   blank has begun, still shows a torn row, which only the Mesen check sees (*measured*).
 - **The game's vertical blank in the kit's NMI.** A game that publishes its data
-  (`SDEVKIT_PUBLISH`, `sdevkit/publish.h`) gets its vertical blank run by the kit's NMI, at the
-  start of every vertical blank. It runs in the middle of the tick too, so the same holds: it
-  reads the game's data only through the published copy, writes no variable the main code
-  writes, and uses none of the optional layers. What it writes depends only on the published
+  (`SDEVKIT_PUBLISH`, `sdevkit/easy/publish.h`) gets its vertical blank run by the kit's NMI,
+  at the start of every vertical blank. It runs in the middle of the tick too, so the same
+  holds: it reads the game's data only through the published copy, writes no variable the main
+  code writes, and uses none of the optional layers. What it writes depends only on the published
   data: the NMI runs it again in every vertical blank while a tick overruns. The desktop check
   runs it twice after each tick and fails on what the second run changes, `repeated`
   (*enforced*).
