@@ -88,11 +88,23 @@ kit's version, and the home's `superdevkit` command builds it.
    (Run.java), with one example of setting `MESEN` for the Linux Mesen; `run snes` hands Mesen
    a Linux path, so the Windows Mesen from WSL opens the ROM through `\\wsl.localhost` instead), step
    through `game_tick` in the C source; link [Debugging in Mesen](/guide/debugging) for more.
-9. **When something goes wrong** – the two or three failures a new user meets: the command run
-   outside the game's folder, a header not found, a construct outside the subset (show the
-   message format with one real example, and `dampf check` on the args file the build wrote).
+9. **When something goes wrong** – the failures a new user meets, each with its fix, in short
+   subsections so the page can be skimmed:
+   - the command run outside the game's folder (no `superdevkit.toml`);
+   - a header not found (dampf's preprocessor sees no PC headers);
+   - a construct outside the subset, with one real error line and `dampf check` on the args file
+     the build wrote (link [The C subset](/reference/c-subset));
+   - `superdevkit: command not found`: `<home>/bin` is not on the `PATH`; point back to the
+     `export`/PowerShell line in **Get superdevkit**;
+   - `superdevkit build win64` fails with MSVC missing: install Visual Studio's "Desktop
+     development with C++", or stay on `superdevkit build snes` (which needs nothing else);
+   - the SNES ROM is built but nothing opens it: install a SNES emulator; the page uses MesenCE
+     for source-level stepping, with a link to its
+     [releases page](https://github.com/nesdev-org/MesenCE/releases);
+   - from WSL, the Windows Mesen does not find the C sources: open the ROM through the
+     `\\wsl.localhost\...` path of the game's folder, as **Look at it in Mesen** shows.
    Link [The superdevkit command](/reference/superdevkit) and
-   [Command line](/reference/command-line).
+   [Command line](/reference/command-line) at the end.
 
 ## Pay attention to
 
