@@ -88,7 +88,7 @@ The steps are the `sker-pr` skill. For this project:
 - Release preparation: the version by the rule in the roadmap ("Versions", ADR-6F60ZDMF): the
   last number rises, the middle one when a milestone is concluded. `./gradlew checkBook`, then
   `/docs-gen stale` for the pages it lists, until `checkBook` passes (ADR-6F60ZB4N); the version
-  in `build.gradle.kts` and in the status line of `README.md`; a concluded milestone moved from
+  in `build.gradle.kts` and in the status line and the Download links of `README.md`; a concluded milestone moved from
   `docs/roadmap.md` to `docs/history.md` (ADR-6FK7WP0H); the release notes in `docs/releases/<version>.md` (ADR-6FHSWZ2F);
   `./gradlew build`. The release pull request says what a user of the kit notices: new features,
   changes to the command line, the subset, the files dampf writes.

@@ -71,6 +71,8 @@ public final class Init {
                 + " (the hardware and what\nthe kit has of it).\n", StandardCharsets.UTF_8);
         out.println("superdevkit init: " + to + ", from the example " + example);
         out.println("  next: cd " + name + " && superdevkit run");
+        out.println("  the project file " + Project.FILE + ": every key and default is in "
+                + home.resolve("docs/reference/superdevkit.md"));
         return 0;
     }
 }

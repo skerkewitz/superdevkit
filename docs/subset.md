@@ -117,7 +117,9 @@ meaning in the integer promotions, but game code says what width it means.
 **Predefined constants.** C23 `true`, `false` and `nullptr` are accepted anywhere an
 integer constant is (ADR-6GGQFFVD). `true` and `false` have value 1 and 0; `nullptr` has
 value 0 and converts to any pointer type (`uint8_t *p = nullptr;`, `p == nullptr`), the
-same path as the integer constant 0 in a pointer context.
+same path as the integer constant 0 in a pointer context. `nullptr` in a non-pointer
+target (`int x = nullptr;`) is a compile error (ADR-6GK64V8X); write `0` or `false` in
+that case.
 
 **Named constants.** C23 `constexpr` on a scalar integer declaration makes the name a typed
 compile-time constant (ADR-6GEDNF5K): `constexpr uint8_t MAX_LIVES = 3;` replaces
@@ -145,7 +147,9 @@ is not evaluated at run time; only its type after array-to-pointer decay is used
 match is exact (no implicit integer or signed/unsigned conversions), so `_Generic` dispatches
 on the operand's declared type. If no type matches and no `default` is given, it is a
 compile error (`_Generic has no association for type ... and no default`); two associations
-for the same type, or two defaults, are also rejected.
+for the same type, or two defaults, are also rejected. In a call position
+`_Generic(x, T: f_T, ...)(args)` dampf resolves the pick to the chosen function and calls it
+directly (ADR-6GKA36KM); the chosen branch must be a plain function name, not a value.
 
 **Enums with a fixed underlying type.** C23 `enum E : T { ... }` pins the storage of enum
 objects to `T` regardless of the enumerator range (ADR-6GGZT78Y). `T` is any dampf integer
@@ -306,7 +310,7 @@ struct assignment.
 **Preprocessor.** dampf's own, a subset of C99's (ADR-6FD4GDN5), with its own `include/`, so
 host headers and host macros never reach the code. It has `#include` with `""` and `<>`,
 C23 `#embed` with `""` and `<>` (ADR-6GHKSC00; expands to a comma-separated list of integer
-constants; no parameters yet), `#define` and `#undef` (object-like, function-like and
+constants; `limit(N)`, `prefix(...)`, `suffix(...)` and `if_empty(...)` parameters), `#define` and `#undef` (object-like, function-like and
 variadic macros with `__VA_ARGS__`, `#` and `##`), `#if`, `#elif`, `#ifdef`, `#ifndef`,
 `#else`, `#endif` and `defined` (arithmetic in 64 bits), `#error`, `#pragma` (passed on;
 `#pragma once`), `__FILE__`, `__LINE__`, `__STDC__`, `__STDC_VERSION__` (199901L),

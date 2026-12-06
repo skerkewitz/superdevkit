@@ -283,14 +283,14 @@ static void creatures()
     }
 }
 
-[[nodiscard]] uint8_t hero_turn(uint8_t dir)
+[[nodiscard]] bool hero_turn(uint8_t dir)
 {
     uint8_t nx = (uint8_t)(hero_x + STEP_X[dir]);
     uint8_t ny = (uint8_t)(hero_y + STEP_Y[dir]);
     uint8_t o;
 
     if (tiles[ny][nx] < T_FLOOR) {
-        return 0;
+        return false;
     }
     message = 0;
     o = occupant[ny][nx];
@@ -328,10 +328,10 @@ static void creatures()
         depth++;
         dungeon_make(random16());
         message = "DOWN THE STAIRS";
-        return 1;
+        return true;
     }
     look();
     distances();
     creatures();
-    return 1;
+    return true;
 }

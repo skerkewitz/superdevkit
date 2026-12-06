@@ -86,10 +86,10 @@ void waves_spawn();                    /* the waves whose column came into view 
 uint16_t checkpoint_before(uint16_t px);   /* the last checkpoint at or before this camera position */
 uint8_t checkpoint_reached(uint16_t px);   /* 1 when px is exactly a checkpoint */
 extern uint16_t shown_cam;                 /* the camera the scroll registers show (the stutter holds it) */
-extern uint8_t walls_off;                  /* layer 2 belongs to the boss: no wall columns, no wall scroll */
+extern bool walls_off;                  /* layer 2 belongs to the boss: no wall columns, no wall scroll */
 
 /* --- stage 3 in mode 7, and its boss (festzelt.c) ------------------------------------------------ */
-extern uint8_t festzelt_on;                /* VRAM below 0x4000 and sheet B's lower half are stage 3's */
+extern bool festzelt_on;                /* VRAM below 0x4000 and sheet B's lower half are stage 3's */
 extern uint8_t oompah;                     /* frames of the tuba's blast */
 void festzelt_load();                  /* with the screen off */
 void festzelt_unload();
@@ -112,7 +112,7 @@ extern int16_t ship_x, ship_y;
 extern uint8_t ship_alive, ship_tilt, ship_speed, ship_blink;
 extern int16_t crate_x, crate_y;
 extern uint8_t crate_state, crate_bottles;
-extern uint8_t has_sekt;
+extern bool has_sekt;
 extern uint8_t charge;                     /* frames the fire button has been held, with the Sekt */
 
 void player_start();

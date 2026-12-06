@@ -225,7 +225,7 @@ static uint8_t piece_of_char(char c)
 
 /* The ep square only when a pawn of the side to move could take there: the hash of a position
  * then does not depend on a double step nobody can answer. */
-[[nodiscard]] static uint8_t ep_possible(uint8_t sq, uint8_t by)
+[[nodiscard]] static bool ep_possible(uint8_t sq, uint8_t by)
 {
     uint8_t pawn = (uint8_t)(by | PAWN);
     uint8_t a, b;
@@ -242,7 +242,7 @@ static uint8_t piece_of_char(char c)
 
 /* Hash, psq, phase and the piece lists from the board. 0 when the position is not one (a king
  * missing, more than 16 pieces of one side). */
-[[nodiscard]] static uint8_t setup_from_board()
+[[nodiscard]] static bool setup_from_board()
 {
     uint8_t sq, n[2], c;
 
@@ -268,13 +268,13 @@ static uint8_t piece_of_char(char c)
         c = (uint8_t)(COLOR(p) >> 3);
         if (TYPE(p) == KING) {
             if (plist[c * 16] != NO_SQ) {
-                return 0;
+                return false;
             }
             plist[c * 16] = sq;
             pidx[sq] = (uint8_t)(c * 16);
         } else {
             if (n[c] == 16) {
-                return 0;
+                return false;
             }
             plist[c * 16 + n[c]] = sq;
             pidx[sq] = (uint8_t)(c * 16 + n[c]);
@@ -285,7 +285,7 @@ static uint8_t piece_of_char(char c)
         phase = (uint8_t)(phase + PHASE_OF[TYPE(p)]);
     }
     if (plist[0] == NO_SQ || plist[16] == NO_SQ) {
-        return 0;
+        return false;
     }
     if (ep != NO_SQ && !ep_possible(ep, side)) {
         ep = NO_SQ;
@@ -303,10 +303,10 @@ static uint8_t piece_of_char(char c)
     sp = 0;
     hist_len = 0;
     mv_count = 0;
-    return 1;
+    return true;
 }
 
-[[nodiscard]] uint8_t set_fen(const char *text)
+[[nodiscard]] bool set_fen(const char *text)
 {
     const uint8_t *fen = (const uint8_t *)text;    /* bytes: dampf does no arithmetic on a char */
     uint8_t file = 0, rank = 7, sq;
@@ -318,7 +318,7 @@ static uint8_t piece_of_char(char c)
         uint8_t c = *fen++;
         if (c == '/') {
             if (rank == 0) {
-                return 0;
+                return false;
             }
             rank--;
             file = 0;
@@ -327,7 +327,7 @@ static uint8_t piece_of_char(char c)
         } else {
             uint8_t p = piece_of_char(c);
             if (p == EMPTY || file > 7) {
-                return 0;
+                return false;
             }
             board[SQ(file, rank)] = p;
             file++;
@@ -392,7 +392,7 @@ void set_start()
 }
 
 /* --- attacks --------------------------------------------------------------------------------- */
-[[nodiscard]] uint8_t attacked(uint8_t sq, uint8_t by)
+[[nodiscard]] bool attacked(uint8_t sq, uint8_t by)
 {
     uint8_t i, t, p;
     uint8_t knight = (uint8_t)(by | KNIGHT), king = (uint8_t)(by | KING);
@@ -402,30 +402,30 @@ void set_start()
     if (by == WHITE) {
         t = (uint8_t)(sq - 15);
         if (!OFF(t) && board[t] == (WHITE | PAWN)) {
-            return 1;
+            return true;
         }
         t = (uint8_t)(sq - 17);
         if (!OFF(t) && board[t] == (WHITE | PAWN)) {
-            return 1;
+            return true;
         }
     } else {
         t = (uint8_t)(sq + 15);
         if (!OFF(t) && board[t] == (BLACK | PAWN)) {
-            return 1;
+            return true;
         }
         t = (uint8_t)(sq + 17);
         if (!OFF(t) && board[t] == (BLACK | PAWN)) {
-            return 1;
+            return true;
         }
     }
     for (i = 0; i < 8; i++) {
         t = (uint8_t)(sq + KNIGHT_STEPS[i]);
         if (!OFF(t) && board[t] == knight) {
-            return 1;
+            return true;
         }
         t = (uint8_t)(sq + KING_STEPS[i]);
         if (!OFF(t) && board[t] == king) {
-            return 1;
+            return true;
         }
     }
     for (i = 0; i < 8; i++) {
@@ -436,29 +436,29 @@ void set_start()
             p = board[t];
             if (p != EMPTY) {
                 if (p == slider || p == queen) {
-                    return 1;
+                    return true;
                 }
                 break;
             }
             t = (uint8_t)(t + d);
         }
     }
-    return 0;
+    return false;
 }
 
-[[nodiscard]] uint8_t in_check()
+[[nodiscard]] bool in_check()
 {
     return attacked(KING_SQ(side), (uint8_t)(side ^ BLACK));
 }
 
-[[nodiscard]] uint8_t left_in_check()
+[[nodiscard]] bool left_in_check()
 {
     return attacked(KING_SQ(side ^ BLACK), side);
 }
 
 /* Whether a slider of the colour by stands first on the line from k in the step d: queens on
  * every line, rooks on ranks and files, bishops on diagonals. */
-[[nodiscard]] static uint8_t slider_on_line(uint8_t k, int8_t d, uint8_t by)
+[[nodiscard]] static bool slider_on_line(uint8_t k, int8_t d, uint8_t by)
 {
     uint8_t t = (uint8_t)(k + d), p;
 
@@ -466,10 +466,10 @@ void set_start()
         p = board[t];
         if (p != EMPTY) {
             if (COLOR(p) != by) {
-                return 0;
+                return false;
             }
             if (TYPE(p) == QUEEN) {
-                return 1;
+                return true;
             }
             if (d == 1 || d == -1 || d == 16 || d == -16) {
                 return (uint8_t)(TYPE(p) == ROOK);
@@ -478,13 +478,13 @@ void set_start()
         }
         t = (uint8_t)(t + d);
     }
-    return 0;
+    return false;
 }
 
 /* After make_move: whether the move gave check, the side to move now being in check. Cheaper
  * than in_check(): a check comes from the piece that moved, or from a slider behind the square
  * it left. Castling and en passant (a rook and two pawns move) ask in_check(). */
-[[nodiscard]] uint8_t gave_check()
+[[nodiscard]] bool gave_check()
 {
     uint8_t s = (uint8_t)(sp - 1);
     uint8_t from = u_from[s], to = u_to[s], flag = u_flag[s];
@@ -500,12 +500,12 @@ void set_start()
     case PAWN:
         if (by == WHITE ? (k == (uint8_t)(to + 15) || k == (uint8_t)(to + 17))
                         : (k == (uint8_t)(to - 15) || k == (uint8_t)(to - 17))) {
-            return 1;
+            return true;
         }
         break;
     case KNIGHT:
         if (KNIGHT_JUMP[(int16_t)k - (int16_t)to + 119]) {
-            return 1;
+            return true;
         }
         break;
     case KING:
@@ -518,7 +518,7 @@ void set_start()
                 t = (uint8_t)(t + d);
             }
             if (t == k) {
-                return 1;
+                return true;
             }
         }
         break;
@@ -531,7 +531,7 @@ void set_start()
  * left_in_check() when the side was not in check before. Then only a king move, an en passant
  * capture (two pieces leave a line) and a piece that left a line through its own king can
  * expose the king: the line from the king through the from square is looked at, nothing else. */
-[[nodiscard]] uint8_t illegal_after(uint8_t from, uint8_t was_in_check)
+[[nodiscard]] bool illegal_after(uint8_t from, uint8_t was_in_check)
 {
     uint8_t mover = (uint8_t)(side ^ BLACK);
     uint8_t k = KING_SQ(mover);
@@ -851,7 +851,7 @@ void unmake_null()
 
 /* Whether the side to move has a piece other than pawns and the king: without one, zugzwang is
  * common and the null move is not safe. */
-[[nodiscard]] uint8_t has_pieces()
+[[nodiscard]] bool has_pieces()
 {
     uint8_t base = (uint8_t)(side << 1), i, sq, t;
 
@@ -860,28 +860,28 @@ void unmake_null()
         if (!OFF(sq)) {
             t = TYPE(board[sq]);
             if (t != PAWN) {
-                return 1;
+                return true;
             }
         }
     }
-    return 0;
+    return false;
 }
 
-[[nodiscard]] uint8_t repeated()
+[[nodiscard]] bool repeated()
 {
     uint8_t i, stop;
 
     if (half < 4 || hist_len < 4) {
-        return 0;
+        return false;
     }
     stop = hist_len > half ? (uint8_t)(hist_len - half) : 0;
     i = (uint8_t)(hist_len - 4);
     for (;;) {
         if (hist_lo[i] == hash_lo && hist_hi[i] == hash_hi) {
-            return 1;
+            return true;
         }
         if (i < stop + 2) {
-            return 0;
+            return false;
         }
         i = (uint8_t)(i - 2);
     }
@@ -983,7 +983,7 @@ void list_legal()
 /* Neither side can mate: king against king, king and one minor piece against king, kings and
  * bishops all on squares of one colour. King and two knights against king is not a draw by the
  * rules (a mate exists, the weaker side has to help), so the game goes on. */
-[[nodiscard]] static uint8_t no_mating_material()
+[[nodiscard]] static bool no_mating_material()
 {
     uint8_t i, sq, t, minors = 0, bishop_colors = 0, knights = 0;
 
@@ -994,7 +994,7 @@ void list_legal()
         }
         t = TYPE(board[sq]);
         if (t == PAWN || t == ROOK || t == QUEEN) {
-            return 0;
+            return false;
         }
         if (t == KNIGHT) {
             knights++;
@@ -1005,7 +1005,7 @@ void list_legal()
         }
     }
     if (minors <= 1) {
-        return 1;
+        return true;
     }
     return (uint8_t)(knights == 0 && bishop_colors != 3);
 }

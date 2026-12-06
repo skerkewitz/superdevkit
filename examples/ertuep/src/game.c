@@ -490,7 +490,7 @@ static void start_demo()
     lives = 1;
     pfand = 0;
     next_life_at = 65535;
-    has_sekt = 1;
+    has_sekt = true;
     demo = 1;
     stage_select(which);
     rnd = 0x2B1D;
@@ -508,7 +508,7 @@ static void new_game()
     lives = 3;
     pfand = 0;
     next_life_at = 500;
-    has_sekt = 0;
+    has_sekt = false;
     rnd = (uint16_t)(frame_count | 1);
     respawn(0);
 }

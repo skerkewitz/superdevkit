@@ -779,7 +779,7 @@ static void collect(Obj *it)
         hud_message(crate_bottles <= 6 && crate_state == C_RETURN ? "EIN KASTEN BIER!" : "NACHSCHUB!", 90);
         break;
     case I_SEKT:
-        has_sekt = 1;
+        has_sekt = true;
         hud_message("SEKT! B HALTEN", 150);
         hud_sekt();
         break;

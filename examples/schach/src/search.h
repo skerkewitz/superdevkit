@@ -14,7 +14,7 @@ void search_clear();                /* a new game: forget the transposition tabl
 /* Start thinking about the position on the board: at most node_limit nodes (whole iterations
  * finished before it count; the first iteration always runs to its end) and max_depth plies. */
 void search_start(uint16_t node_limit, uint8_t max_depth);
-[[nodiscard]] uint8_t search_run(uint16_t steps);     /* go on for some steps; 1 when the move is chosen */
+[[nodiscard]] bool search_run(uint16_t steps);     /* go on for some steps; 1 when the move is chosen */
 
 extern uint8_t best_from, best_to, best_flag;   /* the move, once search_run returned 1 */
 extern int16_t best_score;              /* of the last finished iteration */

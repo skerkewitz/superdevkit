@@ -28,7 +28,7 @@ static uint16_t next_random()
     return book_rnd;
 }
 
-[[nodiscard]] uint8_t book_find()
+[[nodiscard]] bool book_find()
 {
     uint16_t lo = 0, hi = BOOK_ENTRIES, i, first;
     uint16_t total = 0, pick;
@@ -53,7 +53,7 @@ static uint16_t next_random()
         total = (uint16_t)(total + BOOK_WEIGHT[i]);
     }
     if (total == 0) {
-        return 0;
+        return false;
     }
     pick = (uint16_t)((next_random() >> 4) % total);
     for (i = first;; i++) {
@@ -69,8 +69,8 @@ static uint16_t next_random()
     list_legal();
     for (k = 0; k < legal_n; k++) {
         if (legal_from[k] == book_from && legal_to[k] == book_to && legal_flag[k] == book_flag) {
-            return 1;
+            return true;
         }
     }
-    return 0;
+    return false;
 }

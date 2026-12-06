@@ -406,6 +406,33 @@ class AstBuilderTest {
     }
 
     @Test
+    void genericInACallPositionResolvesToTheChosenFunction() throws Exception {
+        // _Generic(x, T: f_T)(x) picks the matching function at compile time; dampf makes a
+        // direct call to it without ever forming a function pointer.
+        build("""
+                #include <stdint.h>
+                static uint8_t f8(uint8_t x) { return x; }
+                static uint16_t f16(uint16_t x) { return x; }
+                #define F(x) _Generic((x), uint8_t: f8, uint16_t: f16)(x)
+                uint8_t  a; uint16_t b;
+                void test_main(void) { a = F((uint8_t)1); b = F((uint16_t)2); }
+                """);
+    }
+
+    @Test
+    void genericBranchInACallPositionMustBeAFunctionName() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    uint8_t x = 0;
+                    r = _Generic((x), uint8_t: 42)(x);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("_Generic branch in a call position must be a plain function name"), msg);
+    }
+
+    @Test
     void enumWithFixedUnderlyingTypeHasThatStorage() throws Exception {
         Program p = build("""
                 #include <stdint.h>
@@ -584,6 +611,24 @@ class AstBuilderTest {
     }
 
     @Test
+    void assignedButNeverReadIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                void test_main(void) { uint8_t x; x = 5; }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("variable 'x' is assigned but never read"), msg);
+    }
+
+    @Test
+    void takingTheAddressCountsAsARead() throws Exception {
+        build("""
+                #include <stdint.h>
+                static void in(uint8_t *p) { (void)p; }
+                void test_main(void) { uint8_t x = 5; in(&x); }
+                """);
+    }
+
+    @Test
     void maybeUnusedSilencesTheUnusedError() throws Exception {
         build("""
                 #include <stdint.h>
@@ -648,6 +693,25 @@ class AstBuilderTest {
                 struct B { uint8_t t; union { uint16_t a; uint16_t b; }; };
                 """).diagnostics().getFirst().message();
         assertTrue(msg.contains("unions are not supported"), msg);
+    }
+
+    @Test
+    void nullptrCannotBeAssignedToAnInteger() {
+        // C23: nullptr is nullptr_t; converting to an integer (other than bool) is ill-formed.
+        String msg = fails("""
+                #include <stdint.h>
+                uint16_t x = nullptr;
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("'nullptr' can only be converted to a pointer"), msg);
+    }
+
+    @Test
+    void nullptrCanBeAssignedToAPointer() throws Exception {
+        build("""
+                #include <stdint.h>
+                uint8_t *p = nullptr;
+                void test_main(void) { if (p == nullptr) { p = nullptr; } }
+                """);
     }
 }
 

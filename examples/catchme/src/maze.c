@@ -160,7 +160,7 @@ static const uint16_t WALL_WHITE[5] = {
     SDEVKIT_RGB8(250, 250, 250), SDEVKIT_RGB8(250, 250, 250),
 };
 
-[[nodiscard]] uint8_t maze_blink(uint8_t on)
+[[nodiscard]] bool maze_blink(uint8_t on)
 {
     return sdevkit_queue_cgram(1, on ? WALL_WHITE : WALL_COLOURS, sizeof WALL_COLOURS);
 }
