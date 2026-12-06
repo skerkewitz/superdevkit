@@ -288,7 +288,7 @@ void cave_scan_rows(uint8_t from, uint8_t to)
 }
 
 /* --- the miner ------------------------------------------------------------------------------- */
-bool miner_step(uint8_t dir, uint8_t grab)
+[[nodiscard]] bool miner_step(uint8_t dir, uint8_t grab)
 {
     uint8_t tx = (uint8_t)(miner_x + DX[dir]);
     uint8_t ty = (uint8_t)(miner_y + DY[dir]);

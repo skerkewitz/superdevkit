@@ -225,7 +225,7 @@ static uint8_t piece_of_char(char c)
 
 /* The ep square only when a pawn of the side to move could take there: the hash of a position
  * then does not depend on a double step nobody can answer. */
-static bool ep_possible(uint8_t sq, uint8_t by)
+[[nodiscard]] static bool ep_possible(uint8_t sq, uint8_t by)
 {
     uint8_t pawn = (uint8_t)(by | PAWN);
     uint8_t a, b;
@@ -242,7 +242,7 @@ static bool ep_possible(uint8_t sq, uint8_t by)
 
 /* Hash, psq, phase and the piece lists from the board. 0 when the position is not one (a king
  * missing, more than 16 pieces of one side). */
-static bool setup_from_board()
+[[nodiscard]] static bool setup_from_board()
 {
     uint8_t sq, n[2], c;
 
@@ -306,7 +306,7 @@ static bool setup_from_board()
     return true;
 }
 
-bool set_fen(const char *text)
+[[nodiscard]] bool set_fen(const char *text)
 {
     const uint8_t *fen = (const uint8_t *)text;    /* bytes: dampf does no arithmetic on a char */
     uint8_t file = 0, rank = 7, sq;
@@ -388,11 +388,11 @@ bool set_fen(const char *text)
 
 void set_start()
 {
-    set_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    (void)set_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 }
 
 /* --- attacks --------------------------------------------------------------------------------- */
-bool attacked(uint8_t sq, uint8_t by)
+[[nodiscard]] bool attacked(uint8_t sq, uint8_t by)
 {
     uint8_t i, t, p;
     uint8_t knight = (uint8_t)(by | KNIGHT), king = (uint8_t)(by | KING);
@@ -446,19 +446,19 @@ bool attacked(uint8_t sq, uint8_t by)
     return false;
 }
 
-bool in_check()
+[[nodiscard]] bool in_check()
 {
     return attacked(KING_SQ(side), (uint8_t)(side ^ BLACK));
 }
 
-bool left_in_check()
+[[nodiscard]] bool left_in_check()
 {
     return attacked(KING_SQ(side ^ BLACK), side);
 }
 
 /* Whether a slider of the colour by stands first on the line from k in the step d: queens on
  * every line, rooks on ranks and files, bishops on diagonals. */
-static bool slider_on_line(uint8_t k, int8_t d, uint8_t by)
+[[nodiscard]] static bool slider_on_line(uint8_t k, int8_t d, uint8_t by)
 {
     uint8_t t = (uint8_t)(k + d), p;
 
@@ -484,7 +484,7 @@ static bool slider_on_line(uint8_t k, int8_t d, uint8_t by)
 /* After make_move: whether the move gave check, the side to move now being in check. Cheaper
  * than in_check(): a check comes from the piece that moved, or from a slider behind the square
  * it left. Castling and en passant (a rook and two pawns move) ask in_check(). */
-bool gave_check()
+[[nodiscard]] bool gave_check()
 {
     uint8_t s = (uint8_t)(sp - 1);
     uint8_t from = u_from[s], to = u_to[s], flag = u_flag[s];
@@ -531,7 +531,7 @@ bool gave_check()
  * left_in_check() when the side was not in check before. Then only a king move, an en passant
  * capture (two pieces leave a line) and a piece that left a line through its own king can
  * expose the king: the line from the king through the from square is looked at, nothing else. */
-bool illegal_after(uint8_t from, uint8_t was_in_check)
+[[nodiscard]] bool illegal_after(uint8_t from, uint8_t was_in_check)
 {
     uint8_t mover = (uint8_t)(side ^ BLACK);
     uint8_t k = KING_SQ(mover);
@@ -851,7 +851,7 @@ void unmake_null()
 
 /* Whether the side to move has a piece other than pawns and the king: without one, zugzwang is
  * common and the null move is not safe. */
-bool has_pieces()
+[[nodiscard]] bool has_pieces()
 {
     uint8_t base = (uint8_t)(side << 1), i, sq, t;
 
@@ -867,7 +867,7 @@ bool has_pieces()
     return false;
 }
 
-bool repeated()
+[[nodiscard]] bool repeated()
 {
     uint8_t i, stop;
 
@@ -983,7 +983,7 @@ void list_legal()
 /* Neither side can mate: king against king, king and one minor piece against king, kings and
  * bishops all on squares of one colour. King and two knights against king is not a draw by the
  * rules (a mate exists, the weaker side has to help), so the game goes on. */
-static bool no_mating_material()
+[[nodiscard]] static bool no_mating_material()
 {
     uint8_t i, sq, t, minors = 0, bishop_colors = 0, knights = 0;
 

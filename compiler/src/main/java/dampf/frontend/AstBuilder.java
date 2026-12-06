@@ -703,9 +703,15 @@ public final class AstBuilder {
     private final java.util.Set<Expr.Const> nullptrConsts =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
-    /** Errors when the discarded expression is a call to a {@code [[nodiscard]]} function. */
+    /**
+     * Errors when the discarded expression is a call to a {@code [[nodiscard]]} function. An
+     * explicit {@code (void)call()} is the C-standard escape hatch and never fires: dampf's
+     * cast handler returns the operand unchanged for a void cast (so the AST still looks like
+     * a bare call), which we detect by looking at the source text prefix instead.
+     */
     private void checkNodiscardDiscarded(Expr e, ParserRuleContext where) throws CompileError {
-        if (e instanceof Expr.Call c && c.function().nodiscard()) {
+        if (e instanceof Expr.Call c && c.function().nodiscard()
+                && !where.getText().replaceFirst("^\\s+", "").startsWith("(void)")) {
             throw error(where, "the result of '" + c.function().name() + "' is marked [[nodiscard]] and must not be discarded");
         }
     }

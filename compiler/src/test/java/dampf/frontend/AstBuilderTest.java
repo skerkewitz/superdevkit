@@ -567,6 +567,17 @@ class AstBuilderTest {
     }
 
     @Test
+    void nodiscardAcceptsExplicitVoidCast() throws Exception {
+        // (void)call() is the C-standard escape hatch for deliberately discarding
+        // the result of a [[nodiscard]] function.
+        build("""
+                #include <stdint.h>
+                [[nodiscard]] static uint8_t get(void) { return 1; }
+                void test_main(void) { (void)get(); }
+                """);
+    }
+
+    @Test
     void implicitFallthroughIsAnError() {
         String msg = fails("""
                 #include <stdint.h>
