@@ -16,7 +16,7 @@ on the target:
 
 | Target | Command | You need |
 | --- | --- | --- |
-| SNES | `superdevkit build snes` | nothing else (an emulator such as MesenCE to play the ROM) |
+| SNES | `superdevkit build snes` | nothing else; any SNES emulator plays the ROM. We use [MesenCE](https://github.com/nesdev-org/MesenCE/releases) (debugger, C source stepping) |
 | Windows | `superdevkit build win64` | Visual Studio with "Desktop development with C++" |
 | Linux | `superdevkit build linux` | a C compiler and the OpenGL and X11 development libraries |
 | Web | `superdevkit build web` | the Emscripten SDK, with `emcc` on the PATH |
