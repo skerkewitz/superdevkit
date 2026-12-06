@@ -39,7 +39,7 @@ extern uint8_t miner_dead, cave_won;
 void cave_start(uint8_t number);
 void cave_scan_rows(uint8_t from, uint8_t to);   /* one part of a tick of the cave's physics */
 void cave_tick_begin();
-uint8_t miner_step(uint8_t dir, uint8_t grab);   /* returns 1 if the miner moved */
+[[nodiscard]] bool miner_step(uint8_t dir, uint8_t grab); /* returns 1 if the miner moved */
 uint16_t random16();
 
 /* --- the screen (game.c) --------------------------------------------------------------------- */
