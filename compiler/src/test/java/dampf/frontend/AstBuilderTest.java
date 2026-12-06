@@ -593,5 +593,50 @@ class AstBuilderTest {
                 """).diagnostics().getFirst().message();
         assertTrue(msg.contains("'nontheless'"), msg);
     }
+
+    @Test
+    void anonymousStructMembersAreFlattened() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                struct R {
+                    uint8_t tag;
+                    struct { uint16_t x; uint16_t y; };
+                    uint8_t flags;
+                };
+                struct R r;
+                """);
+        Type t = p.global("r").type();
+        assertTrue(t instanceof Type.Struct, () -> "expected struct, got " + t);
+        List<Type.Field> fields = ((Type.Struct) t).def().fields();
+        assertEquals(4, fields.size());
+        assertEquals("tag", fields.get(0).name());
+        assertEquals("x", fields.get(1).name());
+        assertEquals(1, fields.get(1).offset());
+        assertEquals("y", fields.get(2).name());
+        assertEquals(3, fields.get(2).offset());
+        assertEquals("flags", fields.get(3).name());
+        assertEquals(5, fields.get(3).offset());
+    }
+
+    @Test
+    void duplicateNameFromAnonymousStructIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                struct B {
+                    uint8_t x;
+                    struct { uint8_t x; };
+                };
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("duplicate field 'x'"), msg);
+    }
+
+    @Test
+    void anonymousUnionIsStillRejected() {
+        String msg = fails("""
+                #include <stdint.h>
+                struct B { uint8_t t; union { uint16_t a; uint16_t b; }; };
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("unions are not supported"), msg);
+    }
 }
 

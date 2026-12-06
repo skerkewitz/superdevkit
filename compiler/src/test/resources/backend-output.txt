@@ -96,6 +96,11 @@ exec_byte_loops.layout.timing 9631d59a38b0876cd9c3533b
 exec_byte_loops.mir.s0 ea8ce0c708692fd03102fd27
 exec_byte_loops.mir.timing e0fe998f3186cc5c052305a4
 exec_byte_loops.naive.s0 b2fbaa980cb5c8ce53652d4b
+exec_c23_anon_struct.layout.s0 434671eae76df4a9f5dcd7ee
+exec_c23_anon_struct.layout.timing 0e8f4166cb4cfcfcd02219d9
+exec_c23_anon_struct.mir.s0 434671eae76df4a9f5dcd7ee
+exec_c23_anon_struct.mir.timing 0e8f4166cb4cfcfcd02219d9
+exec_c23_anon_struct.naive.s0 6a1a5f982a0dc3c969e9febd
 exec_c23_binary_literals.layout.s0 a772b1138edaf805c1176f50
 exec_c23_binary_literals.layout.timing ea17afa53a93e764441b5f38
 exec_c23_binary_literals.mir.s0 a772b1138edaf805c1176f50
