@@ -27,7 +27,7 @@ extern uint8_t bg_map_dirty;
 void maze_reset();
 void maze_draw();
 void maze_clear_cell(uint8_t x, uint8_t y);
-uint8_t maze_blink(uint8_t on);        /* the walls in white, when a level is cleared; 0: try again */
+[[nodiscard]] bool maze_blink(uint8_t on); /* the walls in white, when a level is cleared; 0: try again */
 uint8_t maze_cell(int8_t x, int8_t y); /* CELL_* of a cell; off the sides of the tunnel row: empty */
 void text(uint8_t x, uint8_t y, const char *s, uint8_t yellow);
 void number(uint8_t x, uint8_t y, uint32_t value, uint8_t digits);
