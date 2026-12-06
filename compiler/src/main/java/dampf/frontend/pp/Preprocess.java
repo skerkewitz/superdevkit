@@ -406,24 +406,95 @@ public final class Preprocess {
         } else {
             throw new PpException("#embed expects \"FILENAME\" or <FILENAME>", first);
         }
-        if (k < rest.size()) {
-            throw new PpException("#embed parameters are not supported yet", rest.get(k));
+        // C23 parameters: name '(' tokens ')' name '(' tokens ')' ... after the file name.
+        // Supported: limit, prefix, suffix, if_empty. Unknown names are an error.
+        Long limit = null;
+        List<Token> prefix = List.of();
+        List<Token> suffix = List.of();
+        List<Token> ifEmpty = List.of();
+        while (k < rest.size()) {
+            Token nameTok = rest.get(k);
+            if (nameTok.kind() != Token.Kind.IDENT) {
+                throw new PpException("expected an #embed parameter name", nameTok);
+            }
+            if (k + 1 >= rest.size() || !rest.get(k + 1).is("(")) {
+                throw new PpException("expected '(' after #embed parameter '" + nameTok.text() + "'", nameTok);
+            }
+            int close = matchParen(rest, k + 1);
+            if (close < 0) {
+                throw new PpException("missing ')' after #embed parameter '" + nameTok.text() + "'", rest.get(k + 1));
+            }
+            List<Token> body = rest.subList(k + 2, close);
+            switch (nameTok.text()) {
+                case "limit" -> {
+                    if (body.size() != 1 || body.getFirst().kind() != Token.Kind.NUMBER) {
+                        throw new PpException("limit(N) needs one integer constant", nameTok);
+                    }
+                    try {
+                        limit = Long.parseLong(body.getFirst().text());
+                    } catch (NumberFormatException e) {
+                        throw new PpException("limit(N) needs a decimal integer", body.getFirst());
+                    }
+                    if (limit < 0) {
+                        throw new PpException("limit(N) must not be negative", body.getFirst());
+                    }
+                }
+                case "prefix" -> prefix = List.copyOf(body);
+                case "suffix" -> suffix = List.copyOf(body);
+                case "if_empty" -> ifEmpty = List.copyOf(body);
+                default -> throw new PpException("unknown #embed parameter '" + nameTok.text() + "'", nameTok);
+            }
+            k = close + 1;
         }
         String found = find(header, quoted, current);
         if (found == null) {
             throw new PpException(header + ": No such file or directory", first);
         }
         byte[] bytes = Files.readAllBytes(Path.of(found));
+        int count = limit == null ? bytes.length : (int) Math.min((long) bytes.length, limit);
         // Each byte is a NUMBER token with a comma between. Use line 0 so the Emitter does not
         // move forward — the tokens appear in line with whatever came before #embed (the array's
         // '{' on the line above, in the common pattern), the same shape clang emits.
-        for (int i = 0; i < bytes.length; i++) {
-            if (i > 0) {
-                out.emit(Token.of(Token.Kind.PUNCT, ",", false, d.file(), 0, 0));
+        if (count == 0) {
+            // C23: `if_empty(tokens)` replaces the entire embed when the file has zero bytes.
+            for (Token t : ifEmpty) {
+                out.emit(embedToken(t, d));
             }
-            out.emit(Token.of(Token.Kind.NUMBER, Integer.toString(bytes[i] & 0xFF),
-                    i > 0, d.file(), 0, 0));
+        } else {
+            for (Token t : prefix) {
+                out.emit(embedToken(t, d));
+            }
+            for (int i = 0; i < count; i++) {
+                if (i > 0) {
+                    out.emit(Token.of(Token.Kind.PUNCT, ",", false, d.file(), 0, 0));
+                }
+                out.emit(Token.of(Token.Kind.NUMBER, Integer.toString(bytes[i] & 0xFF),
+                        i > 0 || !prefix.isEmpty(), d.file(), 0, 0));
+            }
+            for (Token t : suffix) {
+                out.emit(embedToken(t, d));
+            }
         }
+    }
+
+    /** Rewrites a parameter-token to look as if it came from the #embed site, same shape as the
+     *  byte tokens so the emitter leaves it inline. */
+    private static Token embedToken(Token t, Token at) {
+        return new Token(t.kind(), t.text(), true, at.file(), 0, 0, Set.of(), false);
+    }
+
+    /** Returns the index of the matching ')' for the '(' at {@code open}, or -1 if none. */
+    private static int matchParen(List<Token> ts, int open) {
+        int depth = 0;
+        for (int i = open; i < ts.size(); i++) {
+            Token t = ts.get(i);
+            if (t.is("(")) depth++;
+            else if (t.is(")")) {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
     }
 
     /** Where an include is: its name as gcc writes it in the markers, or null. */

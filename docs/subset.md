@@ -306,7 +306,7 @@ struct assignment.
 **Preprocessor.** dampf's own, a subset of C99's (ADR-6FD4GDN5), with its own `include/`, so
 host headers and host macros never reach the code. It has `#include` with `""` and `<>`,
 C23 `#embed` with `""` and `<>` (ADR-6GHKSC00; expands to a comma-separated list of integer
-constants; no parameters yet), `#define` and `#undef` (object-like, function-like and
+constants; `limit(N)`, `prefix(...)`, `suffix(...)` and `if_empty(...)` parameters), `#define` and `#undef` (object-like, function-like and
 variadic macros with `__VA_ARGS__`, `#` and `##`), `#if`, `#elif`, `#ifdef`, `#ifndef`,
 `#else`, `#endif` and `defined` (arithmetic in 64 bits), `#error`, `#pragma` (passed on;
 `#pragma once`), `__FILE__`, `__LINE__`, `__STDC__`, `__STDC_VERSION__` (199901L),

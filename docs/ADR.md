@@ -130,6 +130,7 @@ document of its subject.
 | ADR-6GHHW1GV | [Anonymous struct members in dampf](adr/6GHHW1GV-anonymous-struct-members-in-dampf.md) | Accepted | 2026-12-06 |
 | ADR-6GHKSC00 | [C23 embed brings binary data into the compiled program](adr/6GHKSC00-c23-embed-brings-binary-data-into-the-compiled.md) | Accepted | 2026-12-06 |
 | ADR-6GHN6628 | [MVN for same-bank static struct copies](adr/6GHN6628-mvn-for-same-bank-static-struct-copies.md) | Accepted | 2026-12-06 |
+| ADR-6GK5F9HT | [embed parameters: limit, prefix, suffix, if_empty](adr/6GK5F9HT-embed-parameters-limit-prefix-suffix-if-empty.md) | Accepted | 2026-12-06 |
 
 ## Former numbers
 
