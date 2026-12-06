@@ -234,6 +234,9 @@ conversions into `build/gen`, and with music the tracks and their list in `build
 
 ## Using dampf
 
+dampf compiles a [subset of C](docs/subset.md); a build that uses something outside it names the construct and the place, and
+points here.
+
 ```bash
 dampf build --entry test_main -o build/calls.sfc compiler/src/test/resources/exec/calls.c   # one file, without the kit
 superdevkit build snes examples/ertuep            # writes the argument file used below
