@@ -59,8 +59,11 @@ kit's version, and the home's `superdevkit` command builds it.
 4. **A first game** – `superdevkit init mygame` makes the game's folder, a copy of `hello`
    (`--from` names another example); say what it changes (the name, the kit's version instead
    of the examples' path, a `CLAUDE.md`), show what it prints and the `superdevkit.toml` it
-   writes. A plain copy of `<home>/examples/hello` works too, once its `kit` line is replaced by
-   the version: one sentence. Build with `superdevkit build snes` in the game's folder and show
+   writes. After the TOML example, name the keys it has (`name`, `superdevkit`, `sources`,
+   `[graphics]`) in one sentence and link
+   [The project file](/reference/superdevkit#the-project-file) for every key, its type and its
+   default. A plain copy of `<home>/examples/hello` works too, once its `kit` line is replaced
+   by the version: one sentence. Build with `superdevkit build snes` in the game's folder and show
    what it prints. Show the short structure of `src/hello.c`
    (`game_init`, `game_tick`, `game_vblank`) with a link to
    [The console API](/reference/console-api), not the whole file.
