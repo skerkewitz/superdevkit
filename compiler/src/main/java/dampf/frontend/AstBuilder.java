@@ -692,6 +692,17 @@ public final class AstBuilder {
         return out;
     }
 
+    /**
+     * The {@code Expr.Const(0, int32_t)} objects that came out of a {@code nullptr} token.
+     * Tracking is by identity so the sentinel does not leak across constant folding (an {@code
+     * nullptr} promoted or combined with another constant becomes a regular integer 0, which
+     * then cannot distinguish itself from {@code nullptr}). {@link #assignConvert} refuses one
+     * of these in any non-pointer target, so {@code int x = nullptr;} fails the way clang
+     * does.
+     */
+    private final java.util.Set<Expr.Const> nullptrConsts =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
     /** Errors when the discarded expression is a call to a {@code [[nodiscard]]} function. */
     private void checkNodiscardDiscarded(Expr e, ParserRuleContext where) throws CompileError {
         if (e instanceof Expr.Call c && c.function().nodiscard()) {
@@ -2511,12 +2522,17 @@ public final class AstBuilder {
             }
             if (c.predefinedConstant() != null) {
                 // C23: 'true' and 'false' have value 1 and 0, 'nullptr' is a null pointer
-                // constant. All three are int constants here; assignConvert turns the 0 of
-                // 'nullptr' into a null pointer when it meets a pointer target.
+                // constant. All three carry the storage of an int constant here; assignConvert
+                // turns the 0 of 'nullptr' into a null pointer when it meets a pointer target
+                // and refuses it elsewhere, so `int x = nullptr;` is rejected the way clang does.
                 CParser.PredefinedConstantContext pc = c.predefinedConstant();
                 if (pc.True() != null)    return new Expr.Const(1, Type.I32, pos(c));
                 if (pc.False() != null)   return new Expr.Const(0, Type.I32, pos(c));
-                if (pc.Nullptr() != null) return new Expr.Const(0, Type.I32, pos(c));
+                if (pc.Nullptr() != null) {
+                    Expr.Const k = new Expr.Const(0, Type.I32, pos(c));
+                    nullptrConsts.add(k);
+                    return k;
+                }
                 throw unsupported(c, "this predefined constant");
             }
             throw unsupported(c, "this constant");
@@ -2752,6 +2768,9 @@ public final class AstBuilder {
      */
     private Expr assignConvert(Expr e, Type t, SourcePos pos) throws CompileError {
         e = rvalue(e);
+        if (nullptrConsts.contains(e) && !(t instanceof Type.Pointer)) {
+            throw new CompileError(pos, "'nullptr' can only be converted to a pointer or to 'bool', not to " + t);
+        }
         switch (t) {
             case Type.Int it -> {
                 if (e.type() instanceof Type.Pointer) {
