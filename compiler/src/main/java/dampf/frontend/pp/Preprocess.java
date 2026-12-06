@@ -188,6 +188,7 @@ public final class Preprocess {
             case "define" -> define(rest, d);
             case "undef" -> macros.remove(macroName(rest, d).text());
             case "include" -> include(rest, d, newline, name, depth);
+            case "embed" -> embed(rest, d, name);
             case "error" -> throw new PpException("#error " + spell(rest), line.getFirst());
             case "pragma" -> {
                 if (!rest.isEmpty() && rest.getFirst().isIdent("once")) {
@@ -367,6 +368,62 @@ public final class Preprocess {
         }
         file(found, Path.of(found), depth + 1, " 1");
         out.resume(current, newline.line() + 1);
+    }
+
+    /**
+     * C23 {@code #embed "file"}: reads the file as bytes and expands to a comma-separated list
+     * of integer constants, one per byte. Finds the file through the same path search as
+     * {@code #include}. No parameters are supported yet (no {@code limit}, {@code prefix},
+     * {@code suffix}, {@code if_empty}); an unrecognised token after the file name is an error.
+     */
+    private void embed(List<Token> rest, Token d, String current) throws IOException {
+        if (rest.isEmpty()) {
+            throw new PpException("#embed expects \"FILENAME\" or <FILENAME>", d);
+        }
+        Token first = rest.getFirst();
+        String header;
+        boolean quoted;
+        int k;
+        if (first.kind() == Token.Kind.STRING && first.text().startsWith("\"")) {
+            header = first.text().substring(1, first.text().length() - 1);
+            quoted = true;
+            k = 1;
+        } else if (first.is("<")) {
+            StringBuilder s = new StringBuilder();
+            k = 1;
+            for (; k < rest.size() && !rest.get(k).is(">"); k++) {
+                if (rest.get(k).space() && !s.isEmpty()) {
+                    s.append(' ');
+                }
+                s.append(rest.get(k).text());
+            }
+            if (k >= rest.size()) {
+                throw new PpException("missing terminating > character", first);
+            }
+            header = s.toString();
+            quoted = false;
+            k++;
+        } else {
+            throw new PpException("#embed expects \"FILENAME\" or <FILENAME>", first);
+        }
+        if (k < rest.size()) {
+            throw new PpException("#embed parameters are not supported yet", rest.get(k));
+        }
+        String found = find(header, quoted, current);
+        if (found == null) {
+            throw new PpException(header + ": No such file or directory", first);
+        }
+        byte[] bytes = Files.readAllBytes(Path.of(found));
+        // Each byte is a NUMBER token with a comma between. Use line 0 so the Emitter does not
+        // move forward — the tokens appear in line with whatever came before #embed (the array's
+        // '{' on the line above, in the common pattern), the same shape clang emits.
+        for (int i = 0; i < bytes.length; i++) {
+            if (i > 0) {
+                out.emit(Token.of(Token.Kind.PUNCT, ",", false, d.file(), 0, 0));
+            }
+            out.emit(Token.of(Token.Kind.NUMBER, Integer.toString(bytes[i] & 0xFF),
+                    i > 0, d.file(), 0, 0));
+        }
     }
 
     /** Where an include is: its name as gcc writes it in the markers, or null. */
