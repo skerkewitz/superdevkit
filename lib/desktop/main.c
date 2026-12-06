@@ -128,7 +128,7 @@
 static unsigned char rgba[SDEVKIT__W * SDEVKIT__H * 4];
 
 /* The picture of Rachael (BGR 5:5:5) as RGBA. */
-static void picture(void)
+static void picture()
 {
     static uint16_t frame[SDEVKIT__W * SDEVKIT__H];
     int i;
@@ -204,7 +204,7 @@ static void wav_header(FILE *f, unsigned long frames)
 }
 
 /* The samples of one tick: into the window's stream, or the check's WAV file. */
-static void sound_step(void)
+static void sound_step()
 {
     static int16_t buf[1200 * 2];
     long long a = (long long)sound_ticks * SDEVKIT__DSP_RATE * 10000 / sound_rate;
@@ -231,7 +231,7 @@ static void sound_step(void)
 }
 
 /* The window's stream asks for its next chunk: from the samples made, silence where there are none. */
-static void audio_feed(void)
+static void audio_feed()
 {
     static int16_t chunk[AUDIO_CHUNK * 2];
 
@@ -621,8 +621,8 @@ static int load_input(const char *path, Input *in, long default_ticks)
 /* The game's interrupt handlers, or NULL: generated next to the program by superdevkit build,
  * which reads the game's objects (game_interrupts.c, beside music_files.c): game_irq, and the NMI
  * handler that SDEVKIT_PUBLISH defines (sdevkit/easy/publish.h). */
-extern void (*const sdevkit__game_irq)(void);
-extern void (*const sdevkit__game_nmi)(void);
+extern void (*const sdevkit__game_irq)();
+extern void (*const sdevkit__game_nmi)();
 
 /* A check of a game whose vertical blank the SNES's NMI runs (sdevkit/easy/publish.h): after each
  * game_vblank, the NMI's handler runs once more in a vertical blank of its own, as on the SNES
@@ -642,7 +642,7 @@ static void repeat_count(const char *what, unsigned at)
     repeated++;
 }
 
-static void repeat_vblank(void)
+static void repeat_vblank()
 {
     static sdevkit__rachael_state before;
     const sdevkit__rachael_state *now = &sdevkit__rachael;
@@ -753,7 +753,7 @@ static Texture2D splash_texture;
 static long splash_count;               /* frames of the splash so far */
 static const char *splash_out = ".";
 
-static uint16_t keyboard(void);
+static uint16_t keyboard();
 static const char *show(Texture2D tex, sdevkit__run_state *run);
 
 /* One frame of the splash (lib/splash/splash.h): the brightness written in the vertical blank,
@@ -835,7 +835,7 @@ static char sram_path[1024];                /* <game>.srm next to the program; e
 static uint8_t sram_saved[SDEVKIT_SRAM_SIZE];   /* what the file holds */
 
 /* Reads the file into the save RAM: what it has, the rest zero. */
-static void sram_load(void)
+static void sram_load()
 {
     FILE *f;
 
@@ -856,7 +856,7 @@ static void sram_load(void)
 }
 
 /* Writes the save RAM into the file when it is not what the file holds. */
-static void sram_store(void)
+static void sram_store()
 {
     FILE *f;
 
@@ -929,7 +929,7 @@ static const char *show(Texture2D tex, sdevkit__run_state *run)
     return changed;
 }
 
-static uint16_t keyboard(void)
+static uint16_t keyboard()
 {
     uint16_t p = 0;
 
@@ -1029,7 +1029,7 @@ static void title(const sdevkit__run_state *run, int replaying)
 }
 
 /* F11: a mark at this tick, and the session so far into the next free <game>_rec_<n>.txt. */
-static void flag(void)
+static void flag()
 {
     char name[64];
     int n;

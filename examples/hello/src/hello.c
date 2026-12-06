@@ -114,7 +114,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(sdevkit_oam, 4);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     sdevkit_commit();
 }

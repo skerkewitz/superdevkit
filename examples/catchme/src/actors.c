@@ -79,7 +79,7 @@ static void step(Actor *a)
     }
 }
 
-void actors_reset(void)
+void actors_reset()
 {
     uint8_t i;
 
@@ -101,7 +101,7 @@ void actors_reset(void)
     was_scatter = 1;
 }
 
-void actors_scare(void)
+void actors_scare()
 {
     uint8_t i;
     uint16_t frames = (uint16_t)(level < 8 ? 420 - level * 40 : 120);
@@ -263,7 +263,7 @@ static void decide(uint8_t i, uint8_t scatter)
     }
 }
 
-void cats_move(void)
+void cats_move()
 {
     uint8_t i;
     uint8_t scatter;
@@ -345,7 +345,7 @@ void sprite_hide(uint16_t id)
 }
 
 /* In game_vblank: the six slots and their two bytes of the high table, 26 bytes, not 544. */
-void sprites_copy(void)
+void sprites_copy()
 {
     sdevkit_oam_copy(0, sprite_table, SLOTS * 4);
     sdevkit_oam_copy(512, sprite_table + 512, (SLOTS + 3) / 4);
@@ -378,7 +378,7 @@ void actors_draw(uint8_t frame)
     }
 }
 
-void actors_hide(void)
+void actors_hide()
 {
     uint8_t i;
 

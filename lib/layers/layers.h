@@ -110,7 +110,7 @@ static void commit_registers(uint8_t marks)
     }
 }
 
-void sdevkit_shadow_commit(void)
+void sdevkit_shadow_commit()
 {
     uint8_t marks = sdevkit_marks;
 
@@ -172,7 +172,7 @@ void sdevkit_sprite(int16_t x, int16_t y, uint16_t tile, uint8_t attr, uint8_t l
  * not now, hidden (from sprites_hidden), and their bytes of the high table zero (a large sprite
  * hidden below the picture would reach into its top). All by DMA, no loop in the vertical blank:
  * up to four copies, 544 bytes at most. */
-void sdevkit_sprites_commit(void)
+void sdevkit_sprites_commit()
 {
     uint8_t n = sprites_n;
     uint8_t last = sprites_last;
@@ -270,14 +270,14 @@ uint8_t sdevkit_queue_color(uint8_t i, uint16_t bgr)
     return 1;
 }
 
-uint16_t sdevkit_queue_room(void)
+uint16_t sdevkit_queue_room()
 {
     uint16_t left = (uint16_t)(SDEVKIT_QUEUE_BYTES - queue.used);
     return queue.n >= SDEVKIT_QUEUE_ENTRIES || left <= SDEVKIT_QUEUE_COST ? 0 : (uint16_t)(left - SDEVKIT_QUEUE_COST);
 }
 
 /* After the commit has run the queue. */
-static void queue_done(void)
+static void queue_done()
 {
     queue.n = 0;
     queue.used = 0;
@@ -297,7 +297,7 @@ void sdevkit_input_update(const uint16_t pad[SDEVKIT_PADS])
 }
 
 /* --- All of them (sdevkit/easy.h) ------------------------------------------------------------- */
-void sdevkit_commit(void)
+void sdevkit_commit()
 {
     uint8_t marks = sdevkit_marks;
 

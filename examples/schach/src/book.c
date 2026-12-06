@@ -12,7 +12,7 @@
 uint8_t book_from, book_to, book_flag;
 static uint16_t book_rnd;
 
-void book_init(void)
+void book_init()
 {
     book_rnd = 1;
 }
@@ -22,13 +22,13 @@ void book_seed(uint16_t seed)
     book_rnd = seed;
 }
 
-static uint16_t next_random(void)
+static uint16_t next_random()
 {
     book_rnd = (uint16_t)(book_rnd * 25173u + 13849u);
     return book_rnd;
 }
 
-uint8_t book_find(void)
+uint8_t book_find()
 {
     uint16_t lo = 0, hi = BOOK_ENTRIES, i, first;
     uint16_t total = 0, pick;

@@ -39,7 +39,7 @@ static uint16_t zob_side_lo, zob_side_hi;
 
 #define ZOB(p, sq) hash_lo ^= zob_lo[sq][p]; hash_hi ^= zob_hi[sq][p]
 
-uint32_t chess_hash(void)
+uint32_t chess_hash()
 {
     return ((uint32_t)hash_hi << 16) | hash_lo;
 }
@@ -132,7 +132,7 @@ const int16_t KING_EG[64] = {
 
 static uint32_t rnd_state;
 
-static uint32_t rnd32(void)
+static uint32_t rnd32()
 {
     uint32_t x = rnd_state;
     x ^= x << 13;
@@ -142,7 +142,7 @@ static uint32_t rnd32(void)
     return x;
 }
 
-void chess_init(void)
+void chess_init()
 {
     uint8_t p, sq, i;
 
@@ -242,7 +242,7 @@ static uint8_t ep_possible(uint8_t sq, uint8_t by)
 
 /* Hash, psq, phase and the piece lists from the board. 0 when the position is not one (a king
  * missing, more than 16 pieces of one side). */
-static uint8_t setup_from_board(void)
+static uint8_t setup_from_board()
 {
     uint8_t sq, n[2], c;
 
@@ -386,7 +386,7 @@ uint8_t set_fen(const char *text)
     return setup_from_board();
 }
 
-void set_start(void)
+void set_start()
 {
     set_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
 }
@@ -446,12 +446,12 @@ uint8_t attacked(uint8_t sq, uint8_t by)
     return 0;
 }
 
-uint8_t in_check(void)
+uint8_t in_check()
 {
     return attacked(KING_SQ(side), (uint8_t)(side ^ BLACK));
 }
 
-uint8_t left_in_check(void)
+uint8_t left_in_check()
 {
     return attacked(KING_SQ(side ^ BLACK), side);
 }
@@ -484,7 +484,7 @@ static uint8_t slider_on_line(uint8_t k, int8_t d, uint8_t by)
 /* After make_move: whether the move gave check, the side to move now being in check. Cheaper
  * than in_check(): a check comes from the piece that moved, or from a slider behind the square
  * it left. Castling and en passant (a rook and two pawns move) ask in_check(). */
-uint8_t gave_check(void)
+uint8_t gave_check()
 {
     uint8_t s = (uint8_t)(sp - 1);
     uint8_t from = u_from[s], to = u_to[s], flag = u_flag[s];
@@ -759,7 +759,7 @@ void make_move(uint8_t from, uint8_t to, uint8_t flag)
     sp = (uint8_t)(s + 1);
 }
 
-void unmake_move(void)
+void unmake_move()
 {
     uint8_t s = (uint8_t)(sp - 1);
     uint8_t from = u_from[s], to = u_to[s], flag = u_flag[s];
@@ -814,7 +814,7 @@ void unmake_move(void)
 
 /* The null move of the search: the other side moves again, nothing on the board changes. No
  * position before it counts for repetitions (half is 0 until it is taken back). */
-void make_null(void)
+void make_null()
 {
     uint8_t s = sp;
 
@@ -836,7 +836,7 @@ void make_null(void)
     sp = (uint8_t)(s + 1);
 }
 
-void unmake_null(void)
+void unmake_null()
 {
     uint8_t s = (uint8_t)(sp - 1);
 
@@ -851,7 +851,7 @@ void unmake_null(void)
 
 /* Whether the side to move has a piece other than pawns and the king: without one, zugzwang is
  * common and the null move is not safe. */
-uint8_t has_pieces(void)
+uint8_t has_pieces()
 {
     uint8_t base = (uint8_t)(side << 1), i, sq, t;
 
@@ -867,7 +867,7 @@ uint8_t has_pieces(void)
     return 0;
 }
 
-uint8_t repeated(void)
+uint8_t repeated()
 {
     uint8_t i, stop;
 
@@ -961,7 +961,7 @@ uint32_t perft(uint8_t depth)
 uint8_t legal_from[LEGAL_MAX], legal_to[LEGAL_MAX], legal_flag[LEGAL_MAX];
 uint8_t legal_n;
 
-void list_legal(void)
+void list_legal()
 {
     uint16_t first = mv_count, m;
 
@@ -983,7 +983,7 @@ void list_legal(void)
 /* Neither side can mate: king against king, king and one minor piece against king, kings and
  * bishops all on squares of one colour. King and two knights against king is not a draw by the
  * rules (a mate exists, the weaker side has to help), so the game goes on. */
-static uint8_t no_mating_material(void)
+static uint8_t no_mating_material()
 {
     uint8_t i, sq, t, minors = 0, bishop_colors = 0, knights = 0;
 
@@ -1010,7 +1010,7 @@ static uint8_t no_mating_material(void)
     return (uint8_t)(knights == 0 && bishop_colors != 3);
 }
 
-static uint8_t repetitions(void)
+static uint8_t repetitions()
 {
     uint16_t i;
     uint8_t n = 1;
@@ -1023,7 +1023,7 @@ static uint8_t repetitions(void)
     return n;
 }
 
-uint8_t game_end(void)
+uint8_t game_end()
 {
     if (legal_n == 0) {
         return in_check() ? END_MATE : END_STALEMATE;

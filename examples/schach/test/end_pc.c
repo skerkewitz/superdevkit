@@ -8,7 +8,7 @@
 #include "chess.h"
 #include "end_positions.h"
 
-int main(void)
+int main()
 {
     uint8_t i;
     int failed = 0;

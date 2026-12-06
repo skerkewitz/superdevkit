@@ -135,7 +135,7 @@ static uint16_t cell_entry(uint16_t base, uint8_t k)
     return (uint16_t)(base + (uint16_t)(k >> 3) * 32 + (uint16_t)(k & 7) * 2);
 }
 
-static void stage_init(void)
+static void stage_init()
 {
     const CellDef *cells = stage_no == 0 ? CELLS1 : CELLS2;
     uint8_t n = stage_no == 0 ? (uint8_t)(sizeof CELLS1 / sizeof CELLS1[0]) : (uint8_t)(sizeof CELLS2 / sizeof CELLS2[0]);
@@ -263,7 +263,7 @@ void stage_start(uint16_t at)
 
 /* One frame of the camera. The column that will come into view next is built now and copied in
  * the vertical blank; at most one of each layer a frame. */
-void stage_scroll(void)
+void stage_scroll()
 {
     uint16_t s = (uint16_t)(cam_sub + scroll_step);
 
@@ -293,7 +293,7 @@ void stage_scroll(void)
     }
 }
 
-void stage_vblank(void)
+void stage_vblank()
 {
     if (stage_no == 2) {
         festzelt_vblank();
@@ -494,7 +494,7 @@ static void waves_from(uint16_t at)
 }
 
 /* At most one wave a frame: the camera moves a column in 32 frames, and no two waves share one. */
-void waves_spawn(void)
+void waves_spawn()
 {
     if (wave_next < wave_count && (uint16_t)(waves[wave_next].col * 16) <= (uint16_t)(cam_x + SCREEN_W + 8)) {
         const Wave *w = &waves[wave_next];

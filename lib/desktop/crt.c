@@ -241,7 +241,7 @@ static int shader_ok(Shader sh)
     return IsShaderValid(sh) && sh.id != rlGetShaderIdDefault();
 }
 
-int sdevkit__crt_load(void)
+int sdevkit__crt_load()
 {
     /* All three use raylib's default vertex shader. */
     signal_shader = LoadShaderFromMemory(NULL, signal_fs);
@@ -270,7 +270,7 @@ int sdevkit__crt_load(void)
     return crt_ready;
 }
 
-void sdevkit__crt_unload(void)
+void sdevkit__crt_unload()
 {
     UnloadShader(signal_shader);
     UnloadShader(glow_shader);

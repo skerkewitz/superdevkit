@@ -16,7 +16,7 @@
 static uint16_t limit = 4000;
 
 /* The engine's move for the position, the search run in pieces of 50 steps as the game does. */
-static void think(void)
+static void think()
 {
     search_start(limit, 30);
     while (!search_run(50)) {
@@ -33,7 +33,7 @@ static void name(uint8_t from, uint8_t to, uint8_t flag, char *out)
     out[5] = 0;
 }
 
-static int positions(void)
+static int positions()
 {
     int failed = 0;
     unsigned i;

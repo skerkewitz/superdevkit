@@ -810,7 +810,7 @@ void sdevkit_music_init(const sdevkit_music_bank *bank);
 void sdevkit_music_play(uint8_t track);
 
 /** @brief Stops the music. */
-void sdevkit_music_stop(void);
+void sdevkit_music_stop();
 
 /* --- Save RAM (sdevkit_sram, ADR-6F3CK03Z) ---------------------------------------------- */
 /**
@@ -840,7 +840,7 @@ void sdevkit_music_stop(void);
 /** @} */
 
 /** @brief The save RAM. @return SDEVKIT_SRAM_SIZE bytes; 0 (a null pointer) without save RAM */
-uint8_t *sdevkit_sram(void);
+uint8_t *sdevkit_sram();
 
 /* --- Debug (sdevkit_dbg_*) --------------------------------------------------------------- */
 /**
@@ -850,7 +850,7 @@ uint8_t *sdevkit_sram(void);
  * that uses it runs only on the desktop.
  * @return VRAM's words on the desktop; one zero word on the SNES
  */
-const uint16_t *sdevkit_dbg_vram(void);
+const uint16_t *sdevkit_dbg_vram();
 
 /**
  * @brief Names memory that makes up the game's state, for the checks.

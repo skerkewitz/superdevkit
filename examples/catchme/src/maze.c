@@ -43,7 +43,7 @@ uint8_t maze_crumbs;
 uint16_t bg_map[32 * 32];
 uint8_t bg_map_dirty;
 
-void maze_reset(void)
+void maze_reset()
 {
     uint8_t x, y;
 
@@ -129,7 +129,7 @@ static void draw_cell(uint8_t x, uint8_t y)
     }
 }
 
-void maze_draw(void)
+void maze_draw()
 {
     uint8_t x, y;
 

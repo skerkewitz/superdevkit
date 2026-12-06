@@ -53,7 +53,7 @@ static int clicked, held;
 static float wheel;
 static const char *changed;
 
-int sdevkit__debug_is_open(void)
+int sdevkit__debug_is_open()
 {
     return open_;
 }
@@ -64,14 +64,14 @@ void sdevkit__debug_set_open(int open, int t)
     tab = t >= 0 && t < 4 ? t : 0;
 }
 
-void sdevkit__debug_keys(void)
+void sdevkit__debug_keys()
 {
     if (IsKeyPressed(KEY_F1)) {
         open_ = !open_;
     }
 }
 
-void sdevkit__debug_unload(void)
+void sdevkit__debug_unload()
 {
     if (tiles_loaded) {
         UnloadTexture(tiles_tex);

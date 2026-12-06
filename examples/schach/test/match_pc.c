@@ -12,7 +12,7 @@
 #include "chess.h"
 
 #define DECLARE(p) \
-    void p##search_clear(void); \
+    void p##search_clear(); \
     void p##search_start(uint16_t node_limit, uint8_t max_depth); \
     uint8_t p##search_run(uint16_t steps); \
     extern uint8_t p##best_from, p##best_to, p##best_flag;

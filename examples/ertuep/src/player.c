@@ -35,7 +35,7 @@ constexpr uint8_t CHARGE_OVER = 170;      /* ... and the bottle foams over */
 /* Ship speed per espresso, sixteenths of a pixel a frame. */
 static const uint8_t SPEED[4] = { 20, 26, 32, 38 };
 
-void player_start(void)
+void player_start()
 {
     ship_x = FX(48);
     ship_y = FX(120);
@@ -75,7 +75,7 @@ static Obj *shot_new(uint8_t kind, int16_t x, int16_t y, int16_t vx, int16_t vy)
 }
 
 /* Caps from the ship (or an empty crate) go at most three at a time each. */
-static uint8_t caps_flying(void)
+static uint8_t caps_flying()
 {
     uint8_t i, n = 0;
 
@@ -87,7 +87,7 @@ static uint8_t caps_flying(void)
     return n;
 }
 
-static void crate_volley(void)
+static void crate_volley()
 {
     int16_t dir = crate_state == C_BACK ? -1 : 1;
     int16_t vx = (int16_t)(dir * 64);
@@ -114,7 +114,7 @@ static void crate_volley(void)
     }
 }
 
-static void fire(void)
+static void fire()
 {
     if (caps_flying() < 4) {
         shot_new(S_CAP, (int16_t)(ship_x + FX(16)), (int16_t)(ship_y + FX(3)), 80, 0);
@@ -125,7 +125,7 @@ static void fire(void)
     cooldown = 7;
 }
 
-static void fire_cork(void)
+static void fire_cork()
 {
     Obj *s = shot_new(S_CORK, (int16_t)(ship_x + FX(16)), ship_y, 96, 0);
 
@@ -138,7 +138,7 @@ static void fire_cork(void)
 }
 
 /* The bottle foams over: a fan of foam, slow and weak, then nothing until B is let go. */
-static void foam_over(void)
+static void foam_over()
 {
     uint8_t i;
 
@@ -155,7 +155,7 @@ static void foam_over(void)
     hud_sekt();
 }
 
-void shots_update(void)
+void shots_update()
 {
     uint8_t i;
 
@@ -279,7 +279,7 @@ static void crate_update(uint16_t pressed)
 }
 
 /* --- the ship ------------------------------------------------------------------------------------ */
-void ship_hit(void)
+void ship_hit()
 {
     uint8_t i;
 
@@ -308,7 +308,7 @@ void ship_hit(void)
     lose_life();
 }
 
-static uint8_t ship_in_wall(void)
+static uint8_t ship_in_wall()
 {
     int16_t px = PX(ship_x), py = PX(ship_y);
 
@@ -393,7 +393,7 @@ void player_update(uint16_t pad, uint16_t pressed, uint16_t released)
  * the screen, looks two and three cells ahead for the free row nearest to the ship's and steers
  * there, fires all the time and shakes the Sekt now and then. It cannot dodge bullets; in the demo
  * they do not hit it (game.c), walls do. */
-uint16_t autopilot(void)
+uint16_t autopilot()
 {
     int16_t px = PX(ship_x), py = PX(ship_y);
     int16_t target = py;                            /* where it wants to be */

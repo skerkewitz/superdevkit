@@ -102,7 +102,7 @@ static const uint16_t OFFSET[32] = {
     0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 0, 0
 };
 
-static void counter_tick(void)
+static void counter_tick()
 {
     if (d.counter == 0) {
         d.counter = 2048 * 5 * 3;
@@ -421,7 +421,7 @@ static void echo_write(int channel)
     d.echo_output[channel] = 0;
 }
 
-static void echo22(void)
+static void echo22()
 {
     d.history_offset = (uint8_t)((d.history_offset + 1) & 7);
     d.echo_address = (uint16_t)((d.echo_page_ << 8) + d.echo_offset);
@@ -430,20 +430,20 @@ static void echo22(void)
     d.echo_input[1] = fir(1, 0);
 }
 
-static void echo23(void)
+static void echo23()
 {
     d.echo_input[0] += fir(0, 1) + fir(0, 2);
     d.echo_input[1] += fir(1, 1) + fir(1, 2);
     echo_read(1);
 }
 
-static void echo24(void)
+static void echo24()
 {
     d.echo_input[0] += fir(0, 3) + fir(0, 4) + fir(0, 5);
     d.echo_input[1] += fir(1, 3) + fir(1, 4) + fir(1, 5);
 }
 
-static void echo25(void)
+static void echo25()
 {
     int32_t l = (int16_t)(d.echo_input[0] + fir(0, 6));
     int32_t r = (int16_t)(d.echo_input[1] + fir(1, 6));
@@ -453,7 +453,7 @@ static void echo25(void)
     d.echo_input[1] = clamp16(r) & ~1;
 }
 
-static void echo26(void)
+static void echo26()
 {
     int32_t l, r;
     d.main_output[0] = echo_mix(0);               /* kept for the next step, which outputs both */
@@ -463,7 +463,7 @@ static void echo26(void)
     d.echo_output[1] = clamp16(r) & ~1;
 }
 
-static void echo27(void)
+static void echo27()
 {
     int32_t outl = d.main_output[0], outr = echo_mix(1);
     d.main_output[0] = 0;
@@ -476,12 +476,12 @@ static void echo27(void)
     d.out[1] = (int16_t)outr;
 }
 
-static void echo28(void)
+static void echo28()
 {
     d.echo_readonly_ = d.echo_readonly;
 }
 
-static void echo29(void)
+static void echo29()
 {
     d.echo_page_ = d.echo_page;
     if (d.echo_offset == 0) {
@@ -495,20 +495,20 @@ static void echo29(void)
     d.echo_readonly_ = d.echo_readonly;
 }
 
-static void echo30(void)
+static void echo30()
 {
     echo_write(1);
 }
 
 /* --- what is shared ---------------------------------------------------------------------------- */
 
-static void misc27(void)
+static void misc27()
 {
     int n;
     for (n = 0; n < 8; n++) d.v[n].modulate_ = d.v[n].modulate;
 }
 
-static void misc28(void)
+static void misc28()
 {
     int n;
     for (n = 0; n < 8; n++) {
@@ -518,7 +518,7 @@ static void misc28(void)
     d.bank_ = d.bank;
 }
 
-static void misc29(void)
+static void misc29()
 {
     int n;
     d.sample = !d.sample;
@@ -527,7 +527,7 @@ static void misc29(void)
     }
 }
 
-static void misc30(void)
+static void misc30()
 {
     int n;
     if (d.sample) {
@@ -547,7 +547,7 @@ static void misc30(void)
 
 #define V(k, n) voice##k(&d.v[n])
 
-void sdevkit__dsp_step(void)
+void sdevkit__dsp_step()
 {
     switch (d.step) {
     case 0:  V(5, 0); V(2, 1); break;
@@ -672,7 +672,7 @@ void sdevkit__dsp_write(uint8_t reg, uint8_t value)
 }
 
 /* Power on: the audio RAM and the registers zero, FLG in reset, muted, the echo not written. */
-void sdevkit__sound_reset(void)
+void sdevkit__sound_reset()
 {
     void (*log)(const char *) = sdevkit__sound.log;   /* the frontend's, kept */
     int n;

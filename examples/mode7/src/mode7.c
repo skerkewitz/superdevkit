@@ -30,7 +30,7 @@ static int16_t m7[4];                  /* the matrix, a b c d, for game_vblank *
 static const uint8_t OUTSIDE[3] = { SDEVKIT_M7_WRAP, SDEVKIT_M7_TRANSPARENT, SDEVKIT_M7_TILE0 };
 
 /* Tile 0 dark, 1 light, 2 a red frame, 3 a yellow diagonal: colours 1 to 6. */
-static void make_tiles(void)
+static void make_tiles()
 {
     uint16_t t, y, x;
 
@@ -54,7 +54,7 @@ static void make_tiles(void)
 }
 
 /* Squares of 8 x 8 tiles, a frame of tile 2 around the map, and an "L" of tile 3 near the middle. */
-static void make_map(void)
+static void make_map()
 {
     uint16_t ty, tx;
 
@@ -73,7 +73,7 @@ static void make_map(void)
 }
 
 /* A diamond of colour 1 with a border of colour 2, in the SNES's planar 4-bit format. */
-static void make_sprite(void)
+static void make_sprite()
 {
     uint16_t y, x;
 
@@ -161,7 +161,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(m7, sizeof m7);           /* for the checks: the matrix of the next picture */
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     sdevkit_reg_write_twice(SDEVKIT_PPU_M7A, (uint16_t)m7[0]);
     sdevkit_reg_write_twice(SDEVKIT_PPU_M7B, (uint16_t)m7[1]);

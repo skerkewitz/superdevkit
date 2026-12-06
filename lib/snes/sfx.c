@@ -77,7 +77,7 @@ static void snd_load(const uint8_t *data, uint16_t size)
     snd_fill = f;
 }
 
-static void snd_load_end(void)
+static void snd_load_end()
 {
     while (APUIO0 != sfx_kick) {
     }
@@ -130,7 +130,7 @@ static void sfx_upload(const uint8_t *data, uint16_t size)
 
 /* The jump to the driver; it answers on port 1 when it runs, and keeps port 0 as the counter of
  * the DSP writes, starting from the jump's kick. */
-static void sfx_upload_end(void)
+static void sfx_upload_end()
 {
     sfx_kick = (uint8_t)(sfx_index + 2);
     if (sfx_kick == 0) {
@@ -164,13 +164,13 @@ void sdevkit_music_play(uint8_t track)
     music_play(track);
 }
 
-void sdevkit_music_stop(void)
+void sdevkit_music_stop()
 {
     music_stop();
 }
 
 /* The main loop's part (main.c), after the commit. */
-void sdevkit__sfx_frame(void)
+void sdevkit__sfx_frame()
 {
     sfx_voices_frame();
 }

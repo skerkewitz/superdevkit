@@ -25,7 +25,7 @@ uint16_t node_counts[RUNS];
 uint32_t total_nodes;
 uint8_t given_back;                     /* 1 when every search left the board as it found it */
 
-void test_main(void)
+void test_main()
 {
     uint8_t i;
 

@@ -10,7 +10,7 @@
 static uint8_t sram[SDEVKIT_SRAM_SIZE];
 #endif
 
-uint8_t *sdevkit_sram(void)
+uint8_t *sdevkit_sram()
 {
 #if SDEVKIT_SRAM_SIZE > 0
     return sram;

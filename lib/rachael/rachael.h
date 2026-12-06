@@ -27,23 +27,23 @@ typedef struct {
     uint8_t  most_tiles;
 } sdevkit__frame_stats;
 
-void                 sdevkit__reset(void);              /* power on: memories cleared, screen off */
+void                 sdevkit__reset();              /* power on: memories cleared, screen off */
 /* The frame rhythm of the console: sdevkit__vblank() starts the vertical blank
  * (the DMA budget restarts), sdevkit__render() draws the picture, which ends
  * it. VRAM, CGRAM and OAM accept writes only in between, within
  * SDEVKIT__VBLANK_DMA_BYTES, or while the screen is off; a register written
  * outside is counted (sdevkit__rachael.drawing). */
-void                 sdevkit__vblank(void);
+void                 sdevkit__vblank();
 void                 sdevkit__render(uint16_t *out);    /* SDEVKIT__W * SDEVKIT__H colours, BGR 5:5:5 */
-void                 sdevkit__display(void);            /* the picture is drawn, without making it (tests): VRAM closes */
-sdevkit__frame_stats sdevkit__stats(void);              /* of the last sdevkit__render (DMA: of the last frame) */
-const uint16_t      *sdevkit__cgram(void);              /* 256 colours */
-const uint8_t       *sdevkit__oam(void);                /* 544 bytes, as OAM holds them */
+void                 sdevkit__display();            /* the picture is drawn, without making it (tests): VRAM closes */
+sdevkit__frame_stats sdevkit__stats();              /* of the last sdevkit__render (DMA: of the last frame) */
+const uint16_t      *sdevkit__cgram();              /* 256 colours */
+const uint8_t       *sdevkit__oam();                /* 544 bytes, as OAM holds them */
 uint8_t              sdevkit__reg(uint8_t reg);         /* last value written to a PPU register */
 /* The checksum of the tick that just ended (the main loop calls it after game_tick): the bytes the
  * game named with sdevkit_dbg_hash since the last; the next tick starts afresh. */
 #define SDEVKIT__HASH_START 2166136261u
-uint32_t             sdevkit__tick_hash(void);
+uint32_t             sdevkit__tick_hash();
 
 typedef struct {
     uint8_t        reg;          /* SDEVKIT_PPU_* the channel writes */
@@ -98,14 +98,14 @@ extern sdevkit__rachael_state sdevkit__rachael;
 /* The game's IRQ handler (sdevkit/irq.h), or NULL: the frontend sets it from sdevkit__game_irq,
  * which superdevkit build generates next to the program (game_interrupts.c: game_irq, or none if
  * the game has no game_irq). sdevkit__render calls it before the row sdevkit_irq_line set, after that row's HDMA. */
-extern void (*sdevkit__irq_handler)(void);
+extern void (*sdevkit__irq_handler)();
 
 /* A register write as the hardware takes it, without the check of when (the kit's own writes). */
 void sdevkit__write_reg(uint8_t reg, uint8_t value);
 
 /* The optional layers (layers.c): back to their state at power on; copies the queue refused. */
-void    sdevkit__layers_reset(void);
-uint8_t sdevkit__queue_refused(void);
+void    sdevkit__layers_reset();
+uint8_t sdevkit__queue_refused();
 
 /* --- Sound (dsp.c, sfx.c; docs/sound.md) ---------------------------------------------------- */
 #define SDEVKIT__DSP_RATE 32000   /* the S-DSP's samples a second */
@@ -122,17 +122,17 @@ typedef struct {
 
 extern sdevkit__sound_state sdevkit__sound;
 
-void sdevkit__sound_reset(void);                       /* power on: silent, the registers as after reset */
+void sdevkit__sound_reset();                       /* power on: silent, the registers as after reset */
 void sdevkit__dsp_write(uint8_t reg, uint8_t value);   /* what the SPC700's driver does on the SNES */
 /* One of the DSP's 32 steps of a sample: the APU runs one after every SPC700 cycle. */
-void sdevkit__dsp_step(void);
+void sdevkit__dsp_step();
 /* The last sample the DSP made, left and right. */
 void sdevkit__dsp_sample(int16_t *stereo);
 /* The DSP's next samples at 32 kHz without the SPC700 (32 steps each), left and right after each
  * other: frames * 2 values. */
 void sdevkit__dsp_render(int16_t *stereo, unsigned frames);
 /* After each game_vblank (the frontend, as lib/snes/main.c): the effects the tick asked for start. */
-void sdevkit__sfx_frame(void);
+void sdevkit__sfx_frame();
 
 /* A register write whose effect Rachael does not draw, so the SNES would show something else:
  * modes 5 and 6, SETINI's interlace, high resolution and overscan (each would change the
@@ -189,7 +189,7 @@ typedef struct {
 
 extern sdevkit__apu_state sdevkit__apu;
 
-void    sdevkit__apu_reset(void);                         /* power on: the ports $AA $BB, CONTROL $B0 */
+void    sdevkit__apu_reset();                         /* power on: the ports $AA $BB, CONTROL $B0 */
 void    sdevkit__apu_jump(uint16_t pc);                   /* as the boot ROM jumps: SP $EF, A X Y 0, PSW Z, $00-$01 the address */
 void    sdevkit__apu_run(uint64_t cycles);                /* runs the SPC700 until it has run this many cycles in all */
 void    sdevkit__apu_port_write(uint8_t port, uint8_t value);   /* the CPU writes $2140 + port */
@@ -215,7 +215,7 @@ extern sdevkit__music_state sdevkit__music;
 extern const char *const sdevkit__music_files[];
 extern const int sdevkit__music_count;
 
-void sdevkit__music_reset(void);   /* power on: no music */
+void sdevkit__music_reset();   /* power on: no music */
 
 /* --- The debug registrations (debug.c; ADR-6F3CK03Z) --------------------------------------- */
 /* What the game registered with sdevkit_dbg_toggle, _range, _color, _action, _text and _value, for the desktop's
@@ -247,6 +247,6 @@ extern int sdevkit__dbg_count;
 extern sdevkit__dbg_rect sdevkit__dbg_boxes[SDEVKIT__DBG_BOXES];
 extern int sdevkit__dbg_nboxes;
 
-void sdevkit__dbg_reset(void);     /* power on: no registrations, no boxes */
+void sdevkit__dbg_reset();     /* power on: no registrations, no boxes */
 
 #endif /* SDEVKIT__RACHAEL_H */

@@ -5,7 +5,7 @@
 #include "rachael.h"
 #include "sdevkit/irq.h"
 
-void (*sdevkit__irq_handler)(void);
+void (*sdevkit__irq_handler)();
 
 void sdevkit_irq_line(uint8_t row)
 {
@@ -13,7 +13,7 @@ void sdevkit_irq_line(uint8_t row)
     sdevkit__rachael.irq_row = row;
 }
 
-void sdevkit_irq_off(void)
+void sdevkit_irq_off()
 {
     sdevkit__rachael.irq_on = 0;
 }
@@ -30,7 +30,7 @@ void sdevkit_irq_hdma(uint8_t channels, uint8_t bytes)
 }
 
 /* The SNES waits for the horizontal blank; Rachael has no time, she notes that the handler waited. */
-void sdevkit_irq_wait_hblank(void)
+void sdevkit_irq_wait_hblank()
 {
     sdevkit__rachael.irq_waited = 1;
 }
@@ -38,7 +38,7 @@ void sdevkit_irq_wait_hblank(void)
 /* The SNES's NMI runs the vertical blank of a game that publishes (sdevkit/easy/publish.h, declared
  * there; that header needs <dampf.h>, which Rachael is compiled without). On Rachael that game's
  * game_vblank does it itself and never calls this. */
-void sdevkit_publish_nmi_on(void);
-void sdevkit_publish_nmi_on(void)
+void sdevkit_publish_nmi_on();
+void sdevkit_publish_nmi_on()
 {
 }

@@ -50,7 +50,7 @@ static void timer_step(int t)
 }
 
 /* One SPC700 cycle: a step of the DSP, and the timers. */
-static void tick(void)
+static void tick()
 {
     sdevkit__dsp_step();
     sdevkit__apu.prescale = (uint8_t)((sdevkit__apu.prescale + 1) & 127);
@@ -150,7 +150,7 @@ static void bus_idle(void *ctx)
     tick();
 }
 
-void sdevkit__apu_reset(void)
+void sdevkit__apu_reset()
 {
     memset(&sdevkit__apu, 0, sizeof sdevkit__apu);
     pending_n = 0;
