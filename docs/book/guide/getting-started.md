@@ -5,7 +5,22 @@ A [superdevkit home](/glossary#superdevkit-home) is one folder that holds everyt
 dampf, the `superdevkit` command, the kit's library, the tools, the examples and this book. A
 game lives in a folder of its own, anywhere on the disk, with a
 [project file](/glossary#project-file), `superdevkit.toml`, that names the kit's version; the
-home's `superdevkit` command builds it.
+home's `superdevkit` command builds it. SNES builds need nothing but the download; desktop builds
+need a C++ toolchain (Visual Studio on Windows, gcc or clang on Linux).
+
+## Which environment to use
+
+Three environments work, and the right one depends on your OS:
+
+- **Native Linux.** Download the Linux zip. `superdevkit build snes` and `superdevkit build linux`
+  work directly; `superdevkit run` plays the game in a window.
+- **Native Windows.** Download the Windows zip. `superdevkit build snes` and
+  `superdevkit build win64` work directly; Mesen runs without any path trick.
+- **WSL (Windows Subsystem for Linux).** Download the Linux zip. All four targets work:
+  `build snes`, `build linux` (WSLg shows the window) and `build win64`, which finds the Windows
+  MSVC through `vswhere` under `/mnt/c/...` and translates paths with `wslpath`. From WSL, open
+  the ROM in the Windows Mesen through `\\wsl.localhost\...`; the section **Look at it in Mesen**
+  shows how.
 
 ## What you need
 
@@ -20,7 +35,8 @@ you need depends on the [target](/glossary#target):
 | Web (`superdevkit build web`) | [Emscripten](/glossary#emscripten)'s `emcc`, on the `PATH` |
 
 To look at the result you need [Mesen](/glossary#mesen) (MesenCE), which runs the ROM and steps
-through the C source.
+through the C source. Download it from the
+[MesenCE releases](https://github.com/nesdev-org/MesenCE/releases).
 
 dampf preprocesses, assembles and links the ROM with its own preprocessor, assembler and linker,
 so the SNES build needs no other tool. Its preprocessor handles a subset of C99's directives
@@ -40,17 +56,17 @@ Download the zip for your system from the
 folder, `superdevkit-<version>`, and that folder is the superdevkit home.
 
 This page writes `<home>` for that folder. Put `<home>/bin` on your `PATH`. On Linux, for a home
-in `~/superdevkit-0.10.2`, add this line to `~/.bashrc` (or your shell's start-up file):
+in `~/superdevkit-0.12.0`, add this line to `~/.bashrc` (or your shell's start-up file):
 
 ```sh
-export PATH="$HOME/superdevkit-0.10.2/bin:$PATH"
+export PATH="$HOME/superdevkit-0.12.0/bin:$PATH"
 ```
 
 On Windows, for a home in your user folder, run this line once in PowerShell. It adds the folder
 to your user's `PATH`, which every new window then has:
 
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", "$HOME\superdevkit-0.10.2\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+[Environment]::SetEnvironmentVariable("Path", "$HOME\superdevkit-0.12.0\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
 ```
 
 The page writes `superdevkit` and `dampf` without their folder from here on. Check that a new
@@ -61,7 +77,7 @@ superdevkit --version
 ```
 
 ```
-superdevkit 0.10.2
+superdevkit 0.12.0
 ```
 
 From a checkout of the repository, with JDK 25 or newer, `./gradlew installDist` writes a home
@@ -95,7 +111,8 @@ take the place of the PC's, and `<home>/lib/include` the console API a game call
 
 The `README.md` at the top of the home points to this page, the file `VERSION` holds the kit's
 version, and `sources.stamp` the SHA-256 of the sources its programs were built from. A home
-written by `./gradlew installDist` has no `jre/`, `raylib/` or `VERSION`: it runs on the JDK of your system and fetches raylib on its first desktop build.
+written by `./gradlew installDist` has no `jre/`, `raylib/` or `VERSION`: it runs on the JDK of
+your system and fetches raylib on its first desktop build.
 
 Two guides in `lib/` are for writing a game: `C_STYLE.md` says how to write a game's C for dampf,
 and `SNES_HARDWARE.md` what the SNES allows and which of it the kit has.
@@ -114,19 +131,20 @@ superdevkit init mygame
 ```
 superdevkit init: ~/mygame, from the example hello
   next: cd mygame && superdevkit run
+  the project file superdevkit.toml: every key and default is in <home>/docs/reference/superdevkit.md
 ```
 
-It prints the full path, shown here with `~`. `--from` takes another example instead of `hello`,
-such as `superdevkit init mygame --from catchme`. The folder is a copy of the example without its
-`build/`, with two changes: `superdevkit.toml` gets the new name and the kit's version, and a new
-`CLAUDE.md` points an AI assistant working on the game to the kit's guides `C_STYLE.md` and
-`SNES_HARDWARE.md`. The project file then reads:
+It prints the full path, shown here with `~`. Use `--from` to start from another example instead
+of `hello`, such as `superdevkit init mygame --from catchme`. The folder is a copy of the example
+without its `build/`, with two changes: `superdevkit.toml` gets the new name and the kit's
+version, and a new `CLAUDE.md` points an AI assistant working on the game to the kit's guides
+`C_STYLE.md` and `SNES_HARDWARE.md`. The project file then reads:
 
 ```toml [superdevkit.toml]
 # hello's project file (superdevkit.toml, ADR-6F3CJZBY): superdevkit build snes makes the ROM,
 # superdevkit run plays it on the desktop.
 name = "mygame"
-superdevkit = "0.10"                # the kit's version this game is built with
+superdevkit = "0.12"                # the kit's version this game is built with
 sources = ["src"]
 
 [graphics]
@@ -135,10 +153,13 @@ tiles = ["assets/font_gfx.png", "assets/ball_gfx.png"]
 
 In the project file, `name` names the ROM and the programs, `sources` the game's C files and
 folders, and `[graphics]` the PNG files the build converts into C. The line
-`superdevkit = "0.10"` says which kit builds the game: the `superdevkit` command takes its own
+`superdevkit = "0.12"` says which kit builds the game: the `superdevkit` command takes its own
 home, and refuses a game that asks for another version. In the home, the examples have
 `kit = "../.."` there instead, the kit two folders up; a plain copy of `<home>/examples/hello`
-works as well once that line is replaced by `superdevkit = "0.10"`.
+works as well once that line is replaced by `superdevkit = "0.12"`.
+
+[The project file](/reference/superdevkit#the-project-file) describes every key, its type and its
+default.
 
 Build the ROM, in the game's folder:
 
@@ -195,7 +216,7 @@ After the build, `~/mygame/build/snes/` holds, next to `mygame.sfc`:
   you step.
 - **`mygame.lbl`**: a label file.
 - **`mygame.timing.txt`**: the [timing report](/glossary#timing-report), the best and worst
-  case of each function in [master cycles](/glossary#master-clock), the SNES's base clock,
+  case of each function in [master clocks](/glossary#master-clock), the SNES's base clock,
   from entry to return.
 - **`dampf_runtime.s`**: the assembly of the [runtime](/glossary#runtime), the start-up code
   dampf links into every ROM.
@@ -211,6 +232,11 @@ Two more things are in `~/mygame/build/`:
 [The generated files](/reference/output-files) describes them all.
 
 ## On the desktop
+
+::: info Desktop builds need a C++ toolchain
+On Linux, install gcc or clang with the OpenGL and X11 development libraries. On Windows, install
+Visual Studio with "Desktop development with C++". SNES builds need none of this.
+:::
 
 The same game also runs in a window on the PC, on [Rachael](/glossary#rachael), the SNES rebuilt
 in portable C. Build it for the [target](/glossary#target) `linux`, on Windows with
@@ -237,11 +263,10 @@ superdevkit run
 
 Without a target, `run` builds and starts the desktop program of this machine, `linux` (also
 under [WSL](/glossary#wsl), whose window WSLg shows) or `win64` on Windows, and waits until you
-close it. On Windows this needs Visual Studio; without it, `superdevkit build snes` still works.
-The keyboard is the joypad: the arrows, Z (B), X (A), A (Y), S (X), Q and W (L and R), Enter
-(Start). The arrows move the ball, and the picture is the one the SNES shows, pixel for pixel.
-[The desktop](/guide/the-desktop) has the rest: the retro TV filter, the debug view, recordings
-and the check that plays a game without a window.
+close it. The keyboard is the joypad: the arrows, Z (B), X (A), A (Y), S (X), Q and W (L and R),
+Enter (Start). The arrows move the ball, and the picture is the one the SNES shows, pixel for
+pixel. [The desktop](/guide/the-desktop) has the rest: the retro TV filter, the debug view,
+recordings and the check that plays a game without a window.
 
 The game runs in the browser as well. `superdevkit build web` builds it with Emscripten's `emcc`
 into `build/web/index.html`, and `superdevkit run web` serves the page on this machine and opens
@@ -249,12 +274,14 @@ it in the browser; [The web](/guide/the-web) describes it.
 
 ## Look at it in Mesen
 
-Open `build/snes/mygame.sfc` in Mesen with `mygame.dbg` next to it. In the debugger's integration
-settings, let Mesen load `.dbg` files automatically; it then shows `hello.c` in the debugger and
-you can step through `game_tick` line by line in the C source. The debug file names the C
-sources, the kit's library in the home among them, by paths relative to itself. So the game and
-the home must keep their places relative to each other: move one of them, and Mesen finds the
-sources again only after the next build.
+Any SNES emulator plays the ROM at `build/snes/mygame.sfc`. This page uses
+[MesenCE](https://github.com/nesdev-org/MesenCE/releases) for its C-source stepping: open the
+ROM in Mesen with `mygame.dbg` next to it. In the debugger's integration settings, let Mesen
+load `.dbg` files automatically; it then shows `hello.c` in the debugger and you can step through
+`game_tick` line by line in the C source. The debug file names the C sources, the kit's library
+in the home among them, by paths relative to itself. So the game and the home must keep their
+places relative to each other: move one of them, and Mesen finds the sources again only after the
+next build.
 
 From WSL, the Windows Mesen works. Open the ROM through the `\\wsl.localhost\...` path of the
 game's folder, so that Mesen also finds the debug file and the sources.
@@ -328,13 +355,25 @@ ok      <home>/lib/snes/sfx.c
 ok      <home>/lib/snes/snes.c
 7 of 8 file(s) pass the front end
 FAILS   <home>/lib/snes/main.c:42:5: error: function 'game_vblank' is called but never defined   (the 7 file(s) together)
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
-It checks every file alone, then the files that passed together, as one program. The last line
+It checks every file alone, then the files that passed together, as one program. The last error
 follows from the first: `hello.c` failed, so the files checked together have no `game_vblank`.
 Fix the first error of a file first; errors that follow from it then go away.
 
-[The C subset](/reference/c-subset) lists what dampf accepts,
+**`superdevkit`: command not found.** Put `<home>/bin` on your `PATH`, as shown in
+**Get superdevkit** above.
+
+**`superdevkit build win64` fails: no MSVC.** Install Visual Studio with the workload "Desktop
+development with C++", or use `superdevkit build snes`, which needs nothing else.
+
+**The ROM built, but nothing opens it.** Install a SNES emulator. For source-level stepping,
+download [MesenCE](https://github.com/nesdev-org/MesenCE/releases).
+
+**From WSL, the Windows Mesen cannot find the C sources.** Open the ROM through the
+`\\wsl.localhost\...` path of the game's folder, as **Look at it in Mesen** shows.
+
 [The superdevkit command](/reference/superdevkit) describes `init`, `build` and `run` with all
 their options, and [Command line](/reference/command-line) describes `check` and dampf's other
 commands.

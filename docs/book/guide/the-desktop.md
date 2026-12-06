@@ -18,15 +18,22 @@ superdevkit build linux
 ```
 
 It writes the program to `build/linux/hello`, named after the `name` in the game's
-[project file](/glossary#project-file), and prints `built build/linux/hello`. Before the C
-compiler runs, the build runs the commands the project file names under `[build] before`, then
-converts the game's pictures and sound effects into C in `build/gen`
-(see [Graphics and sound](/guide/graphics-and-sound)). It needs a C compiler (`cc`, or the one
-`CC` names: gcc or clang) and the X11 and OpenGL libraries the program links with. raylib, the
-library behind the window and the sound, comes ready-built in version 5.5. A release zip of
-superdevkit already holds it for its own system, in `raylib/linux` of the
+[project file](/glossary#project-file), and prints `built build/linux/hello`. Before any steps
+run, the build checks for a C compiler (`cc`, or the one `CC` names: gcc or clang). Without one
+it stops:
+
+```
+error: cc not found; linux builds need a C compiler; install gcc or clang (e.g. sudo apt install gcc build-essential libgl1-mesa-dev libx11-dev), or build for the SNES, which needs nothing: superdevkit build snes
+```
+
+The build also needs the X11 and OpenGL libraries the program links with. raylib, the library
+behind the window and the sound, comes ready-built in version 5.5. A release zip of superdevkit
+already holds it for its own system, in `raylib/linux` of the
 [superdevkit home](/glossary#superdevkit-home). In a home built from the repository, the first
 build fetches it from raylib's releases on GitHub into that folder, and later builds reuse it.
+Before the C compiler runs, the build runs the commands the project file names under `[build]
+before`, then converts the game's pictures and sound effects into C in `build/gen`
+(see [Graphics and sound](/guide/graphics-and-sound)).
 
 The build has three steps, and the first two are there to keep the game honest:
 
@@ -63,14 +70,14 @@ Use `superdevkit run` to build the game and start it in one go. It builds for th
 window. `superdevkit build linux --plan` lists what the build would run without running it; the
 command's options are on [The superdevkit command](/reference/superdevkit).
 
-For Windows, run `superdevkit build win64`, on Windows or from WSL. It goes through the same
-three steps with Visual Studio's C compiler (MSVC, found with `vswhere`; it needs the C++ tools
-for x64) and raylib's MSVC package, and writes
-`build/win64/hello.exe`. The Windows release zip holds that package; from the Linux zip under
-WSL, the first `win64` build fetches it into `raylib/windows` of the home. Without Visual Studio
-or those tools, the build stops and says to install Visual Studio with the workload "Desktop
-development with C++", or to build for the SNES, which needs none of this:
-`superdevkit build snes`. Started from Windows, from Explorer for example, the program plays
+For Windows, run `superdevkit build win64`, on Windows or from WSL. Before any steps run, the
+build checks for Visual Studio with the C++ tools for x64, using `vswhere`. Without them it
+stops and prints what to install and how to build for the SNES instead, which needs no C++
+toolchain.
+When the toolchain is present, the build goes through the same three steps as Linux with MSVC
+(`cl`) and raylib's MSVC package, and writes `build/win64/hello.exe`. The Windows release zip
+holds that package; from the Linux zip under WSL, the first `win64` build fetches it into
+`raylib/windows` of the home. Started from Windows, from Explorer for example, the program plays
 with the keyboard and with the gamepads Windows knows: WSL sees no gamepad, since Windows keeps
 every input device. It can also be started from WSL, with `superdevkit run win64` there. It is
 built as a Windows program without a console.

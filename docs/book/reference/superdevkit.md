@@ -1,8 +1,27 @@
 <!-- GENERATED from doc-specs/reference/superdevkit.spec.md by /docs-gen. Do not edit; change the spec or its sources. -->
 # The superdevkit command
 
-Run `superdevkit` without arguments, or with a command it does not know, and it prints its usage
-on the standard error stream and exits with status 2:
+Run `superdevkit` without arguments, or with `--help` or `-h`, and it prints its commands on
+the standard output and exits with status 0:
+
+```
+usage: superdevkit <command> [...]
+
+  init   NAME [--from EXAMPLE]              a new project in ./NAME, from an example (hello)
+  build  TARGET [FOLDER]                    compile the project in FOLDER (.) for TARGET
+  run    [TARGET] [FOLDER]                  build and start it (desktop, snes in Mesen, web in the browser)
+  gen    [FOLDER]                           only the conversions, into build/gen
+  png    MODE picture.png NAME out_dir [FIRST]   a PNG to tiles, palette or mode 7
+  sfx    assets/sfx/sfx.json NAME out_dir   sound effects to BRR
+
+  superdevkit <command> --help              the flags of that command
+  superdevkit --version
+
+book: https://skerkewitz.github.io/superdevkit/book/
+```
+
+Run it with a command it does not know, and it prints a shorter usage on the standard error
+stream and exits with status 2:
 
 ```
 usage: superdevkit init NAME [--from EXAMPLE]   a new project in ./NAME, from an example (hello)
@@ -14,13 +33,14 @@ usage: superdevkit init NAME [--from EXAMPLE]   a new project in ./NAME, from an
        superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]
        superdevkit sfx assets/sfx/sfx.json NAME out_dir
        superdevkit --version
+       superdevkit --help                        for the commands and their flags
 ```
 
 Use `superdevkit --version`, or `superdevkit version`, to see which kit you have. It prints one
 line on the standard output and exits with status 0:
 
 ```
-superdevkit 0.10.2
+superdevkit 0.12.0
 ```
 
 The command is the one in `bin/` of the [superdevkit home](/glossary#superdevkit-home), next to
@@ -44,16 +64,18 @@ the example's `build/` folder and changes two things:
 
 - **The project file.** `name` in `superdevkit.toml` becomes `NAME`, and the examples' `kit`
   line (the path to the kit's folder, which the examples are part of) becomes
-  `superdevkit = "0.10"`, the version of the kit that made the copy.
+  `superdevkit = "0.12"`, the version of the kit that made the copy.
 - **`CLAUDE.md`.** A new file that tells an AI working on the game to read the kit's guides
   first, `lib/C_STYLE.md` (C for dampf) and `lib/SNES_HARDWARE.md` (the hardware and what the
   kit has of it), with their full paths in the home.
 
-It then prints the new folder's full path and the next step:
+It then prints the new folder's full path, the next step, and where to find the project file
+reference:
 
 ```
 superdevkit init: <folder>/mygame, from the example hello
   next: cd mygame && superdevkit run
+  the project file superdevkit.toml: every key and default is in <home>/docs/reference/superdevkit.md
 ```
 
 With `--plan` or `--dry-run`, `init` prints what it would copy and change and writes nothing.
@@ -126,10 +148,16 @@ dampf build @build/snes/mygame.args -o out.sfc --backend naive
 
 ### linux
 
+Before the build, the command checks that a C compiler is available. Without one it stops with
+
+```
+error: cc not found; linux builds need a C compiler; install gcc or clang (e.g. sudo apt install gcc build-essential libgl1-mesa-dev libx11-dev), or build for the SNES, which needs nothing: superdevkit build snes
+```
+
 The desktop program is built on [Rachael](/glossary#rachael) in three steps. Each of the game's
 C files is compiled alone, as on the SNES, without the host's headers:
 `-nostdinc -ffreestanding`, dampf's `include/` and the kit's `lib/include`, with
-`-std=c99 -O2 -g -Wall -Wextra` and the macros of the project file's
+`-std=c23 -O2 -g -Wall -Wextra` and the macros of the project file's
 [`[desktop]`](#snes-desktop-and-web) table. A check then reads the game's object files and stops
 the build when one of them calls a function that is not part of the kit's
 [console API](/glossary#console-api) (`lib/include/sdevkit`):
@@ -151,22 +179,23 @@ to `build/linux/music/`, next to the program; a song of Krautrecker's is part of
 
 ### win64
 
-The same three steps with Microsoft's C compiler `cl` (`/std:c11 /O2 /Z7 /W3`), into
-`build/win64/NAME.exe`. The command finds Visual Studio with its `vswhere` and runs `cl` in a
-batch file after `vcvars64.bat`, which sets up its environment. The target builds on Windows
-and from WSL; elsewhere it stops with
+Before the build, the command checks that Visual Studio with the C++ tools for x64 is installed;
+it stops immediately when it is not. The same three steps then run with Microsoft's C compiler
+`cl` (`/std:clatest /O2 /Z7 /W3`), into `build/win64/NAME.exe`. The command finds Visual Studio
+with its `vswhere` and runs `cl` in a batch file after `vcvars64.bat`, which sets up its
+environment. The target builds on Windows and from WSL; elsewhere it stops with
 
 ```
 error: the target win64 builds on Windows or WSL, with MSVC (ADR-6F60Z709)
 ```
 
-A machine without Visual Studio stops the build with the first message below, and one whose
-Visual Studio lacks the C++ tools for x64 with the second; `<vswhere>` stands for the path of
-`vswhere.exe` in Visual Studio's installer folder:
+A machine without Visual Studio stops with the first message below, and one whose Visual Studio
+lacks the C++ tools for x64 with the second; `<vswhere>` stands for the path of `vswhere.exe`
+in Visual Studio's installer folder:
 
 ```
-error: vswhere: no Visual Studio (<vswhere>); win64 builds with MSVC's C++ tools for x64. Install Visual Studio with the workload "Desktop development with C++", or build for the SNES, which needs nothing else: superdevkit build snes
-error: vswhere: no Visual Studio with the C++ tools for x64 (vswhere found none). Install Visual Studio with the workload "Desktop development with C++", or build for the SNES, which needs nothing else: superdevkit build snes
+error: no Visual Studio (<vswhere>); win64 builds with MSVC's C++ tools for x64. Install Visual Studio with the workload "Desktop development with C++" (https://visualstudio.microsoft.com/downloads/), or build for the SNES, which needs nothing: superdevkit build snes
+error: no Visual Studio with the C++ tools for x64 (vswhere found none). Install Visual Studio with the workload "Desktop development with C++" (https://visualstudio.microsoft.com/downloads/), or build for the SNES, which needs nothing: superdevkit build snes
 ```
 
 ### web
@@ -378,7 +407,7 @@ error: superdevkit.toml: unknown key 'colour' (known: build, desktop, graphics, 
 ```
 
 Every path in the file is relative to the folder of `superdevkit.toml`. A copy made with
-[init](#init) has `superdevkit = "0.10"` in place of the `kit` line.
+[init](#init) has `superdevkit = "0.12"` in place of the `kit` line.
 
 ### name
 
@@ -392,7 +421,7 @@ A string: the version of the kit the game needs, of two or three numbers. Two nu
 that one. The command checks it against its own version and stops when they differ:
 
 ```
-error: the project needs superdevkit 0.8, this is 0.10.2 (<home>); install that version, or name a kit folder in superdevkit.toml: kit = "path"
+error: the project needs superdevkit 0.8, this is 0.12.0 (<home>); install that version, or name a kit folder in superdevkit.toml: kit = "path"
 ```
 
 Either `superdevkit` or `kit` is required.
@@ -590,7 +619,7 @@ variable: it finds Visual Studio in its standard folder.
 
 | Status | When |
 |---|---|
-| 0 | the command did its work, or `--plan` and `--dry-run` found every file there |
+| 0 | the command did its work; `--plan` and `--dry-run` found every file there; bare `superdevkit`, `--help` or `-h` |
 | 1 | an error in the project, the build or a conversion |
 | 2 | a usage error |
 
@@ -602,8 +631,8 @@ Status 1 comes from:
 - a picture or a sound file that `png` or `sfx` cannot convert;
 - a program started by `run` that ended with a status other than 0.
 
-Status 2 comes from no command, a command or option it does not know, too many or too few
-arguments, a target it does not know, and a `png` kind it does not know.
+Status 2 comes from a command or option it does not know, too many or too few arguments, a
+target it does not know, and a `png` kind it does not know.
 
 Errors go to the standard error stream and start with `error:`; a failed build step names its
 tool after it, as in `error: check: ...`. The `missing:` lines of `--dry-run` go there too,

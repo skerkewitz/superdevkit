@@ -5,8 +5,8 @@
 ## Download
 
 Pre-built for x64, Java and raylib in the zip:
-[Linux](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.10.2-linux-x64.zip),
-[Windows](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.10.2-windows-x64.zip),
+[Linux](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.0-linux-x64.zip),
+[Windows](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.0-windows-x64.zip),
 or pick from the [releases page](https://github.com/skerkewitz/superdevkit/releases/latest).
 A game for the SNES needs nothing more; for the desktop a C compiler (on Windows,
 Visual Studio with "Desktop development with C++"), for the web Emscripten's `emcc`. The book's
@@ -17,7 +17,7 @@ Visual Studio with "Desktop development with C++"), for the web Emscripten's `em
 Five steps from the download to a ROM running in an emulator:
 
 1. Unpack the zip and put its `bin/` on your `PATH`. On Linux, for a home in
-   `~/superdevkit-0.10.2`, add `export PATH="$HOME/superdevkit-0.10.2/bin:$PATH"` to `~/.bashrc`;
+   `~/superdevkit-0.12.0`, add `export PATH="$HOME/superdevkit-0.12.0/bin:$PATH"` to `~/.bashrc`;
    on Windows, the zip's `QUICKSTART.md` has the PowerShell line.
 2. `superdevkit init mygame` — a new folder, a copy of the `hello` example.
 3. `cd mygame`
@@ -52,15 +52,17 @@ Linux and Windows and as a page in the browser. The kit holds:
 - the **book** ([online](https://skerkewitz.github.io/superdevkit/book/) from version 0.9.1,
   [docs/book](docs/book)): the user guide and the reference.
 
-Status: version 0.10.2. Milestones
-M0 to M10 are done: M6 is dampf's own assembler and
+Status: version 0.12.0. Milestones
+M0 to M11 are done: M6 is dampf's own assembler and
 linker; with M5 Blubber Blasen (the kit's first user, a game in its own repository) builds its
 ROM with the kit and plays its recordings with the PC's checksums; with M7 a game builds and runs
 on the SNES, Linux and Windows with the `superdevkit` command, with sound effects, save RAM, music
 on the desktop and a debug view; with M8 it runs in the browser too (`superdevkit build web`);
 with M9 dampf's optimizer chooses registers by cost and keeps byte loops in 8-bit mode; with M10
 a game has an IRQ in C and the kit's NMI, hand-written assembly beside the optimized code, and a
-console API that is the hardware at once, with optional layers above it. The
+console API that is the hardware at once, with optional layers above it; with M11 the timing
+report names the costliest C lines, counts master cycles and checks budgeted functions in the
+emulator. The
 milestones to come are in [docs/roadmap.md](docs/roadmap.md), the concluded ones in
 [docs/history.md](docs/history.md), why the kit is the project and
 dampf its compiler in [ADR-6F3CJX8T](docs/adr/6F3CJX8T-superdevkit-is-the-project-and-dampf-is-its.md).

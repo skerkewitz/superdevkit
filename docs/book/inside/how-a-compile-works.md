@@ -103,11 +103,13 @@ local variable or parameter of an integer type, with constant bounds, and become
 its own in the AST. `DAMPF_BUDGET` in front of a function definition gives the most
 [master cycles](/glossary#master-clock) the function may take. `DAMPF_ASM("file.s")` after the
 parameter list of a definition names a file of hand-written assembly that dampf links in place
-of the compiled body. Besides the hints, `DAMPF_INTERRUPT(nmi)` or `DAMPF_INTERRUPT(irq)` in
-front of a definition makes the function an interrupt handler, which must be
-`void name(void)`. In the IRQ handler, the kit's `SDEVKIT_IRQ_HDMA(channels, bytes)` declares
-with two constants the [HDMA](/glossary#hdma) that may run on the handler's line, for the check
-of its writes described under code generation; anywhere else it is an error.
+of the compiled body. `DAMPF_LIKELY(cond)` and `DAMPF_UNLIKELY(cond)` wrap a condition and
+tell `Licm` that the likely branch of a loop is hot, so loop-invariant work moves out of it
+even when it is not on every round's path. Besides the hints, `DAMPF_INTERRUPT(nmi)` or
+`DAMPF_INTERRUPT(irq)` in front of a definition makes the function an interrupt handler, which
+must be `void name(void)`. In the IRQ handler, the kit's `SDEVKIT_IRQ_HDMA(channels, bytes)`
+declares with two constants the [HDMA](/glossary#hdma) that may run on the handler's line, for
+the check of its writes described under code generation; anywhere else it is an error.
 
 The subset is enforced here, not in the grammar. A construct outside the subset parses, and
 then gets a message that says what is not supported, with the position of the C source. Where

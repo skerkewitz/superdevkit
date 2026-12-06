@@ -145,7 +145,7 @@ are not part of it. The web takes about two of the five minutes the examples tak
 
 Three programs of the kit's tests, not examples, are played the same way on all three.
 `PublishedDataTest` plays `dev/publish_check`, whose tick publishes data for interrupt code
-(`sdevkit/publish.h`); on the SNES the kit's NMI and an IRQ that comes on every line of the
+(`sdevkit/easy/publish.h`); on the SNES the kit's NMI and an IRQ that comes on every line of the
 vertical blank and the tick in turn read that data and check it. Its checksums name what the
 interrupts found, so they match the desktop's and the web's, which have no interrupts, only
 when no interrupt on the SNES ever found torn data. `IrqCheckTest` plays `dev/irq_check`, whose
@@ -154,7 +154,9 @@ longer than two frames. Where Mesen and the desktop's build are there, it also p
 Mesen and compares its pictures with the desktop's pixel for pixel: a register the handler
 writes too late shows a torn row on the SNES only. Two altered copies of the game must fail the
 desktop's check: one whose handler writes before `sdevkit_irq_wait_hblank`, and one whose
-vertical blank changes something when the NMI runs it again during a long tick.
+vertical blank writes a count of its own runs and whose desktop check must fail on what a
+second run changes (`repeated`). Mesen's shots show the first frame after each tick's vertical
+blank, not a frame the NMI repeated during an overrun.
 
 `MusicCheckTest` plays `dev/music_check`: a song exported from Krautrecker, played by
 Krautrecker's own driver, two sound effects through that driver, a stop, the same song again
@@ -163,7 +165,8 @@ plays and stops in the ticks the check expects; where Mesen is, `dev/compare_exa
 compares Mesen's too. Then it runs the ROM in dampf's emulator and reads the DSP's registers
 after tick 31: the song plays, the DSP reads its samples from the song's directory, and an
 effect's key on reached voice 6 with the effects' first directory entry, whose samples lie where
-the song leaves the audio RAM free.
+the song leaves the audio RAM free. `KrautreckerTest` checks what the build reads from a zip
+and what it refuses.
 
 `ModesPictureTest` does the same for the example `examples/modes`, which shows every picture
 mode Rachael draws: modes 0, 2, 3 and 4, offsets per tile, direct colour, mosaic, mode 7's EXTBG,
@@ -214,9 +217,9 @@ assembly with `DAMPF_ASM` gets, and the test prints the cycles of a call, by han
 Then the example plays its `check.txt` in dampf's emulator, and every tick's checksum must be
 the one of the example's normal build. The check itself is tested too: the execution test
 `asm_functions.c` calls functions written in assembly with 8-, 16- and 32-bit and pointer
-parameters in both code generators, and `AsmDeclarationTest` makes sure the check finds a wrong
-result, a wrong write to memory and a loop bound in a comment (`; dampf: at most N`) set too
-low.
+parameters in both code generators; `AsmFunctionTest` checks the analysis (cycles, locals, and
+each thing it rejects), and `AsmDeclarationTest` makes sure the check finds a wrong result, a
+wrong write to memory and a loop bound in a comment (`; dampf: at most N`) set too low.
 
 **The examples' benchmark** (`dev/bench_examples.sh`) builds every example that has a
 `check.txt`, with the options you give it for `dampf build`, plays the check in dampf's emulator
@@ -254,7 +257,11 @@ Next to these layers are tests of single parts: front-end tests such as `ParserT
 `AstBuilderTest`, and pass tests written as MIR text, such as `NarrowTest`, `GvnTest` and
 `InlineTest`. The text format they use is described on [MIR](/inside/mir). `MirTextTest` prints
 the MIR of every execution program and of every example, parses it back and checks that it
-verifies and prints to the same text.
+verifies and prints to the same text. `StrengthReduceTest` compares every reduced multiplication
+and division with the original in the interpreter across all 8-bit inputs and many constants.
+`CountedLoopsTest` does the same for the loop analysis: random counting loops run in the
+interpreter, which checks the number of head runs and every counter's value against what the
+analysis claims.
 
 `BackendOutputTest` freezes the output of the back end. It keeps a hash of the assembly and of
 the static timing for every execution test, 20 random programs and every example, with both
@@ -273,6 +280,9 @@ same addresses, and the debug files must say the same, whatever ids and order ea
 the bytes of every line, the symbols, segments, scopes and C symbols (`DbgMeaning`). This is why
 you need ca65 and ld65 to develop dampf, but not to use it. `LirTest` checks the blocks, printer,
 parser and verifier of LIR on small hand-written pieces.
+
+`PlaceCheckTest` checks the frame places (no read of a byte not written, no write over another
+value's live byte) that run in every compile.
 
 `StyleGuideTest` measures the speed rules of the C style guide, `lib/C_STYLE.md`. Each rule is a
 C file in `compiler/src/test/resources/style/`, named after the rule, with a pair of functions
@@ -327,6 +337,10 @@ vertical blank and the timer IRQ at its line or dot, with their registers `NMITI
 leave them out. It also has the CPU's multiplier and divider. The multiplier adds one bit of
 its second factor per CPU cycle, lowest first, as on the console, so code that reads the product
 before the eighth cycle gets a partial product and fails here too (`MultiplierTest`).
+
+`CycleTableAgainstEmulatorTest` checks the cost model (`dampf.target.Cycles65816`) against the
+emulator for every opcode in dampf's processor state, so the static timing uses the same cycle
+counts as the measurements.
 
 The emulator exists for two reasons. It runs inside the JVM, so a test needs no external program
 and runs much faster than a ROM started in Mesen; that is what makes 100 random programs on every
@@ -438,7 +452,8 @@ that need one are skipped, not failed. A random program that failed runs alone w
 its message names, such as
 `./gradlew :compiler:test --tests 'dampf.exec.RandomProgramTest.loopProgramsMatchGcc' -PrandomSeed=<S> -Prandom=1`.
 With a pass limit, the tests' emulator allows 6,000 frames, since code without the passes is up
-to ten times slower, and the execution tests pass with any limit.
+to ten times slower, and the execution tests pass with any limit. `PassLimitTest` checks the
+counting.
 
 Coverage, PMD and CPD are not part of `./gradlew build`. JaCoCo is off by default because it
 slows down the tests that run the emulator, and PMD's findings are there to be read, not to stop
@@ -490,7 +505,7 @@ with clang twice: `clang -std=c99 -O0 -Wall` with UBSan for the check, and
 `clang -std=c99 -O1 -Wall` for the values. It adds dampf's header directory with `-idirafter`,
 so a test can include `<dampf.h>`; clang searches that directory after its own, so `<stdint.h>`
 still comes from the PC. Both sides also find the kit's public headers in `lib/include`, so a
-test can include `"sdevkit/publish.h"`, as `published.c` does. Here the PC prints `lives 4`
+test can include `"sdevkit/easy/publish.h"`, as `published.c` does. Here the PC prints `lives 4`
 and `score 1275`, and the test passes when the MIR interpreter, both ROMs in dampf's emulator
 and, if present, Mesen all end with these values, and every call in the ROM from MIR stays
 within its static timing.

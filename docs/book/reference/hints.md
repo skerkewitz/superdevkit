@@ -4,7 +4,8 @@
 A [hint](/glossary#hint) tells dampf something about your program that it cannot work out from
 the C code, such as the largest value a counter reaches or how many cycles a function may take.
 You write it as a macro from dampf's header `<dampf.h>`, so the same source still builds on the
-PC with gcc. Three hints are built: `DAMPF_RANGE`, `DAMPF_BUDGET` and `DAMPF_ASM`.
+PC with gcc. Four hints are built: `DAMPF_RANGE`, `DAMPF_BUDGET`, `DAMPF_ASM` and
+`DAMPF_LIKELY` / `DAMPF_UNLIKELY`.
 
 ## How hints work
 
@@ -102,10 +103,14 @@ the loop's length depends on the data: `nohint.c`, which is `names.c` without th
 # calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
 # a loop without a known bound on the way; the first such loop in the function, or the
 # first call of a function without a bound, is named after it. "never": the function
-# never returns.
+# never returns. Under a function, its top C lines by their upper-bound contribution
+# to the worst case (cost per visit times the maximum visits of their block, the
+# product of enclosing loop rounds): the lines where there is most to save.
         best        worst  function
          182    unbounded  _test_main   (loop at nohint.c:10)
+                      880    nohint.c:20   lens[i] = text_len(names[i]);
          194    unbounded  _text_len   (loop at nohint.c:10; inlined at every call, no code of its own)
+                       54    nohint.c:13   return n;
        13238        17750  dampf_sdiv32
        12894        16670  dampf_udiv32
         3786         5226  dampf_udiv16
@@ -122,14 +127,21 @@ times, for `n` from 0 to 10, and the loop has a worst case (`names.timing.txt`):
 # calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
 # a loop without a known bound on the way; the first such loop in the function, or the
 # first call of a function without a bound, is named after it. "never": the function
-# never returns.
+# never returns. Under a function, its top C lines by their upper-bound contribution
+# to the worst case (cost per visit times the maximum visits of their block, the
+# product of enclosing loop rounds): the lines where there is most to save.
         best        worst  function
        13238        17750  dampf_sdiv32
        12894        16670  dampf_udiv32
          174         7020  _test_main
+                      976    names.c:21   lens[i] = text_len(names[i]);
+                      864    names.c:10   while (s[n]) {
+                      576    names.c:12   n++;
         3786         5226  dampf_udiv16
         2530         2542  dampf_mul32
          168         1536  _text_len   (inlined at every call, no code of its own)
+                      144    names.c:12   n++;
+                       54    names.c:14   return n;
          678          678  dampf_mul16
 ```
 
@@ -164,8 +176,10 @@ message of its own.
 `DAMPF_BUDGET(n)` in front of a function definition gives the function a budget of `n`
 [master clocks](/glossary#master-clock), from its entry to its return, with the functions it
 calls; a frame has 357,368. It may also stand in front of `static`, as in
-`DAMPF_BUDGET(2000) static uint8_t text_len(const char *s)`. `n` must be a number. After it has
-computed the timing, `dampf build` compares the function's worst case with the budget:
+`DAMPF_BUDGET(2000) static uint8_t text_len(const char *s)`. `n` must be a number. The macro
+expands to the C23 attribute `[[dampf::budget(n)]]`, which dampf also accepts written directly.
+After it has computed the timing, `dampf build` compares the function's worst case with the
+budget:
 
 ```c [sum.c]
 #include <stdint.h>
@@ -191,20 +205,21 @@ void test_main(void)
 The loop takes up to 7,468 master clocks, more than the budget, and the build fails:
 
 ```
-sum.c:7:42: error: 'sum' takes up to 7468 master cycles, over its budget of 7000 (DAMPF_BUDGET); best case 108, see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
+sum.c:7:30: error: 'sum' takes up to 7468 master cycles, over its budget of 7000 (DAMPF_BUDGET); best case 108; its hot line is sum.c:11 (up to 6402 master cycles), see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
 ```
 
-Up to dampf 0.10.1 a budget counted CPU cycles, so a budget written then is about a sixth of
-what it means now, and the build fails on it. The error cannot tell an old budget from a new
-one, so it adds the second half, from "DAMPF_BUDGET counts master cycles now", whenever the
-worst case is at most 8 times the budget. Multiply an old budget by 6.5, or take the worst case
-from the new timing report and keep the margin the budget had.
+The error names the line of `sum` that contributes the most to its worst case. Up to dampf
+0.10.1 a budget counted CPU cycles, so a budget written then is about a sixth of what it means
+now, and the build fails on it. The error cannot tell an old budget from a new one, so it adds
+the second half, from "DAMPF_BUDGET counts master cycles now", whenever the worst case is at
+most 8 times the budget. Multiply an old budget by 6.5, or take the worst case from the new
+timing report and keep the margin the budget had.
 
 A worst case above 90 % of the budget builds, with a warning before the line that names the
 files written. In `sum2.c`, which is `sum.c` with `DAMPF_BUDGET(8000)`:
 
 ```
-sum2.c:7:42: warning: 'sum' takes up to 7468 master cycles, 93 % of its budget of 8000 (DAMPF_BUDGET)
+sum2.c:7:30: warning: 'sum' takes up to 7468 master cycles, 93 % of its budget of 8000 (DAMPF_BUDGET)
 ```
 
 A function without a worst case cannot keep a budget, because dampf cannot guarantee it. The
@@ -213,7 +228,7 @@ itself. In `sum4.c`, which is `sum.c` with `DAMPF_BUDGET(50000)` and the loop
 `for (i = 0; t[i] != 0; i++)`, the loop runs until `t[i]` is zero:
 
 ```
-sum4.c:7:43: error: 'sum' has no worst case (loop at sum4.c:10), so its budget of 50000 master cycles cannot be guaranteed (DAMPF_BUDGET)
+sum4.c:7:31: error: 'sum' has no worst case (loop at sum4.c:10), so its budget of 50000 master cycles cannot be guaranteed (DAMPF_BUDGET)
 ```
 
 A `DAMPF_RANGE` on the loop's counter gives such a loop a bound. Budgets are in master clocks,
@@ -233,7 +248,7 @@ builds: the passes that prove a loop's bound may not have run. With `--opt-limit
 `sum.c`'s loop has no bound:
 
 ```
-sum.c:7:42: warning: 'sum' has no worst case (loop at sum.c:10), so its budget of 7000 master cycles cannot be guaranteed (DAMPF_BUDGET); an error without the pass limit
+sum.c:7:30: warning: 'sum' has no worst case (loop at sum.c:10), so its budget of 7000 master cycles cannot be guaranteed (DAMPF_BUDGET); an error without the pass limit
 ```
 
 Misuse is a compile error in dampf:
@@ -250,7 +265,8 @@ function is written by hand in 65816 assembly, in that file. The path counts fro
 the C file. dampf links the file in place of the code it would compile from the body; the PC
 build compiles the body, since the macro is empty there. The body stays what the function has
 to compute, and dampf checks the assembly against it. Parameters and results are integers or
-pointers.
+pointers. The macro expands to `[[dampf::asm("file.s")]]`, which dampf also accepts written
+directly.
 
 ```c [bits.c]
 #include <stdint.h>
@@ -449,11 +465,30 @@ Misuse is a compile error in dampf; gcc on the PC accepts these uses without a m
 | something else than one string | `DAMPF_ASM needs one string, the assembly file: DAMPF_ASM("asm/f.s")` |
 | two `DAMPF_ASM` on one function | `a function has at most one DAMPF_ASM` |
 
+### DAMPF_LIKELY and DAMPF_UNLIKELY
+
+`DAMPF_LIKELY(cond)` and `DAMPF_UNLIKELY(cond)` wrap the condition of an `if`, `while`, `for`
+or `do`-`while` and state that the condition is usually true or usually false. The value is the
+condition itself: the hint changes nothing about what the program computes, only how likely a
+branch is. A wrong hint costs a few cycles on the cold path; it never changes behaviour.
+
+dampf's main use for the hint today is speculative loop-invariant code motion. When a block
+inside a loop is tagged as the likely side of a branch, dampf treats it as "every round" for
+the purpose of hoisting pure invariants: the hoisted work pays once at the loop's preheader
+instead of being recomputed on every iteration the branch is taken. On a 14-condition probe
+modelled after a pair loop with per-iteration struct-field accesses behind `if`s, this saves
+14 % of the loop's work.
+
+On the PC, `DAMPF_LIKELY(cond)` expands to `__builtin_expect(!!(cond), 1)` with gcc and clang,
+so the host compiler can use the same hint for its own code layout. On other compilers it is a
+plain pass-through. `DAMPF_UNLIKELY(cond)` does the same with 0 as the expected value.
+
+The [naive code generator](/glossary#naive-code-generator) ignores the hint.
+
 ## Not built yet
 
 The other hints of the design are not built:
 
-- `DAMPF_LIKELY` and `DAMPF_UNLIKELY`, for the common side of a branch;
 - an unroll hint, `DAMPF_PIN_X`, `DAMPF_SPLIT`, `DAMPF_DP` and `DAMPF_TABLE`, which ask for a
   transformation;
 - `restrict`, for two pointers that never overlap: dampf rejects it, since measurements showed

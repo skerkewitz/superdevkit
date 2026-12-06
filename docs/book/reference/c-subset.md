@@ -28,6 +28,9 @@ The subset has these types:
 
 - **Fixed-width integers** from dampf's `<stdint.h>`: `int8_t`, `uint8_t`, `int16_t`,
   `uint16_t`, `int32_t`, `uint32_t`.
+- **`bool`** (also the C23 keyword `_Bool`): a 1-byte unsigned type with the same storage as
+  `uint8_t`. The constants `true` (value 1) and `false` (value 0) may be used anywhere an
+  integer constant is.
 - **`char`**, for text: string tables, names, small buffers. It is a signed 8-bit type, as on
   x86-64, and a `char` value may only be copied, tested and compared (see
   [Plain char is text](#plain-char-is-text)).
@@ -55,23 +58,22 @@ is ignored.
 |---|---|
 | `long`, `long long` | `'long' is not supported: use int32_t or uint32_t (long is 64 bit on the PC)` |
 | `float`, `double` | `'float' is not supported: dampf has no floating point` |
-| `_Bool` | `not supported yet: _Bool` |
 | `union` | `unions are not supported` |
 | bit fields | `bit fields are not supported` |
 | `volatile` on a variable itself | `not supported yet: volatile variables (only pointers to volatile memory)` |
 | `register`, `auto` | `not supported yet: 'register'`, `not supported yet: 'auto'` |
 | `restrict` | `not supported yet: 'restrict' on a pointer itself` |
-| enums with a fixed underlying type | a syntax error |
 | flexible array members, `uint8_t data[];` | `field 'data' has an incomplete type` |
-| anonymous struct members | `not supported yet: anonymous struct members` |
 | a typedef of a function type | `not supported yet: this kind of typedef` |
 | `__attribute__` in front of a function | `not supported yet: '__attribute__((noinline))'` (with the attribute written) |
 | `__attribute__` after a name | `not supported yet: attributes and extensions in declarators` |
 
 There are no 64-bit types: dampf's `<stdint.h>` has no `uint64_t`, so a declaration with it is a
 syntax error. The only attributes dampf accepts are those that `DAMPF_BUDGET`, `DAMPF_ASM` and
-`DAMPF_INTERRUPT` from `<dampf.h>` expand to (see [Whole program](#whole-program) and
-[Interrupt handlers](#interrupt-handlers)).
+`DAMPF_INTERRUPT` from `<dampf.h>` expand to, and the standard attributes `[[nodiscard]]`,
+`[[fallthrough]]` and `[[maybe_unused]]` (see [Standard attributes](#standard-attributes)).
+Any other name from the standard attribute namespace is an error; attributes in an
+implementation namespace (`gnu::...`, `clang::...`) are accepted and ignored.
 
 ### Plain char is text
 
@@ -167,13 +169,16 @@ as `memset` and `memcpy` make, is not checked.
 
 A pointer to an enum object may become a `void *`.
 
+This is the auto-sizing form. For a fixed underlying type, see
+[Named constants and compile-time features](#named-constants-and-compile-time-features).
+
 ### Sizes
 
 dampf gives the types these sizes today:
 
 | Type | Size in bytes |
 |---|---|
-| `char`, `int8_t`, `uint8_t` | 1 |
+| `char`, `int8_t`, `uint8_t`, `bool` | 1 |
 | `int16_t`, `uint16_t` | 2 |
 | `int32_t`, `uint32_t` | 4 |
 | an enum object | 1, 2 or 4 |
@@ -225,8 +230,116 @@ dampf and 24 on the PC, and gives 3 on both. A struct without padding, such as
 `sizeof` is accepted anywhere. To copy a struct that gcc pads, use a struct assignment, since
 `memcpy(&saved, &bubble, sizeof bubble)` is rejected for it.
 
+An enum with a fixed underlying type (`enum E : uint8_t { ... }`) may have its `sizeof` taken
+anywhere, since dampf and clang in `-std=c23` agree on the size. See
+[Named constants and compile-time features](#named-constants-and-compile-time-features).
+
 A typedef name in parentheses works as in C: `sizeof(uint8_t)`, or `sizeof` of a struct type
 made with `typedef`. Where a variable has the same name as the typedef, the variable wins.
+
+## Named constants and compile-time features
+
+Several C23 features that work at compile time are accepted.
+
+**`constexpr` for scalars.** `constexpr uint8_t MAX_LIVES = 3;` makes `MAX_LIVES` a typed
+compile-time constant (ADR-6GEDNF5K): a replacement for `#define MAX_LIVES 3` that the
+compiler and debugger see as a typed name. The initializer must fold to a constant at compile
+time (literals, enumerators, other `constexpr` names, and arithmetic, casts and `?:` on them);
+a function call is not a constant expression. A `constexpr` name may be used wherever an integer
+constant expression is: an array size, a `case` label, another `constexpr` initializer, a
+static initializer. Only scalar integer types are accepted today:
+
+| Rejected | Message |
+|---|---|
+| no initializer, `constexpr uint8_t X;` | `a constexpr object needs an initializer` |
+| array or struct, `constexpr uint8_t ARR[3] = {1,2,3};` | `constexpr is only supported for scalar integer types` |
+| `static constexpr uint8_t X = 1;` | `more than one storage class` |
+
+**`static_assert`.** Both spellings are accepted at file scope and inside a function body:
+C11 `_Static_assert(expr, "message")` and C23 `static_assert(expr)` or
+`static_assert(expr, "message")` (the message is optional in C23). The condition must fold to
+an integer constant expression; a zero fails the build with the message after
+`static assertion failed:`, or just `static assertion failed` when no message is given, and a
+non-zero is silent. A condition that cannot be folded is rejected:
+`static_assert needs a compile-time constant condition`.
+
+**Enums with a fixed underlying type.** C23 `enum E : T { ... }` pins the storage of enum
+objects to `T` regardless of the enumerator range (ADR-6GGZT78Y). `T` is any dampf integer
+type (`int8_t` through `uint32_t`, or a `typedef` of one); `char`, `bool`, pointers and
+other enums are rejected. Every enumerator must fit in `T`. Unlike the auto-sizing form,
+`sizeof(enum E)` is allowed and matches what clang reports in `-std=c23`. The auto-sizing form
+(without `: T`) keeps its auto-sizing and its `sizeof` restriction (ADR-6FKZFDJ3).
+
+**`typeof` and `typeof_unqual`.** C23 `typeof(x)` and `typeof_unqual(x)` are accepted as type
+specifiers in a declaration or inside `sizeof`. The operand is either an expression (whose type
+is used, after array-to-pointer decay) or a type name; it is not evaluated at run time.
+dampf's type representation does not carry `const`, so `typeof_unqual` differs from `typeof`
+only in stripping `volatile` from a pointer target.
+
+**`_Generic`.** C11 `_Generic(x, T1: e1, T2: e2, ..., default: eD)` picks one expression by
+the type of the controlling operand at compile time. Only the type is used; the operand is not
+evaluated. The match is exact (no implicit integer or signed/unsigned conversions). If no type
+matches and no `default` is given, it is an error:
+`_Generic has no association for type ... and no default`. Two associations for the same type
+or two defaults are also errors. In a call position, `_Generic(x, T: f_T, ...)(args)` resolves
+to the chosen function and calls it directly (ADR-6GKA36KM); the chosen branch must be a plain
+function name, not a value.
+
+**`nullptr`.** C23 `nullptr` is a null pointer constant with value 0 and converts to any
+pointer type (`uint8_t *p = nullptr;`, `p == nullptr`). Assigning `nullptr` to a non-pointer
+target is an error (ADR-6GK64V8X):
+
+```
+nullptr_int.c:6:7: error: 'nullptr' can only be converted to a pointer or to 'bool', not to uint16_t
+```
+
+Write `0` or `false` in a non-pointer context instead.
+
+**Digit separators.** C23 allows a single quote between adjacent digits of an integer constant
+and ignores it: `1'000'000`, `0xFF'FF`, `0b1010'1010`. The separator may not appear at the
+start or the end of the digit sequence.
+
+**`unreachable()`.** C23's `unreachable()` from `<dampf.h>` is the programmer's promise that
+execution does not reach this point. dampf lowers it to an MIR unreachable terminator, a hint
+for range analysis and dead-code removal. On the PC, `<dampf.h>` maps it to
+`__builtin_unreachable()` or `__assume(0)`, so a wrong hint stops the sanitized host build.
+
+**Anonymous struct members.** C11 `struct { ... };` inside another struct (no tag, no field
+name) is accepted (ADR-6GHHW1GV). Its members are accessed directly on the outer struct and
+the fields are flattened in-place at the current offset. Nested anonymous structs flatten all
+the way out. A duplicate name between the outer struct and a flattened inner name is an error.
+Anonymous unions are still rejected by the `unions are not supported` rule.
+
+### Standard attributes
+
+Three C23 standard attributes are accepted and enforced; any other name from the standard
+namespace (one identifier inside `[[ ]]`) is an error, so unknown attributes do not go
+silently nowhere.
+
+**`[[nodiscard]]`** on a function definition: discarding the call's result is an error.
+Assigning, passing, casting to `(void)` or using the value elsewhere is fine:
+
+```
+nodiscard_err.c:6:5: error: the result of 'get_score' is marked [[nodiscard]] and must not be discarded
+```
+
+**`[[fallthrough]];`** inside a switch body: marks that the preceding case body intentionally
+falls through to the next case label. Without this marker (or a terminator — `break`, `return`,
+`continue`, `unreachable()`), an implicit fallthrough from a non-empty case body is an error:
+
+```
+fallthrough_err.c:9:9: error: implicit fallthrough into case 2:: terminate the case with 'break', 'return', 'unreachable()' or mark it [[fallthrough]];
+```
+
+Back-to-back case labels with nothing between them still fall through silently.
+
+**`[[maybe_unused]]`** on a parameter, a local variable, or in the leading position of a
+declaration: silences the unused or assigned-but-never-read error (see [Warnings](#warnings)).
+
+Implementation-namespace attributes (`gnu::...`, `clang::...`, with the `::`) are accepted and
+ignored. dampf's own hints expand to `[[dampf::budget(n)]]`, `[[dampf::interrupt(nmi|irq)]]`
+and `[[dampf::asm("file.s")]]`; the macros in `<dampf.h>` expand to these on the dampf side
+and to nothing on the PC side.
 
 ## Semantics
 
@@ -267,9 +380,10 @@ dampf has no other library function.
 ### Warnings
 
 dampf warns where gcc warns without any warning option, in gcc's form, and the build goes on;
-`dampf check` and `dampf build` print the warnings. So far there is one, gcc's `-Woverflow`: a
-constant converted to an integer type that cannot hold it, in an initializer, an assignment, an
-argument or a return value. For this file:
+`dampf check` and `dampf build` print the warnings. There are two classes today.
+
+**Overflow.** gcc's `-Woverflow`: a constant converted to an integer type that cannot hold it,
+in an initializer, an assignment, an argument or a return value. For this file:
 
 ```c [delays.c]
 #include <stdint.h>
@@ -296,6 +410,18 @@ overflowed while it was folded (`2147483647 + 1`), and so is dampf. gcc folds a 
 dampf, such as `n * 0 + 300` or `n ? 300 : 300`, and warns there where dampf does not. gcc's
 warning about the overflow itself (`integer overflow in expression`) and its other default
 warnings are not built.
+
+**Unused locals and parameters.** A local variable or parameter that is never read in the
+function body is an error. If it was never assigned either, the message says `unused`; if it was
+written but its value never read back, the message says `assigned but never read`:
+
+```
+unused_param.c:5:26: error: unused parameter 'x': mark it [[maybe_unused]] to silence
+assigned_err.c:6:13: error: variable 'x' is assigned but never read: mark it [[maybe_unused]] to silence
+```
+
+Mark the declaration `[[maybe_unused]]` to silence the error when the variable is intentionally
+unused.
 
 ## Functions
 
@@ -341,9 +467,9 @@ definition needs a name, and a call must pass exactly as many arguments as the f
 
 **`inline`** is accepted and ignored: whether a function is inlined is dampf's decision.
 
-A function without parameters is written `f(void)`. An empty list, `void f();`, is rejected with
-`missing parameter type`, and old-style (K&R) parameter declarations with
-`not supported yet: old-style (K&R) parameter declarations`.
+A function without parameters is written `f(void)` or `f()`: both mean the same thing in C23,
+a prototype for a function that takes no arguments. Old-style (K&R) parameter declarations are
+rejected with `not supported yet: old-style (K&R) parameter declarations`.
 
 ## Function pointers
 
@@ -388,8 +514,6 @@ Every statement of C99 is accepted except these:
 | `typedef` inside a function | `not supported yet: typedef inside a function` |
 | `extern` inside a function | `not supported yet: 'extern' inside a function` |
 | a function declaration inside a function | `not supported yet: function declarations inside a function` |
-| `_Static_assert` at file scope | `not supported yet: _Static_assert` |
-| `_Static_assert` inside a function | a syntax error |
 | inline assembly at file scope | `not supported yet: inline assembly` |
 | inline assembly inside a function | `not supported yet: this statement` |
 
@@ -417,7 +541,6 @@ Every expression of C99 is accepted except these:
 | the comma operator outside the first and third part of a `for` | `not supported yet: the comma operator` |
 | `+=` and the like on an lvalue with side effects inside a larger expression, such as `x = (buf[i++] += 1)` | `not supported yet: compound assignment to an lvalue with side effects` |
 | `_Alignof` | `not supported yet: '_Alignof'` |
-| `_Generic` | `not supported yet: this expression` |
 
 The comma operator is accepted where loops use it, as in
 `for (i = 0, j = 3; i < j; i++, j--)`.
@@ -439,7 +562,7 @@ game code. The SNES platform layer in `lib/snes` is written with both of them.
 
 **Pointers to `volatile` memory** reach the I/O registers. Every access through such a pointer
 is one access of exactly the width of its type, in the order the program gives. This writes to
-`INIDISP` at `$2100` in bank 0, a register of the PPU, the SNES's picture chip:
+`INIDISP` at `$2100` in bank 0, a register of the [PPU](/glossary#ppu), the SNES's picture chip:
 
 ```c [screen.c]
 #include <stdint.h>
@@ -578,6 +701,12 @@ The preprocessor has:
 - **`#include "..."` and `#include <...>`.** A name in quotes is looked for in the directory of
   the including file first. Then both kinds are looked for in dampf's include directory and in
   the directories given with `-I`, in that order.
+- **`#embed "..."` and `#embed <...>`** (C23). Reads the file as bytes and expands to a
+  comma-separated list of integer constants, one per byte. Finds the file through the same path
+  search as `#include`. Supports the standard parameters: `limit(N)` reads at most N bytes,
+  `prefix(...)` and `suffix(...)` prepend and append tokens to a non-empty embed, and
+  `if_empty(...)` replaces the entire embed when the file has zero bytes. An unknown parameter
+  name is an error.
 - **`#define` and `#undef`**, with object-like, function-like and variadic macros
   (`__VA_ARGS__`), `#` and `##`. Macros expand exactly as C99 says (section 6.10.3).
 - **`#if`, `#elif`, `#ifdef`, `#ifndef`, `#else`, `#endif` and `defined`.** The arithmetic of
@@ -656,12 +785,18 @@ keeps its code where a call of it is left, because the inliner found it or its c
 and where assembly names it. A test or a debugger that calls a function by its label therefore
 finds it only if a call of it is left in the program.
 
-The header `<dampf.h>` defines three [hints](/glossary#hint), which tell dampf what it cannot
-infer: `DAMPF_RANGE(v, lo, hi)`, a statement of its own for a local variable or parameter,
-`DAMPF_BUDGET(n)`, which stands only in front of a function definition, and
-`DAMPF_ASM("file.s")`, which stands after the parameter list of a function definition. What they
-do, and the messages for their misuse, are on [Hints](/reference/hints). `<dampf.h>` also has
-`DAMPF_INTERRUPT` and `DAMPF_HAS_INTERRUPTS` (see [Interrupt handlers](#interrupt-handlers)).
+The header `<dampf.h>` defines the [hints](/glossary#hint), which tell dampf what it cannot
+infer: `DAMPF_RANGE(v, lo, hi)`, a statement of its own for a local variable or parameter;
+`DAMPF_BUDGET(n)`, which stands only in front of a function definition;
+`DAMPF_ASM("file.s")`, which stands after the parameter list of a function definition; and
+`DAMPF_LIKELY(cond)` / `DAMPF_UNLIKELY(cond)`, used inside an `if`, `while`, `for` or
+`do`-`while` condition. `DAMPF_LIKELY` and `DAMPF_UNLIKELY` tag a branch as the common or the
+rare path so that passes that treat frequent-path blocks differently (today loop-invariant code
+motion) can speculate across it; a wrong hint costs a few cycles on the cold path and never
+changes behaviour. What they do, and the messages for their misuse, are on
+[Hints](/reference/hints). `<dampf.h>` also has `DAMPF_INTERRUPT` and `DAMPF_HAS_INTERRUPTS`
+(see [Interrupt handlers](#interrupt-handlers)).
+
 There are no intrinsics: the hardware is reached through the console API
 ([The console API](/reference/console-api)).
 

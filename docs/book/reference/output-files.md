@@ -183,8 +183,11 @@ b1_then:
 ; clamp.c:8   speed = 300;                                                      [ 52 mc ]
 ```
 
-The header of line 7 has no sum, because what the line costs depends on the path taken. A line
-gets no sum as soon as it contains a conditional branch, a `jmp`, `bra` or `jml`, or a label.
+The header of line 7 has no sum because the line contains a label (`b1_then:`) inside it: a
+branch or jump reaching that label skips the instructions before it, so the cost depends on
+where the line is entered from. Only a label inside a C line's instructions kills the sum. A
+line with a conditional branch but no label inside gets a range sum (`[ best-worst mc ]`), the
+branch counted not taken for the best case and taken for the worst, six master cycles apart.
 
 An access through a pointer shows two numbers as well, the best and the worst case, because the
 pointer may reach faster or slower memory; the sum in the header is then a range too. For
@@ -229,9 +232,8 @@ The count of CPU cycles depends on the processor state, and dampf's code fixes m
 - **Branches**: a conditional branch takes one CPU cycle more when it is taken, an internal
   operation of 6 master cycles, hence `12/18`.
 
-A C line with branches gets no best and worst case of its own yet; see
-[Limits](/reference/limits). For whole functions the code generator from MIR computes both and
-writes them to `calls.timing.txt`, the most expensive function first:
+For whole functions the code generator from MIR computes a best and worst case and writes them
+to `calls.timing.txt`, the most expensive function first:
 
 ```
 # dampf timing: best and worst case per function in master cycles (a CPU cycle is 6, 8
@@ -239,7 +241,9 @@ writes them to `calls.timing.txt`, the most expensive function first:
 # calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
 # a loop without a known bound on the way; the first such loop in the function, or the
 # first call of a function without a bound, is named after it. "never": the function
-# never returns.
+# never returns. Under a function, its top C lines by their upper-bound contribution
+# to the worst case (cost per visit times the maximum visits of their block, the
+# product of enclosing loop rounds): the lines where there is most to save.
         best        worst  function
        13238        17750  dampf_sdiv32
        12894        16670  dampf_udiv32
@@ -247,19 +251,36 @@ writes them to `calls.timing.txt`, the most expensive function first:
         2530         2542  dampf_mul32
          678          678  dampf_mul16
          246          246  _test_main
+                       60    calls.c:32   }
+                       52    calls.c:28   result = add3(1000, 2000, 3);
+                       52    calls.c:29   nested = add3(add3(1, 2, 3), add3(10, 20, 30), add3(100, 200, 300));
          150          150  _add3   (inlined at every call, no code of its own)
+                       68    calls.c:11   uint16_t s = a + b;
+                       42    calls.c:13   return s;
+                       40    calls.c:12   s = s + c;
          118          118  _inc8   (inlined at every call, no code of its own)
+                      118    calls.c:18   return x + 1;               /* int arithmetic, then truncated to uint8_t */
          118          118  _neg8   (inlined at every call, no code of its own)
+                      118    calls.c:23   return -x;                  /* -(int)x, then converted to int8_t */
+
+# The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt
+# handlers, out of the 357,368 master cycles a frame has.
+      357368               one NTSC frame (262 scanlines of 1,364)
+      -10480               DRAM refresh (40 of each scanline)
+      346888               for the game's code, before IRQ invocations and HDMA
 ```
 
 The first five lines are the multiplication and division routines of the runtime, which the
 file lists with the functions of the program. Unlike the sums in the line headers, these numbers
-include the calls a function makes. `_add3`, `_inc8` and `_neg8` were inlined at every call:
-dampf compiles and times them but leaves their code out of the ROM, and says so after their
-names. A function with a loop whose number of rounds dampf cannot bound gets `unbounded` as its
-worst case and comes first in the file. After its name stands the reason: the first such loop
-in it (`loop at` and the C file and line), or else the first call of a function without a
-bound (`calls` and that function); a second note follows after a semicolon. A function that
+include the calls a function makes. Under each function, up to three C lines appear indented:
+the ones whose upper-bound contribution to the worst case is largest, each showing its cost
+times the maximum visits of its block. These are the lines where there is most to save.
+`_add3`, `_inc8` and `_neg8` were inlined at every call: dampf compiles and times them but
+leaves their code out of the ROM, and says so after their names. A function with a loop whose
+number of rounds dampf cannot bound gets `unbounded` as its worst case and comes first in the
+file. After its name stands the reason: the first such loop in it (`loop at` and the C file
+and line), or else the first call of a function without a bound (`calls` and that function);
+a second note follows after a semicolon. A function that
 waits for bit 7 of the register `$4212` in a `while` loop on line 5 of `wait.c` gets:
 
 ```
@@ -314,6 +335,11 @@ register:
          158          102  _game_irq   (after the wait; room, worst)
 ```
 
+After the per-function lines and the IRQ window, the file ends with a frame section: what the
+357,368 master cycles of one NTSC frame cost outside the CPU, starting with DRAM refresh
+(10,480, forty cycles per scanline), then the NMI handler's worst case once if the program has
+one, and the IRQ handler's worst case per invocation. The remainder is what the game's code has.
+
 How dampf computes these numbers is on [Exact timing](/inside/timing).
 
 ## The debug file
@@ -324,8 +350,10 @@ lists the source files (the runtime's `.s`, the generated `.s` and, from the `.d
 directives at the top of the assembly, the C files) and, for every instruction, the C line it
 belongs to, taken from the `.dbg line` directives in the assembly. It also holds the labels of
 the program. The naive code generator adds `.dbg func` and `.dbg sym` directives, so the debug
-file also names the C functions and their parameters and locals; the code generator from MIR
-writes only the file and line directives.
+file also names the C functions and their parameters and locals, with the C type of each in
+cc65's hex encoding (`"82"` for `uint16_t`, `"81"` for `uint8_t`, `"91"` for `int8_t`,
+`"A0"` for `void`, `"55"` followed by the inner type for a pointer); the code generator from
+MIR writes only the file and line directives.
 
 The paths of the C files are relative to the directory of the debug file. For
 `build/calls.dbg` the source is `../compiler/src/test/resources/exec/calls.c`, and the generated
