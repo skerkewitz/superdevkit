@@ -606,6 +606,9 @@ public final class NaiveCodeGen {
                 // C23 unreachable(): the programmer promises execution does not reach here, so
                 // the naive back end emits nothing. Reaching it is undefined behaviour.
             }
+            case Stmt.Fallthrough f -> {
+                // [[fallthrough]] is a marker in a switch body: no code.
+            }
         }
     }
 

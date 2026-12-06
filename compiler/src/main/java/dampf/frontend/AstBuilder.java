@@ -193,7 +193,9 @@ public final class AstBuilder {
         }
     }
 
-    private record Param(String name, Type type, SourcePos pos) {}
+    private record Param(String name, Type type, SourcePos pos, boolean maybeUnused) {
+        Param(String name, Type type, SourcePos pos) { this(name, type, pos, false); }
+    }
 
     /**
      * A declarator applied to a base type: the name, the full type, whether the object itself is
@@ -642,6 +644,63 @@ public final class AstBuilder {
         return t;
     }
 
+    /**
+     * The known C23 standard attribute names on {@code attributeSpecifierSequence}.
+     * Unrecognised attributes from the {@code std::} namespace are an error; attributes in
+     * an implementation namespace (e.g. {@code gnu::packed}) are accepted and ignored.
+     */
+    private static final java.util.Set<String> KNOWN_C23_ATTRIBUTES =
+            java.util.Set.of("nodiscard", "fallthrough", "maybe_unused");
+
+    private java.util.Set<String> c23Attributes(CParser.AttributeSpecifierSequenceContext ass) throws CompileError {
+        if (ass == null) {
+            return java.util.Set.of();
+        }
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (CParser.AttributeSpecifierContext as : ass.attributeSpecifier()) {
+            if (as.attributeList() == null) continue;
+            for (CParser.AttributeContext a : as.attributeList().attribute()) {
+                CParser.AttributeTokenContext tok = a.attributeToken();
+                if (tok == null) continue;
+                List<org.antlr.v4.runtime.tree.TerminalNode> ids = tok.Identifier();
+                if (ids.size() == 2) {
+                    continue; // implementation namespace (gnu::packed etc.), accepted and ignored
+                }
+                String name = ids.get(0).getText();
+                if (!KNOWN_C23_ATTRIBUTES.contains(name)) {
+                    throw unsupported(a, "attribute '" + name + "'");
+                }
+                out.add(name);
+            }
+        }
+        return out;
+    }
+
+    /** Errors when the discarded expression is a call to a {@code [[nodiscard]]} function. */
+    private void checkNodiscardDiscarded(Expr e, ParserRuleContext where) throws CompileError {
+        if (e instanceof Expr.Call c && c.function().nodiscard()) {
+            throw error(where, "the result of '" + c.function().name() + "' is marked [[nodiscard]] and must not be discarded");
+        }
+    }
+
+    /**
+     * Locals and parameters declared in the current function that have never been read. A
+     * variable is removed when an {@code Expr.Var} referencing it is built; what is left at the
+     * end of the function body is the unused set that gets the error (unless the declaration
+     * carried {@code [[maybe_unused]]}, which never adds the variable here).
+     */
+    private final java.util.LinkedHashMap<Variable, SourcePos> possiblyUnused = new java.util.LinkedHashMap<>();
+
+    private void trackPossiblyUnused(Variable v, boolean maybeUnused) {
+        if (!maybeUnused && (v.kind() == Variable.Kind.PARAM || v.kind() == Variable.Kind.LOCAL)) {
+            possiblyUnused.put(v, v.pos());
+        }
+    }
+
+    private void markUsed(Variable v) {
+        possiblyUnused.remove(v);
+    }
+
     /** A type name (in casts and sizeof): specifiers, optionally followed by pointers. */
     private Type typeName(CParser.TypeNameContext tn) throws CompileError {
         Specs s = specs(tn.specifierQualifierList().typeSpecifierQualifier(), tn);
@@ -674,6 +733,7 @@ public final class AstBuilder {
             if (pd.declarationSpecifiers() == null) {
                 throw error(pd, "missing parameter type");
             }
+            boolean maybeUnused = c23Attributes(pd.attributeSpecifierSequence()).contains("maybe_unused");
             Specs s = specs(pd.declarationSpecifiers().declarationSpecifier(), pd);
             if (s.storage() != Storage.NONE) {
                 throw error(pd, "storage class on a parameter");
@@ -720,7 +780,7 @@ public final class AstBuilder {
             if (t instanceof Type.Void) {
                 throw new CompileError(p, "a parameter cannot have type void");
             }
-            params.add(new Param(name, t, p));
+            params.add(new Param(name, t, p, maybeUnused));
         }
         return params;
     }
@@ -1163,6 +1223,7 @@ public final class AstBuilder {
         if (fd.declarationSpecifiers() == null) {
             throw error(fd, "missing return type (C99 has no implicit int)");
         }
+        boolean nodiscard = c23Attributes(fd.attributeSpecifierSequence()).contains("nodiscard");
         budgetAllowed = true;
         budget = null;
         interrupt = null;
@@ -1203,6 +1264,9 @@ public final class AstBuilder {
         if (asmFile != null) {
             f.setAsmFile(asmFile);
         }
+        if (nodiscard) {
+            f.setNodiscard();
+        }
         current = f;
         currentLocals = f.locals();
         blockScopes.clear();
@@ -1217,12 +1281,32 @@ public final class AstBuilder {
                 throw new CompileError(p.pos(), "duplicate parameter '" + p.name() + "'");
             }
             params.add(v);
+            trackPossiblyUnused(v, p.maybeUnused());
         }
         blockScopes.push(paramScope);
         Stmt.Block body = block(fd.functionBody().compoundStatement());
         blockScopes.pop();
         f.define(params, body, dec.pos());
+        reportUnused();
         current = null;
+    }
+
+    /**
+     * After a function body is built, every local or parameter that never appeared as an
+     * {@link Expr.Var} is flagged with the same error message for both kinds. {@code
+     * [[maybe_unused]]} on the declaration keeps the variable out of {@link #possiblyUnused}
+     * from the start, so it does not reach this point.
+     */
+    private void reportUnused() throws CompileError {
+        if (possiblyUnused.isEmpty()) {
+            return;
+        }
+        var first = possiblyUnused.entrySet().iterator().next();
+        Variable v = first.getKey();
+        possiblyUnused.clear();
+        String kind = v.kind() == Variable.Kind.PARAM ? "parameter" : "variable";
+        throw new CompileError(first.getValue(), "unused " + kind + " '" + v.name()
+                + "': mark it [[maybe_unused]] to silence");
     }
 
     private static final java.util.regex.Pattern DAMPF_ASM =
@@ -1289,9 +1373,22 @@ public final class AstBuilder {
                 staticAssert(d.staticAssertDeclaration());
                 return;
             }
+            if (d.attributeDeclaration() != null) {
+                // C23 [[fallthrough]]; and friends: appear as an attributeDeclaration in blockItem.
+                java.util.Set<String> attrs = c23Attributes(d.attributeDeclaration().attributeSpecifierSequence());
+                if (attrs.contains("fallthrough")) {
+                    out.add(new Stmt.Fallthrough(pos(d)));
+                    return;
+                }
+                if (attrs.isEmpty()) {
+                    return; // an attributeDeclaration without a known-C23 attribute: ignored
+                }
+                throw error(d, "'[[" + attrs.iterator().next() + "]];' has no meaning as a declaration on its own");
+            }
             throw unsupported(d, "this kind of declaration");
         }
-        localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, out);
+        boolean maybeUnused = c23Attributes(d.attributeSpecifierSequence()).contains("maybe_unused");
+        localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, out, maybeUnused);
     }
 
     /**
@@ -1311,7 +1408,7 @@ public final class AstBuilder {
     }
 
     private void localDeclaration(CParser.DeclarationSpecifiersContext specs, CParser.InitDeclaratorListContext list,
-                                  ParserRuleContext d, List<Stmt> out) throws CompileError {
+                                  ParserRuleContext d, List<Stmt> out, boolean maybeUnused) throws CompileError {
         Specs s = specs(specs.declarationSpecifier(), d);
         if (s.storage() == Storage.EXTERN) {
             throw unsupported(d, "'extern' inside a function");
@@ -1369,11 +1466,13 @@ public final class AstBuilder {
                 Variable v = new Variable(dec.name(), uniqueLabel(current.label() + "__" + dec.name()), t, Variable.Kind.LOCAL, dec.pos());
                 currentLocals.add(v);
                 scope.put(dec.name(), v);
+                trackPossiblyUnused(v, maybeUnused);
                 continue;
             }
             if (Type.isScalar(t) && id.initializer().assignmentExpression() != null) {
                 Variable v = new Variable(dec.name(), uniqueLabel(current.label() + "__" + dec.name()), t, Variable.Kind.LOCAL, dec.pos());
                 currentLocals.add(v);
+                trackPossiblyUnused(v, maybeUnused);
                 scope.put(dec.name(), v); // C: the variable is in scope inside its own initializer
                 Expr init = rvalue(assignment(id.initializer().assignmentExpression()));
                 constantFits(init, t, id.initializer());
@@ -1389,6 +1488,7 @@ public final class AstBuilder {
             template = staticInit(template, id.initializer());
             Variable v = new Variable(dec.name(), uniqueLabel(current.label() + "__" + dec.name()), template.type(), Variable.Kind.LOCAL, dec.pos());
             currentLocals.add(v);
+            trackPossiblyUnused(v, maybeUnused);
             scope.put(dec.name(), v);
             out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), new Expr.Var(template, dec.pos()), dec.pos()), pos(d)));
         }
@@ -1408,7 +1508,12 @@ public final class AstBuilder {
                 return hint;
             }
             Stmt compound = compoundWithSideEffects(es.expression());
-            return compound != null ? compound : new Stmt.ExprStmt(discarded(expression(es.expression())), pos(st));
+            if (compound != null) {
+                return compound;
+            }
+            Expr e = expression(es.expression());
+            checkNodiscardDiscarded(e, es.expression());
+            return new Stmt.ExprStmt(discarded(e), pos(st));
         }
         if (st.jumpStatement() != null) {
             CParser.JumpStatementContext js = st.jumpStatement();
@@ -1543,7 +1648,7 @@ public final class AstBuilder {
                 if (fc.forDeclaration() != null) {
                     List<Stmt> decl = new ArrayList<>();
                     CParser.ForDeclarationContext d = fc.forDeclaration();
-                    localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, decl);
+                    localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, decl, false);
                     init = new Stmt.Block(decl, pos(d), pos(d));
                 } else if (fc.expression() != null) {
                     List<Stmt> parts = new ArrayList<>();
@@ -1625,7 +1730,51 @@ public final class AstBuilder {
         }
         blockScopes.pop();
         breakDepth--;
+        checkFallthrough(body);
         return new Stmt.Switch(value, body, pos(sel));
+    }
+
+    /**
+     * Implicit fallthrough from one case body to the next is an error: C23 requires
+     * {@code [[fallthrough]];} as a marker (or a terminator — break, return, continue,
+     * unreachable). Back-to-back case labels (no body in between) are allowed as C has always
+     * done: {@code case 1: case 2: body;} flows through 1 into 2 silently.
+     */
+    private void checkFallthrough(List<Stmt> body) throws CompileError {
+        for (int i = 1; i < body.size(); i++) {
+            if (!(body.get(i) instanceof Stmt.Case next)) {
+                continue;
+            }
+            Stmt before = body.get(i - 1);
+            if (before instanceof Stmt.Case || terminates(before)) {
+                continue;
+            }
+            throw new CompileError(next.pos(), "implicit fallthrough into " + describeCase(next)
+                    + ": terminate the case with 'break', 'return', 'unreachable()' or mark it [[fallthrough]];");
+        }
+    }
+
+    private static String describeCase(Stmt.Case c) {
+        return c.value() == null ? "default:" : "case " + c.value() + ":";
+    }
+
+    /**
+     * Whether a statement unconditionally terminates its enclosing linear flow (break, return,
+     * continue, unreachable, fallthrough marker, or a block/if whose branches all terminate).
+     * Used by {@link #checkFallthrough} to allow a case body wrapped in {@code { ... break; }} or
+     * ending with {@code if (cond) return; else return;}.
+     */
+    private static boolean terminates(Stmt s) {
+        return switch (s) {
+            case Stmt.Break b -> true;
+            case Stmt.Return r -> true;
+            case Stmt.Continue c -> true;
+            case Stmt.Unreachable u -> true;
+            case Stmt.Fallthrough f -> true;
+            case Stmt.Block b -> !b.statements().isEmpty() && terminates(b.statements().getLast());
+            case Stmt.If i -> i.otherwise() != null && terminates(i.then()) && terminates(i.otherwise());
+            default -> false;
+        };
     }
 
     /** A statement of a switch body; case labels become markers, followed by their statement. */
@@ -2281,6 +2430,7 @@ public final class AstBuilder {
             String name = prim.Identifier().getText();
             Object o = lookup(name);
             if (o instanceof Variable v) {
+                markUsed(v);
                 return new Expr.Var(v, pos(prim));
             }
             if (o instanceof EnumConst k) {

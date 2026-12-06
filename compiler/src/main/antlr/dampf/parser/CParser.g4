@@ -288,10 +288,12 @@ constantExpression
     : conditionalExpression
     ;
 
-// ISO C: declaration (6.7.1)
+// ISO C: declaration (6.7.1). C23 allows a leading attributeSpecifierSequence on the
+// declaration-specifiers form (e.g. `[[maybe_unused]] uint8_t x;`); upstream has it only on
+// functionDefinition.
 declaration
     : (
-	declarationSpecifiers initDeclaratorList? ';'
+	attributeSpecifierSequence? declarationSpecifiers initDeclaratorList? ';'
 	| staticAssertDeclaration
 	| attributeDeclaration
       ) {this.EnterDeclaration();}

@@ -32,7 +32,7 @@ class IrqWindowTest {
             DAMPF_INTERRUPT(irq) void game_irq(void)
             {
                 DECLARE
-                uint16_t a = x, b = y;
+                [[maybe_unused]] uint16_t a = x, b = y;
                 sdevkit_irq_wait_hblank();
                 WRITES
             }

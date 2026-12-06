@@ -194,6 +194,7 @@ public final class ContextCopies {
                 case Stmt.Case c -> c;
                 case Stmt.Range r -> new Stmt.Range(var(r.variable()), r.lo(), r.hi(), r.pos());
                 case Stmt.Unreachable u -> u;
+                case Stmt.Fallthrough f -> f;
             };
         }
 

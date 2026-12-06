@@ -33,6 +33,7 @@ static uint16_t classify(uint8_t k)
     case 1:
     case 2:
         r = 20;             /* 1 and 2 */
+        [[fallthrough]];
     case 3:
         r += 5;             /* falls through from 1 and 2 */
         break;
