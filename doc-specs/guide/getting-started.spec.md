@@ -38,7 +38,9 @@ kit's version, and the home's `superdevkit` command builds it.
 1. **What you need** – per target, from the table in `cli/src/dist/README.md`: the SNES needs
    nothing but the download, which brings its own Java and raylib; Windows needs Visual Studio
    with "Desktop development with C++"; Linux a C compiler with the OpenGL and X11 development
-   libraries; the web Emscripten's `emcc`. Mesen (MesenCE) is for looking at the result. ca65,
+   libraries; the web Emscripten's `emcc`. Any SNES emulator plays the ROM; for source-level
+   stepping we use Mesen (MesenCE), with a link to its
+   [releases page](https://github.com/nesdev-org/MesenCE/releases). ca65,
    ld65 and clang are needed only to develop the kit; say so in one sentence and point to the
    README of the repository.
 2. **Get superdevkit** – download the zip for your system from the
@@ -70,7 +72,10 @@ kit's version, and the home's `superdevkit` command builds it.
    needs Visual Studio; without it, `superdevkit build snes` still works; the keys of the joypad from the example's README; link
    [The desktop](/guide/the-desktop). Then, in a sentence or two, the browser:
    `superdevkit build web` and `superdevkit run web`, with a link to [The web](/guide/the-web).
-7. **Look at it in Mesen** – open the ROM with the `.dbg` file next to it (or
+7. **Look at it in Mesen** – say in one sentence that any SNES emulator plays the ROM, and that
+   the page uses MesenCE because of its C-source stepping, with a link to the
+   [MesenCE releases](https://github.com/nesdev-org/MesenCE/releases). Open the ROM with the
+   `.dbg` file next to it (or
    `superdevkit run snes`, which takes the Mesen that `MESEN` names, else the kit's `.mesen/`
    (Run.java), with one example of setting `MESEN` for the Linux Mesen; `run snes` hands Mesen
    a Linux path, so the Windows Mesen from WSL opens the ROM through `\\wsl.localhost` instead), step

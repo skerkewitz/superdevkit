@@ -250,7 +250,9 @@ ROM that reports through their ports, such as Blubber Blasen's `bench.c` in the 
 
 ## Debugging in Mesen
 
-Open the ROM in Mesen (MesenCE; Mesen 2 works the same) with the `.dbg` file next to it. In the debugger's integration settings,
+Any SNES emulator plays `build/snes/<name>.sfc`. For source-level stepping we use
+[MesenCE](https://github.com/nesdev-org/MesenCE/releases) (Mesen 2 works the same). Open the ROM
+in Mesen with the `.dbg` file next to it. In the debugger's integration settings,
 let Mesen load `.dbg` files automatically; it then shows the C source. The debug file names the C
 sources relative to itself, so keep the repository's layout. From WSL, open the ROM through
 `\\wsl.localhost\...`. The book's [debugging](docs/book/guide/debugging.md) page explains what a
