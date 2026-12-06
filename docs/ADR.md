@@ -132,6 +132,7 @@ document of its subject.
 | ADR-6GHN6628 | [MVN for same-bank static struct copies](adr/6GHN6628-mvn-for-same-bank-static-struct-copies.md) | Accepted | 2026-12-06 |
 | ADR-6GK5F9HT | [embed parameters: limit, prefix, suffix, if_empty](adr/6GK5F9HT-embed-parameters-limit-prefix-suffix-if-empty.md) | Accepted | 2026-12-06 |
 | ADR-6GK64V8X | [nullptr rejects non-pointer targets](adr/6GK64V8X-nullptr-rejects-non-pointer-targets.md) | Accepted | 2026-12-06 |
+| ADR-6GKA36KM | [_Generic picks a function to call without a function pointer](adr/6GKA36KM-generic-picks-a-function-to-call-without-a.md) | Accepted | 2026-12-06 |
 
 ## Former numbers
 
