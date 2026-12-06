@@ -406,6 +406,33 @@ class AstBuilderTest {
     }
 
     @Test
+    void genericInACallPositionResolvesToTheChosenFunction() throws Exception {
+        // _Generic(x, T: f_T)(x) picks the matching function at compile time; dampf makes a
+        // direct call to it without ever forming a function pointer.
+        build("""
+                #include <stdint.h>
+                static uint8_t f8(uint8_t x) { return x; }
+                static uint16_t f16(uint16_t x) { return x; }
+                #define F(x) _Generic((x), uint8_t: f8, uint16_t: f16)(x)
+                uint8_t  a; uint16_t b;
+                void test_main(void) { a = F((uint8_t)1); b = F((uint16_t)2); }
+                """);
+    }
+
+    @Test
+    void genericBranchInACallPositionMustBeAFunctionName() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    uint8_t x = 0;
+                    r = _Generic((x), uint8_t: 42)(x);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("_Generic branch in a call position must be a plain function name"), msg);
+    }
+
+    @Test
     void enumWithFixedUnderlyingTypeHasThatStorage() throws Exception {
         Program p = build("""
                 #include <stdint.h>
