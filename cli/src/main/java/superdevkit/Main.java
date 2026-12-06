@@ -26,6 +26,8 @@ import superdevkit.sfx.Sfx;
  * superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]
  * superdevkit sfx assets/sfx/sfx.json NAME out_dir
  * superdevkit --version
+ * superdevkit [--help|-h]                     bare and --help print the commands
+ * superdevkit &lt;command&gt; --help                the flags of that command
  * </pre>
  */
 public final class Main {
@@ -41,27 +43,57 @@ public final class Main {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
+        if (args.length == 0) {
+            help(out);
+            return 0;
+        }
+        if (args.length == 1 && isHelp(args[0])) {
+            help(out);
+            return 0;
+        }
         if (args.length == 1 && (args[0].equals("--version") || args[0].equals("version"))) {
             out.println("superdevkit " + dampf.Main.version());
             return 0;
         }
-        if (args.length == 0) {
-            return usage(err);
-        }
         switch (args[0]) {
             case "png" -> {
+                if (hasHelp(args)) {
+                    helpPng(out);
+                    return 0;
+                }
                 return png(args, err);
             }
             case "sfx" -> {
+                if (hasHelp(args)) {
+                    helpSfx(out);
+                    return 0;
+                }
                 return sfx(args, out, err);
             }
             case "build", "run", "init", "gen" -> {
+                if (hasHelp(args)) {
+                    helpSubcommand(args[0], out);
+                    return 0;
+                }
                 return project(args, out, err);
             }
             default -> {
                 return usage(err);
             }
         }
+    }
+
+    private static boolean isHelp(String arg) {
+        return arg.equals("--help") || arg.equals("-h");
+    }
+
+    private static boolean hasHelp(String[] args) {
+        for (int i = 1; i < args.length; i++) {
+            if (isHelp(args[i])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int project(String[] args, PrintStream out, PrintStream err) {
@@ -237,7 +269,64 @@ public final class Main {
                        superdevkit gen [FOLDER]                  only the conversions, into build/gen
                        superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]
                        superdevkit sfx assets/sfx/sfx.json NAME out_dir
-                       superdevkit --version""");
+                       superdevkit --version
+                       superdevkit --help                        for the commands and their flags""");
         return 2;
+    }
+
+    private static void help(PrintStream out) {
+        out.println("""
+                usage: superdevkit <command> [...]
+
+                  init   NAME [--from EXAMPLE]              a new project in ./NAME, from an example (hello)
+                  build  TARGET [FOLDER]                    compile the project in FOLDER (.) for TARGET
+                  run    [TARGET] [FOLDER]                  build and start it (desktop, snes in Mesen, web in the browser)
+                  gen    [FOLDER]                           only the conversions, into build/gen
+                  png    MODE picture.png NAME out_dir [FIRST]   a PNG to tiles, palette or mode 7
+                  sfx    assets/sfx/sfx.json NAME out_dir   sound effects to BRR
+
+                  superdevkit <command> --help              the flags of that command
+                  superdevkit --version
+
+                book: https://skerkewitz.github.io/superdevkit/book/""");
+    }
+
+    private static void helpSubcommand(String cmd, PrintStream out) {
+        switch (cmd) {
+            case "init" -> out.println("""
+                    usage: superdevkit init NAME [--from EXAMPLE]
+                      A new project in ./NAME, copied from an example.
+                      --from EXAMPLE   example to copy from (default: hello)""");
+            case "build" -> out.println("""
+                    usage: superdevkit build TARGET [FOLDER]
+                      Compile the project in FOLDER (default: .) for TARGET.
+                      TARGET   snes | linux | win64 | web""");
+            case "run" -> out.println("""
+                    usage: superdevkit run [TARGET] [FOLDER]
+                      Build and start the project: desktop as a window, snes in Mesen,
+                      web in the browser (served from this machine).
+                      --verbose   every step as it runs
+                      --plan      the steps, without running them
+                      --dry-run   check that everything is there, do nothing
+                      --debug     -O0; web: F1's debug view""");
+            case "gen" -> out.println("""
+                    usage: superdevkit gen [FOLDER]
+                      Only the conversions, into build/gen, for a build system of its own.""");
+            default -> help(out);
+        }
+    }
+
+    private static void helpPng(PrintStream out) {
+        out.println("""
+                usage: superdevkit png MODE picture.png NAME out_dir [FIRST]
+                  Convert a PNG for the SNES into out_dir, named NAME.
+                  MODE    tiles | tiles2 | tiles8 | palette | mode7
+                  FIRST   first colour (mode7 only; default 1)""");
+    }
+
+    private static void helpSfx(PrintStream out) {
+        out.println("""
+                usage: superdevkit sfx assets/sfx/sfx.json NAME out_dir
+                  Build sound effects into out_dir/NAME.c and .h (BRR).""");
     }
 }
