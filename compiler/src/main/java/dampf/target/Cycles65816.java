@@ -272,6 +272,9 @@ public final class Cycles65816 {
         if (operand == null) {
             return "";
         }
+        if (mnemonic.equals("mvn") || mnemonic.equals("mvp")) {
+            return "";   // the two-bank operand is not an addressing mode in the cycle table
+        }
         String o = operand.strip();
         if (o.equals("a")) {
             return "a";
