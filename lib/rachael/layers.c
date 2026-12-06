@@ -21,7 +21,7 @@ static void shadow_check(uint8_t marks);
 
 #include "../layers/layers.h"
 
-void sdevkit_queue_commit(void)
+void sdevkit_queue_commit()
 {
     uint8_t k;
 
@@ -39,7 +39,7 @@ void sdevkit_queue_commit(void)
     queue_done();
 }
 
-uint8_t sdevkit__queue_refused(void)
+uint8_t sdevkit__queue_refused()
 {
     return queue.refused;
 }
@@ -65,7 +65,7 @@ static const struct {
     { SDEVKIT_MARK_HDMA, offsetof(sdevkit_ppu_regs, hdmaen), offsetof(sdevkit_ppu_regs, inidisp) },
 };
 
-static uint8_t hdma_differs(void)
+static uint8_t hdma_differs()
 {
     unsigned ch;
 
@@ -109,7 +109,7 @@ static void shadow_check(uint8_t marks)
 }
 
 /* --- Power on ------------------------------------------------------------------------------------ */
-void sdevkit__layers_reset(void)
+void sdevkit__layers_reset()
 {
     static const sdevkit_ppu_regs start = {
         { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, 0, 0x100, 0, 0, 0x100, 0, 0, 0, 0, 0, SDEVKIT_BG_MODE1, 0, 0,

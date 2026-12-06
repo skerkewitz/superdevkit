@@ -61,6 +61,8 @@ class BudgetTest {
         String msg = e.diagnostics().getFirst().message();
         assertTrue(msg.contains("'sum' takes up to " + w + " master cycles, over its budget of " + (w - 1)), msg);
         assertTrue(msg.contains("DAMPF_BUDGET counts master cycles now, not CPU cycles"), msg);
+        // the hot line is reported: the body of the loop (b.c:7 is the for-head, b.c:8 the body sum)
+        assertTrue(msg.contains("its hot line is b.c:"), msg);
         assertEquals(5, e.diagnostics().getFirst().pos().line());
     }
 

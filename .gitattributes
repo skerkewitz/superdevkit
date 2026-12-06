@@ -1,2 +1,5 @@
+# Shell scripts need LF whatever the clone's core.autocrlf setting: dev/replay.sh and the
+# others go into installDist on Windows too (kit finding 16 of docs/game-findings.md).
+*.sh      text eol=lf
 apmw      text eol=lf
 apmw.cmd  text eol=crlf

@@ -33,14 +33,14 @@
 
 enum { ST_TITLE, ST_READY, ST_PLAY, ST_DYING, ST_CLEAR, ST_OVER };
 
-#define VRAM_BG_TILES  0x0000
-#define VRAM_BG_MAP    0x1000
-#define VRAM_SPRITES   0x4000
-#define MAP_BYTES      (32 * 32 * 2)
+constexpr uint16_t VRAM_BG_TILES = 0x0000;
+constexpr uint16_t VRAM_BG_MAP   = 0x1000;
+constexpr uint16_t VRAM_SPRITES  = 0x4000;
+constexpr uint16_t MAP_BYTES     = 32 * 32 * 2;
 
-#define SPRITE_CHEESE  76
-#define PAL_HOT        6
-#define ID_BONUS       20
+constexpr uint8_t  SPRITE_CHEESE = 76;
+constexpr uint8_t  PAL_HOT       = 6;
+constexpr uint8_t  ID_BONUS      = 20;
 
 uint8_t level;
 
@@ -58,7 +58,7 @@ static uint16_t cheese_left;           /* frames the cheese stays */
 static uint8_t blink, blink_dirty;     /* the walls blink after a level, queued for the vertical blank */
 
 /* A 16-bit linear feedback shift register: the same seed gives the same game. */
-uint16_t random16(void)
+uint16_t random16()
 {
     uint16_t bit = (uint16_t)(((rng >> 0) ^ (rng >> 2) ^ (rng >> 3) ^ (rng >> 5)) & 1);
     rng = (uint16_t)((rng >> 1) | (bit << 15));
@@ -69,7 +69,7 @@ uint16_t random16(void)
 /* 8 bytes: 'C', 'M', the score (32 bits, low byte first), 0, and a check byte, the sum of the
  * seven before it. Anything else (a new cartridge, whose RAM holds what it holds) means no high
  * score yet, and the game starts with its own. */
-#define SAVE_BYTES 8
+constexpr uint8_t SAVE_BYTES = 8;
 
 static uint8_t save_sum(const uint8_t *s)
 {
@@ -82,7 +82,7 @@ static uint8_t save_sum(const uint8_t *s)
     return sum;
 }
 
-static void best_load(void)
+static void best_load()
 {
     const uint8_t *s = sdevkit_sram();
 
@@ -91,7 +91,7 @@ static void best_load(void)
     }
 }
 
-static void best_save(void)
+static void best_save()
 {
     uint8_t *s = sdevkit_sram();
 
@@ -107,7 +107,7 @@ static uint8_t dbg_cats_frozen;        /* the cats stand still */
 static uint8_t dbg_clear_level;        /* the view's button: the level counts as eaten */
 static int16_t dbg_start_level = 1;    /* the level a new game starts with */
 
-static void debug_register(void)
+static void debug_register()
 {
     sdevkit_dbg_toggle("cats frozen", &dbg_cats_frozen);
     sdevkit_dbg_action("clear the level", &dbg_clear_level);
@@ -115,7 +115,7 @@ static void debug_register(void)
 }
 
 /* The mouse's box in yellow, the cats' in red, blue while they are scared. */
-static void debug_boxes(void)
+static void debug_boxes()
 {
     uint8_t i;
 
@@ -129,7 +129,7 @@ static void debug_boxes(void)
 }
 
 /* --- the status line ------------------------------------------------------------------------- */
-static void hud(void)
+static void hud()
 {
     text(1, 0, "SCORE", 0);
     number(7, 0, score, 6);
@@ -156,7 +156,7 @@ static void add_score(uint16_t points)
 }
 
 /* --- the title ------------------------------------------------------------------------------- */
-static void clear_map(void)
+static void clear_map()
 {
     uint16_t i;
 
@@ -166,7 +166,7 @@ static void clear_map(void)
     bg_map_dirty = 1;
 }
 
-static void title(void)
+static void title()
 {
     state = ST_TITLE;
     timer = 0;
@@ -182,7 +182,7 @@ static void title(void)
 }
 
 /* The mouse runs across the title, the cats after it. */
-static void title_parade(void)
+static void title_parade()
 {
     int16_t x = (int16_t)((timer * 2) % 400) - 72;
     uint8_t i;
@@ -202,7 +202,7 @@ static void title_parade(void)
 }
 
 /* --- levels and lives ------------------------------------------------------------------------ */
-static void ready(void)
+static void ready()
 {
     sdevkit_music_play(MUSIC_CHASE);
     state = ST_READY;
@@ -214,7 +214,7 @@ static void ready(void)
     text(13, 19, "READY!", 1);
 }
 
-static void start_level(void)
+static void start_level()
 {
     maze_reset();
     clear_map();
@@ -224,7 +224,7 @@ static void start_level(void)
     ready();
 }
 
-static void new_game(void)
+static void new_game()
 {
     score = 0;
     lives = 3;
@@ -261,7 +261,7 @@ static uint8_t touches(const Actor *a, int16_t x, int16_t y)
 }
 
 /* Returns 1 when a cat caught the mouse. */
-static uint8_t collisions(void)
+static uint8_t collisions()
 {
     uint8_t i;
 
@@ -416,7 +416,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     }
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     sprites_copy();
     sdevkit_commit();

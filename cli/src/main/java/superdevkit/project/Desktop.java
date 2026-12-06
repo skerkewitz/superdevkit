@@ -54,6 +54,16 @@ final class Desktop {
         if (target.equals("win64") && !windows() && !wsl()) {
             throw new Build.Failure("the target win64 builds on Windows or WSL, with MSVC (ADR-6F60Z709)");
         }
+        try {
+            if (target.equals("win64")) {
+                visualStudio();
+            } else if (target.equals("linux")) {
+                checkLinuxCompiler();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted checking for the C++ toolchain", e);
+        }
         List<Build.Step> steps = new ArrayList<>();
         Path ray = Raylib.folder(kit, target);
         steps.add(new Build.Step("raylib", Raylib.VERSION + " for " + target + " in " + ray
@@ -112,8 +122,14 @@ final class Desktop {
                                         List<Path> sources, List<Path> objects, Map<Path, Path> objOf, Path musicFiles)
             throws IOException {
         String cc = System.getenv().getOrDefault("CC", "cc");
-        List<String> common = new ArrayList<>(List.of(cc, "-std=c99", debug ? "-O0" : "-O2", "-g", "-Wall", "-Wextra",
-                "-Wno-unused-parameter"));
+        // force-include dampf.h so its MSVC constexpr shim (and its hints' host versions) reach
+        // every translation unit before the game's first line. The absolute path is used because
+        // the compile line has -nostdinc and the dampf include folder is added as -isystem below;
+        // gcc's -include searches the preprocessor path, so a bare filename works in some command
+        // orderings but not all - the full path is unambiguous.
+        String dampfH = kit.dampfInclude().resolve("dampf.h").toString();
+        List<String> common = new ArrayList<>(List.of(cc, "-std=c23", debug ? "-O0" : "-O2", "-g", "-Wall", "-Wextra",
+                "-Wno-unused-parameter", "-include", dampfH));
         if (p.sram() > 0) {
             common.add("-DSDEVKIT_SRAM_SIZE=" + p.sram());
         }
@@ -159,7 +175,7 @@ final class Desktop {
     private static List<Build.Step> msvc(Project p, Kit kit, boolean debug, List<Build.Step> steps, Path ray, Path obj,
                                          List<Path> sources, List<Path> objects, Map<Path, Path> objOf, Path musicFiles)
             throws IOException {
-        String cl = "cl /nologo /std:c11 " + (debug ? "/Od" : "/O2") + " /Z7 /W3 /utf-8 /MD"
+        String cl = "cl /nologo /std:clatest " + (debug ? "/Od" : "/O2") + " /Z7 /W3 /utf-8 /MD"
                 + (p.sram() > 0 ? " /DSDEVKIT_SRAM_SIZE=" + p.sram() : "");
         Path exe = output(p, "win64");
         String[] vs = { null };
@@ -168,11 +184,16 @@ final class Desktop {
             deleteTree(obj);
             Files.createDirectories(obj);
         }));
-        steps.add(new Build.Step("cl", sources.size() + " files of the game: " + cl + " /X /I <dampf's include> /I ... /c",
+        steps.add(new Build.Step("cl", sources.size() + " files of the game: " + cl + " /X /I <dampf's include> /FI dampf.h /I ... /c",
                 needs(p, sources.toArray(Path[]::new)), out -> {
                     StringBuilder bat = new StringBuilder();
+                    // force-include dampf.h on every source: the MSVC constexpr shim turns C23
+                    // `constexpr` into `const` on this compiler (dampf.h documents why). The full
+                    // path is built here so win() can run in the step's lambda (it may call wslpath).
+                    String dampfH = win(kit.dampfInclude().resolve("dampf.h"));
                     for (Path s : sources) {
-                        bat.append(cl).append(" /X /I \"").append(win(kit.dampfInclude())).append('"');
+                        bat.append(cl).append(" /X /I \"").append(win(kit.dampfInclude()))
+                                .append("\" /FI \"").append(dampfH).append('"');
                         for (String d : p.definesFor("win64")) {
                             bat.append(" /D").append(d);
                         }
@@ -220,8 +241,23 @@ final class Desktop {
         return steps;
     }
 
-    private static final String NO_MSVC = "Install Visual Studio with the workload \"Desktop development with C++\", "
-            + "or build for the SNES, which needs nothing else: superdevkit build snes";
+    private static final String NO_MSVC = "Install Visual Studio with the workload \"Desktop development with C++\" "
+            + "(https://visualstudio.microsoft.com/downloads/), "
+            + "or build for the SNES, which needs nothing: superdevkit build snes";
+
+    private static final String NO_CC = "linux builds need a C compiler; install gcc or clang "
+            + "(e.g. sudo apt install gcc build-essential libgl1-mesa-dev libx11-dev), "
+            + "or build for the SNES, which needs nothing: superdevkit build snes";
+
+    private static void checkLinuxCompiler() throws Build.Failure, IOException, InterruptedException {
+        String cc = System.getenv().getOrDefault("CC", "cc");
+        Process pr = new ProcessBuilder("which", cc).redirectErrorStream(true).start();
+        pr.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
+        pr.waitFor(10, TimeUnit.SECONDS);
+        if (pr.exitValue() != 0) {
+            throw new Build.Failure(cc + " not found; " + NO_CC);
+        }
+    }
 
     private static String visualStudio() throws Build.Failure, IOException, InterruptedException {
         Path vswhere = windows() ? Path.of("C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe")
@@ -317,7 +353,7 @@ final class Desktop {
         boolean irq = Symbols.defines(objects, "game_irq");
         boolean nmi = Symbols.defines(objects, "sdevkit_publish_nmi");
         Files.writeString(file, "/* Generated by superdevkit build: the game's interrupt handlers for Rachael and the frontend "
-                + "(sdevkit/irq.h, sdevkit/publish.h). */\n"
+                + "(sdevkit/irq.h, sdevkit/easy/publish.h). */\n"
                 + (irq ? "void game_irq(void);\nvoid (*const sdevkit__game_irq)(void) = game_irq;\n"
                        : "void (*const sdevkit__game_irq)(void) = 0;\n")
                 + (nmi ? "void sdevkit_publish_nmi(void);\nvoid (*const sdevkit__game_nmi)(void) = sdevkit_publish_nmi;\n"

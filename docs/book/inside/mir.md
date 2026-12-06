@@ -198,7 +198,7 @@ from the table, after `%n =` if it produces a value:
 | Call | `call` | calls a function with the arguments as operands |
 | Join | `phi` | picks a value by the block control came from |
 | Terminator | `jump` | goes to one block |
-| | `br` | goes to one of two blocks, by an `i1` |
+| | `br` | goes to one of two blocks, by an `i1`; may carry a frequency hint (`DAMPF_LIKELY` / `DAMPF_UNLIKELY`) |
 | | `switch` | goes to the block of the matching case, else to a default block |
 | | `ret` | returns a value, or nothing |
 | | `unreachable` | never reached; ends the block a wrong hint leads to |
@@ -218,8 +218,10 @@ loads and the store, `%2 = abds i16 %1, %0`.
 
 A [hint](/glossary#hint) such as `DAMPF_RANGE` becomes ordinary comparisons and branches. Each
 bound the type does not already guarantee is a `cmp` and a `br`; when the hint is wrong, the
-branch goes to a block that holds only `unreachable`. In this function the parameter is a
-`uint8_t`, so the lower bound 0 needs no check:
+branch goes to a block that holds only `unreachable`. A `DAMPF_LIKELY` or `DAMPF_UNLIKELY`
+condition tags the enclosing `br` with a frequency hint instead, which LICM uses to hoist
+loop-invariant code speculatively across the likely side; it does not add instructions. In this
+function the parameter is a `uint8_t`, so the lower bound 0 needs no check:
 
 ```c [hint.c]
 #include <stdint.h>

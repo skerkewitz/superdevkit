@@ -111,9 +111,9 @@ runs with the screen off, so the copies into VRAM and CGRAM can happen at once. 
 #include "font_gfx.h"
 #include "ball_gfx.h"
 
-#define VRAM_FONT    0x0000    /* background tiles, in 16-bit words */
-#define VRAM_MAP     0x1000    /* the background map: 32 x 32 entries */
-#define VRAM_SPRITES 0x4000    /* sprite tiles */
+constexpr uint16_t VRAM_FONT    = 0x0000;  /* background tiles, in 16-bit words */
+constexpr uint16_t VRAM_MAP     = 0x1000;  /* the background map: 32 x 32 entries */
+constexpr uint16_t VRAM_SPRITES = 0x4000;  /* sprite tiles */
 
 static uint16_t map[32 * 32];  /* the background map in RAM; queued for the vertical blank */
 

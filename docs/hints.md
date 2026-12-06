@@ -12,7 +12,8 @@ does not say. This is the agreed design; where the hints fit into the milestones
 | `DAMPF_TRIPS` | no, postponed (see "As built") |
 | `DAMPF_AT_MOST` | no, to be looked into ([roadmap.md](roadmap.md), M11) |
 | `restrict` | no, rejected by the front end: measured on 2026-11-25 to gain nothing ([optimizations.md](optimizations.md#tried-and-rejected)) |
-| `DAMPF_LIKELY` / `DAMPF_UNLIKELY`, unroll hint, `DAMPF_PIN_X`, `DAMPF_SPLIT`, `DAMPF_TABLE`, `DAMPF_DP` | no |
+| `DAMPF_LIKELY` / `DAMPF_UNLIKELY` | yes (see "As built", speculative LICM) |
+| unroll hint, `DAMPF_PIN_X`, `DAMPF_SPLIT`, `DAMPF_TABLE`, `DAMPF_DP` | no |
 | subrange types (`DAMPF_RANGED`, `DAMPF_AS`) | no ([subrange-types.md](subrange-types.md)) |
 
 ## The idea
@@ -35,7 +36,7 @@ The working names are the names.
 | --- | --- | --- |
 | "i is always below 16" | `DAMPF_RANGE(i, 0, 15)` | 8 bit instead of 16 where that is enough, no range checks, index directly in X, arrays can be aligned so indexed reads never cross a page ([timing.md](timing.md)) |
 | "these pointers never overlap" | `restrict` (or a dampf macro) | Values stay in registers instead of being reloaded after a store through a pointer |
-| "this branch is rare" | `DAMPF_UNLIKELY(cond)` / `DAMPF_LIKELY(cond)` | The common path falls through without a jump. Often unnecessary once profile data from replays is used ([optimizations.md](optimizations.md)). |
+| "this branch is usually taken" | `DAMPF_LIKELY(cond)` / `DAMPF_UNLIKELY(cond)` | Loop-invariant code is hoisted even from the hot branch of an `if` inside a loop (speculative LICM: pays once at the loop preheader, saves the recompute on every iteration the branch is taken; `dampf.mir.Licm`). A future step will also lay out the fall-through so the taken branch has no jump. |
 | "this loop runs at most 16 times" | `DAMPF_TRIPS(16)` | Unrolling, an 8-bit counter, and a loop bound for the timing analysis |
 | "unroll this small loop" | an unroll hint (`DAMPF_TRIPS` with a small bound may cover it) | The loop is unrolled |
 | "X holds the current bubble during the whole update" | `DAMPF_PIN_X(cur)` for a block or a module | The value stays in X, also across function boundaries |
@@ -121,11 +122,31 @@ above `hi`).
 **`DAMPF_BUDGET(n)`**, in front of a function definition: see [timing.md](timing.md). The naive
 code generator has no timing and does not check budgets.
 
+**`DAMPF_LIKELY(cond)` / `DAMPF_UNLIKELY(cond)`**, inside an `if`/`while`/`for`/`do`-`while`
+condition: the condition is usually true (or usually false). The value is the condition itself;
+the hint is for the branch alone.
+
+- **In MIR** the enclosing `br` instruction carries an {@code Instr.Hint} (`TRUE` for a likely
+  condition, `FALSE` for an unlikely one). `Simplify` and other passes that transform branches
+  keep the hint where the branch kind is unchanged.
+- **Loop-invariant code motion** (`dampf.mir.Licm`) uses the hint: a block that is the likely
+  successor of a tagged branch is treated as "every round" for the purpose of hoisting pure
+  invariants. The hoisted work pays its cost at the loop's preheader and saves the recompute on
+  every iteration the branch is taken. On a 14-condition probe modelled after a pair loop with
+  per-iteration struct-field accesses behind `if`s, this saves 14 % of the loop's work (the
+  cycles move to a single preheader instead of being rebuilt in each taken branch).
+- **The code generator** does not use the hint for block layout yet; a future step will lay
+  out the fall-through so the taken branch has no jump.
+- **On the PC** it expands to `__builtin_expect(!!(cond), 1)` on gcc and clang (so the host
+  compiler can use the same hint for its own layout) and to `(cond)` on other compilers. A wrong
+  hint changes nothing but the cost of the speculation, never the program's behaviour.
+- **The naive code generator** ignores the hint.
+
 **`DAMPF_ASM("file.s")`**, after the parameter list of a function's definition
 (`uint16_t random16(void) DAMPF_ASM("asm/random16.s") { ... }`): the function is written by hand
 in 65816 assembly, in that file, relative to the C file
 ([ADR-6FMATG2V](adr/6FMATG2V-hand-written-assembly-replaces-a-c-function.md) records why it
-looks so). dampf expands it to `__attribute__((dampf_asm("file.s")))` and links the file in place
+looks so). dampf expands it to `[[dampf::asm("file.s")]]` and links the file in place
 of the compiled body; the PC compiles the body. The body stays the specification. On a
 declaration that is not a definition, and on the entry function, it is an error; parameters and
 results are integers and pointers. `dampf build --replace name=file.s` does the same from the

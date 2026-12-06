@@ -15,7 +15,7 @@
  * @code
  * #include <dampf.h>
  * #include "sdevkit/irq.h"
- * #include "sdevkit/publish.h"
+ * #include "sdevkit/easy/publish.h"
  *
  * struct split { uint16_t top_x; uint16_t bar_x; };
  * SDEVKIT_PUBLISH(struct split, split, tick, vblank)
@@ -26,12 +26,12 @@
  *     sdevkit_irq_line(176);                    // the IRQ before row 176, every frame from now on
  * }
  *
- * static void vblank(void)
+ * static void vblank()
  * {
  *     sdevkit_reg_write_twice(SDEVKIT_PPU_BG1HOFS, split.top_x);   // rows 0 to 175
  * }
  *
- * DAMPF_INTERRUPT(irq) void game_irq(void)
+ * DAMPF_INTERRUPT(irq) void game_irq()
  * {
  *     uint16_t x = SDEVKIT_PUBLISHED(split)->bar_x;   // read and decide first,
  *     sdevkit_irq_wait_hblank();                         // then wait for the blank,
@@ -89,7 +89,7 @@
  *   counts it as lost.
  * - It uses no HDMA call: Rachael does not draw an HDMA channel changed in the middle of the
  *   picture, and the desktop counts it as a write while the picture is drawn.
- * - game_vblank, or the vertical blank the kit's NMI runs (sdevkit/publish.h), ends before the
+ * - game_vblank, or the vertical blank the kit's NMI runs (sdevkit/easy/publish.h), ends before the
  *   first row the IRQ runs at: a register written there would show in the middle of the picture,
  *   and in game_vblank the IRQ could even come between the two bytes of a scroll register.
  *
@@ -115,7 +115,7 @@
  * of its own: it and every function it calls have their own frames and multiply in software
  * (docs/subset.md). The name is the game's, so it keeps the `game_` prefix.
  */
-void game_irq(void);
+void game_irq();
 
 /**
  * @brief The picture's rows, 0 to 223, at which the IRQ can run. sdevkit_irq_line with a row from
@@ -136,7 +136,7 @@ void game_irq(void);
 void sdevkit_irq_line(uint8_t row);
 
 /** @brief Switches the IRQ off: game_irq runs no more until the next sdevkit_irq_line. */
-void sdevkit_irq_off(void);
+void sdevkit_irq_off();
 
 /**
  * @brief In game_irq, once, before its register writes: waits for the horizontal blank before
@@ -149,7 +149,7 @@ void sdevkit_irq_off(void);
  * write in game_irq before it counts as written while the picture is drawn, so a forgotten wait
  * fails the desktop check.
  */
-void sdevkit_irq_wait_hblank(void);
+void sdevkit_irq_wait_hblank();
 
 /**
  * @brief In game_irq, before the wait: the HDMA that runs on the IRQ's line, a statement of its own.
@@ -163,7 +163,7 @@ void sdevkit_irq_wait_hblank(void);
  * the HDMA that runs on the line, and the check fails when more channels run, or they write more
  * bytes, than declared. Declared more than once, the channels of all and the most bytes count.
  * @code
- * DAMPF_INTERRUPT(irq) void game_irq(void)
+ * DAMPF_INTERRUPT(irq) void game_irq()
  * {
  *     SDEVKIT_IRQ_HDMA(SDEVKIT_HDMA_CHANNEL1, 1);   // channel 1 writes one byte on this line
  *     ...

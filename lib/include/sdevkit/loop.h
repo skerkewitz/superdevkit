@@ -24,7 +24,7 @@
  * next vertical blank: the game then runs at 30 frames a second, never wrong, and the picture
  * shows the last one game_vblank wrote. The kit interrupts the game nowhere; a game may have an
  * IRQ of its own at rows of the picture (sdevkit/irq.h), and a game that publishes its data
- * (sdevkit/publish.h) has its vertical blank run by the kit's NMI, in every vertical blank, also
+ * (sdevkit/easy/publish.h) has its vertical blank run by the kit's NMI, in every vertical blank, also
  * while a tick overruns. The three callbacks are the game's names, so they keep the `game_`
  * prefix; no name of the kit starts with `game_`.
  *
@@ -48,7 +48,7 @@
  *     }
  * }
  *
- * void game_vblank(void)
+ * void game_vblank()
  * {
  *     sdevkit_reg_write_twice(SDEVKIT_PPU_BG1HOFS, (uint16_t)x);   // the hardware
  * }
@@ -60,7 +60,7 @@
 /**
  * @name The joypads
  * The buttons of a pad, in the SNES's bit layout: one uint16_t per port in game_tick's pad[],
- * a bit set while the button is held. sdevkit/input.h adds the ones pressed since the last tick.
+ * a bit set while the button is held. sdevkit/easy/input.h adds the ones pressed since the last tick.
  * @{
  */
 #define SDEVKIT_PADS 2              /**< The ports: pad[0] is the first pad, pad[1] the second. */
@@ -105,6 +105,6 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS]);
  * The registers and the copies the tick prepared (sdevkit/snes.h), within the vertical blank's
  * time; or one call of sdevkit_commit (sdevkit/easy.h) for a game on the optional layers.
  */
-void game_vblank(void);
+void game_vblank();
 
 #endif /* SDEVKIT_LOOP_H */

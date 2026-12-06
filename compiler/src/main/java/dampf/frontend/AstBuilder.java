@@ -178,13 +178,12 @@ public final class AstBuilder {
 
     // ---------------------------------------------------------------- declarations
 
-    private enum Storage { NONE, STATIC, EXTERN, TYPEDEF }
+    private enum Storage { NONE, STATIC, EXTERN, TYPEDEF, CONSTEXPR }
 
-    /** Whether specs() may meet DAMPF_BUDGET (only for a function definition), and what it found. */
-    private boolean budgetAllowed;
-    private Long budget; // NOPMD SingularField: set by specs() from DAMPF_BUDGET, read by functionDefinition()
-    /** The interrupt DAMPF_INTERRUPT names in front of a function definition, found by specs(). */
-    private Interrupt interrupt; // NOPMD SingularField: set by specs(), read by functionDefinition()
+    /** Set while a function definition's declarator is being read, so {@link #declare} skips the
+     * trailing-attribute rejection: budget/interrupt/asm are valid there, and functionDefinition()
+     * has already extracted them. */
+    private boolean inFunctionDefinition;
 
     /** Declaration specifiers: storage class, base type, and whether {@code const} or {@code volatile} was given. */
     private record Specs(Storage storage, Type type, boolean isConst, boolean isVolatile) {
@@ -193,7 +192,9 @@ public final class AstBuilder {
         }
     }
 
-    private record Param(String name, Type type, SourcePos pos) {}
+    private record Param(String name, Type type, SourcePos pos, boolean maybeUnused) {
+        Param(String name, Type type, SourcePos pos) { this(name, type, pos, false); }
+    }
 
     /**
      * A declarator applied to a base type: the name, the full type, whether the object itself is
@@ -232,6 +233,7 @@ public final class AstBuilder {
                         case "static" -> Storage.STATIC;
                         case "extern" -> Storage.EXTERN;
                         case "typedef" -> Storage.TYPEDEF;
+                        case "constexpr" -> Storage.CONSTEXPR;
                         default -> throw unsupported(sc, "'" + sc.getText() + "'");
                     };
                     if (storage != Storage.NONE) {
@@ -256,34 +258,11 @@ public final class AstBuilder {
                         named = structType(ts.structOrUnionSpecifier());
                     } else if (ts.enumSpecifier() != null) {
                         named = enumType(ts.enumSpecifier());
+                    } else if (ts.typeofSpecifier() != null) {
+                        named = typeofType(ts.typeofSpecifier());
                     } else {
                         keywords.add(ts.getText());
                     }
-                }
-                case CParser.FunctionSpecifierContext fs when fs.gnuAttribute() != null
-                        && fs.getText().startsWith("__attribute__((dampf_budget") -> {
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("__attribute__\\(\\(dampf_budget\\((\\d+)[uU]?\\)\\)\\)")
-                            .matcher(fs.getText());
-                    if (!m.matches()) {
-                        throw error(fs, "DAMPF_BUDGET needs a number of master cycles");
-                    }
-                    if (!budgetAllowed) {
-                        throw error(fs, "DAMPF_BUDGET belongs in front of a function definition");
-                    }
-                    budget = Long.parseLong(m.group(1));
-                }
-                case CParser.FunctionSpecifierContext fs when fs.gnuAttribute() != null
-                        && fs.getText().startsWith("__attribute__((dampf_interrupt") -> {
-                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("__attribute__\\(\\(dampf_interrupt\\((\\w+)\\)\\)\\)")
-                            .matcher(fs.getText());
-                    Interrupt kind = m.matches() ? Interrupt.of(m.group(1)) : null;
-                    if (kind == null) {
-                        throw error(fs, "DAMPF_INTERRUPT needs 'nmi' or 'irq'");
-                    }
-                    if (!budgetAllowed) {
-                        throw error(fs, "DAMPF_INTERRUPT belongs in front of a function definition");
-                    }
-                    interrupt = kind;
                 }
                 case CParser.FunctionSpecifierContext fs -> {
                     if (!fs.getText().equals("inline")) {
@@ -310,13 +289,17 @@ public final class AstBuilder {
         if (kw.equals(List.of("char"))) {
             return Type.CHAR; // text; signed 8 bit as on x86-64
         }
+        if (kw.equals(List.of("bool")) || kw.equals(List.of("_Bool"))) {
+            return Type.U8; // C23 bool: 1-byte unsigned, same storage as uint8_t
+        }
         for (String k : kw) {
             switch (k) {
                 case "signed", "unsigned", "char", "short", "int" -> { }
-                case "long" -> throw new CompileError(pos(where),
+                case "long" -> throw CompileError.subset(pos(where),
                         "'long' is not supported: use int32_t or uint32_t (long is 64 bit on the PC)");
-                case "float", "double" -> throw new CompileError(pos(where), "'" + k + "' is not supported: dampf has no floating point");
-                case "_Bool" -> throw unsupported(where, "_Bool");
+                case "float", "double" -> throw CompileError.subset(pos(where), "'" + k + "' is not supported: dampf has no floating point");
+                case "bool", "_Bool" -> throw new CompileError(pos(where),
+                        "'" + k + "' cannot be combined with another type: write plain '" + k + "'");
                 default -> throw unsupported(where, "type '" + k + "'");
             }
         }
@@ -333,7 +316,7 @@ public final class AstBuilder {
             t = unsigned ? Type.U32 : Type.I32;
         }
         if (!inSystemHeader(where)) {
-            throw new CompileError(pos(where), "'" + String.join(" ", kw) + "' is not allowed: use " + t
+            throw CompileError.subset(pos(where), "'" + String.join(" ", kw) + "' is not allowed: use " + t
                     + " (plain C integer types differ between the PC and the SNES)");
         }
         return t;
@@ -364,8 +347,16 @@ public final class AstBuilder {
      */
     private Type enumType(CParser.EnumSpecifierContext es) throws CompileError {
         String tag = es.Identifier() != null ? es.Identifier().getText() : null;
+        Type.Int fixedUnderlying = null;
         if (es.enumTypeSpecifier() != null) {
-            throw unsupported(es, "enums with a fixed underlying type");
+            // C23: enum E : T { ... } fixes the storage type to T, regardless of how large the
+            // enumerators are. T must be an integer type.
+            Type u = specs(es.enumTypeSpecifier().specifierQualifierList().typeSpecifierQualifier(),
+                    es.enumTypeSpecifier()).type();
+            if (!(u instanceof Type.Int ui) || ui.enumDef() != null || ui.plainChar()) {
+                throw error(es.enumTypeSpecifier(), "an enum's underlying type must be an integer type, not " + u);
+            }
+            fixedUnderlying = ui;
         }
         if (es.enumeratorList() == null) {
             Type t = enumTags.get(tag);
@@ -391,6 +382,9 @@ public final class AstBuilder {
             if (value < Type.I32.min() || value > Type.I32.max()) {
                 throw error(en, "the value of '" + name + "' does not fit in an int");
             }
+            if (fixedUnderlying != null && (value < fixedUnderlying.min() || value > fixedUnderlying.max())) {
+                throw error(en, "the value of '" + name + "' does not fit in the enum's underlying type " + fixedUnderlying);
+            }
             if (scope.containsKey(name)) {
                 throw error(en, "'" + name + "' is already declared");
             }
@@ -401,7 +395,8 @@ public final class AstBuilder {
             next = value + 1;
         }
         // the same header gives the same name in every file
-        Type.EnumDef def = new Type.EnumDef(tag != null ? tag : "<anonymous at " + pos(es) + ">", values);
+        Type.EnumDef def = new Type.EnumDef(tag != null ? tag : "<anonymous at " + pos(es) + ">",
+                values, fixedUnderlying);
         for (String name : names) {
             scope.put(name, new EnumConst(name, values.get(name), def));
         }
@@ -415,7 +410,7 @@ public final class AstBuilder {
     /** A struct type; its fields are laid out one after the other, without padding. */
     private Type structType(CParser.StructOrUnionSpecifierContext ss) throws CompileError {
         if (ss.structOrUnion().getText().equals("union")) {
-            throw new CompileError(pos(ss), "unions are not supported");
+            throw CompileError.subset(pos(ss), "unions are not supported");
         }
         String tag = ss.Identifier() != null ? ss.Identifier().getText() : null;
         boolean hasBody = ss.getText().contains("{");
@@ -436,11 +431,27 @@ public final class AstBuilder {
                 }
                 Specs s = specs(md.specifierQualifierList().typeSpecifierQualifier(), md);
                 if (md.memberDeclaratorList() == null) {
-                    throw unsupported(md, "anonymous struct members");
+                    // C11 anonymous struct member: `struct { ... };` with no tag and no field
+                    // name. The inner struct's fields are flattened into the outer at the
+                    // current offset (ADR-6GHHW1GV). An anonymous union has already been
+                    // rejected by the "unions are not supported" error.
+                    if (!(s.type() instanceof Type.Struct inner) || !inner.def().complete()) {
+                        throw error(md, "an anonymous member must be a complete struct");
+                    }
+                    for (Type.Field f : inner.def().fields()) {
+                        for (Type.Field existing : fields) {
+                            if (existing.name().equals(f.name())) {
+                                throw error(md, "duplicate field '" + f.name() + "' (from anonymous struct)");
+                            }
+                        }
+                        fields.add(new Type.Field(f.name(), f.type(), offset + f.offset()));
+                    }
+                    offset += inner.size();
+                    continue;
                 }
                 for (CParser.MemberDeclaratorContext m : md.memberDeclaratorList().memberDeclarator()) {
                     if (m.declarator() == null || m.constantExpression() != null) {
-                        throw new CompileError(pos(m), "bit fields are not supported");
+                        throw CompileError.subset(pos(m), "bit fields are not supported");
                     }
                     Declared d = declare(s, m.declarator());
                     if (d.isFunction() || d.type() instanceof Type.Void || !complete(d.type())) {
@@ -502,11 +513,17 @@ public final class AstBuilder {
                         throw unsupported(p, "this kind of pointer");
                     }
                 }
-            } else if (c instanceof CParser.GccDeclaratorExtensionContext && isAsmHint(c)) {
-                throw error(d, "DAMPF_ASM belongs on a function's definition, after its parameter list");
             } else if (c instanceof CParser.DeclarationSpecifiersContext || c instanceof CParser.GnuAttributeContext
                     || c instanceof CParser.GccDeclaratorExtensionContext) {
                 throw unsupported(d, "attributes and extensions in declarators");
+            }
+        }
+        // Trailing C23 attributes on the directDeclarator's function-declarator slot: dampf hints
+        // belong only on a function definition, where functionDefinition() extracts them first.
+        // Everywhere else they are rejected here.
+        if (!inFunctionDefinition) {
+            for (CParser.AttributeSpecifierSequenceContext ass : trailingAttributes(d.directDeclarator())) {
+                rejectDampfHints(attributes(ass), d);
             }
         }
         if (baseVolatile && !pointers) {
@@ -533,7 +550,9 @@ public final class AstBuilder {
                     }
                     outer.add(n.intValue());
                 } else if (c instanceof CParser.AttributeSpecifierSequenceContext) {
-                    throw unsupported(dd, "attributes");
+                    // C23 trailing attributes on this declarator. Everything useful here is a
+                    // dampf hint; non-dampf is ignored. declare()'s trailing-attribute loop handles
+                    // the rejection for positions where dampf hints do not belong.
                 }
             }
             Type inside = t;
@@ -574,11 +593,15 @@ public final class AstBuilder {
                     throw unsupported(dd, "this kind of function declarator");
                 }
                 params = new ArrayList<>();
-                if (dd.getChild(i + 1) instanceof CParser.ParameterTypeListContext ptl) {
+                // C23: f() means f(void). ANTLR fills an empty parameter list with a zero-token
+                // ParameterTypeListContext; treat that the same as no parameter list.
+                if (dd.getChild(i + 1) instanceof CParser.ParameterTypeListContext ptl && !ptl.getText().isEmpty()) {
                     params = parameters(ptl);
                 }
             } else if (c instanceof CParser.AttributeSpecifierSequenceContext) {
-                throw unsupported(dd, "attributes");
+                // C23 trailing attributes on this declarator. declare()'s trailing-attribute
+                // loop reads them; an asmFile belongs in that slot on a function definition and
+                // nowhere else.
             }
         }
         for (int i = dims.size() - 1; i >= 0; i--) {
@@ -597,6 +620,191 @@ public final class AstBuilder {
             e = a.element();
         }
         return e instanceof Type.Pointer ? pointerConst : baseConst;
+    }
+
+    /**
+     * C23 {@code typeof(expr)} or {@code typeof(typeName)}: the type is read from the operand.
+     * For an expression, the operand is built in the usual way but never emitted (same path as
+     * {@code _Generic} and {@code sizeof}); only its type after array-to-pointer decay is used.
+     * {@code typeof_unqual} is accepted with the same meaning: dampf's {@code Type} does not
+     * carry {@code const}, so the only qualifier to strip is {@code volatile} on a pointer
+     * target.
+     */
+    private Type typeofType(CParser.TypeofSpecifierContext tos) throws CompileError {
+        CParser.TypeofSpecifierArgumentContext arg = tos.typeofSpecifierArgument();
+        Type t;
+        if (arg.typeName() != null) {
+            t = typeName(arg.typeName());
+        } else {
+            t = rvalue(expression(arg.expression())).type();
+        }
+        if (tos.Typeof_unqual() != null && t instanceof Type.Pointer p && p.volatileTarget()) {
+            t = new Type.Pointer(p.target(), false);
+        }
+        return t;
+    }
+
+    /**
+     * The known C23 standard attribute names on {@code attributeSpecifierSequence}.
+     * Unrecognised attributes from the {@code std::} namespace are an error; attributes in
+     * a vendor namespace other than {@code dampf::} are accepted and ignored.
+     */
+    private static final java.util.Set<String> KNOWN_C23_ATTRIBUTES =
+            java.util.Set.of("nodiscard", "fallthrough", "maybe_unused");
+
+    /**
+     * What an {@code attributeSpecifierSequence} carried: the standard attributes by name
+     * ({@code nodiscard}, {@code fallthrough}, {@code maybe_unused}) and the dampf hints
+     * ({@code [[dampf::budget(n)]]}, {@code [[dampf::interrupt(kind)]]},
+     * {@code [[dampf::asm("file.s")]]}). Callers that cannot use a dampf hint in their position
+     * check the fields and report {@link #DAMPF_HINT_WRONG_POSITION}.
+     */
+    private record Attrs(java.util.Set<String> standard, Long budget, Interrupt interrupt, String asmFile) {
+        static final Attrs EMPTY = new Attrs(java.util.Set.of(), null, null, null);
+    }
+
+    private Attrs attributes(CParser.AttributeSpecifierSequenceContext ass) throws CompileError {
+        if (ass == null) {
+            return Attrs.EMPTY;
+        }
+        java.util.Set<String> standard = new java.util.LinkedHashSet<>();
+        Long budget = null;
+        Interrupt interrupt = null;
+        String asmFile = null;
+        for (CParser.AttributeSpecifierContext as : ass.attributeSpecifier()) {
+            if (as.attributeList() == null) continue;
+            for (CParser.AttributeContext a : as.attributeList().attribute()) {
+                CParser.AttributeTokenContext tok = a.attributeToken();
+                if (tok == null) continue;
+                if (tok.getChildCount() > 1) {
+                    // Vendor-prefixed attribute `Identifier::<name>`. Only `dampf::X` has meaning;
+                    // the rest are ignored. `<name>` is an Identifier or an Asm keyword (dampf::asm).
+                    String ns = tok.getChild(0).getText();
+                    if (!"dampf".equals(ns)) continue;
+                    String name = tok.getChild(tok.getChildCount() - 1).getText();
+                    String args = attributeArgs(a);
+                    switch (name) {
+                        case "budget" -> {
+                            if (args == null || !args.matches("\\d+[uU]?")) {
+                                throw error(a, "DAMPF_BUDGET needs a number of master cycles");
+                            }
+                            budget = Long.parseLong(args.replaceAll("[uU]$", ""));
+                        }
+                        case "interrupt" -> {
+                            Interrupt kind = args == null ? null : Interrupt.of(args);
+                            if (kind == null) {
+                                throw error(a, "DAMPF_INTERRUPT needs 'nmi' or 'irq'");
+                            }
+                            interrupt = kind;
+                        }
+                        case "asm" -> {
+                            if (args == null || !args.startsWith("\"") || !args.endsWith("\"")) {
+                                throw error(a, "DAMPF_ASM needs one string, the assembly file: DAMPF_ASM(\"asm/f.s\")");
+                            }
+                            String file;
+                            try {
+                                file = unescape(args);
+                            } catch (IllegalArgumentException e) {
+                                throw error(a, "DAMPF_ASM: " + e.getMessage());
+                            }
+                            if (file.isBlank()) {
+                                throw error(a, "DAMPF_ASM needs the name of the assembly file");
+                            }
+                            if (asmFile != null) {
+                                throw error(a, "a function has at most one DAMPF_ASM");
+                            }
+                            asmFile = file;
+                        }
+                        default -> throw unsupported(a, "attribute 'dampf::" + name + "'");
+                    }
+                    continue;
+                }
+                String name = tok.getChild(0).getText();
+                if (!KNOWN_C23_ATTRIBUTES.contains(name)) {
+                    throw unsupported(a, "attribute '" + name + "'");
+                }
+                standard.add(name);
+            }
+        }
+        return new Attrs(standard, budget, interrupt, asmFile);
+    }
+
+    /** The text inside a {@code [[...]]} attribute's argument clause, or null if there is none. */
+    private static String attributeArgs(CParser.AttributeContext a) {
+        CParser.AttributeArgumentClauseContext arg = a.attributeArgumentClause();
+        if (arg == null || arg.balancedTokenSequence() == null) return null;
+        return arg.balancedTokenSequence().getText();
+    }
+
+    /**
+     * Rejects a dampf hint found in a position it does not belong. The three dampf hints decorate
+     * a function definition (budget and interrupt in front of it, asm after the parameter list);
+     * nowhere else.
+     */
+    private void rejectDampfHints(Attrs a, ParserRuleContext where) throws CompileError {
+        if (a.budget != null) throw error(where, "DAMPF_BUDGET belongs in front of a function definition");
+        if (a.interrupt != null) throw error(where, "DAMPF_INTERRUPT belongs in front of a function definition");
+        if (a.asmFile != null) throw error(where, "DAMPF_ASM belongs on a function's definition after the parameter list");
+    }
+
+    /**
+     * The {@code Expr.Const(0, int32_t)} objects that came out of a {@code nullptr} token.
+     * Tracking is by identity so the sentinel does not leak across constant folding (an {@code
+     * nullptr} promoted or combined with another constant becomes a regular integer 0, which
+     * then cannot distinguish itself from {@code nullptr}). {@link #assignConvert} refuses one
+     * of these in any non-pointer target, so {@code int x = nullptr;} fails the way clang
+     * does.
+     */
+    private final java.util.Set<Expr.Const> nullptrConsts =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    /**
+     * Errors when the discarded expression is a call to a {@code [[nodiscard]]} function. An
+     * explicit {@code (void)call()} is the C-standard escape hatch and never fires: dampf's
+     * cast handler returns the operand unchanged for a void cast (so the AST still looks like
+     * a bare call), which we detect by looking at the source text prefix instead.
+     */
+    private void checkNodiscardDiscarded(Expr e, ParserRuleContext where) throws CompileError {
+        if (e instanceof Expr.Call c && c.function().nodiscard()
+                && !where.getText().replaceFirst("^\\s+", "").startsWith("(void)")) {
+            throw error(where, "the result of '" + c.function().name() + "' is marked [[nodiscard]] and must not be discarded");
+        }
+    }
+
+    /**
+     * Locals and parameters declared in the current function and whether they have been read
+     * or written. A variable that is never read is reported at the end of the function: if it
+     * was never written either it is "unused", if it was written but not read it is "assigned
+     * but never read" (clang's {@code -Wunused-but-set-variable}). {@code [[maybe_unused]]}
+     * silences the rejection.
+     */
+    private final java.util.LinkedHashMap<Variable, SourcePos> possiblyUnused = new java.util.LinkedHashMap<>();
+    private final java.util.Set<Variable> written = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private final java.util.Set<Variable> read = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private void trackPossiblyUnused(Variable v, boolean maybeUnused) {
+        if (!maybeUnused && (v.kind() == Variable.Kind.PARAM || v.kind() == Variable.Kind.LOCAL)) {
+            possiblyUnused.put(v, v.pos());
+        }
+    }
+
+    private void markRead(Variable v) {
+        read.add(v);
+    }
+
+    private void markWritten(Variable v) {
+        written.add(v);
+    }
+
+    /**
+     * The target of an {@code Expr.Assign} is a write of its base variable, if that is a plain
+     * {@code Expr.Var}. Field, index and dereference targets are more complex and are not
+     * modelled here (they also read the base, which reaches {@link #markRead} the regular way).
+     */
+    private void noteAssignTarget(Expr target) {
+        if (target instanceof Expr.Var v) {
+            markWritten(v.variable());
+        }
     }
 
     /** A type name (in casts and sizeof): specifiers, optionally followed by pointers. */
@@ -623,7 +831,7 @@ public final class AstBuilder {
 
     private List<Param> parameters(CParser.ParameterTypeListContext ptl) throws CompileError {
         if (ptl.parameterList() == null || ptl.getText().endsWith("...")) {
-            throw new CompileError(pos(ptl), "variadic functions are not supported");
+            throw CompileError.subset(pos(ptl), "variadic functions are not supported");
         }
         List<Param> params = new ArrayList<>();
         List<CParser.ParameterDeclarationContext> decls = ptl.parameterList().parameterDeclaration();
@@ -631,6 +839,9 @@ public final class AstBuilder {
             if (pd.declarationSpecifiers() == null) {
                 throw error(pd, "missing parameter type");
             }
+            Attrs pattrs = attributes(pd.attributeSpecifierSequence());
+            rejectDampfHints(pattrs, pd);
+            boolean maybeUnused = pattrs.standard().contains("maybe_unused");
             Specs s = specs(pd.declarationSpecifiers().declarationSpecifier(), pd);
             if (s.storage() != Storage.NONE) {
                 throw error(pd, "storage class on a parameter");
@@ -672,12 +883,12 @@ public final class AstBuilder {
                 t = new Type.Pointer(a.element()); // an array parameter is a pointer
             }
             if (t instanceof Type.Struct) {
-                throw new CompileError(p, "structs passed by value are not supported: pass a pointer");
+                throw CompileError.subset(p, "structs passed by value are not supported: pass a pointer");
             }
             if (t instanceof Type.Void) {
                 throw new CompileError(p, "a parameter cannot have type void");
             }
-            params.add(new Param(name, t, p));
+            params.add(new Param(name, t, p, maybeUnused));
         }
         return params;
     }
@@ -685,10 +896,12 @@ public final class AstBuilder {
     private void topLevelDeclaration(CParser.DeclarationContext d) throws CompileError {
         if (d.declarationSpecifiers() == null) {
             if (d.staticAssertDeclaration() != null) {
-                throw unsupported(d, "_Static_assert");
+                staticAssert(d.staticAssertDeclaration());
+                return;
             }
             throw unsupported(d, "this kind of declaration");
         }
+        rejectDampfHints(attributes(d.attributeSpecifierSequence()), d);
         CParser.InitDeclaratorListContext idl = d.initDeclaratorList();
         boolean main = idl != null && idl.initDeclarator().size() == 1 && isMain(idl.initDeclarator(0).declarator());
         Specs s = specs(d.declarationSpecifiers().declarationSpecifier(), d, main);
@@ -746,8 +959,17 @@ public final class AstBuilder {
         if (t instanceof Type.Void) {
             throw new CompileError(dec.pos(), "variable '" + dec.name() + "' has type void");
         }
+        boolean isConstexpr = s.storage() == Storage.CONSTEXPR;
+        if (isConstexpr) {
+            if (init == null) {
+                throw new CompileError(dec.pos(), "a constexpr object needs an initializer");
+            }
+            if (!(t instanceof Type.Int)) {
+                throw new CompileError(dec.pos(), "constexpr is only supported for scalar integer types");
+            }
+        }
         Object existing = fileScope.get(dec.name());
-        if (existing == null && s.storage() != Storage.STATIC) {
+        if (existing == null && s.storage() != Storage.STATIC && !isConstexpr) {
             existing = externGlobals.get(dec.name());
         }
         Variable v;
@@ -756,9 +978,10 @@ public final class AstBuilder {
         } else if (existing != null) {
             throw new CompileError(dec.pos(), "'" + dec.name() + "' is already declared as a function");
         } else {
-            v = new Variable(dec.name(), uniqueLabel("_" + dec.name()), t, Variable.Kind.GLOBAL, dec.pos(), dec.objectConst());
+            boolean readOnly = dec.objectConst() || isConstexpr;
+            v = new Variable(dec.name(), uniqueLabel("_" + dec.name()), t, Variable.Kind.GLOBAL, dec.pos(), readOnly);
             globals.add(v);
-            if (s.storage() != Storage.STATIC) {
+            if (s.storage() != Storage.STATIC && !isConstexpr) {
                 externGlobals.put(dec.name(), v);
             }
         }
@@ -782,9 +1005,34 @@ public final class AstBuilder {
                 throw error(init, "'" + dec.name() + "' is initialised twice");
             }
             v = staticInit(v, init);
+            if (isConstexpr) {
+                v = markConstexpr(v, init);
+                fileScope.put(dec.name(), v);
+            }
         } else if (s.storage() != Storage.EXTERN && !complete(v.type())) {
             throw new CompileError(dec.pos(), "the size of '" + dec.name() + "' is unknown");
         }
+    }
+
+    /**
+     * Reads back the folded initializer of a constexpr object from the one-element {@link Init}
+     * that {@link #staticInit} has just stored and returns a copy of the variable with that value,
+     * so references to it fold as constants.
+     */
+    private Variable markConstexpr(Variable v, CParser.InitializerContext init) throws CompileError {
+        Init i = initialValues.get(v);
+        if (i == null || i.items().size() != 1 || i.items().getFirst().address() != null) {
+            throw error(init, "the initializer of a constexpr object must be a constant");
+        }
+        long value = i.items().getFirst().value();
+        Variable c = new Variable(v.name(), v.label(), v.type(), v.kind(), v.pos(), true, value);
+        initialValues.remove(v);
+        initialValues.put(c, i);
+        int gi = globals.indexOf(v);
+        if (gi >= 0) {
+            globals.set(gi, c);
+        }
+        return c;
     }
 
     /**
@@ -1084,29 +1332,30 @@ public final class AstBuilder {
         if (fd.declarationSpecifiers() == null) {
             throw error(fd, "missing return type (C99 has no implicit int)");
         }
-        budgetAllowed = true;
-        budget = null;
-        interrupt = null;
-        Specs s;
-        try {
-            s = specs(fd.declarationSpecifiers().declarationSpecifier(), fd, isMain(fd.declarator()));
-        } finally {
-            budgetAllowed = false;
+        Attrs leading = attributes(fd.attributeSpecifierSequence());
+        boolean nodiscard = leading.standard().contains("nodiscard");
+        Long cycles = leading.budget();
+        Interrupt handles = leading.interrupt();
+        if (leading.asmFile() != null) {
+            throw error(fd, "DAMPF_ASM belongs on a function's definition after the parameter list");
         }
-        Long cycles = budget;
-        budget = null;
-        Interrupt handles = interrupt;
-        interrupt = null;
+        Specs s = specs(fd.declarationSpecifiers().declarationSpecifier(), fd, isMain(fd.declarator()));
         if (s.storage() == Storage.TYPEDEF) {
             throw error(fd, "a function definition cannot be a typedef");
         }
         String asmFile = asmFile(fd.declarator());
-        Declared dec = declare(s, fd.declarator());
+        inFunctionDefinition = true;
+        Declared dec;
+        try {
+            dec = declare(s, fd.declarator());
+        } finally {
+            inFunctionDefinition = false;
+        }
         if (!dec.isFunction()) {
             throw error(fd, "expected a function");
         }
         if (dec.type() instanceof Type.Struct) {
-            throw new CompileError(dec.pos(), "structs returned by value are not supported");
+            throw CompileError.subset(dec.pos(), "structs returned by value are not supported");
         }
         Function f = declareFunction(dec, s);
         if (f.isDefined()) {
@@ -1124,6 +1373,9 @@ public final class AstBuilder {
         if (asmFile != null) {
             f.setAsmFile(asmFile);
         }
+        if (nodiscard) {
+            f.setNodiscard();
+        }
         current = f;
         currentLocals = f.locals();
         blockScopes.clear();
@@ -1138,51 +1390,72 @@ public final class AstBuilder {
                 throw new CompileError(p.pos(), "duplicate parameter '" + p.name() + "'");
             }
             params.add(v);
+            trackPossiblyUnused(v, p.maybeUnused());
         }
         blockScopes.push(paramScope);
         Stmt.Block body = block(fd.functionBody().compoundStatement());
         blockScopes.pop();
         f.define(params, body, dec.pos());
+        reportUnused();
         current = null;
     }
 
-    private static final java.util.regex.Pattern DAMPF_ASM =
-            java.util.regex.Pattern.compile("__attribute__\\(\\(dampf_asm\\((\".*\")\\)\\)\\)", java.util.regex.Pattern.DOTALL);
+    /**
+     * After a function body is built, every local or parameter that never appeared as an
+     * {@link Expr.Var} is flagged with the same error message for both kinds. {@code
+     * [[maybe_unused]]} on the declaration keeps the variable out of {@link #possiblyUnused}
+     * from the start, so it does not reach this point.
+     */
+    private void reportUnused() throws CompileError {
+        try {
+            for (var e : possiblyUnused.entrySet()) {
+                Variable v = e.getKey();
+                if (read.contains(v)) {
+                    continue;
+                }
+                String kind = v.kind() == Variable.Kind.PARAM ? "parameter" : "variable";
+                String tail = ": mark it [[maybe_unused]] to silence";
+                if (written.contains(v)) {
+                    throw new CompileError(e.getValue(),
+                            kind + " '" + v.name() + "' is assigned but never read" + tail);
+                }
+                throw new CompileError(e.getValue(),
+                        "unused " + kind + " '" + v.name() + "'" + tail);
+            }
+        } finally {
+            possiblyUnused.clear();
+            read.clear();
+            written.clear();
+        }
+    }
 
     /**
-     * DAMPF_ASM("file.s") after a definition's parameter list: the file as written (null if there
-     * is none). The attribute is taken out of the declarator, which accepts no other.
+     * {@code DAMPF_ASM("file.s")} after a definition's parameter list: the file as written, or
+     * null if the declarator has no such hint. In the C23 spelling the hint sits in the
+     * directDeclarator's trailing {@code attributeSpecifierSequence?}, right after
+     * {@code ( parameterTypeList? )}. budget/interrupt in that slot are rejected (they belong in
+     * front of the function definition).
      */
     private String asmFile(CParser.DeclaratorContext d) throws CompileError {
         String file = null;
-        if (d.children == null) {
-            return null;
-        }
-        for (ParseTree c : List.copyOf(d.children)) {
-            if (c instanceof CParser.GccDeclaratorExtensionContext ext && isAsmHint(ext)) {
-                java.util.regex.Matcher m = DAMPF_ASM.matcher(ext.getText());
-                if (!m.matches()) {
-                    throw error(ext, "DAMPF_ASM needs one string, the assembly file: DAMPF_ASM(\"asm/f.s\")");
-                }
-                if (file != null) {
-                    throw error(ext, "a function has at most one DAMPF_ASM");
-                }
-                try {
-                    file = unescape(m.group(1));
-                } catch (IllegalArgumentException e) {
-                    throw error(ext, "DAMPF_ASM: " + e.getMessage());
-                }
-                if (file.isBlank()) {
-                    throw error(ext, "DAMPF_ASM needs the name of the assembly file");
-                }
-                d.children.remove(c);
+        for (CParser.AttributeSpecifierSequenceContext ass : trailingAttributes(d.directDeclarator())) {
+            Attrs a = attributes(ass);
+            if (!a.standard().isEmpty()) {
+                throw error(ass, "attribute '" + a.standard().iterator().next() + "' belongs in front of the function, not after the parameter list");
             }
+            if (a.budget() != null) throw error(ass, "DAMPF_BUDGET belongs in front of a function definition");
+            if (a.interrupt() != null) throw error(ass, "DAMPF_INTERRUPT belongs in front of a function definition");
+            if (a.asmFile() == null) continue;
+            if (file != null) throw error(ass, "a function has at most one DAMPF_ASM");
+            file = a.asmFile();
         }
         return file;
     }
 
-    private static boolean isAsmHint(ParseTree t) {
-        return t.getText().startsWith("__attribute__((dampf_asm");
+    /** Every {@code attributeSpecifierSequence} that appears in a directDeclarator's postfix slots. */
+    private static List<CParser.AttributeSpecifierSequenceContext> trailingAttributes(CParser.DirectDeclaratorContext dd) {
+        if (dd == null) return List.of();
+        return dd.attributeSpecifierSequence();
     }
 
     private Stmt.Block block(CParser.CompoundStatementContext cs) throws CompileError {
@@ -1206,13 +1479,49 @@ public final class AstBuilder {
 
     private void localDeclaration(CParser.DeclarationContext d, List<Stmt> out) throws CompileError {
         if (d.declarationSpecifiers() == null) {
+            if (d.staticAssertDeclaration() != null) {
+                staticAssert(d.staticAssertDeclaration());
+                return;
+            }
+            if (d.attributeDeclaration() != null) {
+                // C23 [[fallthrough]]; and friends: appear as an attributeDeclaration in blockItem.
+                Attrs block = attributes(d.attributeDeclaration().attributeSpecifierSequence());
+                rejectDampfHints(block, d);
+                if (block.standard().contains("fallthrough")) {
+                    out.add(new Stmt.Fallthrough(pos(d)));
+                    return;
+                }
+                if (block.standard().isEmpty()) {
+                    return; // an attributeDeclaration without a known-C23 attribute: ignored
+                }
+                throw error(d, "'[[" + block.standard().iterator().next() + "]];' has no meaning as a declaration on its own");
+            }
             throw unsupported(d, "this kind of declaration");
         }
-        localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, out);
+        Attrs dattrs = attributes(d.attributeSpecifierSequence());
+        rejectDampfHints(dattrs, d);
+        boolean maybeUnused = dattrs.standard().contains("maybe_unused");
+        localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, out, maybeUnused);
+    }
+
+    /**
+     * C11 {@code _Static_assert} and its C23 spelling {@code static_assert}: a compile-time check
+     * whose condition must fold to a non-zero integer constant. The message, which C23 makes
+     * optional, is included in the error if the assertion fails.
+     */
+    private void staticAssert(CParser.StaticAssertDeclarationContext sa) throws CompileError {
+        Long v = fold(conditional(sa.constantExpression().conditionalExpression()));
+        if (v == null) {
+            throw error(sa, "static_assert needs a compile-time constant condition");
+        }
+        if (v == 0) {
+            String msg = sa.StringLiteral() != null ? unescape(sa.StringLiteral().getText()) : "";
+            throw error(sa, "static assertion failed" + (msg.isEmpty() ? "" : ": " + msg));
+        }
     }
 
     private void localDeclaration(CParser.DeclarationSpecifiersContext specs, CParser.InitDeclaratorListContext list,
-                                  ParserRuleContext d, List<Stmt> out) throws CompileError {
+                                  ParserRuleContext d, List<Stmt> out, boolean maybeUnused) throws CompileError {
         Specs s = specs(specs.declarationSpecifier(), d);
         if (s.storage() == Storage.EXTERN) {
             throw unsupported(d, "'extern' inside a function");
@@ -1235,14 +1544,27 @@ public final class AstBuilder {
             if (scope.containsKey(dec.name())) {
                 throw new CompileError(dec.pos(), "redeclaration of '" + dec.name() + "'");
             }
-            if (s.storage() == Storage.STATIC) {
-                // a static local is a global with a name only this block sees
+            if (s.storage() == Storage.STATIC || s.storage() == Storage.CONSTEXPR) {
+                boolean isConstexpr = s.storage() == Storage.CONSTEXPR;
+                if (isConstexpr) {
+                    if (id.initializer() == null) {
+                        throw new CompileError(dec.pos(), "a constexpr object needs an initializer");
+                    }
+                    if (!(dec.type() instanceof Type.Int)) {
+                        throw new CompileError(dec.pos(), "constexpr is only supported for scalar integer types");
+                    }
+                }
+                // a static local is a global with a name only this block sees; the same storage
+                // fits constexpr (one slot in ROM in case its address is taken)
                 Variable v = new Variable(dec.name(), uniqueLabel(current.label() + "__" + dec.name()), dec.type(),
-                        Variable.Kind.STATIC_LOCAL, dec.pos(), dec.objectConst());
+                        Variable.Kind.STATIC_LOCAL, dec.pos(), dec.objectConst() || isConstexpr);
                 globals.add(v);
                 definedGlobals.add(v.label());
                 if (id.initializer() != null) {
                     v = staticInit(v, id.initializer());
+                    if (isConstexpr) {
+                        v = markConstexpr(v, id.initializer());
+                    }
                 } else if (!complete(v.type())) {
                     throw new CompileError(dec.pos(), "the size of '" + dec.name() + "' is unknown");
                 }
@@ -1257,16 +1579,18 @@ public final class AstBuilder {
                 Variable v = new Variable(dec.name(), uniqueLabel(current.label() + "__" + dec.name()), t, Variable.Kind.LOCAL, dec.pos());
                 currentLocals.add(v);
                 scope.put(dec.name(), v);
+                trackPossiblyUnused(v, maybeUnused);
                 continue;
             }
             if (Type.isScalar(t) && id.initializer().assignmentExpression() != null) {
                 Variable v = new Variable(dec.name(), uniqueLabel(current.label() + "__" + dec.name()), t, Variable.Kind.LOCAL, dec.pos());
                 currentLocals.add(v);
+                trackPossiblyUnused(v, maybeUnused);
                 scope.put(dec.name(), v); // C: the variable is in scope inside its own initializer
                 Expr init = rvalue(assignment(id.initializer().assignmentExpression()));
                 constantFits(init, t, id.initializer());
                 Expr value = assignConvert(init, t, pos(id.initializer()));
-                out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), value, dec.pos()), pos(d)));
+                markWritten(v); out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), value, dec.pos()), pos(d)));
                 continue;
             }
             // an array or struct with an initializer: copied from a constant template in ROM
@@ -1277,8 +1601,9 @@ public final class AstBuilder {
             template = staticInit(template, id.initializer());
             Variable v = new Variable(dec.name(), uniqueLabel(current.label() + "__" + dec.name()), template.type(), Variable.Kind.LOCAL, dec.pos());
             currentLocals.add(v);
+            trackPossiblyUnused(v, maybeUnused);
             scope.put(dec.name(), v);
-            out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), new Expr.Var(template, dec.pos()), dec.pos()), pos(d)));
+            markWritten(v); markRead(template); out.add(new Stmt.ExprStmt(new Expr.Assign(new Expr.Var(v, dec.pos()), new Expr.Var(template, dec.pos()), dec.pos()), pos(d)));
         }
     }
 
@@ -1296,7 +1621,12 @@ public final class AstBuilder {
                 return hint;
             }
             Stmt compound = compoundWithSideEffects(es.expression());
-            return compound != null ? compound : new Stmt.ExprStmt(discarded(expression(es.expression())), pos(st));
+            if (compound != null) {
+                return compound;
+            }
+            Expr e = expression(es.expression());
+            checkNodiscardDiscarded(e, es.expression());
+            return new Stmt.ExprStmt(discarded(e), pos(st));
         }
         if (st.jumpStatement() != null) {
             CParser.JumpStatementContext js = st.jumpStatement();
@@ -1409,7 +1739,7 @@ public final class AstBuilder {
     private Expr incremented(Expr target, boolean increment, SourcePos p) throws CompileError {
         Expr one = new Expr.Const(1, Type.I32, p);
         Expr sum = binaryOp(increment ? "+" : "-", target, one, p);
-        return new Expr.Assign(target, assignConvert(sum, target.type(), p), p);
+        noteAssignTarget(target); return new Expr.Assign(target, assignConvert(sum, target.type(), p), p);
     }
 
     private Stmt loop(CParser.IterationStatementContext it) throws CompileError {
@@ -1431,7 +1761,7 @@ public final class AstBuilder {
                 if (fc.forDeclaration() != null) {
                     List<Stmt> decl = new ArrayList<>();
                     CParser.ForDeclarationContext d = fc.forDeclaration();
-                    localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, decl);
+                    localDeclaration(d.declarationSpecifiers(), d.initDeclaratorList(), d, decl, false);
                     init = new Stmt.Block(decl, pos(d), pos(d));
                 } else if (fc.expression() != null) {
                     List<Stmt> parts = new ArrayList<>();
@@ -1513,7 +1843,51 @@ public final class AstBuilder {
         }
         blockScopes.pop();
         breakDepth--;
+        checkFallthrough(body);
         return new Stmt.Switch(value, body, pos(sel));
+    }
+
+    /**
+     * Implicit fallthrough from one case body to the next is an error: C23 requires
+     * {@code [[fallthrough]];} as a marker (or a terminator — break, return, continue,
+     * unreachable). Back-to-back case labels (no body in between) are allowed as C has always
+     * done: {@code case 1: case 2: body;} flows through 1 into 2 silently.
+     */
+    private void checkFallthrough(List<Stmt> body) throws CompileError {
+        for (int i = 1; i < body.size(); i++) {
+            if (!(body.get(i) instanceof Stmt.Case next)) {
+                continue;
+            }
+            Stmt before = body.get(i - 1);
+            if (before instanceof Stmt.Case || terminates(before)) {
+                continue;
+            }
+            throw new CompileError(next.pos(), "implicit fallthrough into " + describeCase(next)
+                    + ": terminate the case with 'break', 'return', 'unreachable()' or mark it [[fallthrough]];");
+        }
+    }
+
+    private static String describeCase(Stmt.Case c) {
+        return c.value() == null ? "default:" : "case " + c.value() + ":";
+    }
+
+    /**
+     * Whether a statement unconditionally terminates its enclosing linear flow (break, return,
+     * continue, unreachable, fallthrough marker, or a block/if whose branches all terminate).
+     * Used by {@link #checkFallthrough} to allow a case body wrapped in {@code { ... break; }} or
+     * ending with {@code if (cond) return; else return;}.
+     */
+    private static boolean terminates(Stmt s) {
+        return switch (s) {
+            case Stmt.Break b -> true;
+            case Stmt.Return r -> true;
+            case Stmt.Continue c -> true;
+            case Stmt.Unreachable u -> true;
+            case Stmt.Fallthrough f -> true;
+            case Stmt.Block b -> !b.statements().isEmpty() && terminates(b.statements().getLast());
+            case Stmt.If i -> i.otherwise() != null && terminates(i.then()) && terminates(i.otherwise());
+            default -> false;
+        };
     }
 
     /** A statement of a switch body; case labels become markers, followed by their statement. */
@@ -1570,13 +1944,13 @@ public final class AstBuilder {
         Expr rhs = rvalue(assignment(a.assignmentExpression()));
         if (op.getText().equals("=")) {
             constantFits(rhs, target.type(), a.assignmentExpression());
-            return new Expr.Assign(target, assignConvert(rhs, target.type(), p), p);
+            noteAssignTarget(target); return new Expr.Assign(target, assignConvert(rhs, target.type(), p), p);
         }
         if (hasSideEffects(target)) {
             throw unsupported(a, "compound assignment to an lvalue with side effects");
         }
         String bin = op.getText().substring(0, op.getText().length() - 1);
-        return new Expr.Assign(target, assignConvert(binaryOp(bin, target, rhs, p), target.type(), p), p);
+        noteAssignTarget(target); return new Expr.Assign(target, assignConvert(binaryOp(bin, target, rhs, p), target.type(), p), p);
     }
 
     private void checkAssignable(Expr target, ParserRuleContext where) throws CompileError {
@@ -1662,7 +2036,7 @@ public final class AstBuilder {
         }
         Expr.BinOp bop = Expr.BinOp.of(op);
         if (bop == null) {
-            throw new CompileError(pos, "operator '" + op + "' is not supported yet");
+            throw CompileError.subset(pos, "operator '" + op + "' is not supported yet");
         }
         boolean lp = left.type() instanceof Type.Pointer;
         boolean rp = right.type() instanceof Type.Pointer;
@@ -1900,7 +2274,7 @@ public final class AstBuilder {
             if (!Expr.isLvalue(operand)) {
                 throw error(where, "'&' needs a variable or an element");
             }
-            return new Expr.AddressOf(operand, new Type.Pointer(operand.type()), p);
+            if (operand instanceof Expr.Var aov) { markRead(aov.variable()); markWritten(aov.variable()); } return new Expr.AddressOf(operand, new Type.Pointer(operand.type()), p);
         }
         operand = rvalue(operand);
         if (op.equals("*")) {
@@ -1932,7 +2306,7 @@ public final class AstBuilder {
                 }
                 yield new Expr.Unary(op.equals("-") ? Expr.UnOp.NEG : Expr.UnOp.NOT, conv, t, p);
             }
-            default -> throw new CompileError(p, "operator '" + op + "' is not supported yet");
+            default -> throw CompileError.subset(p, "operator '" + op + "' is not supported yet");
         };
     }
 
@@ -1953,6 +2327,12 @@ public final class AstBuilder {
                 ? al.assignmentExpression() : List.of();
         if (name.equals("__dampf_irq_hdma")) {
             return irqHdma(args, at);
+        }
+        if (name.equals("__dampf_unreachable")) {
+            if (!args.isEmpty()) {
+                throw new CompileError(at, "unreachable() takes no arguments");
+            }
+            return new Stmt.Unreachable(at);
         }
         if (!name.equals("__dampf_range")) {
             throw new CompileError(at, "unknown hint '" + name + "'");
@@ -2032,16 +2412,23 @@ public final class AstBuilder {
         Expr e = null;
         int i = 1;
         if (n > 1 && p.getChild(1).getText().equals("(")) {
-            if (prim.Identifier() == null) {
-                throw unsupported(p, "calls through expressions");
-            }
             List<CParser.AssignmentExpressionContext> args = List.of();
             i = 3;
             if (p.getChild(2) instanceof CParser.ArgumentExpressionListContext al) {
                 args = al.assignmentExpression();
                 i = 4;
             }
-            e = call(prim.Identifier().getSymbol(), args);
+            if (prim.Identifier() != null) {
+                e = call(prim.Identifier().getSymbol(), args);
+            } else if (prim.genericSelection() != null) {
+                // C23: _Generic(...)(args) — resolve the type-dispatched selection at compile
+                // time to the chosen branch, which must be a plain function identifier, and
+                // build a direct call. Keeps dampf free of function pointers.
+                Token fn = resolveGenericFunction(prim.genericSelection());
+                e = call(fn, args);
+            } else {
+                throw unsupported(p, "calls through expressions");
+            }
         } else {
             e = primary(prim);
         }
@@ -2063,6 +2450,9 @@ public final class AstBuilder {
                             throw new CompileError(sp, "'->' needs a pointer to a struct");
                         }
                         base = new Expr.Deref(base, pt.target(), sp);
+                    } else if (base instanceof Expr.Var v) {
+                        // reading a struct field reads the struct as a whole
+                        markRead(v.variable());
                     }
                     if (!(base.type() instanceof Type.Struct st)) {
                         throw new CompileError(sp, "'" + suffix + "' needs a struct");
@@ -2084,6 +2474,10 @@ public final class AstBuilder {
                     }
                     if (isPlainChar(e)) {
                         throw charAsNumber(e, sp);
+                    }
+                    if (e instanceof Expr.Var v) {
+                        markRead(v.variable());
+                        markWritten(v.variable());
                     }
                     e = new Expr.PostIncDec(e, suffix.equals("++"), step, sp);
                     i += 1;
@@ -2108,6 +2502,9 @@ public final class AstBuilder {
         Type element;
         if (b.type() instanceof Type.Array a) {
             element = a.element();
+            if (b instanceof Expr.Var v) {
+                markRead(v.variable());
+            }
         } else if (b.type() instanceof Type.Pointer pt) {
             element = pt.target();
             b = rvalue(b);
@@ -2121,6 +2518,20 @@ public final class AstBuilder {
     }
 
     private Expr call(Token name, List<CParser.AssignmentExpressionContext> argCtx) throws CompileError {
+        // Branch-frequency hints used as expressions: DAMPF_LIKELY(cond), DAMPF_UNLIKELY(cond).
+        // Value is the condition; the enclosing branch picks up the hint in MIR lowering.
+        if (name.getText().equals("__dampf_likely") || name.getText().equals("__dampf_unlikely")) {
+            boolean likely = name.getText().equals("__dampf_likely");
+            String macro = likely ? "DAMPF_LIKELY" : "DAMPF_UNLIKELY";
+            if (argCtx.size() != 1) {
+                throw new CompileError(pos(name), macro + " takes one argument (a condition)");
+            }
+            Expr inner = rvalue(assignment(argCtx.getFirst()));
+            if (!Type.isScalar(inner.type())) {
+                throw new CompileError(pos(name), macro + "'s condition must be a scalar");
+            }
+            return new Expr.BranchHint(inner, likely, pos(name));
+        }
         Object o = lookup(name.getText());
         if (o == null) {
             throw new CompileError(pos(name), "implicit declaration of function '" + name.getText() + "'");
@@ -2129,7 +2540,7 @@ public final class AstBuilder {
             throw new CompileError(pos(name), "'" + name.getText() + "' is not a function");
         }
         if (f.returnType() instanceof Type.Struct) {
-            throw new CompileError(pos(name), "calls to functions that return a struct by value are not supported");
+            throw CompileError.subset(pos(name), "calls to functions that return a struct by value are not supported");
         }
         if (argCtx.size() != f.paramTypes().size()) {
             throw new CompileError(pos(name), "'" + f.name() + "' takes " + f.paramTypes().size() + " argument(s), not " + argCtx.size());
@@ -2149,6 +2560,8 @@ public final class AstBuilder {
             String name = prim.Identifier().getText();
             Object o = lookup(name);
             if (o instanceof Variable v) {
+                // A read is recorded by rvalue() when the Expr.Var flows through there;
+                // the LHS of an assignment bypasses rvalue() and so is not counted as a read.
                 return new Expr.Var(v, pos(prim));
             }
             if (o instanceof EnumConst k) {
@@ -2171,6 +2584,21 @@ public final class AstBuilder {
             if (c.CharacterConstant() != null) {
                 return characterConstant(c.CharacterConstant().getSymbol());
             }
+            if (c.predefinedConstant() != null) {
+                // C23: 'true' and 'false' have value 1 and 0, 'nullptr' is a null pointer
+                // constant. All three carry the storage of an int constant here; assignConvert
+                // turns the 0 of 'nullptr' into a null pointer when it meets a pointer target
+                // and refuses it elsewhere, so `int x = nullptr;` is rejected the way clang does.
+                CParser.PredefinedConstantContext pc = c.predefinedConstant();
+                if (pc.True() != null)    return new Expr.Const(1, Type.I32, pos(c));
+                if (pc.False() != null)   return new Expr.Const(0, Type.I32, pos(c));
+                if (pc.Nullptr() != null) {
+                    Expr.Const k = new Expr.Const(0, Type.I32, pos(c));
+                    nullptrConsts.add(k);
+                    return k;
+                }
+                throw unsupported(c, "this predefined constant");
+            }
             throw unsupported(c, "this constant");
         }
         if (prim.expression() != null) {
@@ -2179,7 +2607,90 @@ public final class AstBuilder {
         if (!prim.StringLiteral().isEmpty()) {
             return stringLiteralObject(prim);
         }
+        if (prim.genericSelection() != null) {
+            return genericSelection(prim.genericSelection());
+        }
         throw unsupported(prim, "this expression");
+    }
+
+    /**
+     * C11 {@code _Generic(expr, T1: e1, T2: e2, ..., default: eD)}: the controlling expression
+     * {@code expr} is not evaluated; its type picks the matching association and the result is
+     * that association's expression. The type must match exactly (no implicit conversions),
+     * which matches the C spec and lets a macro dispatch on the operand's declared type. If
+     * no type matches and no {@code default} is given, it is a compile error.
+     */
+    private Expr genericSelection(CParser.GenericSelectionContext g) throws CompileError {
+        // Build the controlling expression to read its type; the Expr itself is discarded,
+        // so any side effects it would have at run time are not emitted.
+        Type controllingType = rvalue(assignment(g.assignmentExpression())).type();
+        CParser.GenericAssociationContext matched = null;
+        CParser.GenericAssociationContext def = null;
+        for (CParser.GenericAssociationContext a : g.genericAssocList().genericAssociation()) {
+            if (a.typeName() != null) {
+                Type t = typeName(a.typeName());
+                if (t.equals(controllingType)) {
+                    if (matched != null) {
+                        throw error(a, "_Generic has two associations for type " + t);
+                    }
+                    matched = a;
+                }
+            } else {
+                if (def != null) {
+                    throw error(a, "_Generic has more than one default");
+                }
+                def = a;
+            }
+        }
+        CParser.GenericAssociationContext chosen = matched != null ? matched : def;
+        if (chosen == null) {
+            throw error(g, "_Generic has no association for type " + controllingType + " and no default");
+        }
+        return assignment(chosen.assignmentExpression());
+    }
+
+    /**
+     * {@code _Generic(x, T1: f1, T2: f2, ...)(args)}: picks the chosen branch's expression — it
+     * must be a bare function name — and returns that identifier token. dampf then builds the
+     * call at the surrounding postfix site, so no function pointer is ever created. Any other
+     * branch shape (a value, an expression that is not a plain identifier, an identifier that
+     * is not a function) is rejected.
+     */
+    private Token resolveGenericFunction(CParser.GenericSelectionContext g) throws CompileError {
+        Type controllingType = rvalue(assignment(g.assignmentExpression())).type();
+        CParser.GenericAssociationContext matched = null;
+        CParser.GenericAssociationContext def = null;
+        for (CParser.GenericAssociationContext a : g.genericAssocList().genericAssociation()) {
+            if (a.typeName() != null) {
+                Type t = typeName(a.typeName());
+                if (t.equals(controllingType)) {
+                    if (matched != null) {
+                        throw error(a, "_Generic has two associations for type " + t);
+                    }
+                    matched = a;
+                }
+            } else {
+                if (def != null) {
+                    throw error(a, "_Generic has more than one default");
+                }
+                def = a;
+            }
+        }
+        CParser.GenericAssociationContext chosen = matched != null ? matched : def;
+        if (chosen == null) {
+            throw error(g, "_Generic has no association for type " + controllingType + " and no default");
+        }
+        // The chosen branch must be a plain identifier naming a function.
+        CParser.PostfixExpressionContext pfx = postfixOf(chosen.assignmentExpression());
+        if (pfx == null || pfx.getChildCount() != 1 || pfx.primaryExpression() == null
+                || pfx.primaryExpression().Identifier() == null) {
+            throw unsupported(chosen, "_Generic branch in a call position must be a plain function name");
+        }
+        Token name = pfx.primaryExpression().Identifier().getSymbol();
+        if (!(lookup(name.getText()) instanceof Function)) {
+            throw error(chosen, "'" + name.getText() + "' is not a function");
+        }
+        return name;
     }
 
     /** A string literal: an anonymous const char array in ROM. */
@@ -2227,11 +2738,12 @@ public final class AstBuilder {
 
     /** Integer constant with its C type, as on x86-64 (C99 6.4.4.1). */
     private Expr integerConstant(Token tok) throws CompileError {
-        String text = tok.getText().toLowerCase(Locale.ROOT);
+        // C23 digit separators: ' between digits is legal and has no effect on the value.
+        String text = tok.getText().toLowerCase(Locale.ROOT).replace("'", "");
         boolean unsigned = false;
         while (text.endsWith("u") || text.endsWith("l")) {
             if (text.endsWith("l")) {
-                throw new CompileError(pos(tok), "the 'l' suffix is not supported: on the PC it makes a 64-bit long");
+                throw CompileError.subset(pos(tok), "the 'l' suffix is not supported: on the PC it makes a 64-bit long");
             }
             unsigned = true;
             text = text.substring(0, text.length() - 1);
@@ -2269,7 +2781,7 @@ public final class AstBuilder {
     private Expr characterConstant(Token tok) throws CompileError {
         String s = tok.getText();
         if (!s.startsWith("'")) {
-            throw new CompileError(pos(tok), "wide character constants are not supported");
+            throw CompileError.subset(pos(tok), "wide character constants are not supported");
         }
         String body = s.substring(1, s.length() - 1);
         long v;
@@ -2288,14 +2800,14 @@ public final class AstBuilder {
                     if (body.startsWith("\\x")) {
                         yield Long.parseLong(body.substring(2), 16);
                     }
-                    throw new CompileError(pos(tok), "character constant " + s + " is not supported");
+                    throw CompileError.subset(pos(tok), "character constant " + s + " is not supported");
                 }
             };
         } else {
-            throw new CompileError(pos(tok), "multi-character constants are not supported");
+            throw CompileError.subset(pos(tok), "multi-character constants are not supported");
         }
         if (v > 127) {
-            throw new CompileError(pos(tok), "character constants above 127 are not supported (their value depends on the signedness of char)");
+            throw CompileError.subset(pos(tok), "character constants above 127 are not supported (their value depends on the signedness of char)");
         }
         return new Expr.Const(v, Type.I32, pos(tok));
     }
@@ -2303,7 +2815,10 @@ public final class AstBuilder {
     // ---------------------------------------------------------------- conversions and helpers
 
     /** An array used as a value becomes a pointer to its first element; everything else stays. */
-    private static Expr rvalue(Expr e) {
+    private Expr rvalue(Expr e) {
+        if (e instanceof Expr.Var v) {
+            markRead(v.variable());
+        }
         if (e.type() instanceof Type.Array a) {
             return new Expr.Decay(e, new Type.Pointer(a.element()), e.pos());
         }
@@ -2361,6 +2876,9 @@ public final class AstBuilder {
      */
     private Expr assignConvert(Expr e, Type t, SourcePos pos) throws CompileError {
         e = rvalue(e);
+        if (nullptrConsts.contains(e) && !(t instanceof Type.Pointer)) {
+            throw new CompileError(pos, "'nullptr' can only be converted to a pointer or to 'bool', not to " + t);
+        }
         switch (t) {
             case Type.Int it -> {
                 if (e.type() instanceof Type.Pointer) {
@@ -2525,13 +3043,13 @@ public final class AstBuilder {
     /** A plain char used as a number. */
     private static CompileError charAsNumber(Expr e, SourcePos pos) {
         String name = e instanceof Expr.Var v ? v.variable().name() : "c";
-        return new CompileError(pos, CHAR_RULE + ": use uint8_t or int8_t for a number, or cast the char: (uint8_t)" + name);
+        return CompileError.subset(pos, CHAR_RULE + ": use uint8_t or int8_t for a number, or cast the char: (uint8_t)" + name);
     }
 
     /** A cast of a plain char to a wider type (or a pointer), which shows its signedness. */
     private static void checkCharCast(Expr operand, Type t, SourcePos pos) throws CompileError {
         if (isPlainChar(operand) && !asciiConstant(operand)) {
-            throw new CompileError(pos, "a cast of a plain char to " + t + " depends on whether char is signed, which differs "
+            throw CompileError.subset(pos, "a cast of a plain char to " + t + " depends on whether char is signed, which differs "
                     + "between PCs: cast to uint8_t or int8_t first, as in (" + t + ")(uint8_t)c");
         }
     }
@@ -2553,6 +3071,7 @@ public final class AstBuilder {
     static Long fold(Expr e) {
         return switch (e) {
             case Expr.Const k -> k.value();
+            case Expr.Var v when v.variable().isConstexpr() -> v.variable().constValue();
             case Expr.Convert c -> {
                 Long v = fold(c.operand());
                 yield v == null ? null : c.type().wrap(v);
@@ -2631,7 +3150,7 @@ public final class AstBuilder {
     }
 
     private CompileError unsupported(ParserRuleContext ctx, String what) {
-        return new CompileError(pos(ctx), "not supported yet: " + what);
+        return CompileError.subset(pos(ctx), "not supported yet: " + what);
     }
 
     private CompileError error(ParserRuleContext ctx, String message) {

@@ -775,19 +775,14 @@ public final class MirCodeGen {
         boolean highX = Selection.words(f.result()) == 2;
         boolean resultInA = f.result() != MType.VOID;
         RegisterChoice.run(lf, tracked, frame, Weights.of(lf, weights), highX, resultInA, Weights.loops(f, lf), limit);
-        // then parts of loops in registers, each where the worst case of the code as it is now
-        // does not grow, and all of them only where the finished code's worst case does not grow
-        // either (the passes after the choice can make the two forms differ)
-        List<dampf.lir.LItem> whole = new ArrayList<>(lf.items());
+        // then parts of loops in registers, each where the finished code's worst case does not
+        // grow (post-passes may recover some of a plan's gains on the form without it, so the
+        // raw cycles of the LIR after the plan can mislead; ADR-6GC705EG)
         long worst = Long.MIN_VALUE;
-        if (RegisterChoice.runParts(lf, tracked, frame, Weights.of(lf, Weights.estimated(f, counts)), code -> worstOf(f, code, loopBounds),
+        if (RegisterChoice.runParts(lf, tracked, frame, Weights.of(lf, Weights.estimated(f, counts)),
+                code -> finishedWorst(f, code.items(), tracked, frame, from, l, own, loopBounds),
                 highX, resultInA, Weights.loops(f, lf), limit) > 0) {
-            long withParts = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
-            long without = finishedWorst(f, whole, tracked, frame, from, l, own, loopBounds);
-            if (withParts > without) {
-                lf.rebuild(whole);
-            }
-            worst = Math.min(withParts, without);
+            worst = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
         }
         if (worst == Long.MIN_VALUE && needWorst) {
             worst = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
@@ -893,6 +888,29 @@ public final class MirCodeGen {
             Timing.runtimeSoft(fastRom).forEach((name, b) -> out.put(name, new long[] {b.best(), b.worst()}));
             contextTiming().forEach((name, b) -> out.put(name, new long[] {b.best() < Timing.UNBOUNDED ? b.best() : -1,
                     b.bounded() ? b.worst() : -1}));
+        }
+        return out;
+    }
+
+    /**
+     * The top C lines by their upper-bound contribution to each function's worst case
+     * ({@link TopLine}), by function label; empty for a function whose worst case is unbounded,
+     * or whose body has no source line with a known per-visit cost. After generate().
+     */
+    public Map<String, List<TopLine>> topLines(int n) {
+        Map<String, List<TopLine>> out = new TreeMap<>();
+        for (MFunction f : module.functions()) {
+            if (f.checkOf() != null) {
+                continue;
+            }
+            Written w = written.get(f);
+            if (w == null) {
+                continue;   // no code from MIR (an assembly function)
+            }
+            // a function inlined at every call was never emitted through AsmWriter.text(), so
+            // its LFunction has no per-line cycles yet: set them here (idempotent)
+            Timing.lineCosts(w.code(), code());
+            out.put(f.name(), Timing.topLines(f, w.code(), w.ranges(), code(), n));
         }
         return out;
     }
@@ -1560,7 +1578,11 @@ public final class MirCodeGen {
                 }
             }
             case Instr.Switch s -> sel.switches.chain(s, next);
-            case Instr.Unreachable u -> throw new IllegalStateException("the checks of hints are taken out before code generation");
+            case Instr.Unreachable u -> {
+                // C23 unreachable(): the programmer promised control does not reach here, so
+                // nothing has to follow; if it does reach (undefined behaviour), execution falls
+                // through to whatever the layout puts next.
+            }
             case Instr.Ret r -> {
                 if (!r.operands().isEmpty()) {
                     Value v = r.op(0);

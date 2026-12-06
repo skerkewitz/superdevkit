@@ -328,5 +328,390 @@ class AstBuilderTest {
         buildFiles("#include \"e.h\"\nState state = B;\nState get(void) { return state; }\n",
                 "#include \"e.h\"\nvoid test_main(void) { state = get(); }\n");
     }
+
+    @Test
+    void staticAssertFailsWithTheGivenMessage() {
+        String msg = fails("#include <stdint.h>\nstatic_assert(sizeof(uint8_t) == 2, \"byte should be 1\");\n")
+                .diagnostics().getFirst().message();
+        assertTrue(msg.contains("static assertion failed: byte should be 1"), msg);
+    }
+
+    @Test
+    void staticAssertFailsWithoutAMessageInC23() {
+        String msg = fails("#include <stdint.h>\nstatic_assert(1 == 0);\n").diagnostics().getFirst().message();
+        assertTrue(msg.contains("static assertion failed") && !msg.contains(": "), msg);
+    }
+
+    @Test
+    void c11StaticAssertSpellingStillWorks() throws Exception {
+        build("#include <stdint.h>\n_Static_assert(sizeof(uint8_t) == 1, \"ok\");\nvoid test_main(void) { }\n");
+    }
+
+    @Test
+    void staticAssertInsideAFunctionBodyBothSpellings() throws Exception {
+        build("""
+                #include <stdint.h>
+                void test_main(void) {
+                    static_assert(sizeof(uint16_t) == 2, "u16");
+                    _Static_assert(sizeof(int32_t) == 4);
+                    static_assert(1 + 1 == 2);
+                }
+                """);
+    }
+
+    @Test
+    void staticAssertNeedsAConstantCondition() {
+        String msg = fails("#include <stdint.h>\nuint8_t v = 3;\nstatic_assert(v == 3, \"v is 3\");\n")
+                .diagnostics().getFirst().message();
+        assertTrue(msg.contains("compile-time constant"), msg);
+    }
+
+    @Test
+    void genericWithNoMatchingTypeAndNoDefaultFails() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    int32_t x = 0;
+                    r = _Generic((x), uint8_t: (uint8_t)1, uint16_t: (uint8_t)2);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("no association for type") && msg.contains("int32_t"), msg);
+    }
+
+    @Test
+    void genericWithTwoAssociationsForTheSameTypeFails() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    uint8_t x = 0;
+                    r = _Generic((x), uint8_t: (uint8_t)1, uint8_t: (uint8_t)2);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("two associations for type"), msg);
+    }
+
+    @Test
+    void genericWithTwoDefaultsFails() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    uint8_t x = 0;
+                    r = _Generic((x), default: (uint8_t)1, default: (uint8_t)2);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("more than one default"), msg);
+    }
+
+    @Test
+    void genericInACallPositionResolvesToTheChosenFunction() throws Exception {
+        // _Generic(x, T: f_T)(x) picks the matching function at compile time; dampf makes a
+        // direct call to it without ever forming a function pointer.
+        build("""
+                #include <stdint.h>
+                static uint8_t f8(uint8_t x) { return x; }
+                static uint16_t f16(uint16_t x) { return x; }
+                #define F(x) _Generic((x), uint8_t: f8, uint16_t: f16)(x)
+                uint8_t  a; uint16_t b;
+                void test_main(void) { a = F((uint8_t)1); b = F((uint16_t)2); }
+                """);
+    }
+
+    @Test
+    void genericBranchInACallPositionMustBeAFunctionName() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) {
+                    uint8_t x = 0;
+                    r = _Generic((x), uint8_t: 42)(x);
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("_Generic branch in a call position must be a plain function name"), msg);
+    }
+
+    @Test
+    void enumWithFixedUnderlyingTypeHasThatStorage() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                enum Wide : uint16_t { W_A = 1, W_B = 2 };
+                enum Wide w;
+                """);
+        Type t = p.globals().getFirst().type();
+        assertTrue(t instanceof Type.Int i && i.size() == 2 && !i.signed(),
+                () -> "expected uint16 storage, got " + t);
+    }
+
+    @Test
+    void enumRejectsValueOutsideFixedUnderlyingType() {
+        String msg = fails("""
+                #include <stdint.h>
+                enum Narrow : uint8_t { OK = 100, OVERFLOW = 300 };
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("'OVERFLOW'") && msg.contains("uint8_t"), msg);
+    }
+
+    @Test
+    void enumUnderlyingTypeMustBeAnIntegerType() {
+        String msg = fails("""
+                #include <stdint.h>
+                enum Bad : void { X };
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("underlying type must be an integer type"), msg);
+    }
+
+    @Test
+    void typeofOnAnExpressionGivesItsType() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                uint16_t ref;
+                typeof(ref) copy;
+                """);
+        Type t = p.global("copy").type();
+        assertTrue(t instanceof Type.Int i && i.size() == 2 && !i.signed(),
+                () -> "expected uint16, got " + t);
+    }
+
+    @Test
+    void typeofOnATypeNameGivesThatType() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                typeof(int16_t) copy;
+                """);
+        Type t = p.global("copy").type();
+        assertTrue(t instanceof Type.Int i && i.size() == 2 && i.signed(),
+                () -> "expected int16, got " + t);
+    }
+
+    @Test
+    void typeofUnqualIsAlsoAccepted() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                uint16_t ref;
+                typeof_unqual(uint16_t) a;
+                typeof_unqual(ref) b;
+                """);
+        assertEquals(Type.U16, p.global("a").type());
+        assertEquals(Type.U16, p.global("b").type());
+    }
+
+    @Test
+    void emptyParenthesesMeansVoidInC23() throws Exception {
+        // f() is the same as f(void) in C23: no parameters. The build should accept it.
+        build("""
+                #include <stdint.h>
+                static uint8_t f() { return 7; }
+                void test_main(void) { uint8_t x = f(); (void)x; }
+                """);
+    }
+
+    @Test
+    void emptyParenPrototypeMatchesEmptyParenDefinition() throws Exception {
+        build("""
+                #include <stdint.h>
+                static uint8_t f();
+                static uint8_t f() { return 11; }
+                void test_main(void) { uint8_t x = f(); (void)x; }
+                """);
+    }
+
+    @Test
+    void digitSeparatorsAreIgnoredInIntegerConstants() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                uint32_t a = 1'000'000;
+                uint32_t b = 0xFF'FF'FF'FF;
+                uint8_t  c = 0b1010'1010;
+                uint16_t d = 0'7'7'7;
+                """);
+        assertEquals(1_000_000L, p.initialScalar(p.global("a")));
+        assertEquals(0xFFFF_FFFFL, p.initialScalar(p.global("b")));
+        assertEquals(0b10101010L, p.initialScalar(p.global("c")));
+        assertEquals(0777L, p.initialScalar(p.global("d")));
+    }
+
+    @Test
+    void unreachableCompilesInsideAFunction() throws Exception {
+        build("""
+                #include <stdint.h>
+                #include <dampf.h>
+                static uint8_t pick(uint8_t k) {
+                    switch (k) { case 0: return 1; case 1: return 2; }
+                    unreachable();
+                }
+                void test_main(void) { uint8_t x = pick(0); (void)x; }
+                """);
+    }
+
+    @Test
+    void unreachableWithDirectBuiltinNameRejectsArguments() {
+        // the macro takes 0 arguments (the preprocessor catches extras); the defensive check
+        // in the AstBuilder guards direct calls to the underlying builtin name
+        String msg = fails("""
+                #include <stdint.h>
+                void test_main(void) { __dampf_unreachable(1); }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("unreachable() takes no arguments"), msg);
+    }
+
+    @Test
+    void nodiscardRejectsDiscardedCall() {
+        String msg = fails("""
+                #include <stdint.h>
+                [[nodiscard]] static uint8_t get(void) { return 1; }
+                void test_main(void) { get(); }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("marked [[nodiscard]]"), msg);
+    }
+
+    @Test
+    void nodiscardAcceptsExplicitVoidCast() throws Exception {
+        // (void)call() is the C-standard escape hatch for deliberately discarding
+        // the result of a [[nodiscard]] function.
+        build("""
+                #include <stdint.h>
+                [[nodiscard]] static uint8_t get(void) { return 1; }
+                void test_main(void) { (void)get(); }
+                """);
+    }
+
+    @Test
+    void implicitFallthroughIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) { uint8_t k = 1;
+                    switch (k) { case 1: r = 1; case 2: r = 2; break; }
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("implicit fallthrough into case 2"), msg);
+    }
+
+    @Test
+    void fallthroughSilencesTheFallthroughError() throws Exception {
+        build("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) { uint8_t k = 1;
+                    switch (k) { case 1: r = 1; [[fallthrough]]; case 2: r = 2; break; }
+                }
+                """);
+    }
+
+    @Test
+    void unusedParameterIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                static uint8_t f(uint8_t x) { return 7; }
+                void test_main(void) { uint8_t y = f(0); (void)y; }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("unused parameter 'x'"), msg);
+    }
+
+    @Test
+    void assignedButNeverReadIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                void test_main(void) { uint8_t x; x = 5; }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("variable 'x' is assigned but never read"), msg);
+    }
+
+    @Test
+    void takingTheAddressCountsAsARead() throws Exception {
+        build("""
+                #include <stdint.h>
+                static void in(uint8_t *p) { (void)p; }
+                void test_main(void) { uint8_t x = 5; in(&x); }
+                """);
+    }
+
+    @Test
+    void maybeUnusedSilencesTheUnusedError() throws Exception {
+        build("""
+                #include <stdint.h>
+                static uint8_t f([[maybe_unused]] uint8_t x) { return 7; }
+                void test_main(void) {
+                    [[maybe_unused]] uint8_t local = 3;
+                    uint8_t y = f(0); (void)y;
+                }
+                """);
+    }
+
+    @Test
+    void unknownC23AttributeIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                [[nontheless]] static uint8_t f(void) { return 1; }
+                void test_main(void) { (void)f(); }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("'nontheless'"), msg);
+    }
+
+    @Test
+    void anonymousStructMembersAreFlattened() throws Exception {
+        Program p = build("""
+                #include <stdint.h>
+                struct R {
+                    uint8_t tag;
+                    struct { uint16_t x; uint16_t y; };
+                    uint8_t flags;
+                };
+                struct R r;
+                """);
+        Type t = p.global("r").type();
+        assertTrue(t instanceof Type.Struct, () -> "expected struct, got " + t);
+        List<Type.Field> fields = ((Type.Struct) t).def().fields();
+        assertEquals(4, fields.size());
+        assertEquals("tag", fields.get(0).name());
+        assertEquals("x", fields.get(1).name());
+        assertEquals(1, fields.get(1).offset());
+        assertEquals("y", fields.get(2).name());
+        assertEquals(3, fields.get(2).offset());
+        assertEquals("flags", fields.get(3).name());
+        assertEquals(5, fields.get(3).offset());
+    }
+
+    @Test
+    void duplicateNameFromAnonymousStructIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                struct B {
+                    uint8_t x;
+                    struct { uint8_t x; };
+                };
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("duplicate field 'x'"), msg);
+    }
+
+    @Test
+    void anonymousUnionIsStillRejected() {
+        String msg = fails("""
+                #include <stdint.h>
+                struct B { uint8_t t; union { uint16_t a; uint16_t b; }; };
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("unions are not supported"), msg);
+    }
+
+    @Test
+    void nullptrCannotBeAssignedToAnInteger() {
+        // C23: nullptr is nullptr_t; converting to an integer (other than bool) is ill-formed.
+        String msg = fails("""
+                #include <stdint.h>
+                uint16_t x = nullptr;
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("'nullptr' can only be converted to a pointer"), msg);
+    }
+
+    @Test
+    void nullptrCanBeAssignedToAPointer() throws Exception {
+        build("""
+                #include <stdint.h>
+                uint8_t *p = nullptr;
+                void test_main(void) { if (p == nullptr) { p = nullptr; } }
+                """);
+    }
 }
 

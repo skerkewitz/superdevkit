@@ -17,15 +17,15 @@
 #include "dungeon_gfx.h"
 #include "pal_dim.h"
 
-#define VRAM_TILES 0x0000
-#define VRAM_MAP   0x1000
-#define TOP        2               /* the status lines */
-#define VIEW_W     32
-#define VIEW_H     26
-#define REPEAT     8               /* a held direction takes a step every 8 frames */
-#define DIM        ((uint16_t)(1 << 10))
-#define TILE_HERO  4
-#define TILE_FONT  32
+constexpr uint16_t VRAM_TILES = 0x0000;
+constexpr uint16_t VRAM_MAP   = 0x1000;
+constexpr uint8_t  TOP        = 2;           /* the status lines */
+constexpr uint8_t  VIEW_W     = 32;
+constexpr uint8_t  VIEW_H     = 26;
+constexpr uint8_t  REPEAT     = 8;           /* a held direction takes a step every 8 frames */
+constexpr uint16_t DIM        = (uint16_t)(1 << 10);
+constexpr uint8_t  TILE_HERO  = 4;
+constexpr uint8_t  TILE_FONT  = 32;
 
 enum { ST_TITLE, ST_PLAY, ST_OVER };
 
@@ -106,7 +106,7 @@ static void draw_seen(uint8_t x0, uint8_t y0, uint8_t w, uint8_t h)
 }
 
 /* What the hero sees now, lit, with the creatures and things on it, and the hero. */
-static void draw_sight(void)
+static void draw_sight()
 {
     uint8_t line, col;
 
@@ -125,7 +125,7 @@ static void draw_sight(void)
 /* The window after a turn. While the hero stays in its middle, only the cells around the hero
  * change: what it saw a step before turns dim, what it sees now is lit. When it leaves the
  * middle, or on a new level, the window moves to it and is drawn whole. */
-static void draw_view(void)
+static void draw_view()
 {
     if (drawn_depth != depth || hero_x < cam_x + 8 || hero_x > cam_x + 23 || hero_y < cam_y + 7 || hero_y > cam_y + 18) {
         cam_x = clamp((int16_t)(hero_x - VIEW_W / 2), MAP_W - VIEW_W);
@@ -140,7 +140,7 @@ static void draw_view(void)
     screen_dirty = 1;
 }
 
-static void status(void)
+static void status()
 {
     clear_lines(0, TOP);
     text(1, 0, "HP");
@@ -155,7 +155,7 @@ static void status(void)
 }
 
 /* --- the course of the game ------------------------------------------------------------------ */
-static void title(void)
+static void title()
 {
     state = ST_TITLE;
     clear_lines(0, 28);
@@ -164,7 +164,7 @@ static void title(void)
     text(10, 17, "PRESS START");
 }
 
-static void start(void)
+static void start()
 {
     hero_hp = HP_MAX;
     gold = 0;
@@ -255,7 +255,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(things, sizeof things);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     if (screen_dirty) {
         sdevkit_vram_copy(VRAM_MAP, screen, sizeof screen);

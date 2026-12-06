@@ -45,7 +45,7 @@ static void count_undrawn(uint8_t reg, uint8_t value)
 /* The word the VRAM port reaches: the address, remapped by VMAIN bits 2-3 so that the low 8, 9 or
  * 10 bits aaaaaYYYxxxxx become xxxxxYYY: a column of a 4-, 2- or 8-bit picture is one run of
  * addresses. */
-static uint16_t *vram_word(void)
+static uint16_t *vram_word()
 {
     uint16_t a = sdevkit__rachael.vram_addr;
     switch ((sdevkit__rachael.vmain >> 2) & 3) {
@@ -206,7 +206,7 @@ uint8_t sdevkit__reg(uint8_t reg)
     return sdevkit__rachael.regs[reg];
 }
 
-static uint8_t screen_off(void)
+static uint8_t screen_off()
 {
     return (uint8_t)((sdevkit__rachael.regs[SDEVKIT_PPU_INIDISP] & 0x80) != 0);
 }
@@ -421,7 +421,7 @@ void sdevkit_hdma_enable(uint8_t channels)
 /* --- Power on and vertical blank -------------------------------------------------------- */
 /* As lib/snes/snes.c's sdevkit__reset_ppu leaves the SNES: the screen off, the mode 7 matrix the
  * identity, every sprite hidden; and the optional layers as at power on. */
-void sdevkit__reset(void)
+void sdevkit__reset()
 {
     uint16_t i;
 
@@ -438,19 +438,19 @@ void sdevkit__reset(void)
     sdevkit__layers_reset();
 }
 
-void sdevkit__vblank(void)
+void sdevkit__vblank()
 {
     sdevkit__rachael.dma_count = 0;
     sdevkit__rachael.dma_lost = 0;
     sdevkit__rachael.in_vblank = 1;
 }
 
-void sdevkit__display(void)
+void sdevkit__display()
 {
     sdevkit__rachael.in_vblank = 0;
 }
 
-sdevkit__frame_stats sdevkit__stats(void)
+sdevkit__frame_stats sdevkit__stats()
 {
     sdevkit__frame_stats s = sdevkit__rachael.stats;
     s.dma_bytes = sdevkit__rachael.dma_count;   /* of the current / last vertical blank */
@@ -458,7 +458,7 @@ sdevkit__frame_stats sdevkit__stats(void)
     return s;
 }
 
-const uint16_t *sdevkit_dbg_vram(void)
+const uint16_t *sdevkit_dbg_vram()
 {
     return sdevkit__rachael.vram;
 }
@@ -476,19 +476,19 @@ void sdevkit_dbg_hash(const void *data, uint16_t bytes)
     sdevkit__rachael.tick_hash = h;
 }
 
-uint32_t sdevkit__tick_hash(void)
+uint32_t sdevkit__tick_hash()
 {
     uint32_t h = sdevkit__rachael.tick_hash;
     sdevkit__rachael.tick_hash = SDEVKIT__HASH_START;
     return h;
 }
 
-const uint16_t *sdevkit__cgram(void)
+const uint16_t *sdevkit__cgram()
 {
     return sdevkit__rachael.cgram;
 }
 
-const uint8_t *sdevkit__oam(void)
+const uint8_t *sdevkit__oam()
 {
     return sdevkit__rachael.oam;
 }

@@ -3,13 +3,13 @@ title: The console API
 sources:
   - lib/include/sdevkit/snes.h
   - lib/include/sdevkit/loop.h
-  - lib/include/sdevkit/shadow.h
-  - lib/include/sdevkit/sprites.h
-  - lib/include/sdevkit/queue.h
-  - lib/include/sdevkit/input.h
+  - lib/include/sdevkit/easy/shadow.h
+  - lib/include/sdevkit/easy/sprites.h
+  - lib/include/sdevkit/easy/queue.h
+  - lib/include/sdevkit/easy/input.h
   - lib/include/sdevkit/easy.h
   - lib/include/sdevkit/irq.h
-  - lib/include/sdevkit/publish.h
+  - lib/include/sdevkit/easy/publish.h
   - lib/layers/layers.h
   - lib/README.md
   - lib/snes/README.md
@@ -52,8 +52,8 @@ audience: Game programmers who write a game with the dev kit and look up what a 
 
 The reference of everything a game may call or define: the frame rhythm of `sdevkit/loop.h`, the
 core of `sdevkit/snes.h`, which reaches the hardware at once, the optional layers above it
-(`sdevkit/shadow.h`, `sprites.h`, `queue.h`, `input.h`, `easy.h`), and the interrupts
-(`sdevkit/publish.h`, `sdevkit/irq.h`), with what each function takes,
+(`sdevkit/easy/shadow.h`, `sprites.h`, `queue.h`, `input.h`, `easy.h`), and the interrupts
+(`sdevkit/easy/publish.h`, `sdevkit/irq.h`), with what each function takes,
 what it does on the SNES and on Rachael, and what it costs. A reader who knows a function's name
 finds its entry; a reader who knows what they want done finds the group it is in. The headers stay
 the source of truth; the page says so in one sentence and names them.
@@ -110,17 +110,17 @@ report can differ a little, since dampf compiles the whole program at once.
    `sdevkit_hdma_set` against the mask of `sdevkit_hdma_enable`, why channel 0 is not for HDMA,
    and why a table must stay valid while the frame is drawn. The example draws something the
    effect can be seen on.
-7. **The register shadow** (`sdevkit/shadow.h`) – `sdevkit_ppu`, its fields grouped by their
+7. **The register shadow** (`sdevkit/easy/shadow.h`) – `sdevkit_ppu`, its fields grouped by their
    marks as in the header, `sdevkit_hdma`, `sdevkit_marks` and `SDEVKIT_MARK_*`,
    `sdevkit_shadow_commit`: that every group starts marked, that a group changed without its mark
    is not committed and the desktop's check fails on it ("unmarked"), that INIDISP is written by
    every commit, and that the shadow and `sdevkit_reg_write` mix.
-8. **The sprite list and the queue** (`sdevkit/sprites.h`, `sdevkit/queue.h`) – `sdevkit_oam`,
+8. **The sprite list and the queue** (`sdevkit/easy/sprites.h`, `sdevkit/easy/queue.h`) – `sdevkit_oam`,
    `sdevkit_sprite`, `sdevkit_sprites_commit`; the `sdevkit_queue_*` functions,
    `SDEVKIT_QUEUE_BYTES`, `_COST` and `_ENTRIES`, `sdevkit_queue_commit`: what a refused copy
    means (it returns 0, ask again in the next tick), that the source must still hold its data at
    the commit, and that the budget holds when the commit starts `game_vblank`.
-9. **The buttons pressed and the one commit** (`sdevkit/input.h`, `sdevkit/easy.h`) –
+9. **The buttons pressed and the one commit** (`sdevkit/easy/input.h`, `sdevkit/easy.h`) –
    `sdevkit_input`, `sdevkit_input_update`, `sdevkit_commit`: the order it commits in, that it may
    also run in `game_init` with the screen off, and how a game mixes it with the core (CatchMe
    copies its own sprite slots beside it).
@@ -139,7 +139,7 @@ report can differ a little, since dampf compiles the whole program at once.
     view (`sdevkit_dbg_toggle`, `_range`, `_color`, `_action`, `_text`, `_value`) and
     `sdevkit_dbg_box`, `_fill`, `_arrow`, which are empty on the SNES.
 
-14. **Interrupts** (`sdevkit/publish.h`, `sdevkit/irq.h`) – why interrupt code reads only
+14. **Interrupts** (`sdevkit/easy/publish.h`, `sdevkit/irq.h`) – why interrupt code reads only
     published data; `SDEVKIT_PUBLISH`, `SDEVKIT_PUBLISH_DECLARE` and `SDEVKIT_PUBLISHED`: what the
     macro defines, which tick's data interrupt code gets, what the copy costs; the kit's NMI that
     runs a publishing game's `vblank` in every vertical blank, also while a tick overruns, the

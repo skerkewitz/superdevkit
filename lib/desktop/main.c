@@ -66,7 +66,7 @@
  * undrawn U unheard H sprites S drawing D unmarked M refused R repeated P"; the exit status is 1
  * when a byte was lost, a register write was one Rachael does not draw (sdevkit__undrawn), a
  * register was written while the picture was drawn, an IRQ line had more HDMA than game_irq
- * declares (SDEVKIT_IRQ_HDMA), a group of sdevkit/shadow.h changed without
+ * declares (SDEVKIT_IRQ_HDMA), a group of sdevkit/easy/shadow.h changed without
  * its mark, a DSP write was one she does not play (sdevkit__sound.unheard), the vertical blank of a
  * game that publishes changed the picture when it ran a second time (repeat_vblank),
  * or the file is a recording and a tick's checksum is not the recorded one. sound.txt there has
@@ -128,7 +128,7 @@
 static unsigned char rgba[SDEVKIT__W * SDEVKIT__H * 4];
 
 /* The picture of Rachael (BGR 5:5:5) as RGBA. */
-static void picture(void)
+static void picture()
 {
     static uint16_t frame[SDEVKIT__W * SDEVKIT__H];
     int i;
@@ -204,7 +204,7 @@ static void wav_header(FILE *f, unsigned long frames)
 }
 
 /* The samples of one tick: into the window's stream, or the check's WAV file. */
-static void sound_step(void)
+static void sound_step()
 {
     static int16_t buf[1200 * 2];
     long long a = (long long)sound_ticks * SDEVKIT__DSP_RATE * 10000 / sound_rate;
@@ -231,7 +231,7 @@ static void sound_step(void)
 }
 
 /* The window's stream asks for its next chunk: from the samples made, silence where there are none. */
-static void audio_feed(void)
+static void audio_feed()
 {
     static int16_t chunk[AUDIO_CHUNK * 2];
 
@@ -620,11 +620,11 @@ static int load_input(const char *path, Input *in, long default_ticks)
 
 /* The game's interrupt handlers, or NULL: generated next to the program by superdevkit build,
  * which reads the game's objects (game_interrupts.c, beside music_files.c): game_irq, and the NMI
- * handler that SDEVKIT_PUBLISH defines (sdevkit/publish.h). */
-extern void (*const sdevkit__game_irq)(void);
-extern void (*const sdevkit__game_nmi)(void);
+ * handler that SDEVKIT_PUBLISH defines (sdevkit/easy/publish.h). */
+extern void (*const sdevkit__game_irq)();
+extern void (*const sdevkit__game_nmi)();
 
-/* A check of a game whose vertical blank the SNES's NMI runs (sdevkit/publish.h): after each
+/* A check of a game whose vertical blank the SNES's NMI runs (sdevkit/easy/publish.h): after each
  * game_vblank, the NMI's handler runs once more in a vertical blank of its own, as on the SNES
  * while a tick overruns, and every byte of the picture's state it changes counts. Rachael is
  * then put back as it was, so the check plays on as if it had not run. */
@@ -642,7 +642,7 @@ static void repeat_count(const char *what, unsigned at)
     repeated++;
 }
 
-static void repeat_vblank(void)
+static void repeat_vblank()
 {
     static sdevkit__rachael_state before;
     const sdevkit__rachael_state *now = &sdevkit__rachael;
@@ -753,7 +753,7 @@ static Texture2D splash_texture;
 static long splash_count;               /* frames of the splash so far */
 static const char *splash_out = ".";
 
-static uint16_t keyboard(void);
+static uint16_t keyboard();
 static const char *show(Texture2D tex, sdevkit__run_state *run);
 
 /* One frame of the splash (lib/splash/splash.h): the brightness written in the vertical blank,
@@ -835,7 +835,7 @@ static char sram_path[1024];                /* <game>.srm next to the program; e
 static uint8_t sram_saved[SDEVKIT_SRAM_SIZE];   /* what the file holds */
 
 /* Reads the file into the save RAM: what it has, the rest zero. */
-static void sram_load(void)
+static void sram_load()
 {
     FILE *f;
 
@@ -856,7 +856,7 @@ static void sram_load(void)
 }
 
 /* Writes the save RAM into the file when it is not what the file holds. */
-static void sram_store(void)
+static void sram_store()
 {
     FILE *f;
 
@@ -929,7 +929,7 @@ static const char *show(Texture2D tex, sdevkit__run_state *run)
     return changed;
 }
 
-static uint16_t keyboard(void)
+static uint16_t keyboard()
 {
     uint16_t p = 0;
 
@@ -983,7 +983,7 @@ static void report_timing(FILE *out)
     }
     if (sdevkit__rachael.unmarked > 0) {
         fprintf(out, "%s: %u changes of sdevkit_ppu without their mark, the first in group $%02X "
-                     "(sdevkit/shadow.h: the SNES does not commit them)\n",
+                     "(sdevkit/easy/shadow.h: the SNES does not commit them)\n",
                 GAME_NAME, sdevkit__rachael.unmarked, sdevkit__rachael.unmarked_group);
     }
     if (sdevkit__rachael.irq_hdma > 0) {
@@ -996,7 +996,7 @@ static void report_timing(FILE *out)
     }
     if (repeated > 0) {
         fprintf(out, "%s: %u bytes the vertical blank changed when it ran again on the same published data, "
-                     "the first a %s %u (sdevkit/publish.h: the SNES runs it again while a tick overruns, "
+                     "the first a %s %u (sdevkit/easy/publish.h: the SNES runs it again while a tick overruns, "
                      "and would show something else)\n",
                 GAME_NAME, repeated, repeated_what, repeated_at);
     }
@@ -1029,7 +1029,7 @@ static void title(const sdevkit__run_state *run, int replaying)
 }
 
 /* F11: a mark at this tick, and the session so far into the next free <game>_rec_<n>.txt. */
-static void flag(void)
+static void flag()
 {
     char name[64];
     int n;

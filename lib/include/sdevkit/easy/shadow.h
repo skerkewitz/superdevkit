@@ -50,7 +50,7 @@
  *     }
  * }
  *
- * void game_vblank(void)
+ * void game_vblank()
  * {
  *     sdevkit_shadow_commit();
  * }
@@ -135,6 +135,6 @@ extern uint8_t sdevkit_marks;
  * INIDISP, which may switch the screen on. About 260 cycles with nothing marked; the worst case,
  * every group and seven HDMA channels, is in lib/README.md ("The commit's time").
  */
-void sdevkit_shadow_commit(void);
+void sdevkit_shadow_commit();
 
 #endif /* SDEVKIT_SHADOW_H */

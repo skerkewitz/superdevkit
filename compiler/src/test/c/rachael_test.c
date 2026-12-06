@@ -278,7 +278,7 @@ static void test_sprites(void)
     CHECK(PX(52, 52) == SDEVKIT_RGB5(0, 31, 31), "sprite 0 is in front of sprite 1");
 }
 
-/* The sprite list (sdevkit/sprites.h): the position where a background scrolled by (0, 0) has its
+/* The sprite list (sdevkit/easy/sprites.h): the position where a background scrolled by (0, 0) has its
  * pixel (x, y), which is row y - 1 of the picture (the list writes y - 1 into the table); the
  * order; out of the picture left out; and at the commit the entries of the tick before that were
  * not filled again hidden in OAM. */
@@ -498,7 +498,7 @@ static void test_queue(void)
     CHECK(!sdevkit_queue_vram(0x5000, data, 0), "a copy of no bytes is refused (the SNES would copy 64 KB)");
 }
 
-/* The marks (sdevkit/shadow.h): a group the tick changed is committed only with its mark, and
+/* The marks (sdevkit/easy/shadow.h): a group the tick changed is committed only with its mark, and
  * Rachael counts a change without it, once; INIDISP needs none. */
 static void test_marks(void)
 {

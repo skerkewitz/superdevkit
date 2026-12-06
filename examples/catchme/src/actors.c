@@ -30,9 +30,9 @@ static const uint16_t START_WAIT[CATS] = { 0, 60, 240, 420 };
 static const uint8_t CORNER_X[CATS] = { 15, 0, 15, 0 };
 static const uint8_t CORNER_Y[CATS] = { 0, 0, 12, 12 };
 
-#define HOUSE_X 7
-#define HOUSE_Y 6
-#define DOOR_FRONT_Y 4
+constexpr uint8_t HOUSE_X      = 7;
+constexpr uint8_t HOUSE_Y      = 6;
+constexpr uint8_t DOOR_FRONT_Y = 4;
 
 static uint8_t reverse(uint8_t dir)
 {
@@ -56,16 +56,16 @@ static int8_t cell_y(const Actor *a)
 
 /* Whether an actor on a cell may go one cell in dir; the door and the house only for cats that
  * leave the house or go back to it. */
-static uint8_t can_go(const Actor *a, uint8_t dir, uint8_t through_door)
+[[nodiscard]] static bool can_go(const Actor *a, uint8_t dir, uint8_t through_door)
 {
     uint8_t c = maze_cell((int8_t)(cell_x(a) + DX[dir]), (int8_t)(cell_y(a) + DY[dir]));
     if (c == CELL_WALL) {
-        return 0;
+        return false;
     }
     if (c == CELL_DOOR || c == CELL_HOUSE) {
         return through_door;
     }
-    return 1;
+    return true;
 }
 
 static void step(Actor *a)
@@ -79,7 +79,7 @@ static void step(Actor *a)
     }
 }
 
-void actors_reset(void)
+void actors_reset()
 {
     uint8_t i;
 
@@ -101,7 +101,7 @@ void actors_reset(void)
     was_scatter = 1;
 }
 
-void actors_scare(void)
+void actors_scare()
 {
     uint8_t i;
     uint16_t frames = (uint16_t)(level < 8 ? 420 - level * 40 : 120);
@@ -263,7 +263,7 @@ static void decide(uint8_t i, uint8_t scatter)
     }
 }
 
-void cats_move(void)
+void cats_move()
 {
     uint8_t i;
     uint8_t scatter;
@@ -305,20 +305,20 @@ void cats_move(void)
 }
 
 /* --- drawing --------------------------------------------------------------------------------- */
-#define SPRITE_MOUSE  0                      /* tiles of the sprite sheet (assets/sprites.png) */
-#define SPRITE_CAT    32
-#define SPRITE_SCARED 64
-#define SPRITE_EYES   68
-#define PAL_MOUSE  0                         /* sprite palettes, as loaded in game.c */
-#define PAL_CAT    1
-#define PAL_SCARED 5
-#define PAL_HOT    6
-#define PAL_WHITE  3
+constexpr uint8_t SPRITE_MOUSE  = 0;        /* tiles of the sprite sheet (assets/sprites.png) */
+constexpr uint8_t SPRITE_CAT    = 32;
+constexpr uint8_t SPRITE_SCARED = 64;
+constexpr uint8_t SPRITE_EYES   = 68;
+constexpr uint8_t PAL_MOUSE     = 0;        /* sprite palettes, as loaded in game.c */
+constexpr uint8_t PAL_CAT       = 1;
+constexpr uint8_t PAL_SCARED    = 5;
+constexpr uint8_t PAL_HOT       = 6;
+constexpr uint8_t PAL_WHITE     = 3;
 
 /* CatchMe's sprite table: six slots (the mouse, the four cats, the bonus), from 0 hidden, and the
  * high table's two bytes for them. The sprites keep their slots from tick to tick, and a state
  * shows what it set last. The SNES draws a sprite one line lower than its y. */
-#define SLOTS 6
+constexpr uint8_t SLOTS = 6;
 static uint8_t sprite_table[SDEVKIT_OAM_BYTES] = {
     0, SDEVKIT_OAM_HIDE_Y, 0, 0, 0, SDEVKIT_OAM_HIDE_Y, 0, 0, 0, SDEVKIT_OAM_HIDE_Y, 0, 0,
     0, SDEVKIT_OAM_HIDE_Y, 0, 0, 0, SDEVKIT_OAM_HIDE_Y, 0, 0, 0, SDEVKIT_OAM_HIDE_Y, 0, 0,
@@ -345,7 +345,7 @@ void sprite_hide(uint16_t id)
 }
 
 /* In game_vblank: the six slots and their two bytes of the high table, 26 bytes, not 544. */
-void sprites_copy(void)
+void sprites_copy()
 {
     sdevkit_oam_copy(0, sprite_table, SLOTS * 4);
     sdevkit_oam_copy(512, sprite_table + 512, (SLOTS + 3) / 4);
@@ -378,7 +378,7 @@ void actors_draw(uint8_t frame)
     }
 }
 
-void actors_hide(void)
+void actors_hide()
 {
     uint8_t i;
 

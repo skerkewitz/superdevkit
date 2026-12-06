@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>dampf explorer</title>
+    <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+    <header>
+        <h1>dampf explorer</h1>
+        <div class="toggles">
+            <label>backend
+                <select id="backend">
+                    <option value="mir" selected>MIR (optimizing)</option>
+                    <option value="naive">naive (unoptimized)</option>
+                </select>
+            </label>
+            <label><input type="checkbox" id="keepInlined"> keep inlined code</label>
+            <label><input type="checkbox" id="hideDirectives"> hide directives</label>
+            <label><input type="checkbox" id="hideComments"> hide comments</label>
+            <label><input type="checkbox" id="mapLines" checked> source/asm line map</label>
+            <button id="compile">compile</button>
+            <span id="status" class="status"></span>
+        </div>
+    </header>
+    <main>
+        <section class="pane">
+            <div class="label">C source</div>
+            <div class="editor">
+                <pre class="gutter" id="srcGutter"></pre>
+                <textarea id="src" spellcheck="false">#include &lt;stdint.h&gt;
+
+uint8_t add(uint8_t a, uint8_t b) {
+    return a + b;
+}
+
+void main(void) {
+    uint8_t r = add(2, 3);
+    (void)r;
+}
+</textarea>
+            </div>
+        </section>
+        <section class="pane">
+            <div class="label">65816 assembly (dampf)</div>
+            <div class="asm" id="asm"></div>
+        </section>
+    </main>
+    <footer>
+        <details id="diagBox"><summary>diagnostics / timing</summary><pre id="diag"></pre></details>
+    </footer>
+    <script src="/app.js"></script>
+</body>
+</html>

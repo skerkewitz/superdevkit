@@ -29,11 +29,10 @@ expensive, or one with a `DAMPF_BUDGET`. Elsewhere it costs readability for noth
 | `goto` | `not supported yet: 'goto'` |
 | unions, bit fields | `unions are not supported`, `bit fields are not supported` |
 | a struct as parameter or result | `structs passed by value are not supported: pass a pointer`, `structs returned by value are not supported` |
-| `f()`, K&R parameters | `missing parameter type` (write `f(void)`), `not supported yet: old-style (K&R) parameter declarations` |
+| K&R parameter declarations | `not supported yet: old-style (K&R) parameter declarations` |
 | variable-length arrays | `an array size must be a positive integer constant` |
 | compound literals, designated initializers | `not supported yet: compound literals`, `not supported yet: designated initializers` |
 | another value in an enum object (`mode = 1`, `mode++`, `(Mode)u`) | `an object of type Mode takes only its enumerators and values of Mode, not the constant 1 (...)`: store an enumerator, or keep the value in a `uint8_t` |
-| `_Bool` | `not supported yet: _Bool` (use `uint8_t`) |
 | arithmetic, `<`, `>`, shifts, an index on a plain `char` | `plain char is text, and whether it is signed differs between PCs, so a char may only be copied and compared with == or != against a char or a constant from 0 to 127: use uint8_t or int8_t for a number, or cast the char: (uint8_t)c` (write `(uint8_t)c - '0'`; `c == 'a'`, `while (*s)` and `switch (c)` are fine) |
 | a `volatile` variable | `not supported yet: volatile variables (only pointers to volatile memory)` |
 | inline assembly | `not supported yet: this statement` |
@@ -48,13 +47,63 @@ All of these pass `dampf check` and cost nothing extra: declarations anywhere, a
 locals; `const` tables, also multi-dimensional (they stay in ROM); `switch`; `?:`; enums, as
 constants and as the type of an object that holds only their enumerators (1 byte for most,
 [docs/memory-map.md](../docs/memory-map.md#enum-objects)); `memset` and `memcpy`; the hints `DAMPF_RANGE`, `DAMPF_BUDGET` and `DAMPF_ASM` (part 6);
-pointers to arrays (`const uint8_t (*rows)[16]`).
+pointers to arrays (`const uint8_t (*rows)[16]`); C23 `constexpr` on a scalar integer
+declaration for a typed named constant (`constexpr uint8_t MAX_LIVES = 3;`), used wherever an
+integer constant expression is (array size, `case`, another `constexpr` initializer, a static
+initializer): replaces a `#define` with a type the compiler and debugger see.
 
 One rule of C that the checks find the hard way: **the order in which a call's arguments are
 evaluated is open**, and dampf need not choose gcc's. Two calls with side effects in one call's
 arguments (`spawn(random16() & 31, random16() & 15)`) may run in another order on the SNES than
 on the PC, and the game the checks compare (ADR-6F60Z67N) is no longer the same. Give each such
 call its own statement.
+
+## 2a. C23: the preferred forms
+
+dampf accepts a growing set of C23 features and the kit prefers them where they say what the
+code means more directly than the pre-C23 spelling. Use them in new code; replace the older
+form when you touch the surrounding lines.
+
+- **`bool`, `true`, `false`** (no `<stdbool.h>`, ADR-6GGQFFVD) for a value that is only "yes"
+  or "no": `bool is_open;` and `return c > 0;` instead of `uint8_t is_open;` with the 0/1
+  convention. Use `uint8_t` only when the slot also carries a count or a small code.
+- **`nullptr`** (ADR-6GGQFFVD) for a null pointer: `p = nullptr;` and `p == nullptr` instead
+  of `0`, `(T *)0` or a project-local `NULL`.
+- **`static_assert(cond, "msg")`** (C11, C23 spelling) for every layout or size assumption:
+  `static_assert(sizeof(uint8_t) == 1, "byte is one byte");`,
+  `static_assert(N <= UINT8_MAX, "fits in a byte");`. Catches a drifting invariant at build.
+- **`[[nodiscard]]`** on a function definition whose caller must use the result: a parser
+  returning a parsed value, a validator returning "ok", a fallible helper returning the thing
+  or null. Discarding is an error.
+- **`[[fallthrough]];`** at the end of a case that intentionally runs into the next. Without
+  it, implicit fallthrough from a non-empty case is a compile error; back-to-back `case`
+  labels still fall through silently.
+- **`[[maybe_unused]]`** on a parameter the body ignores (interrupt handlers, `event` args of
+  a callback shape). Without it, an unused local or parameter is a compile error.
+- **`unreachable()`** (`<dampf.h>`; ADR-6GHKSC00's sibling record ADR, for the builtin) after
+  an exhaustive switch or an if-else that returns from every branch: it is a hint to the
+  range analysis and to a reader.
+- **`enum E : uint8_t { ... }`** (ADR-6GGZT78Y) when the storage width matters (a hardware
+  packet, a struct field crossing a replay comparison). Otherwise the pre-C23 form keeps its
+  auto-sizing; the two never both apply.
+- **`typeof(expr)`** when a local has to mirror the type of another declaration; usually in
+  a macro body. `typeof_unqual` strips `volatile` from a pointer target.
+- **`_Generic((x), T1: e1, T2: e2, ...)`** where a macro has to dispatch by the operand's
+  type. Rare in game code; frequent in a typed helpers library.
+- **anonymous struct members** (`struct { ... };` inside another struct, ADR-6GHHW1GV) when
+  grouping related fields reads better than inventing a sub-member's name.
+- **`#embed "file"`** (ADR-6GHKSC00) for binary data that lives in ROM: the preprocessor
+  inlines the file as a comma-separated list of integer constants. Replaces the generate-a-
+  .h-then-check-it-in pattern for palettes, tiles, maps, music and fonts.
+- **`f()`** instead of `f(void)` for a function that takes no arguments (C23 made the two
+  mean the same thing). Readability only; both compile.
+- **digit separators**: `1'000'000`, `0xFF'FF`, `0b1010'1010` for large constants where a
+  group of 3 or 4 digits improves readability. Pure cosmetics; both parse to the same value.
+- **binary literals** `0b...` for bit patterns the hardware manuals write in binary
+  (register fields, mask bits). Mixed freely with hex.
+
+The two forms you no longer write at all: `_Bool` is now `bool`, and `_Static_assert` is now
+`static_assert`. Both are still accepted; dampf keeps them so legacy headers compile.
 
 ## 3. Slow
 

@@ -203,6 +203,10 @@ allowed (the platform layer uses them); this form does not need the rule against
   spelling family `pairs`). A budget is a worst case, so a part is now taken only where no
   function's worst case grows
   ([log](optimizations-log.md#the-parts-of-loops-without-a-larger-worst-case-2026-11-27-on-the-examples)).
+  Judged on the finished code since 2026-12-04 (ADR-6GC705EG): the post-passes can recover some of
+  a part's gains on the form without it, so the raw cycles after the plan mislead. Each part
+  stands on its own now; the all-or-nothing rollback that compared the finished code of all parts
+  against none is gone.
 - A register's loads and stores for part of a loop on a way of their own (2026-11-27): where a
   way into or out of the part leaves a block that also goes elsewhere, putting the load or store
   on that way alone changed no example's work

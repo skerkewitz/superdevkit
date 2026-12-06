@@ -77,7 +77,7 @@ static void sfx_upload(const uint8_t *data, uint16_t size)
 
 /* The jump to the driver, as the boot ROM jumps, and its answer: $5D on port 1, after Krautrecker's
  * has waited 256 ms for the echo to settle. */
-static void sfx_upload_end(void)
+static void sfx_upload_end()
 {
     sfx_kick = 0xCC;
     sdevkit__apu_port_write(0, sfx_kick);
@@ -133,7 +133,7 @@ static void snd_load(const uint8_t *data, uint16_t size)
     }
 }
 
-static void snd_load_end(void)
+static void snd_load_end()
 {
     char line[40];
 
@@ -157,7 +157,7 @@ void sdevkit_sfx_play(uint8_t id)
     sfx_voices_play(id);
 }
 
-void sdevkit__sfx_frame(void)
+void sdevkit__sfx_frame()
 {
     sfx_voices_frame();
 }
@@ -177,7 +177,7 @@ void sdevkit_music_play(uint8_t track)
     }
 }
 
-void sdevkit_music_stop(void)
+void sdevkit_music_stop()
 {
     music_stop();
     if (sdevkit__music.track >= 0) {

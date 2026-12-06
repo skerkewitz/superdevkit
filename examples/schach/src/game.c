@@ -35,24 +35,24 @@
 #include "font_gfx.h"
 #include "sfx.h"
 
-#define VRAM_BOARD     0x0000
-#define VRAM_FONT      0x1000
-#define VRAM_BOARD_MAP 0x2000
-#define VRAM_TEXT_MAP  0x2400
-#define VRAM_SPRITES   0x4000
+constexpr uint16_t VRAM_BOARD     = 0x0000;
+constexpr uint16_t VRAM_FONT      = 0x1000;
+constexpr uint16_t VRAM_BOARD_MAP = 0x2000;
+constexpr uint16_t VRAM_TEXT_MAP  = 0x2400;
+constexpr uint16_t VRAM_SPRITES   = 0x4000;
 
-#define PAL(n)         ((uint16_t)((n) << 10))
-#define PAL_LAST       1               /* the board's palettes */
-#define PAL_TARGET     2
-#define PAL_CHECK      3
-#define PAL_TEXT       4
-#define PAL_YELLOW     5
+static inline uint16_t PAL(uint8_t n)   { return (uint16_t)(n << 10); }
+constexpr uint8_t PAL_LAST   = 1;    /* the board's palettes */
+constexpr uint8_t PAL_TARGET = 2;
+constexpr uint8_t PAL_CHECK  = 3;
+constexpr uint8_t PAL_TEXT   = 4;
+constexpr uint8_t PAL_YELLOW = 5;
 
-#define BOARD_PX       20              /* the board's top left corner on the screen, in pixels */
-#define BOARD_SHIFT    4               /* layer 1 is scrolled by this: square (0, 0) is map cell (1, 1) */
-#define PANEL          19              /* the panel's first text column */
-#define LIST_ROW       21              /* the move list's first text row */
-#define LIST_ROWS      7
+constexpr uint8_t BOARD_PX    = 20;  /* the board's top left corner on the screen, in pixels */
+constexpr uint8_t BOARD_SHIFT = 4;   /* layer 1 is scrolled by this: square (0, 0) is map cell (1, 1) */
+constexpr uint8_t PANEL       = 19;  /* the panel's first text column */
+constexpr uint8_t LIST_ROW    = 21;  /* the move list's first text row */
+constexpr uint8_t LIST_ROWS   = 7;
 
 enum { ST_TITLE, ST_PLAYER, ST_PROMOTE, ST_THINK, ST_OVER };
 
@@ -107,21 +107,21 @@ static void draw_square(uint8_t sq)
     board_dirty = 1;
 }
 
-static uint8_t is_target(uint8_t from, uint8_t to)
+[[nodiscard]] static bool is_target(uint8_t from, uint8_t to)
 {
     uint16_t i;
 
     for (i = 0; i < legal_n; i++) {
         if (legal_from[i] == from && legal_to[i] == to) {
-            return 1;
+            return true;
         }
     }
-    return 0;
+    return false;
 }
 
 /* The palettes of all squares (last move, targets of the piece in the hand, the king in check)
  * and the squares drawn again. */
-static void draw_board(void)
+static void draw_board()
 {
     uint8_t sq, i;
 
@@ -205,7 +205,7 @@ static void number_text(uint16_t v, char *out)
 
 /* The last 14 full moves, two columns of seven rows below the board: the number, white's move,
  * black's move, each cut to 6 characters, and a space before the next column. */
-static void draw_moves(void)
+static void draw_moves()
 {
     uint16_t full = (uint16_t)((plies + 1) / 2);
     uint16_t first = full > LIST_ROWS * 2 ? (uint16_t)(full - LIST_ROWS * 2 + 1) : 1;
@@ -238,7 +238,7 @@ static void draw_moves(void)
     }
 }
 
-static void draw_labels(void)
+static void draw_labels()
 {
     char s[2];
     uint8_t i;
@@ -255,7 +255,7 @@ static void draw_labels(void)
 /* --- the sprites ----------------------------------------------------------------------------- */
 /* Drawn anew every tick (the sprite list, sdevkit_sprite): the cursor in front, then the piece in
  * the hand, three pixels above its square. The cursor blinks while the console thinks. */
-static void draw_sprites(void)
+static void draw_sprites()
 {
     int16_t x = (int16_t)(BOARD_PX + cur_file * 16);
     int16_t y = (int16_t)(BOARD_PX + (7 - cur_rank) * 16);
@@ -283,7 +283,7 @@ static const char *const END_TEXT[6][2] = {
     { "Insufficient", "material" },
 };
 
-static void player_turn(void)
+static void player_turn()
 {
     state = ST_PLAYER;
     held = NO_SQ;
@@ -292,7 +292,7 @@ static void player_turn(void)
     draw_board();
 }
 
-static void console_turn(void)
+static void console_turn()
 {
     state = ST_THINK;
     think_frames = 0;
@@ -349,7 +349,7 @@ static void move_made(uint8_t from, uint8_t to, uint8_t flag)
     }
 }
 
-static void new_game(void)
+static void new_game()
 {
     uint8_t y;
 
@@ -370,7 +370,7 @@ static void new_game(void)
     player_turn();
 }
 
-static void draw_level(void)
+static void draw_level()
 {
     char s[13];
     const char *name = LEVEL_NAME[level];
@@ -387,7 +387,7 @@ static void draw_level(void)
     panel_yellow(12, s);
 }
 
-static void title(void)
+static void title()
 {
     uint8_t y;
 
@@ -439,19 +439,19 @@ static void move_cursor(uint16_t pad, uint16_t pressed)
     }
 }
 
-static uint8_t has_moves(uint8_t from)
+[[nodiscard]] static bool has_moves(uint8_t from)
 {
     uint16_t i;
 
     for (i = 0; i < legal_n; i++) {
         if (legal_from[i] == from) {
-            return 1;
+            return true;
         }
     }
-    return 0;
+    return false;
 }
 
-static void draw_promotion(void)
+static void draw_promotion()
 {
     static const char *const NAMES[4] = { "  Queen", "  Rook", "  Bishop", "  Knight" };
     uint8_t i;
@@ -467,7 +467,7 @@ static void draw_promotion(void)
     }
 }
 
-static void clear_promotion(void)
+static void clear_promotion()
 {
     uint16_t y;
 
@@ -541,7 +541,7 @@ static void promote(uint16_t pressed)
     }
 }
 
-static void think(void)
+static void think()
 {
     static const char *const DOTS[4] = { "Thinking", "Thinking.", "Thinking..", "Thinking..." };
     uint8_t done;
@@ -625,7 +625,7 @@ void game_init(uint16_t init_seed)
 }
 
 /* What changed in the maps, queued for the vertical blank; what does not fit stays due. */
-static void queue_maps(void)
+static void queue_maps()
 {
     if (board_dirty                      /* the board's eight rows of map cells */
         && sdevkit_queue_vram(VRAM_BOARD_MAP + 32, &board_map[32], 8 * 32 * 2)) {
@@ -692,7 +692,7 @@ void game_tick(const uint16_t pads[SDEVKIT_PADS])
     sdevkit_dbg_hash(sdevkit_oam, 8);    /* the cursor and the piece in the hand */
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     sdevkit_commit();
 }

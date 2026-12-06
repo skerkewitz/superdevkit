@@ -117,7 +117,7 @@ Its non-goals:
 
 ## Where it stands
 
-dampf compiles all of Blubber Blasen, and the kit's version is 0.10.2. The milestones M0
+dampf compiles all of Blubber Blasen, and the kit's version is 0.12.0. The milestones M0
 (define the subset), M1 (end to end, with stepping through C in Mesen), M2 (all of the game
 compiled by the [naive code generator](/glossary#naive-code-generator), with the PC's
 checksums), M3 (the optimizer: dampf lowers the program to [MIR](/glossary#mir), its
@@ -125,13 +125,15 @@ intermediate representation, optimizes it and generates 65816 code from it), M4 
 block layout, peephole rules, loop and branch optimizations), M6 (an assembler and linker of
 its own), M5 (Blubber Blasen builds its ROM with the dev kit from its own repository), M7 (the
 desktop, Linux and Windows, and the `superdevkit` command), M8 (the web), M9 (more of the
-optimizer: registers chosen by cost, byte loops kept in 8-bit mode) and M10 (C in interrupt
+optimizer: registers chosen by cost, byte loops kept in 8-bit mode), M10 (C in interrupt
 handlers, hand-written assembly beside the optimized code, the subset's rules for `char` and
-enums, and a console API that is the hardware at once) are concluded. Timing and debugging
-follow in M11, and fine tuning until the frame budget is met in M12. Version 0.9.1 is the first
-release with downloads: a zip each for Linux and Windows on x64, with its own Java and raylib.
-This is still an alpha release: every version before 1.0 is a pre-release, so the subset, the
-command line and the files dampf writes may change from one version to the next.
+enums, and a console API that is the hardware at once) and M11 (timing and debugging: the
+[timing report](/glossary#timing-report) names the costliest C lines and counts
+[master cycles](/glossary#master-clock), and C types reach the Mesen debug file) are
+concluded. Fine tuning until the frame budget is met continues in M12. Version 0.9.1 is the
+first release with downloads: a zip each for Linux and Windows on x64, with its own Java and
+raylib. This is still an alpha release: every version before 1.0 is a pre-release, so the
+subset, the command line and the files dampf writes may change from one version to the next.
 
 Until 2026-11-19 dampf was measured on Blubber Blasen's benchmark, which ran the game code with
 a fixed input and every PVSnesLib call stubbed out. During play (the benchmark's ticks of the
@@ -164,10 +166,11 @@ SNES on Krautrecker's own driver, and on the desktop and the web Rachael runs th
 on an SPC700 of her own. Rachael draws the picture modes 0 to 4 and 7,
 with mosaic and direct colour, the same as Mesen pixel for pixel; modes 5 and 6, high resolution,
 overscan and interlace wait until a game needs them. Most of the hints are not built. dampf
-computes a best and a worst case in master cycles, the cycles of the SNES's
-[master clock](/glossary#master-clock), for every function, and a function marked with
-`DAMPF_BUDGET` that goes over its cycle budget fails the build. The [Roadmap](/inside/roadmap)
-has the plan, and [Limits](/reference/limits) lists what dampf does not do yet.
+computes a best and a worst case in [master cycles](/glossary#master-clock) for every function,
+names the costliest C lines per function in the [timing report](/glossary#timing-report), and a
+function marked with `DAMPF_BUDGET` that goes over its cycle budget fails the build. The
+[Roadmap](/inside/roadmap) has the plan, and [Limits](/reference/limits) lists what dampf does
+not do yet.
 
 ## Where to go next
 

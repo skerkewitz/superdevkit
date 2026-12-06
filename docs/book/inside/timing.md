@@ -235,18 +235,34 @@ above, the most expensive function first:
 # calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
 # a loop without a known bound on the way; the first such loop in the function, or the
 # first call of a function without a bound, is named after it. "never": the function
-# never returns.
+# never returns. Under a function, its top C lines by their upper-bound contribution
+# to the worst case (cost per visit times the maximum visits of their block, the
+# product of enclosing loop rounds): the lines where there is most to save.
         best        worst  function
        never    unbounded  _halt   (loop at game.c:33; inlined at every call, no code of its own)
         1390    unbounded  _main   (loop at game.c:27)
+                     3234    game.c:20   sum = (uint16_t)(sum + scores[i]);
+                      208    game.c:42   area = (uint16_t)(width * height);
+                       82    game.c:43   if (total == 0xFFFF) {
          138    unbounded  _wait_ready   (loop at game.c:27; inlined at every call, no code of its own)
+                       42    game.c:29   }
        13238        17750  dampf_sdiv32
        12894        16670  dampf_udiv32
          198         5382  _sum_scores   (inlined at every call, no code of its own)
+                     3234    game.c:20   sum = (uint16_t)(sum + scores[i]);
+                       62    game.c:22   total = sum;
+                       42    game.c:23   }
         3786         5226  dampf_udiv16
         2530         2542  dampf_mul32
          678          678  dampf_mul16
           88          140  _abs16   (inlined at every call, no code of its own)
+                       42    game.c:13   return v;
+
+# The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt
+# handlers, out of the 357,368 master cycles a frame has.
+      357368               one NTSC frame (262 scanlines of 1,364)
+      -10480               DRAM refresh (40 of each scanline)
+      346888               for the game's code, before IRQ invocations and HDMA
 ```
 
 Each line holds the best case, the worst case and the function's label, the C name with an
@@ -266,11 +282,23 @@ backward branch.
 code. Its best case of 1,390 includes the 678 master cycles of `dampf_mul16`, which the
 multiplication on line 42 calls.
 
+### The top C lines
+
+Under each function whose worst case is bounded, the report lists up to three C lines by their
+upper-bound contribution: the per-visit cost of the line times the maximum number of times its
+block can run, which is the product of the trip counts of all loops that contain it. For
+`_sum_scores` above the loop body on line 20 runs up to 32 times at 101 master cycles a visit,
+giving 3,234. The number is an upper bound on what a line costs in the worst case, not the exact
+path cost, but it points at the lines where there is most to save. A budget error names the
+top line in its message.
+
+### The assembly comments
+
 The assembly carries the same cycle counts at a finer grain. Every instruction has its master
 cycles in the column on the right, a conditional branch as *not taken*/*taken* (`12/18`), an
-access through a pointer as *best*-*worst*, since the memory it reaches is not known. The comment
-that starts a C line gets the sum of its instructions when the line is straight code, a range
-where a pointer leaves the memory open:
+access through a pointer as *best*-*worst*, since the memory it reaches is not known. The
+comment that starts a C line gets the sum of its instructions when the line is straight code,
+a range where a pointer leaves the memory open:
 
 ```asm
 ; game.c:42   area = (uint16_t)(width * height);                                [ 208 mc + calls ]
@@ -332,7 +360,10 @@ lines that the handler adds, reads:
          146         3526  dampf_mul16_soft
          878          884  dampf_irq   (the IRQ from the interrupt to the end of its RTI: entry stub and _count_irq)
          218          224  _count_irq
+                      122    irq.c:13   irq_count = clamp((uint16_t)(irq_count + 1), 1000);
+                       42    irq.c:14   }
          110          144  __irq_clamp   (inlined at every call, no code of its own)
+         110          144  _clamp   (inlined at every call, no code of its own)
 ```
 
 The line of `dampf_irq` counts from the moment the CPU takes the interrupt to the end of its
@@ -353,6 +384,15 @@ a handler multiplies in software, so a program with a handler gets the runtime's
 `dampf_mul16_soft` and `dampf_mul32_soft`: 146 to 3,526 master cycles for a 16-bit
 multiplication, one round per bit of the second factor, where the main code takes 678 on the
 multiplier.
+
+### The frame summary
+
+After the per-function lines and the IRQ window, the report shows how the 357,368 master cycles
+of one NTSC frame are spent. The CPU loses 10,480 to DRAM refresh (40 master cycles a scanline).
+An NMI handler is charged once per frame; an IRQ handler's cost per invocation is shown rather
+than multiplied, since the game decides how often it fires. What remains is for the game's code,
+before IRQ invocations and HDMA. The frame section appears only when the program has at least
+one interrupt handler.
 
 ## Budgets
 
@@ -389,13 +429,15 @@ After it has computed the timing, `dampf build` compares the function's worst ca
 budget. The worst case of 5,382 master cycles is above 5,000, and the build fails:
 
 ```
-budget.c:7:42: error: 'sum_scores' takes up to 5382 master cycles, over its budget of 5000 (DAMPF_BUDGET); best case 198, see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
+budget.c:7:30: error: 'sum_scores' takes up to 5382 master cycles, over its budget of 5000 (DAMPF_BUDGET); best case 198; its hot line is budget.c:11 (up to 3234 master cycles), see the .timing.txt file; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)
 ```
 
-The part after the second semicolon appears whenever the worst case is at most 8 times the
-budget. Up to dampf 0.10.1 a budget counted CPU cycles, so a budget written then is about a sixth
-of what it means now, and the build fails on it. Multiply such a budget by 6.5, or take the
-worst case from the new report and keep the margin it had.
+The hot-line clause names the top contributor from the per-function lines of the report, so you
+can go straight to the line with the most to save. The part after the second semicolon appears
+whenever the worst case is at most 8 times the budget. Up to dampf 0.10.1 a budget counted CPU
+cycles, so a budget written then is about a sixth of what it means now, and the build fails on
+it. Multiply such a budget by 6.5, or take the worst case from the new report and keep the
+margin it had.
 
 dampf writes the timing report before it checks the budgets, so `build/budget.timing.txt` is
 there to read even when the build fails. A function without a worst case is an error as well,
@@ -414,7 +456,7 @@ dampf build --opt-limit 0 -o build/budget.sfc budget.c
 ```
 
 ```
-budget.c:7:42: warning: 'sum_scores' has no worst case (loop at budget.c:10), so its budget of 5000 master cycles cannot be guaranteed (DAMPF_BUDGET); an error without the pass limit
+budget.c:7:30: warning: 'sum_scores' has no worst case (loop at budget.c:10), so its budget of 5000 master cycles cannot be guaranteed (DAMPF_BUDGET); an error without the pass limit
 ```
 
 ### The IRQ's window
@@ -463,13 +505,13 @@ The tests hold every bound against a measurement in dampf's own emulator
 generator from MIR measures `test_main` and every call of every function and runtime routine on
 the way, from the function's first instruction to the instruction after the `JSL` that called
 it, in master cycles as the emulator counts them for the CPU, each access at the speed of its
-address, without DRAM refresh and DMA. It checks that best ≤ measured ≤ worst. The cycles of
-interrupts that came during a call are not the call's; each interrupt is measured against its
-own line, from its first cycle to the end of its `RTI` (the execution test `interrupts.c`).
+address, without DRAM refresh and DMA. It checks that best ≤ measured ≤ worst, and for a
+budgeted function that measured ≤ budget. The cycles of interrupts that came during a call are
+not the call's; each interrupt is measured against its own line, from its first cycle to the
+end of its `RTI` (the execution test `interrupts.c`).
 `ExamplesTimingTest` does the same for every example: each runs its first 3,000 frames without
-input in the emulator, and each of its calls must lie within the bounds of its function. (While
-Blubber Blasen's code was in the repository, the same test ran on the game's benchmark, about
-180,000 calls.)
+input in the emulator, and each of its calls must lie within the bounds of its function and
+within any budget set on it.
 
 The check catches a wrong bound at once. In an earlier version of `dampf_mul16`, a loop in
 software with a worst case of 367 CPU cycles, as counted then, a bound set too low on purpose,

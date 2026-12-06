@@ -8,7 +8,7 @@
 
 sdevkit__music_state sdevkit__music = { -1, 0 };
 
-void sdevkit__music_reset(void)
+void sdevkit__music_reset()
 {
     sdevkit__music.track = -1;
     sdevkit__music.changed = 1;

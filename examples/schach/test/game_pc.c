@@ -14,7 +14,7 @@
 #include "book.h"
 #include "schach.h"
 
-void w_search_clear(void);
+void w_search_clear();
 void w_search_start(uint16_t node_limit, uint8_t max_depth);
 uint8_t w_search_run(uint16_t steps);
 extern uint8_t w_best_from, w_best_to, w_best_flag;

@@ -3,13 +3,14 @@
 
 /**
  * @file easy.h
- * @brief All optional layers above the core and one commit for them (ADR-6FNPPCSX).
+ * @brief The convenience tier of the kit, included at once (ADR-6FNPPCSX).
  *
- * A game that wants none of the vertical blank's rules writes its next picture in game_tick, into
- * the register shadow (sdevkit/shadow.h), the sprite list (sdevkit/sprites.h) and the upload
- * queue (sdevkit/queue.h), and its game_vblank is one line. sdevkit/input.h's buttons pressed
- * come with it. The layers cost what their functions cost; a game that outgrows one replaces it
- * by the core where it matters (sdevkit/snes.h), the rest stays.
+ * `#include "sdevkit/easy.h"` pulls every header in `sdevkit/easy/`: the register shadow, the
+ * sprite list, the upload queue, the input layer, and the one commit that writes them all. A game
+ * that wants a single piece includes only that piece from `sdevkit/easy/`; a game that wants none
+ * of them includes `sdevkit/snes.h` and writes the hardware itself. The layers cost what their
+ * functions cost; a game that outgrows one replaces it by the core where it matters, the rest
+ * stays.
  *
  * @code
  * #include "sdevkit/loop.h"
@@ -37,26 +38,17 @@
  *     sdevkit_sprite(x, y, 0, SDEVKIT_OAM_ATTR(0, 3, 0, 0), 1);
  * }
  *
- * void game_vblank(void)
+ * void game_vblank()
  * {
  *     sdevkit_commit();
  * }
  * @endcode
  */
 
-#include "sdevkit/shadow.h"
-#include "sdevkit/sprites.h"
-#include "sdevkit/queue.h"
-#include "sdevkit/input.h"
-
-/**
- * @brief Commits all layers: in game_vblank, as its first call.
- *
- * A screen to be switched off goes off first; then the sprite list, the registers of the groups
- * marked, the queue; then INIDISP, which may switch the screen on. Also allowed in game_init (the
- * screen is off there), for a picture before a long job such as sdevkit_sfx_init. 249 to 6,381
- * cycles; lib/README.md ("The commit's time") has its worst case against the vertical blank.
- */
-void sdevkit_commit(void);
+#include "sdevkit/easy/shadow.h"
+#include "sdevkit/easy/sprites.h"
+#include "sdevkit/easy/queue.h"
+#include "sdevkit/easy/input.h"
+#include "sdevkit/easy/commit.h"
 
 #endif /* SDEVKIT_EASY_H */

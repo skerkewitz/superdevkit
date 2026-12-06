@@ -127,16 +127,16 @@ static uint16_t fall(uint8_t k)
 {
     uint16_t acc = 0;
     switch (k) {
-    case 1: acc += 1;
-    case 2: acc += 20;
+    case 1: acc += 1;   [[fallthrough]];
+    case 2: acc += 20;  [[fallthrough]];
     case 3: acc += 300;
         break;
-    case 4: acc += 4000;
+    case 4: acc += 4000; [[fallthrough]];
     case 5:
-    case 6: acc += 5;
+    case 6: acc += 5;   [[fallthrough]];
     case 7: acc += 60;
         break;
-    case 8: acc += 700;
+    case 8: acc += 700; [[fallthrough]];
     default: acc += 8;
     }
     return acc;

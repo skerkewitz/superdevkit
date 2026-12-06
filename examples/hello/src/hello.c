@@ -22,10 +22,10 @@
 #include "font_gfx.h"
 #include "ball_gfx.h"
 
-#define VRAM_FONT    0x0000    /* background tiles, in 16-bit words */
-#define VRAM_MAP     0x1000    /* the background map: 32 x 32 entries */
-#define VRAM_SPRITES 0x4000    /* sprite tiles */
-#define TILE_FONT    32        /* the first character of assets/font_gfx.png */
+constexpr uint16_t VRAM_FONT    = 0x0000;  /* background tiles, in 16-bit words */
+constexpr uint16_t VRAM_MAP     = 0x1000;  /* the background map: 32 x 32 entries */
+constexpr uint16_t VRAM_SPRITES = 0x4000;  /* sprite tiles */
+constexpr uint8_t  TILE_FONT    = 32;      /* the first character of assets/font_gfx.png */
 
 static const char FONT[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.";
 
@@ -114,7 +114,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(sdevkit_oam, 4);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     sdevkit_commit();
 }

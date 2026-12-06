@@ -460,8 +460,8 @@ static void divide(Spc *s)
     for (k = 0; k < 10; k++) {
         idle(s);
     }
-    s->h = (s->y & 15) >= (x & 15);
-    s->v = s->y >= x;
+    s->h = (unsigned)(s->y & 15) >= (x & 15);
+    s->v = (unsigned)s->y >= x;
     if (s->y < x << 1) {
         s->a = (uint8_t)(v / x);
         s->y = (uint8_t)(v % x);

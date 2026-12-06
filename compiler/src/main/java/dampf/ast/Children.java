@@ -29,6 +29,7 @@ public final class Children {
             case Expr.Convert c -> List.of(c.operand());
             case Expr.Assign a -> List.of(a.target(), a.value());
             case Expr.Call c -> c.args();
+            case Expr.BranchHint h -> List.of(h.inner());
         };
     }
 
@@ -54,6 +55,8 @@ public final class Children {
             case Stmt.Continue c -> List.of();
             case Stmt.Case c -> List.of();
             case Stmt.Range r -> List.of();
+            case Stmt.Unreachable u -> List.of();
+            case Stmt.Fallthrough f -> List.of();
         };
     }
 
@@ -72,6 +75,8 @@ public final class Children {
             case Stmt.Continue c -> List.of();
             case Stmt.Case c -> List.of();
             case Stmt.Range r -> List.of();
+            case Stmt.Unreachable u -> List.of();
+            case Stmt.Fallthrough f -> List.of();
         };
     }
 }

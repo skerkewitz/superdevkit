@@ -29,12 +29,12 @@ static const char *const LAYOUT[MAZE_H] = {
 };
 
 /* The tiles of the background sheet (assets/maze.png). */
-#define TILE_WALL   1          /* + the mask of wall neighbours: 1 up, 2 right, 4 down, 8 left */
-#define TILE_CRUMB  17
-#define TILE_DOOR   18
-#define TILE_CHILI  20         /* four tiles: top left, top right, bottom left, bottom right */
-#define TILE_TEXT   32         /* the font, in the order of FONT below */
-#define TILE_YELLOW 80         /* the same font in yellow */
+constexpr uint8_t TILE_WALL   = 1;    /* + the mask of wall neighbours: 1 up, 2 right, 4 down, 8 left */
+constexpr uint8_t TILE_CRUMB  = 17;
+constexpr uint8_t TILE_DOOR   = 18;
+constexpr uint8_t TILE_CHILI  = 20;   /* four tiles: top left, top right, bottom left, bottom right */
+constexpr uint8_t TILE_TEXT   = 32;   /* the font, in the order of FONT below */
+constexpr uint8_t TILE_YELLOW = 80;   /* the same font in yellow */
 
 static const char FONT[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.";
 
@@ -43,7 +43,7 @@ uint8_t maze_crumbs;
 uint16_t bg_map[32 * 32];
 uint8_t bg_map_dirty;
 
-void maze_reset(void)
+void maze_reset()
 {
     uint8_t x, y;
 
@@ -129,7 +129,7 @@ static void draw_cell(uint8_t x, uint8_t y)
     }
 }
 
-void maze_draw(void)
+void maze_draw()
 {
     uint8_t x, y;
 
@@ -160,7 +160,7 @@ static const uint16_t WALL_WHITE[5] = {
     SDEVKIT_RGB8(250, 250, 250), SDEVKIT_RGB8(250, 250, 250),
 };
 
-uint8_t maze_blink(uint8_t on)
+[[nodiscard]] bool maze_blink(uint8_t on)
 {
     return sdevkit_queue_cgram(1, on ? WALL_WHITE : WALL_COLOURS, sizeof WALL_COLOURS);
 }

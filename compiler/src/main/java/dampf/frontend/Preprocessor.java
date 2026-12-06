@@ -28,7 +28,12 @@ public final class Preprocessor {
         try {
             return new dampf.frontend.pp.Preprocess(dampfInclude, includeDirs, defines).run(source);
         } catch (PpException e) {
-            throw new CompileError(new SourcePos(e.file(), e.line(), e.col()), e.getMessage());
+            SourcePos pos = new SourcePos(e.file(), e.line(), e.col());
+            String msg = e.getMessage();
+            if (msg.contains("not supported")) {
+                throw CompileError.subset(pos, msg);
+            }
+            throw new CompileError(pos, msg);
         }
     }
 }

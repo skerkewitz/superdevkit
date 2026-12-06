@@ -19,14 +19,14 @@
  */
 #include "search.h"
 
-#define MAX_PLY 32
-#define INF 30000
-#define MATE 29000
-#define MATE_BOUND 28000
-#define QS_PLIES 6                      /* the quiescence search stops this deep below the horizon */
-#define SORTED 8                        /* a node picks its best moves first, this many; then in order */
-#define NULL_R 2                        /* the null move is searched this much shallower */
-#define FUTILITY 300                    /* at depth 1, quiet moves cannot win more than this */
+constexpr uint8_t MAX_PLY    = 32;
+constexpr int16_t INF        = 30000;
+constexpr int16_t MATE       = 29000;
+constexpr int16_t MATE_BOUND = 28000;
+constexpr uint8_t QS_PLIES   = 6;       /* the quiescence search stops this deep below the horizon */
+constexpr uint8_t SORTED     = 8;       /* a node picks its best moves first, this many; then in order */
+constexpr uint8_t NULL_R     = 2;       /* the null move is searched this much shallower */
+constexpr int16_t FUTILITY   = 300;     /* at depth 1, quiet moves cannot win more than this */
 
 enum { ST_ENTER, ST_NEXT, ST_CHILD, ST_NULL };
 enum { TT_NONE, TT_EXACT, TT_LOWER, TT_UPPER };
@@ -52,7 +52,7 @@ static uint8_t killer_from[MAX_PLY][2], killer_to[MAX_PLY][2];
 
 /* The transposition table: 2048 entries, the low 11 bits of the hash pick one, the high 16 bits
  * check it. */
-#define TT_SIZE 2048
+constexpr uint16_t TT_SIZE = 2048;
 static uint16_t tt_key[TT_SIZE];
 static int16_t tt_score[TT_SIZE];
 static int8_t tt_depth[TT_SIZE];
@@ -60,10 +60,10 @@ static uint8_t tt_flag[TT_SIZE], tt_from[TT_SIZE], tt_to[TT_SIZE];
 
 /* --- evaluation ------------------------------------------------------------------------------ */
 /* The square as KING_MG and KING_EG are written (a8 first), from white's view. */
-#define WHITE_INDEX(sq) ((uint8_t)((7 - RANK_OF(sq)) * 8 + FILE_OF(sq)))
-#define BLACK_INDEX(sq) ((uint8_t)(RANK_OF(sq) * 8 + FILE_OF(sq)))
+static inline uint8_t WHITE_INDEX(uint8_t sq) { return (uint8_t)((7 - RANK_OF(sq)) * 8 + FILE_OF(sq)); }
+static inline uint8_t BLACK_INDEX(uint8_t sq) { return (uint8_t)(RANK_OF(sq) * 8 + FILE_OF(sq)); }
 
-int16_t evaluate(void)
+int16_t evaluate()
 {
     int16_t s = psq;
     uint8_t w = WHITE_INDEX(KING_SQ(WHITE)), b = BLACK_INDEX(KING_SQ(BLACK));
@@ -120,7 +120,7 @@ static void tt_store(uint8_t p, int16_t v, uint8_t flag)
     tt_to[i] = s_bto[p];
 }
 
-void search_clear(void)
+void search_clear()
 {
     uint16_t i;
 
@@ -178,7 +178,7 @@ static void score_moves(uint8_t p, uint16_t first, uint8_t hint_from, uint8_t hi
 }
 
 /* --- the search ------------------------------------------------------------------------------ */
-static void start_iteration(void)
+static void start_iteration()
 {
     ply = 0;
     s_alpha[0] = -INF;
@@ -215,7 +215,7 @@ static void leave(int16_t v)
 /* The node limit in the middle of an iteration: take every move back. The root's best move of
  * this iteration counts if it has one: the first move tried is the last iteration's best, so a
  * different one was found better by a deeper search. */
-static void stop(void)
+static void stop()
 {
     while (ply > 0) {
         ply--;
@@ -252,7 +252,7 @@ static void generate(uint8_t p, uint8_t hint_from, uint8_t hint_to)
     s_stage[p] = ST_NEXT;
 }
 
-static void enter(void)
+static void enter()
 {
     uint8_t p = ply;
     int8_t depth = s_depth[p];
@@ -351,7 +351,7 @@ static void enter(void)
 }
 
 /* After the null move: a cut if the other side, moving twice, still could not get below beta. */
-static void null_done(void)
+static void null_done()
 {
     uint8_t p = ply;
     int16_t v = (int16_t)-ret;
@@ -364,7 +364,7 @@ static void null_done(void)
     generate(p, s_hint_from[p], s_hint_to[p]);
 }
 
-static void finish(void)
+static void finish()
 {
     uint8_t p = ply;
 
@@ -401,7 +401,7 @@ static uint8_t skip_capture(uint8_t p, uint8_t from, uint8_t to, uint8_t flag)
     return (uint8_t)((!OFF(to - 15) && board[to - 15] == pawn) || (!OFF(to - 17) && board[to - 17] == pawn));
 }
 
-static void next(void)
+static void next()
 {
     uint8_t p = ply;
     uint16_t m = s_cur[p], end = mv_count, i, pick;
@@ -471,7 +471,7 @@ static void next(void)
     ply = (uint8_t)(p + 1);
 }
 
-static void child(void)
+static void child()
 {
     uint8_t p = ply;
     uint16_t m = s_made[p];
@@ -542,7 +542,7 @@ void search_start(uint16_t limit, uint8_t max_depth)
     start_iteration();
 }
 
-uint8_t search_run(uint16_t steps)
+[[nodiscard]] bool search_run(uint16_t steps)
 {
     while (!done && steps != 0) {
         steps--;

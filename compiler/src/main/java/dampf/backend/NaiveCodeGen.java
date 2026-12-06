@@ -436,12 +436,12 @@ public final class NaiveCodeGen {
         out.raw("; ---- " + signature(f) + "    (" + f.definitionPos() + ")");
         out.raw("        .segment \"" + codeSegment(f.label()) + "\"");
         out.raw(".proc " + f.label());
-        out.raw("        .dbg    func, \"" + f.name() + "\", \"00\", extern, \"" + f.label() + "\"");
+        out.raw("        .dbg    func, \"" + f.name() + "\", \"" + dbgType(f.returnType()) + "\", extern, \"" + f.label() + "\"");
         for (Variable p : f.params()) {
-            out.raw("        .dbg    sym, \"" + p.name() + "\", \"00\", static, \"" + p.label() + "\"");
+            out.raw("        .dbg    sym, \"" + p.name() + "\", \"" + dbgType(p.type()) + "\", static, \"" + p.label() + "\"");
         }
         for (Variable v : f.locals()) {
-            out.raw("        .dbg    sym, \"" + v.name() + "\", \"00\", static, \"" + v.label() + "\"");
+            out.raw("        .dbg    sym, \"" + v.name() + "\", \"" + dbgType(v.type()) + "\", static, \"" + v.label() + "\"");
         }
         Stmt.Block body = f.body();
         block(body);
@@ -451,6 +451,39 @@ public final class NaiveCodeGen {
             out.ins("rtl", null, "end of " + f.name() + "()");
         }
         out.raw(".endproc");
+    }
+
+    /**
+     * The C type in a {@code .dbg func} / {@code .dbg sym} record, as a cc65-style hex string
+     * (each pair is one byte of the type descriptor; ca65 validates the length and alphabet).
+     * cc65's primitive codes: {@code 81 uint8_t}, {@code 91 int8_t}, {@code 82 uint16_t},
+     * {@code 92 int16_t}, {@code 83 uint32_t}, {@code 93 int32_t}, {@code A0 void}, {@code A1 bool}.
+     * {@code 55} is pointer, followed by the inner type. Compound types and structs fall back to
+     * {@code 00} (as up to 0.10.2); a later step will encode them. Part of the Mesen C debugging
+     * work.
+     */
+    private static String dbgType(dampf.ast.Type t) {
+        if (t instanceof dampf.ast.Type.Void) {
+            return "A0";
+        }
+        if (t instanceof dampf.ast.Type.Int i) {
+            return primitive(i.bits(), i.signed());
+        }
+        if (t instanceof dampf.ast.Type.Pointer p) {
+            return "55" + dbgType(p.target());
+        }
+        return "00";   // compound types (array, struct) not encoded yet
+    }
+
+    private static String primitive(int bits, boolean signed) {
+        int base = signed ? 0x90 : 0x80;
+        return switch (bits) {
+            case 1 -> "A1";   // bool
+            case 8 -> String.format("%02X", base + 1);
+            case 16 -> String.format("%02X", base + 2);
+            case 32 -> String.format("%02X", base + 3);
+            default -> "00";
+        };
     }
 
     private static String signature(Function f) {
@@ -568,6 +601,13 @@ public final class NaiveCodeGen {
             case Stmt.Case c -> throw new IllegalStateException("case label outside a switch body");
             case Stmt.Range r -> {
                 // a hint: no code (the naive code generator does not use it)
+            }
+            case Stmt.Unreachable u -> {
+                // C23 unreachable(): the programmer promises execution does not reach here, so
+                // the naive back end emits nothing. Reaching it is undefined behaviour.
+            }
+            case Stmt.Fallthrough f -> {
+                // [[fallthrough]] is a marker in a switch body: no code.
             }
         }
     }
@@ -985,6 +1025,7 @@ public final class NaiveCodeGen {
             case Expr.PointerDiff p -> out.ins("lda", gen32(p), null);
             case Expr.PointerCast c -> out.ins("lda", gen32(c), null);
             case Expr.PointerToInt c -> out.ins("lda", gen32(c), "A = the address (low word)");
+            case Expr.BranchHint h -> genA(h.inner());   // the hint affects branches, not values
         }
     }
 
@@ -1252,6 +1293,9 @@ public final class NaiveCodeGen {
                 copy32("z:R8", t, ExprPrinter.print(p));
                 return t;
             }
+            case Expr.BranchHint h -> {
+                return gen32(h.inner());   // the hint affects branches, not values
+            }
             default -> throw new IllegalStateException("no 32-bit value for " + e);
         }
     }
@@ -1404,6 +1448,7 @@ public final class NaiveCodeGen {
                 }
             }
             case Expr.LogicalNot n -> branch(n.operand(), target, !when);
+            case Expr.BranchHint h -> branch(h.inner(), target, when);   // naive ignores the hint
             case Expr.Logical l -> {
                 if (l.and() != when) {
                     // && jumping when false, || jumping when true: either operand decides alone

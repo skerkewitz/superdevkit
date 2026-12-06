@@ -30,6 +30,7 @@ final class ExprPrinter {
             case Expr.Logical l -> operand(l.left()) + (l.and() ? " && " : " || ") + operand(l.right());
             case Expr.Conditional c -> operand(c.cond()) + " ? " + operand(c.then()) + " : " + operand(c.otherwise());
             case Expr.Call c -> c.function().name() + "(" + c.args().stream().map(ExprPrinter::print).collect(Collectors.joining(", ")) + ")";
+            case Expr.BranchHint h -> (h.likely() ? "DAMPF_LIKELY(" : "DAMPF_UNLIKELY(") + print(h.inner()) + ")";
         };
     }
 

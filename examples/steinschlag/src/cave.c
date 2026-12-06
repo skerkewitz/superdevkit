@@ -52,7 +52,7 @@ static uint16_t rng = 0x1234;
 static const int8_t DX[4] = { 1, 0, -1, 0 };
 static const int8_t DY[4] = { 0, -1, 0, 1 };
 
-uint16_t random16(void)
+uint16_t random16()
 {
     uint16_t bit = (uint16_t)(((rng >> 0) ^ (rng >> 2) ^ (rng >> 3) ^ (rng >> 5)) & 1);
     rng = (uint16_t)((rng >> 1) | (bit << 15));
@@ -136,7 +136,7 @@ void cave_start(uint8_t number)
     rng = (uint16_t)(rng ^ 0x5A5A);
 }
 
-void cave_tick_begin(void)
+void cave_tick_begin()
 {
     parity = (uint8_t)(parity ^ DONE);
 }
@@ -288,7 +288,7 @@ void cave_scan_rows(uint8_t from, uint8_t to)
 }
 
 /* --- the miner ------------------------------------------------------------------------------- */
-uint8_t miner_step(uint8_t dir, uint8_t grab)
+[[nodiscard]] bool miner_step(uint8_t dir, uint8_t grab)
 {
     uint8_t tx = (uint8_t)(miner_x + DX[dir]);
     uint8_t ty = (uint8_t)(miner_y + DY[dir]);
@@ -305,23 +305,23 @@ uint8_t miner_step(uint8_t dir, uint8_t grab)
     if (k == K_DIRT || k == K_GEM) {
         if (grab) {                                    /* dig or take it from where you stand */
             set(tx, ty, K_SPACE);
-            return 0;
+            return false;
         }
     } else if (k == K_EXIT_OPEN) {
         cave_won = 1;
     } else if (k == K_BOULDER && DY[dir] == 0 && !grab
                && KIND(cave[ty][tx + DX[dir]]) == K_SPACE && !(cave[ty][tx] & FALLING)) {
         if (++push_wait < 2) {
-            return 0;                                  /* a boulder moves on the second push */
+            return false;                                  /* a boulder moves on the second push */
         }
         push_wait = 0;
         set((uint8_t)(tx + DX[dir]), ty, K_BOULDER);
     } else if (k != K_SPACE) {
-        return 0;
+        return false;
     }
     set(miner_x, miner_y, K_SPACE);
     miner_x = tx;
     miner_y = ty;
     set(miner_x, miner_y, K_MINER);
-    return 1;
+    return true;
 }

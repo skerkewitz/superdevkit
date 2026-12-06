@@ -68,7 +68,7 @@ public final class CallGraph {
                 List<Function> cycle = new ArrayList<>(path.subList(path.indexOf(e.callee()), path.size()));
                 cycle.add(e.callee());
                 String names = String.join(" → ", cycle.stream().map(Function::name).toList());
-                return new CompileError(e.pos(), "recursion is not supported: " + names);
+                return CompileError.subset(e.pos(), "recursion is not supported: " + names);
             }
             CompileError err = visit(e.callee(), state, path);
             if (err != null) {

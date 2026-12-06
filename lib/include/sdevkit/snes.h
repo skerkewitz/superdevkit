@@ -75,9 +75,9 @@
  * SNES (dampf inlines the call and folds the register's address), a copy one DMA. The kit does
  * nothing in the vertical blank a game did not ask for. Above the core, optional layers in
  * portable C, each costing a game only what it calls (dampf leaves out what a program does not
- * call): sdevkit/shadow.h (the registers in memory, written by one call in game_vblank),
- * sdevkit/sprites.h (a sprite list), sdevkit/queue.h (copies queued in game_tick),
- * sdevkit/input.h (the buttons pressed since the last tick), and sdevkit/easy.h, all of them and
+ * call): sdevkit/easy/shadow.h (the registers in memory, written by one call in game_vblank),
+ * sdevkit/easy/sprites.h (a sprite list), sdevkit/easy/queue.h (copies queued in game_tick),
+ * sdevkit/easy/input.h (the buttons pressed since the last tick), and sdevkit/easy.h, all of them and
  * one commit.
  *
  * Units: VRAM addresses count 16-bit words (0x0000..0x7FFF), CGRAM addresses count colours
@@ -135,7 +135,7 @@
  * @brief Writes a PPU register.
  *
  * The PPU's registers are write-only (a game keeps its own copy of what it wrote, or uses
- * sdevkit/shadow.h). A write changes the picture from the line being drawn on, so a game writes
+ * sdevkit/easy/shadow.h). A write changes the picture from the line being drawn on, so a game writes
  * them in game_vblank or with the screen off.
  * @param reg   the low byte of the register's address $21xx: an `SDEVKIT_PPU_*` name, $00..$33
  * @param value the byte, built with the macros below
@@ -283,7 +283,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
  * @{
  */
 /** MOSAIC: blocks of @p size pixels (1..16; 1 is off) on the layers @p layers (SDEVKIT_BG1_ENABLE ...). */
-#define SDEVKIT_MOSAIC(size, layers) ((uint8_t)((((size) - 1) << 4) | ((layers) & 0x0F)))
+static inline uint8_t SDEVKIT_MOSAIC(uint8_t size, uint8_t layers) {
+    return (uint8_t)(((size - 1) << 4) | (layers & 0x0F));
+}
 /** @} */
 
 /**
@@ -331,7 +333,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
 #define SDEVKIT_SC_32x64 2   /**< Two maps one below the other: 32 x 64 entries. */
 #define SDEVKIT_SC_64x64 3   /**< Four maps: 64 x 64 entries. */
 /** BGnSC: the map at a VRAM word address (a multiple of 0x400) and its size, SDEVKIT_SC_*. */
-#define SDEVKIT_BGSC(address, size) ((uint8_t)((((address) >> 8) & 0xFC) | (size)))
+static inline uint8_t SDEVKIT_BGSC(uint16_t address, uint8_t size) {
+    return (uint8_t)(((address >> 8) & 0xFC) | size);
+}
 /** @} */
 
 /**
@@ -348,7 +352,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
  * @{
  */
 /** BG12NBA (BG34NBA): the tiles of two layers, each at a VRAM word address, a multiple of 0x1000. */
-#define SDEVKIT_BGNBA(first, second) ((uint8_t)((((first) >> 12) & 0x0F) | ((((second) >> 12) & 0x0F) << 4)))
+static inline uint8_t SDEVKIT_BGNBA(uint16_t first, uint16_t second) {
+    return (uint8_t)(((first >> 12) & 0x0F) | (((second >> 12) & 0x0F) << 4));
+}
 /** @} */
 
 /**
@@ -368,7 +374,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
 #define SDEVKIT_OBJ_SIZE16_L64 (4 << 5)   /**< Small 16 x 16, large 64 x 64. */
 #define SDEVKIT_OBJ_SIZE32_L64 (5 << 5)   /**< Small 32 x 32, large 64 x 64. */
 /** OBSEL: the sprites' tiles at a VRAM word address (a multiple of 0x2000) and their sizes, SDEVKIT_OBJ_SIZE*. */
-#define SDEVKIT_OBSEL(address, sizes) ((uint8_t)((sizes) | (((address) >> 13) & 7)))
+static inline uint8_t SDEVKIT_OBSEL(uint16_t address, uint8_t sizes) {
+    return (uint8_t)(sizes | ((address >> 13) & 7));
+}
 /** @} */
 
 /**
@@ -377,8 +385,8 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
  * `SDEVKIT_BG_TIL_NUM(t) | SDEVKIT_BG_TIL_PAL(p) | SDEVKIT_BG_TIL_FLIPX`.
  * @{
  */
-#define SDEVKIT_BG_TIL_NUM(n)  ((uint16_t)(n))          /**< The tile, 0..1023 (bits 0-9). */
-#define SDEVKIT_BG_TIL_PAL(n)  ((uint16_t)((n) << 10))  /**< The palette, 0..7 (bits 10-12). */
+static inline uint16_t SDEVKIT_BG_TIL_NUM(uint16_t n) { return n; }               /**< The tile, 0..1023 (bits 0-9). */
+static inline uint16_t SDEVKIT_BG_TIL_PAL(uint8_t n)  { return (uint16_t)(n << 10); }  /**< The palette, 0..7 (bits 10-12). */
 #define SDEVKIT_BG_TIL_PRIO    ((uint16_t)(1 << 13))    /**< The priority bit (see BGMODE's order). */
 #define SDEVKIT_BG_TIL_FLIPX   ((uint16_t)(1 << 14))    /**< Mirrored left to right. */
 #define SDEVKIT_BG_TIL_FLIPY   ((uint16_t)(1 << 15))    /**< Mirrored top to bottom. */
@@ -397,7 +405,9 @@ void sdevkit_reg_write_twice(uint8_t reg, uint16_t value);
 #define SDEVKIT_WIN2_ON     (1 << 3)   /**< Window 2 counts for this layer. */
 #define SDEVKIT_WIN2_INVERT (1 << 2)   /**< ... as the columns outside it. */
 /** The 4 bits of a layer, or'ed SDEVKIT_WIN*, for W12SEL, W34SEL, WOBJSEL: the first layer of the register, or the second shifted by 4. */
-#define SDEVKIT_WSEL(first, second) ((uint8_t)((first) | ((second) << 4)))
+static inline uint8_t SDEVKIT_WSEL(uint8_t first, uint8_t second) {
+    return (uint8_t)(first | (second << 4));
+}
 #define SDEVKIT_WLOG_OR   0   /**< With both windows on: the layer's area is in either. */
 #define SDEVKIT_WLOG_AND  1   /**< ... in both. */
 #define SDEVKIT_WLOG_XOR  2   /**< ... in exactly one. */
@@ -601,7 +611,7 @@ void sdevkit_mode7_tiles_copy(uint16_t b, const void *src, uint16_t bytes);
  *
  * On the SNES from the line the picture is at, on the desktop from the bytes copied so far. The
  * two can answer differently for the same game, so a game whose state depends on the answer gets
- * other checksums on each; sdevkit/queue.h decides the same on both.
+ * other checksums on each; sdevkit/easy/queue.h decides the same on both.
  * @param bytes the copy's size
  * @return 1 if it fits, 0 if not (or if the picture is being drawn)
  */
@@ -800,7 +810,7 @@ void sdevkit_music_init(const sdevkit_music_bank *bank);
 void sdevkit_music_play(uint8_t track);
 
 /** @brief Stops the music. */
-void sdevkit_music_stop(void);
+void sdevkit_music_stop();
 
 /* --- Save RAM (sdevkit_sram, ADR-6F3CK03Z) ---------------------------------------------- */
 /**
@@ -830,7 +840,7 @@ void sdevkit_music_stop(void);
 /** @} */
 
 /** @brief The save RAM. @return SDEVKIT_SRAM_SIZE bytes; 0 (a null pointer) without save RAM */
-uint8_t *sdevkit_sram(void);
+uint8_t *sdevkit_sram();
 
 /* --- Debug (sdevkit_dbg_*) --------------------------------------------------------------- */
 /**
@@ -840,7 +850,7 @@ uint8_t *sdevkit_sram(void);
  * that uses it runs only on the desktop.
  * @return VRAM's words on the desktop; one zero word on the SNES
  */
-const uint16_t *sdevkit_dbg_vram(void);
+const uint16_t *sdevkit_dbg_vram();
 
 /**
  * @brief Names memory that makes up the game's state, for the checks.

@@ -5,8 +5,12 @@
  * point, nothing else, so the cycles it takes are those of the arithmetic (and today mostly those
  * of dampf's 32-bit multiplication). The others (Schach, Steinschlag, Er-Tüp) compute on the side.
  *
- * Numbers are 4.12 fixed point in int16_t (4096 is 1.0, from -8 to 8); the products are int32_t,
- * 8.24. z stays small enough: a point is out once |z| > 2, and then |z * z + c| <= 6.
+ * Numbers are 4.12 fixed point (sdevkit_fx4_12, from sdevkit/optional/fixed4_12.h: 4096 is 1.0,
+ * from -8 to 8); the products are int32_t, 8.24. z stays small enough: a point is out once
+ * |z| > 2, and then |z * z + c| <= 6. The products are kept at 32 bits across the whole inner
+ * loop and narrowed once at the end for z's next value, so one less narrowing's worth of bits
+ * is lost; the hand-rolled sibling examples/mandelbrot_handrolled is bit-for-bit identical, and
+ * dev/bench_examples.sh reports the cycles each takes.
  *
  * The picture is 128 x 120 pixels in mode 7: one byte a pixel, tiles 0 to 239 (16 x 15), tile 240
  * empty for everything around it; the matrix shows it at twice the size. It is computed tile by
@@ -25,21 +29,22 @@
 #include <stdint.h>
 #include "sdevkit/loop.h"
 #include "sdevkit/snes.h"
+#include "sdevkit/optional/fixed4_12.h"
 
-#define W            128                   /* the picture, pixels */
-#define H            120
-#define TILES        ((W / 8) * (H / 8))   /* 240 */
-#define BLANK_TILE   TILES                 /* all colour 0: the backdrop shows */
-#define ITERATIONS   7                     /* per tick: each costs three 32-bit products */
-#define ESCAPE       ((int32_t)4 << 24)    /* |z|^2 > 4.0, in 8.24 */
-#define COLOURS      48                    /* the iteration colours, CGRAM 1 to 48 */
-#define SHOW_TICKS   480                   /* a finished view turns this long */
-#define VIEWS        4
+constexpr uint8_t  W          = 128;                 /* the picture, pixels */
+constexpr uint8_t  H          = 120;
+constexpr uint16_t TILES      = (uint16_t)((W / 8) * (H / 8));   /* 240 */
+constexpr uint16_t BLANK_TILE = TILES;                /* all colour 0: the backdrop shows */
+constexpr uint8_t  ITERATIONS = 7;                    /* per tick: each costs three 32-bit products */
+constexpr int32_t  ESCAPE     = (int32_t)4 << 24;     /* |z|^2 > 4.0, in 8.24 */
+constexpr uint8_t  COLOURS    = 48;                   /* the iteration colours, CGRAM 1 to 48 */
+constexpr uint16_t SHOW_TICKS = 480;                  /* a finished view turns this long */
+constexpr uint8_t  VIEWS      = 4;
 
 /* A view: the left and top edge of the picture and the step from one pixel to the next, 4.12;
  * and how many iterations a point may take before it counts as inside. */
 typedef struct {
-    int16_t left, top, step;
+    sdevkit_fx4_12 left, top, step;
     uint8_t max_iter;
 } View;
 
@@ -80,7 +85,7 @@ static uint8_t palette_shift, palette_dirty;
 static uint8_t view, showing;
 static uint16_t show_time;
 static uint8_t tile, pixel;                /* the tile being computed, its pixel (0..63) */
-static int16_t row_left, cx, cy, zx, zy;   /* c and z of the pixel */
+static sdevkit_fx4_12 row_left, cx, cy, zx, zy;   /* c and z of the pixel */
 static uint8_t iter;                       /* 0: not tested yet (in_bulbs), then the iteration */
 static uint8_t tile_buf[64];               /* the tile being computed */
 static uint8_t upload[64];                 /* a finished tile, for the vertical blank */
@@ -90,14 +95,14 @@ static uint8_t angle;
 static int16_t ma, mb, mc, md;
 
 /* The first pixel of the tile: c at its upper left corner, z = c (the first iteration). */
-static void tile_start(void)
+static void tile_start()
 {
     const View *v = &VIEWS_[view];
     uint8_t tx = (uint8_t)(tile & 15), ty = (uint8_t)(tile >> 4);
 
-    row_left = (int16_t)(v->left + (int16_t)(tx * 8) * v->step);
+    row_left = (sdevkit_fx4_12)(v->left + (int16_t)(tx * 8) * v->step);
     cx = row_left;
-    cy = (int16_t)(v->top + (int16_t)(ty * 8) * v->step);
+    cy = (sdevkit_fx4_12)(v->top + (int16_t)(ty * 8) * v->step);
     zx = cx;
     zy = cy;
     iter = 0;
@@ -108,16 +113,16 @@ static void tile_start(void)
  * cardioid is q (q + x') <= y^2 / 4; the circle is (x + 1)^2 + y^2 <= 1/16. q in 4.12 so that its
  * product with q + x' fits 32 bits: the cardioid lies within -0.75 <= x <= 0.375 and
  * |y| <= 0.66, where q stays below 1.5; outside that box it is not tested. */
-static uint8_t in_bulbs(void)
+[[nodiscard]] static bool in_bulbs()
 {
     int32_t y2 = (int32_t)cy * cy;
-    int16_t xb = (int16_t)(cx + 4096);
+    sdevkit_fx4_12 xb = (sdevkit_fx4_12)(cx + 4096);
 
     if (cx >= -3072 && cx <= 1536 && cy >= -2704 && cy <= 2704) {
-        int16_t xq = (int16_t)(cx - 1024);
-        int16_t q = (int16_t)(((int32_t)xq * xq + y2) >> 12);
+        sdevkit_fx4_12 xq = (sdevkit_fx4_12)(cx - 1024);
+        sdevkit_fx4_12 q = (sdevkit_fx4_12)(((int32_t)xq * xq + y2) >> 12);
         if ((int32_t)q * (int16_t)(q + xq) <= (y2 >> 2)) {
-            return 1;
+            return true;
         }
     }
     return (uint8_t)((int32_t)xb * xb + y2 <= ((int32_t)1 << 20));
@@ -150,9 +155,9 @@ static uint8_t pixel_done(uint8_t inside)
     pixel++;
     if ((pixel & 7) == 0) {                         /* the next row of the tile */
         cx = row_left;
-        cy = (int16_t)(cy + v->step);
+        cy = (sdevkit_fx4_12)(cy + v->step);
     } else {
-        cx = (int16_t)(cx + v->step);
+        cx = (sdevkit_fx4_12)(cx + v->step);
     }
     zx = cx;
     zy = cy;
@@ -162,7 +167,7 @@ static uint8_t pixel_done(uint8_t inside)
 
 /* Up to ITERATIONS iterations of z = z * z + c, pixel after pixel; stops early when a tile is
  * finished, so at most one tile a tick goes to VRAM. */
-static void compute(void)
+static void compute()
 {
     uint8_t n;
     uint8_t max_iter = VIEWS_[view].max_iter;
@@ -189,8 +194,8 @@ static void compute(void)
             finished = pixel_done(1);
         } else {
             int32_t xy = (int32_t)zx * zy;
-            zx = (int16_t)((int16_t)((x2 - y2) >> 12) + cx);
-            zy = (int16_t)((int16_t)(xy >> 11) + cy);
+            zx = (sdevkit_fx4_12)((int16_t)((x2 - y2) >> 12) + cx);
+            zy = (sdevkit_fx4_12)((int16_t)(xy >> 11) + cy);
             iter++;
             continue;
         }
@@ -215,7 +220,7 @@ static void compute(void)
 }
 
 /* --- the picture ------------------------------------------------------------------------------- */
-static void make_palette(void)
+static void make_palette()
 {
     uint8_t k, i, n = 0;
 
@@ -231,7 +236,7 @@ static void make_palette(void)
 }
 
 /* The colours shifted by palette_shift: they flow outward while a view is shown. */
-static void cycle_palette(void)
+static void cycle_palette()
 {
     uint8_t i, j = palette_shift;
 
@@ -248,7 +253,7 @@ static void cycle_palette(void)
 }
 
 /* The matrix: the picture at twice the size, turned by angle while it is shown. */
-static void set_matrix(void)
+static void set_matrix()
 {
     int16_t s = SIN[angle], c = SIN[(uint8_t)(angle + 64)];
 
@@ -259,7 +264,7 @@ static void set_matrix(void)
 }
 
 /* Mode 7's matrix into its registers: in game_vblank, or with the screen off. */
-static void write_matrix(void)
+static void write_matrix()
 {
     sdevkit_reg_write_twice(SDEVKIT_PPU_M7A, (uint16_t)ma);
     sdevkit_reg_write_twice(SDEVKIT_PPU_M7B, (uint16_t)mb);
@@ -336,7 +341,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(&angle, sizeof angle);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     if (upload_ready) {
         sdevkit_mode7_tiles_copy((uint16_t)(upload_tile * 64), upload, sizeof upload);

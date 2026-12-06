@@ -18,9 +18,9 @@
  */
 #include "ertuep.h"
 
-#define VRAM_BG1_MAP 0x4000         /* 64 x 32: the left half, the right 0x400 words on */
-#define VRAM_BG2_MAP 0x4800
-#define PAL(n)       ((uint16_t)((n) << 10))
+constexpr uint16_t VRAM_BG1_MAP = 0x4000;   /* 64 x 32: the left half, the right 0x400 words on */
+constexpr uint16_t VRAM_BG2_MAP = 0x4800;
+static inline uint16_t PAL(uint8_t n) { return (uint16_t)(n << 10); }
 
 static const char STAGE1[ROWS][STAGE_COLS + 1] = {
     "################################################################################XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW                  ",
@@ -135,7 +135,7 @@ static uint16_t cell_entry(uint16_t base, uint8_t k)
     return (uint16_t)(base + (uint16_t)(k >> 3) * 32 + (uint16_t)(k & 7) * 2);
 }
 
-static void stage_init(void)
+static void stage_init()
 {
     const CellDef *cells = stage_no == 0 ? CELLS1 : CELLS2;
     uint8_t n = stage_no == 0 ? (uint8_t)(sizeof CELLS1 / sizeof CELLS1[0]) : (uint8_t)(sizeof CELLS2 / sizeof CELLS2[0]);
@@ -177,7 +177,7 @@ uint8_t cam_sub;
 uint8_t scroll_step = 8;
 uint8_t scrolled;
 uint16_t shown_cam;
-uint8_t walls_off;
+bool walls_off;
 
 static uint8_t wave_next;
 static void waves_from(uint16_t at);
@@ -240,7 +240,7 @@ void stage_start(uint16_t at)
     uint8_t i;
 
     stage_init();
-    walls_off = 0;
+    walls_off = false;
     cam_x = at;
     cam_sub = 0;
     shown_cam = at;
@@ -263,7 +263,7 @@ void stage_start(uint16_t at)
 
 /* One frame of the camera. The column that will come into view next is built now and copied in
  * the vertical blank; at most one of each layer a frame. */
-void stage_scroll(void)
+void stage_scroll()
 {
     uint16_t s = (uint16_t)(cam_sub + scroll_step);
 
@@ -293,7 +293,7 @@ void stage_scroll(void)
     }
 }
 
-void stage_vblank(void)
+void stage_vblank()
 {
     if (stage_no == 2) {
         festzelt_vblank();
@@ -494,7 +494,7 @@ static void waves_from(uint16_t at)
 }
 
 /* At most one wave a frame: the camera moves a column in 32 frames, and no two waves share one. */
-void waves_spawn(void)
+void waves_spawn()
 {
     if (wave_next < wave_count && (uint16_t)(waves[wave_next].col * 16) <= (uint16_t)(cam_x + SCREEN_W + 8)) {
         const Wave *w = &waves[wave_next];
@@ -524,7 +524,7 @@ void waves_spawn(void)
 static const uint16_t CHECKPOINTS1[] = { 0, 960, 1280, 2304, 2944 };
 static const uint16_t CHECKPOINTS2[] = { 0, 1120, 1856, 2624, 2944 };
 static const uint16_t CHECKPOINTS3[] = { 0, 736, 1472, 2200, 2944 };   /* the tent: one a leg of the loop */
-#define CHECKPOINT_COUNT 5
+constexpr uint8_t CHECKPOINT_COUNT = 5;
 
 static const uint16_t *checkpoints = CHECKPOINTS1;
 

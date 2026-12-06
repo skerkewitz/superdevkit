@@ -451,6 +451,13 @@ public final class Lower {
             case Stmt.Switch sw -> switchStatement(sw);
             case Stmt.Case c -> throw new IllegalStateException("case label outside a switch body");
             case Stmt.Range r -> rangeHint(r);
+            case Stmt.Unreachable u -> {
+                emit(new Instr.Unreachable(u.pos()));
+                deadBlock();
+            }
+            case Stmt.Fallthrough f -> {
+                // [[fallthrough]] is a marker in a switch body; no code.
+            }
         }
     }
 
@@ -541,6 +548,10 @@ public final class Lower {
         switch (e) {
             case Expr.Const k -> emit(new Instr.Jump(k.value() != 0 ? ifTrue : ifFalse, k.pos()));
             case Expr.LogicalNot n -> branch(n.operand(), ifFalse, ifTrue);
+            case Expr.BranchHint h -> {
+                branch(h.inner(), ifTrue, ifFalse);
+                tagLastBranch(h.likely() ? Instr.Hint.TRUE : Instr.Hint.FALSE);
+            }
             case Expr.Logical l -> {
                 Block second = mf.newBlock(l.and() ? "and" : "or");
                 if (l.and()) {
@@ -562,6 +573,22 @@ public final class Lower {
         }
     }
 
+    /**
+     * Tags the last Branch instruction emitted anywhere in this function with the given hint
+     * (DAMPF_LIKELY / DAMPF_UNLIKELY). Used by {@link #branch} when it has unwrapped a
+     * {@link Expr.BranchHint} and the recursive call then emitted the Branch itself. The hint
+     * belongs on the condition's own branch, not on a wrapper.
+     */
+    private void tagLastBranch(Instr.Hint hint) {
+        // walk back through this block's instructions to find the terminator Branch
+        for (int i = cur.instrs().size() - 1; i >= 0; i--) {
+            if (cur.instrs().get(i) instanceof Instr.Branch br) {
+                br.hint = hint;
+                return;
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ expressions
 
     /** The value of {@code e} (null for a struct assignment, which has none). */
@@ -569,6 +596,7 @@ public final class Lower {
         SourcePos pos = e.pos();
         return switch (e) {
             case Expr.Const k -> new Value.Const(mtype(k.type()), k.value());
+            case Expr.BranchHint h -> value(h.inner());   // the hint affects branches, not values
             case Expr.Var v -> ssa.contains(v.variable()) ? read(v.variable(), cur)
                     : emit(new Instr.Load(mtype(v.type()), address(v), false, pos));
             case Expr.Index i -> emit(new Instr.Load(mtype(i.type()), address(i), isVolatile(i), pos));

@@ -93,9 +93,9 @@ document of its subject.
 | ADR-6FM063YZ | [Plain `char` is text: a `char` value is only copied, tested and compared with `==` and `!=`](adr/6FM063YZ-plain-char-is-text-a-char-value-is-only-copied.md) | Accepted | 2026-11-24 |
 | ADR-6FM7MWGX | [A switch becomes a jump table where that costs fewer cycles than its compares](adr/6FM7MWGX-a-switch-becomes-a-jump-table-where-that-costs.md) | Accepted | 2026-11-24 |
 | ADR-6FM9TXV4 | [Interrupt handlers run in contexts of their own](adr/6FM9TXV4-interrupt-handlers-run-in-contexts-of-their-own.md) | Accepted; amended by ADR-6FQ4NSHE, ADR-6FRX1GYC, ADR-6FS0T4WB | 2026-11-24 |
-| ADR-6FMATG2V | [Hand-written assembly replaces a C function through DAMPF_ASM and is checked against its body](adr/6FMATG2V-hand-written-assembly-replaces-a-c-function.md) | Accepted | 2026-11-24 |
+| ADR-6FMATG2V | [Hand-written assembly replaces a C function through DAMPF_ASM and is checked against its body](adr/6FMATG2V-hand-written-assembly-replaces-a-c-function.md) | Accepted; amended by ADR-6GKK31NY | 2026-11-24 |
 | ADR-6FMHDB6H | [The console API is the hardware's state in memory, which the kit commits in the vertical blank](adr/6FMHDB6H-the-console-api-is-the-hardware-s-state-in-memory.md) | Superseded; superseded by ADR-6FNPPCSX | 2026-11-25 |
-| ADR-6FNPPCSX | [The console API is the hardware at once, with optional layers above it](adr/6FNPPCSX-the-console-api-is-the-hardware-at-once-with.md) | Accepted | 2026-11-25 |
+| ADR-6FNPPCSX | [The console API is the hardware at once, with optional layers above it](adr/6FNPPCSX-the-console-api-is-the-hardware-at-once-with.md) | Accepted; amended by ADR-6GEZY5ZV | 2026-11-25 |
 | ADR-6FNWEJAA | [dampf leaves out the functions a program cannot reach](adr/6FNWEJAA-dampf-leaves-out-the-functions-a-program-cannot.md) | Accepted; amended by ADR-6FVMCY48 | 2026-11-25 |
 | ADR-6FPTPCDM | [The SNES facts the compiler asks about live in dampf.target, which knows none of its types](adr/6FPTPCDM-the-snes-facts-the-compiler-asks-about-live-in.md) | Accepted | 2026-11-25 |
 | ADR-6FPV1EQV | [Interrupt code reads a copy of the tick's data that the kit makes after each tick](adr/6FPV1EQV-interrupt-code-reads-a-copy-of-the-tick-s-data.md) | Accepted; amended by ADR-6FRDS030, ADR-6FRX1GYC, ADR-6FS0T4WB | 2026-11-25 |
@@ -114,6 +114,26 @@ document of its subject.
 | ADR-6G3HKN6P | [Krautrecker's songs reach the SNES through sdevkit_music_init and the driver's loader](adr/6G3HKN6P-krautrecker-s-songs-reach-the-snes-through-sdevkit.md) | Accepted; amends ADR-6FYT4Z4T, ADR-6F60ZC7C | 2026-11-30 |
 | ADR-6G3QXFJ0 | [The desktop plays Krautrecker's songs by running its driver on Rachael, not the preview's WAVs](adr/6G3QXFJ0-the-desktop-plays-krautrecker-s-songs-by-running.md) | Accepted; amends ADR-6FYT4Z4T, ADR-6G3E49C5 | 2026-11-30 |
 | ADR-6G426G3P | [Rachael's S-DSP is a port of ares's, checked sample for sample against blargg's](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md) | Accepted | 2026-11-30 |
+| ADR-6GC705EG | [Parts of loops judged by the finished worst case, each on its own](adr/6GC705EG-parts-of-loops-judged-by-the-finished-worst-case.md) | Accepted | 2026-12-03 |
+| ADR-6GEDNF5K | [dampf's constexpr supports scalar integer objects only](adr/6GEDNF5K-dampf-s-constexpr-supports-scalar-integer-objects.md) | Accepted | 2026-12-04 |
+| ADR-6GEZY5ZV | [The library has three tiers: bare metal, easy, optional](adr/6GEZY5ZV-the-library-has-three-tiers-bare-metal-easy.md) | Accepted; amends ADR-6FNPPCSX | 2026-12-05 |
+| ADR-6GF58DQR | [Pair loops use measured budgets, DAMPF_AT_MOST deferred](adr/6GF58DQR-pair-loops-use-measured-budgets-dampf-at-most.md) | Accepted | 2026-12-05 |
+| ADR-6GF5DXN6 | [Unbounded loop patterns and what would bound them](adr/6GF5DXN6-unbounded-loop-patterns-and-what-would-bound-them.md) | Accepted | 2026-12-05 |
+| ADR-6GF6JD3A | [dampf writes C types in .dbg func and sym, with cc65 encoding](adr/6GF6JD3A-dampf-writes-c-types-in-dbg-func-and-sym-with-cc65.md) | Accepted | 2026-12-05 |
+| ADR-6GF6M5M8 | [MesenCE patch to read C types from dampf's csyms is upstream work](adr/6GF6M5M8-mesence-patch-to-read-c-types-from-dampf-s-csyms.md) | Accepted | 2026-12-05 |
+| ADR-6GF8FHNB | [M12 plan — per-row state at the start of the branch](adr/6GF8FHNB-m12-plan-per-row-state-at-the-start-of-the-branch.md) | Accepted; amended by ADR-6GGVXQK8 | 2026-12-05 |
+| ADR-6GGQFFVD | [dampf accepts bool, true, false and nullptr](adr/6GGQFFVD-dampf-accepts-bool-true-false-and-nullptr.md) | Accepted | 2026-12-05 |
+| ADR-6GGVXQK8 | [M12 rows 13, 14, 15, 16 — synthetic probes do not reproduce BB's bad codegen](adr/6GGVXQK8-m12-rows-13-14-15-16-synthetic-probes-do-not.md) | Accepted; amends ADR-6GF8FHNB | 2026-12-05 |
+| ADR-6GGXPSPP | [Speculative LICM — 14 % on adversarial probe, 0.06–0.17 % regression on the examples](adr/6GGXPSPP-speculative-licm-measured-14-on-adversarial-0-06-0.md) | Accepted | 2026-12-05 |
+| ADR-6GGZT78Y | [C23 enums with a fixed underlying type](adr/6GGZT78Y-c23-enums-with-a-fixed-underlying-type.md) | Accepted | 2026-12-05 |
+| ADR-6GH54YWC | [DAMPF_LIKELY and DAMPF_UNLIKELY: opt-in speculative LICM](adr/6GH54YWC-dampf-likely-and-dampf-unlikely-opt-in-speculative.md) | Accepted | 2026-12-05 |
+| ADR-6GHHW1GV | [Anonymous struct members in dampf](adr/6GHHW1GV-anonymous-struct-members-in-dampf.md) | Accepted | 2026-12-06 |
+| ADR-6GHKSC00 | [C23 embed brings binary data into the compiled program](adr/6GHKSC00-c23-embed-brings-binary-data-into-the-compiled.md) | Accepted | 2026-12-06 |
+| ADR-6GHN6628 | [MVN for same-bank static struct copies](adr/6GHN6628-mvn-for-same-bank-static-struct-copies.md) | Accepted | 2026-12-06 |
+| ADR-6GK5F9HT | [embed parameters: limit, prefix, suffix, if_empty](adr/6GK5F9HT-embed-parameters-limit-prefix-suffix-if-empty.md) | Accepted | 2026-12-06 |
+| ADR-6GK64V8X | [nullptr rejects non-pointer targets](adr/6GK64V8X-nullptr-rejects-non-pointer-targets.md) | Accepted | 2026-12-06 |
+| ADR-6GKA36KM | [_Generic picks a function to call without a function pointer](adr/6GKA36KM-generic-picks-a-function-to-call-without-a.md) | Accepted | 2026-12-06 |
+| ADR-6GKK31NY | [dampf hints use C23 attribute spelling](adr/6GKK31NY-dampf-hints-use-c23-attribute-spelling.md) | Accepted | 2026-12-06 |
 
 ## Former numbers
 

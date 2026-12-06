@@ -57,7 +57,7 @@ static HdmaRun hdma_run[8];
  * too) and the bytes they wrote, for the check of the IRQ's declaration (SDEVKIT_IRQ_HDMA). */
 static uint8_t hdma_line_channels, hdma_line_bytes;
 
-static void hdma_start(void)
+static void hdma_start()
 {
     uint8_t c;
     for (c = 0; c < 8; c++) {
@@ -68,7 +68,7 @@ static void hdma_start(void)
     }
 }
 
-static void hdma_line(void)
+static void hdma_line()
 {
     uint8_t c;
     hdma_line_channels = 0;

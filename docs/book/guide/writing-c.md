@@ -6,7 +6,7 @@ itself, and it rejects everything outside it with a message that names the const
 place; nothing outside the subset is ever compiled silently. The subset is what a game needs:
 it was taken from the C of [Blubber Blasen](/glossary#blubber-blasen), plus a little room
 around it. Because the same source must also build with gcc on the PC, every rule below keeps
-the code valid C99 that gives the same result in both builds.
+the code valid C that gives the same result in both builds.
 
 ## Integer types say their width
 
@@ -27,6 +27,10 @@ ignored.
 dampf ships its own `<stdint.h>`, and its typedefs use the same underlying types as gcc on the
 PC (`int32_t` is `int`, `int16_t` is `short`), so each type means the same thing on both sides.
 It also defines the limits (`INT8_MIN` to `UINT32_MAX`) and the `INT8_C` to `UINT32_C` macros.
+
+For a value that is only "yes" or "no", use `bool` (with `true` and `false`); no `#include` is
+needed. dampf stores a `bool` in one byte, the same as `uint8_t`, and promotes it to `int` as
+on the PC. Use `uint8_t` only when the slot also carries a count or a small code.
 
 Plain `char` is allowed, for text such as string tables and name buffers. dampf gives it the
 meaning it has with gcc on x86-64, a signed 8-bit type. That meaning differs between PCs:
@@ -130,8 +134,8 @@ copying memory. Their value is a byte and their size a 16-bit number, since ther
 header too, because they compile a game without the host's headers; a PC build of your own can
 use the host's `<string.h>`.
 
-Write a function without parameters as `void game_init(void)`. An empty list,
-`void game_init()`, is rejected with `missing parameter type`.
+Write a function without parameters as `void game_init(void)` or `void game_init()`: the two
+mean the same thing in C23, and dampf accepts both. Use `(void)` where older tools expect it.
 
 A `sizeof` whose value differs from gcc's on the PC is rejected as well, because the program
 would compute other values than its PC build. That is a `sizeof` of a pointer (4 bytes in dampf,
@@ -140,6 +144,27 @@ or that holds an enum. The message gives
 both values. The element count `sizeof a / sizeof a[0]` is allowed for any array, because its
 value is the same on both sides. To copy a struct that gcc pads, use a struct assignment
 instead of `memcpy`, since its `sizeof` is rejected.
+
+Use `constexpr` for a named compile-time constant with a type:
+`constexpr uint8_t MAX_LIVES = 3;` replaces a `#define` with a name the compiler and debugger
+both see. A `constexpr` name may be used wherever an integer constant expression is — an array
+size, a `case` label, a static initializer. Only scalar integers are supported; arrays and
+structs are rejected.
+
+dampf enforces three standard C23 attributes:
+
+- **`[[nodiscard]]`** on a function: discarding the call's result is an error. Cast to `(void)`
+  to say the discard is intentional: `(void)check_valid(x);`.
+- **`[[fallthrough]];`** in a switch body: without it (or a `break`, `return` or
+  `unreachable()`), an implicit fallthrough from a non-empty case body is a compile error.
+  Back-to-back `case` labels with nothing between them still fall through silently.
+- **`[[maybe_unused]]`** on a parameter or a local variable: silences the error that dampf
+  raises for any local or parameter that is declared but never read. Write
+  `[[maybe_unused]] uint8_t x` or put `[[maybe_unused]]` before the declaration.
+
+Any other attribute name from the standard namespace (a single identifier inside `[[ ]]`) is a
+compile error; implementation-namespace attributes (`gnu::...`, `clang::...`) are accepted and
+ignored.
 
 The complete list, with every construct and the counts from the scan of the game, is in
 [The C subset](/reference/c-subset). The kit's own guide `lib/C_STYLE.md` lists each rejected
@@ -183,7 +208,9 @@ so every message points to the line in your source.
 
 The preprocessor has what game code uses: `#include`, object-like, function-like and variadic
 macros with `#` and `##`, `#if`, `#elif`, `#ifdef`, `#ifndef`, `#else` and `#endif` with
-`defined`, `#error`, and `#pragma` with `#pragma once`. Features beyond these, such as `#line`,
+`defined`, `#error`, and `#pragma` with `#pragma once`. Use `#embed "file"` to inline a binary
+file as a comma-separated list of integer constants — a palette, a tile set, a font — directly
+in an initializer; no generated header needed. Features beyond these, such as `#line`,
 `#include_next`, `#warning` and gcc's other directives, `__VA_OPT__`, `_Pragma`,
 `__has_include`, `__COUNTER__`, `__DATE__` and `__TIME__`, are rejected with an error that names
 them: `#warning is not supported by dampf's preprocessor`. The complete list is in
@@ -260,6 +287,7 @@ FAILS   hud.c:3:1: error: 'float' is not supported: dampf has no floating point
         hud.c:10:5: error: not supported yet: 'goto'
 1 of 2 file(s) pass the front end
 the 1 file(s) together: ok
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
 Every error is reported, at most one for each declaration or function at file scope: within
@@ -293,6 +321,7 @@ ok      score.c
 ok      rec.c
 2 of 2 file(s) pass the front end
 FAILS   rec.c:6:9: error: recursion is not supported: count_down → count_down   (the 2 file(s) together)
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
 The exit status is 0 only when every file passes and the files pass together.

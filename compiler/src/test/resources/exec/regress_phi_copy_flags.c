@@ -35,7 +35,7 @@ int8_t out_l10;
 uint16_t out_l11;
 int8_t out_l12;
 
-int16_t h0(uint16_t *h0_p0)
+int16_t h0([[maybe_unused]] uint16_t *h0_p0)
 {
     return (int16_t)(((int8_t)((g8 <= g8)) + (uint8_t)((a1[7] && g7))));
 }
@@ -74,7 +74,7 @@ uint16_t h1(int8_t h1_p0, uint16_t *h1_p1, uint8_t h1_p2)
     return (uint16_t)(((g3 & g3) ? a2[(uint16_t)(((uint16_t)(h1_p2) % ((uint8_t)(g9) | 1))) % 200] : ((int8_t)(a2[190]) + (int8_t)(a2[(uint16_t)(((int16_t)(g0) / ((uint8_t)(g6) | 1))) % 200]))));
 }
 
-void h2(int8_t h2_p0, int16_t *h2_p1, uint8_t h2_p2)
+void h2([[maybe_unused]] int8_t h2_p0, int16_t *h2_p1, [[maybe_unused]] uint8_t h2_p2)
 {
     h2_p2 = (uint8_t)(((int16_t)(((uint16_t)(a1[(uint16_t)(((32768) >= g2)) & 255]) << ((h2_p1[(uint16_t)((g0 ? g1 : g4)) % 200]) & 7))) & 15));
 }

@@ -7,7 +7,7 @@ unless a line says otherwise. The measurements are in [optimizations-log.md](opt
 
 ## Where dampf stands
 
-M0 to M10 are concluded. M0 to M4 and M6 with version 0.4.0 (2026-11-18): all of Blubber Blasen
+M0 to M11 are concluded. M0 to M4 and M6 with version 0.4.0 (2026-11-18): all of Blubber Blasen
 compiles, the benchmark and the replays give the PC's checksums, on the SNES and in a playable
 ROM, dampf's code is faster than Calypsi's, and dampf assembles and links itself. M5 as version
 0.6.0 (2026-11-19): Blubber Blasen builds its SNES ROM with the dev kit from its own repository,
@@ -25,7 +25,9 @@ modes 0, 2, 3 and 4, mosaic and mode 7's second layer to the desktop and the web
 ([below](#built-after-m10-released-in-0101)). 0.10.2 (2026-12-03) brought music to the SNES on
 Krautrecker's driver, which Rachael runs on an SPC700 and S-DSP of her own, variables in bank
 `$7F`, master cycles in the timing, and the first rows of M12
-([below](#built-after-0101-released-in-0102)).
+([below](#built-after-0101-released-in-0102)). M11 as version 0.12.0 (2026-12-06): timing and
+debugging, plus a large batch of C23 language features
+([below](#m11-released-in-0120)).
 
 dampf is the compiler of a development kit for SNES games, superdevkit; this repository is
 superdevkit's (ADR
@@ -46,6 +48,7 @@ superdevkit's (ADR
 | M8 | The web: the same games in the browser; Blubber Blasen's web build from the kit | 0.8.0 | 2026-11-22 (the game's switch handed over to it) |
 | M9 | The optimizer: what was left of M3; tests and a canonical form first, then register allocation | 0.9.0 | 2026-11-23 (what was left moved to M10 and M12) |
 | M10 | Language, platform and usability: C in interrupts, hand-written assembly, the subset decisions on `char` and enums | 0.10.0 | 2026-11-26 |
+| M11 | Timing and debugging: bounds for more loops, locals and types in Mesen | 0.12.0 | 2026-12-06 |
 
 M6 was done ahead of M5 and is part of 0.4.0, and M5, concluded after 0.5.0 was in use, took the
 free 0.6.0 ([ADR-6F60ZDMF](adr/6F60ZDMF-m5-is-concluded-as-060-and-a-version-between.md)).
@@ -593,6 +596,77 @@ Built from 2026-11-27 to 2026-12-02, ahead of M11; released as 0.10.2 on 2026-12
   ([sound.md](sound.md#on-rachael)), and the driver makes the same DSP writes in the same ticks
   as in Mesen, 15,189 of them to past the song's loop (`RachaelDriverTest`). `examples/music` is
   in the site's gallery since 2026-12-02.
+
+## M11: released in 0.12.0
+
+Built from 2026-12-03 to 2026-12-06; released as 0.12.0 on 2026-12-06. M11's goal was timing
+and debugging; in parallel a large batch of C23 language features and newcomer-facing improvements
+shipped with it.
+
+### Timing and debugging
+
+The timing report (`.timing.txt`) and the assembly comments already counted master cycles since
+0.10.2. M11 adds the lines the user reads most:
+
+- **The costliest C lines** in the report: for each function the five source lines that contribute
+  most to the worst case, with their master cycles and percentage of the function's total, so that
+  the most expensive code is visible without reading the full report.
+- **Best and worst case in comments**: a line with a branch gets a comment that shows both the
+  not-taken and taken cost, so the reader knows which path is cheap.
+- **Frame-level summary**: the report lists the frame as a whole — DRAM refresh, NMI once, IRQ
+  per invocation — alongside the function entries.
+- **C types in the debug file**: the naive backend writes C types in `.dbg func` and `.dbg sym` in
+  cc65-style hex encoding (ADR-6GF6JD3A), so that a MesenCE patch can show C types in the
+  debugger alongside the C source.
+- **Budgeted functions checked in the emulator tests** (`ExamplesTimingTest`, `Timing.check`): a
+  budget that was met in the last build is verified in the emulator on every run, so a later
+  change that widens a function does not go unnoticed.
+
+The Mesen-side work (a MesenCE patch to read the type encoding) is parked under "Future ideas"
+in [roadmap.md](roadmap.md); it has not been needed in practice since Rachael covers the
+debugging day-to-day.
+
+### C23 language features
+
+The front end now accepts a large batch of C23 and C11 constructs, each described in
+[subset.md](subset.md):
+
+- `bool`, `true`, `false` (ADR-6GGQFFVD); `nullptr` with a stricter non-pointer check
+  (ADR-6GK64V8X).
+- `constexpr` for scalar integer objects (ADR-6GEDNF5K): a typed compile-time constant that
+  replaces `#define`.
+- `typeof` and `typeof_unqual` as type specifiers.
+- `_Generic` type-based selection, including in call position to dispatch to a function
+  (ADR-6GKA36KM).
+- `static_assert` (C11 and C23 spellings).
+- C23 enums with a fixed underlying type (ADR-6GGZT78Y).
+- Anonymous struct members (ADR-6GHHW1GV).
+- `#embed` with its parameters (`limit`, `prefix`, `suffix`, `if_empty`;
+  ADR-6GHKSC00, ADR-6GK5F9HT).
+- `unreachable()`, digit separators in integer literals, empty parameter list as `f(void)`.
+- `[[nodiscard]]`, `[[fallthrough]]` and `[[maybe_unused]]`; "assigned but never read" check
+  (extends the unused-variable error to variables that are written but never read, silenced by
+  `[[maybe_unused]]`).
+- Dampf hints now use the C23 attribute spelling `[[dampf::budget]]` etc. (ADR-6GKK31NY) in
+  addition to the GNU spelling; the GNU form still works.
+
+### Optimizations
+
+- **MVN for struct copies** (ADR-6GHN6628): a C struct assignment between two statically-banked
+  addresses is `MVN`, a DMA-free block copy; the new `examples/metasprite` example 7.5 % faster.
+- **DAMPF_LIKELY / DAMPF_UNLIKELY** (ADR-6GH54YWC): opt-in speculative LICM hoists pure
+  invariants from the likely successor; measured at −14 % on an adversarial probe with no example
+  regression.
+
+### Newcomer experience
+
+- `superdevkit --help`, `-h` and bare `superdevkit` now print a usage summary instead of
+  erroring.
+- A `QUICKSTART.md` ships at the root of the release zips.
+- README and Getting Started gained a download section, a 5-step first-ROM tutorial, a
+  troubleshooting section and an emulator link (MesenCE).
+- `superdevkit build win64` and `build linux` warn upfront when the host C++ toolchain is missing,
+  before attempting any compilation.
 
 ## Publishing
 

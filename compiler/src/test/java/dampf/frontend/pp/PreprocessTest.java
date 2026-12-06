@@ -264,6 +264,80 @@ class PreprocessTest {
     }
 
     @Test
+    void embedDirectiveExpandsAFileToCommaSeparatedBytes() throws Exception {
+        Path bin = tmp.resolve("data.bin");
+        Files.write(bin, new byte[] { 1, 2, (byte) 0xFF, 42 });
+        String text = run("const uint8_t d[] = {\n#embed \"data.bin\"\n};\n");
+        assertEquals("const uint8_t d [ ] = { 1 , 2 , 255 , 42 } ;", tokens(text));
+    }
+
+    @Test
+    void embedDirectiveOfAnEmptyFileExpandsToNoTokens() throws Exception {
+        Path bin = tmp.resolve("empty.bin");
+        Files.write(bin, new byte[0]);
+        String text = run("const uint8_t d[] = { 0,\n#embed \"empty.bin\"\n};\n");
+        assertEquals("const uint8_t d [ ] = { 0 , } ;", tokens(text));
+    }
+
+    @Test
+    void embedDirectiveReportsAMissingFile() {
+        PpException e = assertThrows(PpException.class, () -> run("#embed \"no-such-file.bin\"\n"));
+        assertTrue(e.getMessage().contains("No such file or directory"), e.getMessage());
+    }
+
+    @Test
+    void embedLimitCapsTheNumberOfBytes() throws Exception {
+        Path bin = tmp.resolve("data.bin");
+        Files.write(bin, new byte[] { 1, 2, 3, 4, 5 });
+        String text = run("const uint8_t d[] = {\n#embed \"data.bin\" limit(3)\n};\n");
+        assertEquals("const uint8_t d [ ] = { 1 , 2 , 3 } ;", tokens(text));
+    }
+
+    @Test
+    void embedLimitLargerThanFileReadsTheWholeFile() throws Exception {
+        Path bin = tmp.resolve("data.bin");
+        Files.write(bin, new byte[] { 1, 2 });
+        String text = run("const uint8_t d[] = {\n#embed \"data.bin\" limit(10)\n};\n");
+        assertEquals("const uint8_t d [ ] = { 1 , 2 } ;", tokens(text));
+    }
+
+    @Test
+    void embedPrefixAndSuffixWrapTheBytes() throws Exception {
+        Path bin = tmp.resolve("data.bin");
+        Files.write(bin, new byte[] { 1, 2 });
+        String text = run("const uint8_t d[] = {\n#embed \"data.bin\" prefix(0xAA,) suffix(, 0xBB)\n};\n");
+        assertEquals("const uint8_t d [ ] = { 0xAA , 1 , 2 , 0xBB } ;", tokens(text));
+    }
+
+    @Test
+    void embedIfEmptyReplacesTheExpansionWhenTheFileIsEmpty() throws Exception {
+        Path bin = tmp.resolve("empty.bin");
+        Files.write(bin, new byte[0]);
+        String text = run("const uint8_t d[] = {\n#embed \"empty.bin\" if_empty(0)\n};\n");
+        assertEquals("const uint8_t d [ ] = { 0 } ;", tokens(text));
+    }
+
+    @Test
+    void embedIfEmptyIsSilentWhenTheFileHasBytes() throws Exception {
+        Path bin = tmp.resolve("data.bin");
+        Files.write(bin, new byte[] { 7 });
+        String text = run("const uint8_t d[] = {\n#embed \"data.bin\" if_empty(0xFF)\n};\n");
+        assertEquals("const uint8_t d [ ] = { 7 } ;", tokens(text));
+    }
+
+    @Test
+    void embedUnknownParameterIsAnError() {
+        PpException e = assertThrows(PpException.class, () -> run("#embed \"x.bin\" wigwam(4)\n"));
+        assertTrue(e.getMessage().contains("unknown #embed parameter 'wigwam'"), e.getMessage());
+    }
+
+    @Test
+    void embedLimitNeedsAnIntegerConstant() {
+        PpException e = assertThrows(PpException.class, () -> run("#embed \"x.bin\" limit(x)\n"));
+        assertTrue(e.getMessage().contains("limit(N) needs"), e.getMessage());
+    }
+
+    @Test
     void errorsNameTheirPlace() {
         PpException e = assertThrows(PpException.class, () -> run("int x;\n#if 1\n"));
         assertEquals("unterminated #if", e.getMessage());

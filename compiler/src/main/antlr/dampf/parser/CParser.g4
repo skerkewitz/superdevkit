@@ -288,10 +288,12 @@ constantExpression
     : conditionalExpression
     ;
 
-// ISO C: declaration (6.7.1)
+// ISO C: declaration (6.7.1). C23 allows a leading attributeSpecifierSequence on the
+// declaration-specifiers form (e.g. `[[maybe_unused]] uint8_t x;`); upstream has it only on
+// functionDefinition.
 declaration
     : (
-	declarationSpecifiers initDeclaratorList? ';'
+	attributeSpecifierSequence? declarationSpecifiers initDeclaratorList? ';'
 	| staticAssertDeclaration
 	| attributeDeclaration
       ) {this.EnterDeclaration();}
@@ -413,8 +415,8 @@ memberDeclarator
 
 // ISO C: enum-specifier (6.7.3.3)
 enumSpecifier
-    : 'enum' attributeSpecifierSequence? gnuAttributes? Identifier? enumTypeSpecifier? '{' enumeratorList ','? '}'
-    | 'enum' Identifier enumTypeSpecifier?
+    : 'enum' attributeSpecifierSequence? gnuAttributes? Identifier? (':' enumTypeSpecifier)? '{' enumeratorList ','? '}'
+    | 'enum' Identifier (':' enumTypeSpecifier)?
     ;
 
 // ISO C: enumerator-list (6.7.3.3)
@@ -444,8 +446,8 @@ typeofSpecifier
 
 // ISO C: typeof-specifier-argument (6.7.3.6)
 typeofSpecifierArgument
-    : expression
-    | typeName
+    : typeName
+    | expression
     ;
 
 // ISO C: type-qualifier (6.7.4.1)
@@ -496,7 +498,7 @@ directDeclarator
       | '[' 'static' typeQualifierList? assignmentExpression ']' attributeSpecifierSequence?
       | '[' typeQualifierList 'static' assignmentExpression ']' attributeSpecifierSequence?
       | '[' typeQualifierList? '*' ']' attributeSpecifierSequence?
-      | '(' parameterTypeList ')' attributeSpecifierSequence?
+      | '(' parameterTypeList? ')' attributeSpecifierSequence?
     )*
     ;
 
@@ -606,7 +608,7 @@ designator
 
 // ISO C: static_assert-declaration (6.7.12)
 staticAssertDeclaration
-    : '_Static_assert' '(' constantExpression (',' StringLiteral)? ')' ';'
+    : ('_Static_assert' | 'static_assert') '(' constantExpression (',' StringLiteral)? ')' ';'
     ;
 
 // ISO C: attribute-specifier-sequence (6.7.13.2)
@@ -629,10 +631,13 @@ attribute
     : attributeToken attributeArgumentClause?
     ;
 
-// ISO C: attribute-token (6.7.13.2)
+// ISO C: attribute-token (6.7.13.2). Deviation: the second component of a vendor-prefixed
+// attribute may be `Asm`, so `[[dampf::asm("file.s")]]` parses (ANTLR lexes `asm` as `Asm`
+// unconditionally, and C23 lets a vendor-prefixed attribute token be any identifier-shaped
+// word, keyword or not).
 attributeToken
     : Identifier
-    | Identifier ':' ':' Identifier
+    | Identifier ':' ':' (Identifier | Asm)
     ;
 
 // ISO C: standard-attribute (6.7.13.2) - No ANTLR4 rule
@@ -649,12 +654,15 @@ balancedTokenSequence
     : balancedToken+
     ;
 
-// ISO C: balanced-token (6.7.13.2)
+// ISO C: balanced-token (6.7.13.2). Deviation: the "any other token" alternative is spelled
+// out, so attribute argument clauses like `[[dampf::budget(1000)]]` parse. Upstream left it as
+// a comment only, which rejected every attribute that carried a non-balanced token as an
+// argument.
 balancedToken
     : '(' balancedTokenSequence? ')'
     | '[' balancedTokenSequence? ']'
     | '{' balancedTokenSequence? '}'
-    // any token other than a parenthesis, bracket, or brace
+    | ~('(' | ')' | '[' | ']' | '{' | '}')
     ;
 
 // ISO C: statement (6.8.1)

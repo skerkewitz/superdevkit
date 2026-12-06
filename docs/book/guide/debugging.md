@@ -23,8 +23,12 @@ Next to the ROM `calls.sfc`, dampf writes the generated assembly `calls.s` and t
 `calls.dbg`, together with a label file. Every C line in the assembly carries a `.dbg line`
 directive, and dampf turns those into the table Mesen uses to map an address back to a file
 and a line. It writes the debug file in the format of [ld65](/glossary#ca65-and-ld65), which
-Mesen reads; with `--assembler ca65`, ld65 writes it instead.
-[The generated files](/reference/output-files) describes each file.
+Mesen reads; with `--assembler ca65`, ld65 writes it instead. The debug file also records
+each C function and its local variables in `.dbg func` and `.dbg sym` entries, with the C type
+encoded in cc65's hex format (for example, `82` for `uint16_t`, `81` for `uint8_t`, `91` for
+`int8_t`), so Mesen can show the type of each variable alongside its value. This encoding is
+written by the [naive code generator](/glossary#naive-code-generator); see `--backend naive`
+below. [The generated files](/reference/output-files) describes each file.
 
 A game gets the same files from the kit: `superdevkit build snes` writes the ROM, its assembly
 and its debug file into the game's `build/snes/`, and `superdevkit run snes` builds the game
@@ -102,6 +106,22 @@ counted for 8 bits. `rep #$20` switches back where code needs 16 bits again; dam
 out as long as the following lines can stay in 8-bit mode, so here it comes in line 32, the
 closing brace, before the function returns. The naive code generator also writes the state
 under every C header, as `; M=16 X=16`.
+
+The [timing report](/glossary#timing-report) next to the ROM (`calls.timing.txt`) shows each
+function's best and worst case. After each bounded function it lists the top three C lines by
+their upper-bound contribution to the worst case — the per-visit cost of the line multiplied
+by the maximum visits of its block across all enclosing loops. For `calls.c` the report shows,
+under `_test_main`:
+
+```
+         246          246  _test_main
+                       60    calls.c:32   }
+                       52    calls.c:28   result = add3(1000, 2000, 3);
+                       52    calls.c:29   nested = add3(add3(1, 2, 3), add3(10, 20, 30), add3(100, 200, 300));
+```
+
+These are the lines where there is most to save. See [Exact timing](/inside/timing) for the
+full account of the timing report.
 
 ## When the PC and the SNES disagree
 

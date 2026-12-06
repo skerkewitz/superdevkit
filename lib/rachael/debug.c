@@ -122,7 +122,7 @@ void sdevkit_dbg_arrow(int16_t x, int16_t y, int8_t dx, int8_t dy, uint8_t kind)
     }
 }
 
-void sdevkit__dbg_reset(void)
+void sdevkit__dbg_reset()
 {
     sdevkit__dbg_count = 0;
     sdevkit__dbg_nboxes = 0;

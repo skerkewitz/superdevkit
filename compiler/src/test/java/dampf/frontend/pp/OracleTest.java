@@ -43,7 +43,21 @@ class OracleTest {
             return List.of();
         }
         try (Stream<Path> s = Files.list(dir)) {
-            return s.filter(p -> p.toString().endsWith(".c")).sorted().toList();
+            // #embed is a C23 directive that expands to many tokens; dampf and clang disagree on
+            // which source line those tokens (and the line that follows) belong to, so files that
+            // use #embed are excluded from the oracle comparison (the compile and exec tests
+            // still run on both sides). See ADR-6GHKSC00.
+            return s.filter(p -> p.toString().endsWith(".c"))
+                    .filter(p -> !usesEmbed(p))
+                    .sorted().toList();
+        }
+    }
+
+    private static boolean usesEmbed(Path p) {
+        try {
+            return Files.readString(p).contains("#embed");
+        } catch (IOException e) {
+            return false;
         }
     }
 

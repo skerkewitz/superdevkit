@@ -17,7 +17,7 @@
  * blank, which take the place of `game_tick` and `game_vblank`:
  *
  * @code
- * #include "sdevkit/publish.h"
+ * #include "sdevkit/easy/publish.h"
  *
  * struct split { uint16_t scroll_x; uint16_t colors[16]; };
  *
@@ -28,7 +28,7 @@
  *     split.scroll_x += 1;                     // an ordinary variable, all of the tick
  * }
  *
- * static void vblank(void)                     // in the kit's NMI: published data only
+ * static void vblank()                     // in the kit's NMI: published data only
  * {
  *     const struct split *s = SDEVKIT_PUBLISHED(split);
  *     sdevkit_reg_write_twice(SDEVKIT_PPU_BG1HOFS, s->scroll_x);
@@ -122,7 +122,7 @@ extern uint8_t sdevkit_publish_ready;
  * sdevkit_irq_line. It is called in the vertical blank, so the NMI comes at once and serves this
  * one. On the desktop and the web it does nothing.
  */
-void sdevkit_publish_nmi_on(void);
+void sdevkit_publish_nmi_on();
 
 /**
  * @brief Declares the data the tick publishes, and defines `game_tick`, `game_vblank` and the
@@ -148,7 +148,7 @@ void sdevkit_publish_nmi_on(void);
     uint16_t sdevkit_publish_side;                                           \
     uint8_t sdevkit_publish_ready;                                           \
     static void tick(const uint16_t pad[SDEVKIT_PADS]);                      \
-    static void vblank(void);                                                \
+    static void vblank();                                                \
     void game_tick(const uint16_t pad[SDEVKIT_PADS])                         \
     {                                                                        \
         tick(pad);                                                           \
@@ -159,7 +159,7 @@ void sdevkit_publish_nmi_on(void);
         }                                                                    \
         *(volatile uint8_t *)&sdevkit_publish_ready = 1;                     \
     }                                                                        \
-    DAMPF_INTERRUPT(nmi) void sdevkit_publish_nmi(void)                      \
+    DAMPF_INTERRUPT(nmi) void sdevkit_publish_nmi()                      \
     {                                                                        \
         if (*(volatile uint8_t *)&sdevkit_publish_ready) {                   \
             *(volatile uint16_t *)&sdevkit_publish_side =                    \
@@ -168,7 +168,7 @@ void sdevkit_publish_nmi_on(void);
         }                                                                    \
         vblank();                                                            \
     }                                                                        \
-    void game_vblank(void)                                                   \
+    void game_vblank()                                                   \
     {                                                                        \
         if (DAMPF_HAS_INTERRUPTS) {                                          \
             sdevkit_publish_nmi_on();                                        \

@@ -28,20 +28,20 @@
 #include "miner_gfx.h"
 #include "font_gfx.h"
 
-#define VRAM_CAVE_A    0x0000
-#define VRAM_CAVE_B    0x0200
-#define VRAM_CAVE_C    0x0400
-#define VRAM_CAVE_MAP  0x2000          /* the right half 0x400 words later */
-#define VRAM_FONT      0x3000
-#define VRAM_HUD_MAP   0x3800
-#define VRAM_SPRITES   0x4000
+constexpr uint16_t VRAM_CAVE_A   = 0x0000;
+constexpr uint16_t VRAM_CAVE_B   = 0x0200;
+constexpr uint16_t VRAM_CAVE_C   = 0x0400;
+constexpr uint16_t VRAM_CAVE_MAP = 0x2000;   /* the right half 0x400 words later */
+constexpr uint16_t VRAM_FONT     = 0x3000;
+constexpr uint16_t VRAM_HUD_MAP  = 0x3800;
+constexpr uint16_t VRAM_SPRITES  = 0x4000;
 
-#define TICK_FRAMES    8               /* the cave moves every 8 frames */
-#define ROWS_PER_FRAME 3               /* rows of the cave's physics per frame: 22 rows in 8 frames */
-#define VIEW_TOP       16              /* the cave starts below the status line */
-#define VIEW_H         (224 - VIEW_TOP)
-#define MAX_CAM_X      (CAVE_W * 16 - 256)
-#define MAX_CAM_Y      (CAVE_H * 16 - VIEW_H)
+constexpr uint8_t  TICK_FRAMES    = 8;        /* the cave moves every 8 frames */
+constexpr uint8_t  ROWS_PER_FRAME = 3;        /* rows of the cave's physics per frame: 22 rows in 8 frames */
+constexpr uint8_t  VIEW_TOP       = 16;       /* the cave starts below the status line */
+constexpr uint16_t VIEW_H         = (uint16_t)(224 - VIEW_TOP);
+constexpr uint16_t MAX_CAM_X      = (uint16_t)(CAVE_W * 16 - 256);
+constexpr uint16_t MAX_CAM_Y      = (uint16_t)(CAVE_H * 16 - VIEW_H);
 
 enum { ST_TITLE, ST_PLAY, ST_DEAD, ST_WON, ST_OVER };
 
@@ -106,7 +106,7 @@ void cell_changed(uint8_t x, uint8_t y)
     }
 }
 
-static void draw_cave(void)
+static void draw_cave()
 {
     uint8_t x, y;
 
@@ -119,8 +119,8 @@ static void draw_cave(void)
 
 /* --- the status line ------------------------------------------------------------------------- */
 static const char FONT[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.";
-#define TILE_BAR  1
-#define TILE_FONT 32
+constexpr uint8_t TILE_BAR  = 1;
+constexpr uint8_t TILE_FONT = 32;
 
 static void hud_text(uint8_t x, uint8_t y, const char *s)
 {
@@ -149,7 +149,7 @@ static void hud_number(uint8_t x, uint8_t y, uint16_t value, uint8_t digits)
     hud_text(x, y, s);
 }
 
-static void hud_clear(void)
+static void hud_clear()
 {
     uint8_t i;
 
@@ -161,27 +161,27 @@ static void hud_clear(void)
 
 /* The fields of the status line, each written when it changes: a division per digit is not free
  * on the 65816 (it is a routine of the runtime), so nothing is printed that did not change. */
-static void hud_gems(void)
+static void hud_gems()
 {
     hud_number(14, 0, gems_got, 2);
 }
 
-static void hud_time(void)
+static void hud_time()
 {
     hud_number(28, 0, time_left, 3);
 }
 
-static void hud_score(void)
+static void hud_score()
 {
     hud_number(7, 1, score, 5);
 }
 
-static void hud_lives(void)
+static void hud_lives()
 {
     hud_number(29, 1, lives, 1);
 }
 
-static void hud(void)
+static void hud()
 {
     hud_clear();
     hud_text(1, 0, "CAVE");
@@ -236,7 +236,7 @@ static void camera(uint8_t jump)
     }
 }
 
-static void draw_miner(void)
+static void draw_miner()
 {
     uint16_t tile = walking ? (uint16_t)(((frame >> 2) & 1) * 2) : (uint16_t)(4 + ((timer >> 5) & 1) * 2);
     int16_t sx = (int16_t)(px - cam_x);
@@ -289,7 +289,7 @@ static void miner_input(uint16_t pad)
 }
 
 /* --- the course of the game ------------------------------------------------------------------ */
-static void start_cave(void)
+static void start_cave()
 {
     cave_start(cave_number);
     draw_cave();
@@ -307,7 +307,7 @@ static void start_cave(void)
     state = ST_PLAY;
 }
 
-static void title(void)
+static void title()
 {
     state = ST_TITLE;
     cave_number = 0;
@@ -457,7 +457,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(&time_left, sizeof time_left);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     if (dirty_from != 0xFF) {
         uint16_t first = (uint16_t)dirty_from * 32;

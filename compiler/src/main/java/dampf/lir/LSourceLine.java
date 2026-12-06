@@ -4,9 +4,12 @@ import dampf.target.MasterCycles;
 
 /**
  * The header of a C line: a comment with the file, line number and source text. Its cost in
- * master cycles (when known for one path) is set by whoever knows it and printed at the end
- * ({@code [ 72 mc ]}, {@code [ 84-88 mc ]} when an access through a pointer may go to faster or
- * slower memory, {@code + calls} when the line calls functions whose cycles are not included).
+ * master cycles (best and worst case for the straight-line path through the line) is set by
+ * whoever knows it and printed at the end ({@code [ 72 mc ]}, {@code [ 48-54 mc ]} when a
+ * conditional branch on the line is counted not taken for the best case and taken for the worst,
+ * or when an access through a pointer may go to faster or slower memory, {@code + calls} when
+ * the line calls functions whose cycles are not included). A line with a label gets no cost: the
+ * label lets a branch or jump enter past the earlier instructions.
  */
 public final class LSourceLine implements LItem {
     private final String text;

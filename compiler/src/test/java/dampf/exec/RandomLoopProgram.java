@@ -133,7 +133,9 @@ final class RandomLoopProgram {
         counters.clear();
         StringBuilder sig = new StringBuilder();
         for (Param p : params) {
-            sig.append(sig.isEmpty() ? "" : ", ").append(p.type()).append(p.type().endsWith("*") ? "" : " ").append(p.name());
+            // the generator cannot prove it will use every parameter; [[maybe_unused]] keeps
+            // dampf's unused-parameter check from rejecting the random program
+            sig.append(sig.isEmpty() ? "" : ", ").append("[[maybe_unused]] ").append(p.type()).append(p.type().endsWith("*") ? "" : " ").append(p.name());
             if (p.arrays().isEmpty()) {
                 vars.add(new Var(p.name(), p.type(), true));
             } else {
@@ -224,7 +226,8 @@ final class RandomLoopProgram {
         for (int i = 0; i < n; i++) {
             String t = NARROW[rnd.nextInt(NARROW.length)];
             Var v = new Var("l" + names++, t, true);
-            out.append(indent).append(t).append(' ').append(v.name()).append(" = (").append(t).append(")(").append(expr(1)).append(");\n");
+            // same rationale as helper parameters: silence the unused-variable check
+            out.append(indent).append("[[maybe_unused]] ").append(t).append(' ').append(v.name()).append(" = (").append(t).append(")(").append(expr(1)).append(");\n");
             vars.add(v);
             made.add(v);
         }

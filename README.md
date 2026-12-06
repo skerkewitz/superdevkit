@@ -2,6 +2,33 @@
 
 > This is still an alpha release. It works for me, that doesn't necessarily mean it works for you at the moment. Sorry 😔.
 
+## Download
+
+Pre-built for x64, Java and raylib in the zip:
+[Linux](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.0-linux-x64.zip),
+[Windows](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.0-windows-x64.zip),
+or pick from the [releases page](https://github.com/skerkewitz/superdevkit/releases/latest).
+A game for the SNES needs nothing more; for the desktop a C compiler (on Windows,
+Visual Studio with "Desktop development with C++"), for the web Emscripten's `emcc`. The book's
+[Getting started](docs/book/guide/getting-started.md) is the first game.
+
+## Your first ROM
+
+Five steps from the download to a ROM running in an emulator:
+
+1. Unpack the zip and put its `bin/` on your `PATH`. On Linux, for a home in
+   `~/superdevkit-0.12.0`, add `export PATH="$HOME/superdevkit-0.12.0/bin:$PATH"` to `~/.bashrc`;
+   on Windows, the zip's `QUICKSTART.md` has the PowerShell line.
+2. `superdevkit init mygame` — a new folder, a copy of the `hello` example.
+3. `cd mygame`
+4. `superdevkit build snes` — writes `build/snes/mygame.sfc`.
+5. Open the `.sfc` in [MesenCE](https://github.com/SourMesen/Mesen2/releases); with the
+   `mygame.dbg` file next to it, the debugger steps through the C source.
+
+`superdevkit run` without a target builds and plays the desktop version in a window; the arrows,
+Z, X, A, S, Q, W and Enter are the joypad. The book's
+[Getting started](docs/book/guide/getting-started.md) is the full walkthrough.
+
 A development kit for SNES games written in C. A game is written once, against the kit's console
 API, and runs on the Super Nintendo and, with the same picture pixel for pixel, as a program for
 Linux and Windows and as a page in the browser. The kit holds:
@@ -15,6 +42,9 @@ Linux and Windows and as a page in the browser. The kit holds:
   (`superdevkit png`) and sound effects (`superdevkit sfx`);
 - the **tools** ([tools](tools/README.md)): the editor of a game's sound effects (BRR Lab,
   [docs/sound.md](docs/sound.md));
+- the **dampf explorer** ([explorer](explorer/README.md)): a local two-pane web view of C
+  on the left and the assembly dampf writes on the right, like [Compiler
+  Explorer](https://godbolt.org); run with `./gradlew :explorer:run`;
 - **examples** ([examples](examples/)): games and programs, from `hello` to the shooter
   Er-Tüp, and `modes`, every picture mode the kit draws; they are also the kit's test cases and
   its benchmark, and from version 0.9.1 they can be
@@ -22,15 +52,17 @@ Linux and Windows and as a page in the browser. The kit holds:
 - the **book** ([online](https://skerkewitz.github.io/superdevkit/book/) from version 0.9.1,
   [docs/book](docs/book)): the user guide and the reference.
 
-Status: version 0.10.2. Milestones
-M0 to M10 are done: M6 is dampf's own assembler and
+Status: version 0.12.0. Milestones
+M0 to M11 are done: M6 is dampf's own assembler and
 linker; with M5 Blubber Blasen (the kit's first user, a game in its own repository) builds its
 ROM with the kit and plays its recordings with the PC's checksums; with M7 a game builds and runs
 on the SNES, Linux and Windows with the `superdevkit` command, with sound effects, save RAM, music
 on the desktop and a debug view; with M8 it runs in the browser too (`superdevkit build web`);
 with M9 dampf's optimizer chooses registers by cost and keeps byte loops in 8-bit mode; with M10
 a game has an IRQ in C and the kit's NMI, hand-written assembly beside the optimized code, and a
-console API that is the hardware at once, with optional layers above it. The
+console API that is the hardware at once, with optional layers above it; with M11 the timing
+report names the costliest C lines, counts master cycles and checks budgeted functions in the
+emulator. The
 milestones to come are in [docs/roadmap.md](docs/roadmap.md), the concluded ones in
 [docs/history.md](docs/history.md), why the kit is the project and
 dampf its compiler in [ADR-6F3CJX8T](docs/adr/6F3CJX8T-superdevkit-is-the-project-and-dampf-is-its.md).
@@ -130,11 +162,8 @@ working documents it is written from.
 
 ## Prerequisites
 
-To use the kit from a [release zip](https://github.com/skerkewitz/superdevkit/releases) (from
-version 0.9.1, for Linux and Windows on x64): nothing for the SNES, since the zip brings its own
-Java and raylib. The desktop needs a C compiler (on Windows, Visual Studio with "Desktop
-development with C++"), the web Emscripten's `emcc`.
-From the repository, also JDK 25 or newer. To develop the kit, also clang, ca65 and ld65 from cc65 2.19
+From a release zip (see [Download](#download) above), nothing for the SNES; the desktop
+and web prerequisites are the same as there. From the repository, also JDK 25 or newer. To develop the kit, also clang, ca65 and ld65 from cc65 2.19
 (`BackendOutputTest` builds the execution tests, 20 random programs and the examples with them
 as well and compares the ROMs) and Python 3; clang is the tests' reference on the PC and is used
 by `dev/subset_scan.py`. Doxygen is optional (`doxygen lib/doxygen/Doxyfile` makes the console
@@ -207,6 +236,9 @@ conversions into `build/gen`, and with music the tracks and their list in `build
 
 ## Using dampf
 
+dampf compiles a [subset of C](docs/subset.md); a build that uses something outside it names the construct and the place, and
+points here.
+
 ```bash
 dampf build --entry test_main -o build/calls.sfc compiler/src/test/resources/exec/calls.c   # one file, without the kit
 superdevkit build snes examples/ertuep            # writes the argument file used below
@@ -240,7 +272,9 @@ ROM that reports through their ports, such as Blubber Blasen's `bench.c` in the 
 
 ## Debugging in Mesen
 
-Open the ROM in Mesen (MesenCE; Mesen 2 works the same) with the `.dbg` file next to it. In the debugger's integration settings,
+Any SNES emulator plays `build/snes/<name>.sfc`. For source-level stepping we use
+[MesenCE](https://github.com/nesdev-org/MesenCE/releases) (Mesen 2 works the same). Open the ROM
+in Mesen with the `.dbg` file next to it. In the debugger's integration settings,
 let Mesen load `.dbg` files automatically; it then shows the C source. The debug file names the C
 sources relative to itself, so keep the repository's layout. From WSL, open the ROM through
 `\\wsl.localhost\...`. The book's [debugging](docs/book/guide/debugging.md) page explains what a

@@ -27,9 +27,11 @@ can be cheaper, since the inliner folds the caller's constants into it.
 
 The assembly comments (`dampf.backend.AsmWriter`) give every instruction its master cycles in the
 column on the right (`30`; a conditional branch `12/18`, not taken and taken; an access through a
-pointer `48-52`, the memory it reaches not being known) and every C line without a branch or label
-inside its sum (`[ 72 mc ]`, or `[ 258 mc + calls ]` when it calls a function); a line with a
-branch gets no sum.
+pointer `48-52`, the memory it reaches not being known) and every C line without a label inside
+it gets its sum (`[ 72 mc ]` for straight code, `[ 48-54 mc ]` when a conditional branch on the
+line is counted not taken for the best case and taken for the worst, `[ 258 mc + calls ]` when it
+calls a function); a line with a label inside it gets no sum, since a branch or jump reaching the
+label skips the instructions before it.
 
 ### Master cycles
 
@@ -128,11 +130,44 @@ CPU whatever it runs (level 3 below).
   measures every call it makes and stops the build if one lies outside these bounds, so a bound
   comment set too low is found.
 
+### The costliest C lines per function
+
+After each function, the report lists the top C lines by their upper-bound contribution to the
+function's worst case: the per-visit cost of the line times the maximum visits of its block, the
+product of the rounds of all loops that contain the block. It is an upper bound (not every path
+reaches every line, and a line with a conditional branch is counted taken for the worst case even
+where a path would miss the heavy branch), but points at the lines where there is most to save.
+A budget error names the top line in its message:
+
+```
+sum.c:5: error: 'sum' takes up to 7468 master cycles, over its budget of 7467 (DAMPF_BUDGET); best
+case 108; its hot line is sum.c:8 (up to 7168 master cycles), see the .timing.txt file
+```
+
+### The frame as a whole (level 3)
+
+After the per-function lines and the IRQ window, the report shows how the 357,368 master cycles
+of one NTSC frame are spent: the CPU loses 10,480 to DRAM refresh (40 of each scanline), the
+NMI handler runs once per frame if the program has one, and the IRQ handler runs as often as
+the game raises it (so its per-invocation cost is shown, not multiplied). What is left is for
+the game's code. HDMA is set up at run time and is not accounted for here (an open question).
+
+```
+# The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt
+# handlers, out of the 357,368 master cycles a frame has.
+      357368               one NTSC frame (262 scanlines of 1,364)
+      -10480               DRAM refresh (40 of each scanline)
+         -N                dampf_nmi once per frame
+                     -N    dampf_irq per invocation (the game decides how often)
+      ======
+       34xxxx               for the game's code, before IRQ invocations and HDMA
+```
+
 ### Budgets
 
 `DAMPF_BUDGET(n)` from `<dampf.h>`, in front of a function definition
 (`DAMPF_BUDGET(45000) void vblank_handler(void) { ... }`), gives the function a budget in master
-cycles, calls included (a frame has 357,368). It expands to `__attribute__((dampf_budget(n)))` for dampf and to nothing
+cycles, calls included (a frame has 357,368). It expands to `[[dampf::budget(n)]]` for dampf and to nothing
 on the PC; `n` must be a number. After the timing, `dampf build` checks it on the function as
 compiled on its own:
 
@@ -212,8 +247,9 @@ Every execution test and random program measures `test_main` and every call of e
 and runtime routine on the way (from its first instruction to the instruction after the `JSL`),
 in master cycles as dampf's emulator counts them for the CPU (`Cpu65816.master`: each access at
 its address's speed, without DRAM refresh and DMA), and checks best ≤ measured ≤ worst
-(`Timing.check`), leaving out the cycles of interrupts that came meanwhile, and measures each interrupt against its own bounds (`exec/interrupts.c`);
-`ExamplesTimingTest` does the same for every
+(`Timing.check`), and for a budgeted function also measured ≤ budget. The cycles of interrupts
+that came meanwhile are left out, and each interrupt is measured against its own bounds
+(`exec/interrupts.c`). `ExamplesTimingTest` does the same for every
 call of every example in its first 3,000 frames (and did for the 180,000 calls of Blubber
 Blasen's benchmark while the game's code was here). A runtime bound set too low on purpose
 (the `dampf_mul16` of that time, a loop in software, worst 300 instead of 367) failed 94 tests at
@@ -231,12 +267,12 @@ really run forever in C; they need a hint. Examples, in CPU cycles as counted th
 
 ### Not built yet
 
-- Level 3: DRAM refresh, HDMA and interrupts at frame level.
+- Full HDMA at frame level: today the per-frame section of the report accounts for DRAM refresh
+  and the NMI once per frame, and shows the IRQ's per-invocation cost. HDMA channels are
+  switched on and off at run time, so an HDMA-per-frame line would need a declaration like the
+  IRQ's `SDEVKIT_IRQ_HDMA` (ADR-6FVWK4JE), which is left open.
 - The naive code generator (`--backend naive`) writes no report and checks no budget.
 - `DAMPF_TRIPS(n)` for loops without a counter.
-- The costliest path per C line, in the report and in the budget error message.
-- Best and worst case in the assembly comments of lines with a branch.
-- Checking the measured cycles of budgeted functions in the emulator tests.
 
 ## Design
 

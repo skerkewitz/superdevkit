@@ -5,7 +5,7 @@
  * HDMA the channels the game names (1 to 7). And what main.c needs from the hardware: the reset,
  * the wait for the vertical blank, the joypads.
  *
- * The optional layers (sdevkit/shadow.h, sprites.h, queue.h, input.h, easy.h) are layers.c.
+ * The optional layers (sdevkit/easy/shadow.h, sprites.h, queue.h, input.h, easy.h) are layers.c.
  */
 #include "sdevkit/snes.h"
 #include "hw.h"
@@ -109,7 +109,7 @@ void sdevkit_mode7_tiles_copy(uint16_t b, const void *src, uint16_t bytes)
 }
 
 /* The line the picture is at: 225..261 is the vertical blank. */
-static uint16_t vcount(void)
+static uint16_t vcount()
 {
     uint16_t line;
     (void)SLHV;
@@ -153,7 +153,7 @@ void sdevkit_hdma_enable(uint8_t channels)
 /* --- for main.c ------------------------------------------------------------------------------ */
 /* The PPU as at power-on, the screen off: registers, VRAM, CGRAM, and every sprite hidden (x 0,
  * y below the picture, small). Written by the CPU, the sprites too. */
-void sdevkit__reset_ppu(void)
+void sdevkit__reset_ppu()
 {
     uint8_t r;
     uint16_t i;
@@ -194,7 +194,7 @@ void sdevkit__reset_ppu(void)
     }
 }
 
-void sdevkit__wait_vblank(void)
+void sdevkit__wait_vblank()
 {
     /* the start of a vertical blank: a tick that ended inside one waits for the next, so
      * game_vblank always gets the whole of it */
@@ -206,7 +206,7 @@ void sdevkit__wait_vblank(void)
 
 /* Only Rachael can read VRAM like memory (a debug check of the desktop); the SNES
  * cannot, so here it is a single zero word. */
-const uint16_t *sdevkit_dbg_vram(void)
+const uint16_t *sdevkit_dbg_vram()
 {
     static const uint16_t none[1];
     return none;
@@ -294,7 +294,7 @@ void sdevkit_dbg_arrow(int16_t x, int16_t y, int8_t dx, int8_t dy, uint8_t kind)
 
 /* The cartridge's battery-backed RAM: LoROM maps it at $70:0000, and dampf --sram writes into the
  * header that the cartridge has it (ROM, RAM and battery; the size). */
-uint8_t *sdevkit_sram(void)
+uint8_t *sdevkit_sram()
 {
 #if SDEVKIT_SRAM_SIZE > 0
     return (uint8_t *)0x700000;

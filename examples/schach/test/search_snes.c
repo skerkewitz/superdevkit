@@ -10,7 +10,7 @@
 #include "../src/search.c"
 #include "search_positions.h"
 
-#define RUNS 4
+constexpr uint8_t RUNS = 4;
 static const char *const RUN_FEN[RUNS] = {
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 5 4",
@@ -25,7 +25,7 @@ uint16_t node_counts[RUNS];
 uint32_t total_nodes;
 uint8_t given_back;                     /* 1 when every search left the board as it found it */
 
-void test_main(void)
+void test_main()
 {
     uint8_t i;
 
@@ -33,7 +33,7 @@ void test_main(void)
     given_back = 1;
     for (i = 0; i < RUNS; i++) {
         uint32_t before;
-        set_fen(RUN_FEN[i]);
+        (void)set_fen(RUN_FEN[i]);
         before = chess_hash();
         search_clear();
         search_start(600, 30);

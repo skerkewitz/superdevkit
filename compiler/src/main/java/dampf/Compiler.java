@@ -6,6 +6,7 @@ import dampf.ast.Type;
 import dampf.ast.Variable;
 import dampf.backend.MirCodeGen;
 import dampf.backend.NaiveCodeGen;
+import dampf.backend.TopLine;
 import dampf.backend.VariableBanks;
 import dampf.mir.Lower;
 import dampf.check.CallGraph;
@@ -292,10 +293,11 @@ public final class Compiler {
             for (Function f : program.functions()) {
                 windows.computeIfPresent(f.label(), (k, w) -> w.withHdma(f.irqHdmaChannels(), f.irqHdmaBytes()));
             }
-            writeTiming(timing, notes, asmFunctions, windows, outDir.resolve(baseName + ".timing.txt"));
+            Map<String, List<TopLine>> topLines = gen.topLines(3);
+            writeTiming(timing, topLines, notes, asmFunctions, windows, outDir.resolve(baseName + ".timing.txt"));
             // with a pass limit, the passes that prove a loop's bound may not have run: a budget
             // that cannot be guaranteed is then a warning, so the program can still be bisected
-            checkBudgets(program, timing, why, warnings, limit.limited());
+            checkBudgets(program, timing, topLines, why, warnings, limit.limited());
             checkIrqWindow(program, windows, warnings, limit.limited());
         } else {
             NaiveCodeGen naive = new NaiveCodeGen(program, entry, asmFunctions.keySet(), debugName).interrupts(contexts);
@@ -522,7 +524,9 @@ public final class Compiler {
      * master cycles (ADR-6FVMDV79): when the worst case is over the budget by at most
      * {@link #OLD_UNIT} times, the error says so, since such a budget may be one in the old unit.
      */
-    private static void checkBudgets(Program program, Map<String, long[]> timing, Map<String, String> why,
+    private static void checkBudgets(Program program, Map<String, long[]> timing,
+                                     Map<String, List<TopLine>> topLines,
+                                     Map<String, String> why,
                                      List<String> warnings, boolean onlyWarn) throws CompileError {
         List<dampf.frontend.Diagnostic> errors = new java.util.ArrayList<>();
         for (Function f : program.functions()) {
@@ -539,6 +543,7 @@ public final class Compiler {
             } else if (t[1] > budget) {
                 errors.add(new dampf.frontend.Diagnostic(dampf.frontend.Diagnostic.Severity.ERROR, at, "'" + f.name() + "' takes up to " + t[1]
                         + " master cycles, over its budget of " + budget + " (DAMPF_BUDGET); best case " + t[0]
+                        + topLineClause(topLines.get(f.label()))
                         + ", see the .timing.txt file"
                         + (t[1] <= OLD_UNIT * budget ? "; DAMPF_BUDGET counts master cycles now, not CPU cycles as it did up to"
                         + " dampf 0.10.1: a budget written in CPU cycles needs about 6.5 times its number (docs/timing.md)" : "")));
@@ -555,8 +560,18 @@ public final class Compiler {
         }
     }
 
+    /** "; its hot line is file.c:12 (up to 1234 master cycles)" when the top line is known; empty otherwise. */
+    private static String topLineClause(List<TopLine> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return "";
+        }
+        TopLine top = lines.getFirst();
+        return "; its hot line is " + top.file() + ":" + top.line() + " (up to " + top.worst() + " master cycles)";
+    }
+
     /** The timing report: every function's best and worst case, the most expensive first. */
-    private static void writeTiming(Map<String, long[]> timing, Map<String, String> why, Map<String, AsmFunctions.Asm> asm,
+    private static void writeTiming(Map<String, long[]> timing, Map<String, List<TopLine>> topLines,
+                                    Map<String, String> why, Map<String, AsmFunctions.Asm> asm,
                                     Map<String, dampf.backend.IrqWindow.Result> windows, Path file) throws IOException {
         Map<String, String> notes = new java.util.HashMap<>(why);
         asm.values().forEach(a -> notes.put(a.function().label(), "assembly, " + a.name()));
@@ -566,7 +581,9 @@ public final class Compiler {
                 # calls included, interrupts, DMA and DRAM refresh not (docs/timing.md). "unbounded":
                 # a loop without a known bound on the way; the first such loop in the function, or the
                 # first call of a function without a bound, is named after it. "never": the function
-                # never returns.
+                # never returns. Under a function, its top C lines by their upper-bound contribution
+                # to the worst case (cost per visit times the maximum visits of their block, the
+                # product of enclosing loop rounds): the lines where there is most to save.
                 """);
         out.append(String.format("%12s %12s  %s%n", "best", "worst", "function"));
         timing.entrySet().stream()
@@ -577,6 +594,13 @@ public final class Compiler {
                     out.append(String.format("%12s %12s  %s%s%n", e.getValue()[0] < 0 ? "never" : Long.toString(e.getValue()[0]),
                             e.getValue()[1] < 0 ? "unbounded" : Long.toString(e.getValue()[1]), e.getKey(),
                             reason == null ? "" : "   (" + reason + ")"));
+                    List<TopLine> top = topLines.get(e.getKey());
+                    if (top != null) {
+                        for (TopLine tl : top) {
+                            out.append(String.format("%12s %12d    %s:%d   %s%n", "", tl.worst(),
+                                    tl.file(), tl.line(), tl.text()));
+                        }
+                    }
                 });
         windows.forEach((label, w) -> {
             if (!w.waits()) {
@@ -588,6 +612,44 @@ public final class Compiler {
             out.append(String.format("%12d %12s  %s%n", w.room(), w.worst() == dampf.backend.IrqWindow.NONE ? "no write"
                     : w.bounded() ? Long.toString(w.worst()) : "unbounded", label + "   (after the wait; room, worst)"));
         });
+        writeFrameBudget(out, timing);
         Files.writeString(file, out);
+    }
+
+    /** One NTSC frame in master cycles: 262 scanlines of 1,364 each (docs/timing.md). */
+    static final long FRAME = 262L * 1364;
+    /** The CPU is halted for 40 master cycles per scanline for DRAM refresh (docs/timing.md). */
+    static final long DRAM_REFRESH_PER_FRAME = 262L * 40;
+
+    /**
+     * Level 3 (docs/timing.md): the frame as a whole. The frame has {@link #FRAME} master cycles;
+     * DRAM refresh costs {@link #DRAM_REFRESH_PER_FRAME}, and the interrupt handlers their worst
+     * case once each (the NMI runs once per frame; an IRQ runs as often as the game raises it,
+     * so its cost per invocation is shown, not multiplied). HDMA is set up at run time and is not
+     * accounted for here.
+     */
+    private static void writeFrameBudget(StringBuilder out, Map<String, long[]> timing) {
+        long accounted = DRAM_REFRESH_PER_FRAME;
+        List<String[]> rows = new java.util.ArrayList<>();
+        rows.add(new String[] {Long.toString(FRAME), "", "one NTSC frame (262 scanlines of 1,364)"});
+        rows.add(new String[] {"-" + DRAM_REFRESH_PER_FRAME, "", "DRAM refresh (40 of each scanline)"});
+        long[] nmi = timing.get("dampf_nmi");
+        if (nmi != null && nmi[1] > 0) {
+            rows.add(new String[] {"-" + nmi[1], "", "dampf_nmi once per frame"});
+            accounted += nmi[1];
+        }
+        long[] irq = timing.get("dampf_irq");
+        if (irq != null && irq[1] > 0) {
+            rows.add(new String[] {"", "-" + irq[1], "dampf_irq per invocation (the game decides how often)"});
+        }
+        if (rows.size() <= 1) {
+            return;
+        }
+        out.append("\n# The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt\n"
+                + "# handlers, out of the 357,368 master cycles a frame has.\n");
+        for (String[] r : rows) {
+            out.append(String.format("%12s %12s  %s%n", r[0], r[1], r[2]));
+        }
+        out.append(String.format("%12d %12s  %s%n", FRAME - accounted, "", "for the game's code, before IRQ invocations and HDMA"));
     }
 }

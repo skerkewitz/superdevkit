@@ -18,9 +18,9 @@
 #include "music.h"
 #include "sfx.h"
 
-#define VRAM_FONT 0x0000       /* background tiles, in 16-bit words */
-#define VRAM_MAP  0x1000       /* the background map: 32 x 32 entries */
-#define TILE_FONT 32           /* the first character of assets/font_gfx.png */
+constexpr uint16_t VRAM_FONT = 0x0000;  /* background tiles, in 16-bit words */
+constexpr uint16_t VRAM_MAP  = 0x1000;  /* the background map: 32 x 32 entries */
+constexpr uint8_t  TILE_FONT = 32;      /* the first character of assets/font_gfx.png */
 
 static const char FONT[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.";
 
@@ -44,7 +44,7 @@ static void print(uint8_t x, uint8_t y, const char *s)
     map_changed = 1;
 }
 
-static void show_state(void)
+static void show_state()
 {
     print(12, 20, playing ? "PLAYING" : "STOPPED");
 }
@@ -102,7 +102,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(&playing, 1);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     sdevkit_commit();
 }

@@ -17,13 +17,13 @@
 #include "boss_gfx.h"
 #include "boss2_gfx.h"
 
-#define VRAM_BG2_TILES 0x2000              /* over the bar's wall, which the kitchen does not show */
-#define VRAM_BG2_MAP   0x4800
-#define BOSS_W         10                  /* cells of 16 pixels */
-#define BOSS_H         12
-#define BOSS_HP        120
-#define BOSS_Y         20                  /* its top under the status line, its plinth behind the floor */
-#define PAL4           ((uint16_t)(4 << 10))
+constexpr uint16_t VRAM_BG2_TILES = 0x2000;   /* over the bar's wall, which the kitchen does not show */
+constexpr uint16_t VRAM_BG2_MAP   = 0x4800;
+constexpr uint8_t  BOSS_W         = 10;       /* cells of 16 pixels */
+constexpr uint8_t  BOSS_H         = 12;
+constexpr uint8_t  BOSS_HP        = 120;
+constexpr uint8_t  BOSS_Y         = 20;       /* its top under the status line, its plinth behind the floor */
+constexpr uint16_t PAL4           = (uint16_t)(4 << 10);
 
 extern const uint8_t BOSS_MAP[3][12][10], BOSS2_MAP[3][12][10];
 
@@ -55,7 +55,7 @@ static void build_row(uint8_t r)
 }
 
 /* With the screen off: the machine's tiles and colours, layer 2's map cleared but for it. */
-void boss_start(void)
+void boss_start()
 {
     static const uint16_t zero[32];
     uint8_t r;
@@ -93,7 +93,7 @@ void boss_start(void)
     message_wait = 0;
     hurt = 0;
     boss_state = BS_ENTER;
-    walls_off = 1;
+    walls_off = true;
     rise = 0;
     spit = 0;
     reach = 0;
@@ -101,7 +101,7 @@ void boss_start(void)
 }
 
 /* In the vertical blank: the next row of a changed picture, and where the machine is. */
-void boss_vblank(void)
+void boss_vblank()
 {
     if (rows_left > 0) {
         uint8_t r = (uint8_t)(BOSS_H - rows_left);
@@ -122,7 +122,7 @@ static void set_look(uint8_t l)
 }
 
 /* --- its attacks ------------------------------------------------------------------------------- */
-#define TENTACLE  7                        /* the kettle's creature: knots a tentacle */
+constexpr uint8_t TENTACLE = 7;    /* the kettle's creature: knots a tentacle */
 #define HEAD_X    (bx + 80)                /* its head above the kettle's rim */
 #define HEAD_Y    (by + 40 - rise)     /* the kettle's opening is 40 pixels down its picture */
 #define INTAKE_X (bx + 64)
@@ -130,7 +130,7 @@ static void set_look(uint8_t l)
 #define SLOT_X   (bx + 116)
 #define SLOT_Y   (by + 104)
 
-static void receipts(void)
+static void receipts()
 {
     fire_at_ship(B_COIN, FX(SLOT_X - 120), FX(SLOT_Y), 0);
 }
@@ -144,7 +144,7 @@ static void spit_bottles(uint8_t n)
     }
 }
 
-static void coin_ring(void)
+static void coin_ring()
 {
     uint8_t d;
 
@@ -153,7 +153,7 @@ static void coin_ring(void)
     }
 }
 
-static void machine_update(void)
+static void machine_update()
 {
     switch (boss_state) {
     case BS_ENTER:                                  /* in from the right, a pixel a frame */
@@ -225,7 +225,7 @@ static void machine_update(void)
 }
 
 /* The height the demo's pilot aims at: the intake, while there is a machine. */
-int16_t boss_aim_y(void)
+int16_t boss_aim_y()
 {
     if (boss_state < BS_CLOSED || boss_state > BS_BROKEN) {
         return -1;
@@ -237,7 +237,7 @@ int16_t boss_aim_y(void)
 }
 
 /* --- what hits it ------------------------------------------------------------------------------ */
-static uint8_t in_box(int16_t x, int16_t y, int16_t x0, int16_t y0, int16_t x1, int16_t y1)
+[[nodiscard]] static bool in_box(int16_t x, int16_t y, int16_t x0, int16_t y0, int16_t x1, int16_t y1)
 {
     return (uint8_t)(x >= x0 && x < x1 && y >= y0 && y < y1);
 }
@@ -254,7 +254,7 @@ static void damage(uint8_t n)
     hp = (uint8_t)(hp - n);
 }
 
-static void machine_collide(void)
+static void machine_collide()
 {
     uint8_t i;
     uint8_t open = (uint8_t)(boss_state == BS_OPEN || boss_state == BS_BROKEN);
@@ -320,7 +320,7 @@ static const int8_t WAVE[64] = {
 static const int8_t KNOT_DX[16] = { 10, 9, 7, 4, 0, -4, -7, -9, -10, -9, -7, -4, 0, 4, 7, 9 };
 static const int8_t KNOT_DY[16] = { 0, 4, 7, 9, 10, 9, 7, 4, 0, -4, -7, -9, -10, -9, -7, -4 };
 
-static void tentacles(void)
+static void tentacles()
 {
     uint8_t t, i;
     /* the wave's speed: a multiplication by a constant each, not by a variable (slow-multiply-variable) */
@@ -339,7 +339,7 @@ static void tentacles(void)
     }
 }
 
-static void kettle_update(void)
+static void kettle_update()
 {
     switch (boss_state) {
     case BS_ENTER:
@@ -409,7 +409,7 @@ static void kettle_update(void)
     tentacles();
 }
 
-static void kettle_collide(void)
+static void kettle_collide()
 {
     uint8_t i, t;
     uint8_t vulnerable = (uint8_t)(rise > 16);
@@ -463,7 +463,7 @@ static void kettle_collide(void)
     }
 }
 
-void boss_update(void)
+void boss_update()
 {
     timer++;
     if (message_wait > 0) {
@@ -481,7 +481,7 @@ void boss_update(void)
     }
 }
 
-void boss_collide(void)
+void boss_collide()
 {
     if (kind == 0) {
         machine_collide();
@@ -493,7 +493,7 @@ void boss_collide(void)
 }
 
 /* The creature's sprites: the knots first, then the head over them. */
-void boss_draw(void)
+void boss_draw()
 {
     uint8_t t, k;
 

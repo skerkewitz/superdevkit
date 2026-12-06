@@ -22,10 +22,10 @@
 #include <string.h>
 #include "gruft.h"
 
-#define ROOMS 48
-#define REACH 10                       /* the creatures notice the hero this many steps away */
-#define QUEUE 224                      /* the cells within REACH steps, at most: 2 * 10 * 11 + 1 */
-#define FAR 0xFF
+constexpr uint8_t ROOMS = 48;
+constexpr uint8_t REACH = 10;        /* the creatures notice the hero this many steps away */
+constexpr uint8_t QUEUE = 224;       /* the cells within REACH steps, at most: 2 * 10 * 11 + 1 */
+constexpr uint8_t FAR   = 0xFF;
 
 uint8_t tiles[MAP_H][MAP_W];
 uint8_t seen[MAP_H][MAP_W];
@@ -54,15 +54,15 @@ static const char *const BITES[6] = { "", "THE RAT BITES", "THE BAT BITES", "THE
 static const int8_t STEP_X[4] = { 1, 0, -1, 0 };
 static const int8_t STEP_Y[4] = { 0, -1, 0, 1 };
 
-static uint16_t random16(void)
+static uint16_t random16()
 {
     uint16_t bit = (uint16_t)(((rng >> 0) ^ (rng >> 2) ^ (rng >> 3) ^ (rng >> 5)) & 1);
     rng = (uint16_t)((rng >> 1) | (bit << 15));
     return rng;
 }
 
-static void look(void);
-static void distances(void);
+static void look();
+static void distances();
 
 /* --- making a dungeon ------------------------------------------------------------------------ */
 /* Rock becomes wall, from x0 to x1 of a row. */
@@ -181,7 +181,7 @@ static uint8_t dist_at(uint8_t x, uint8_t y)
 }
 
 /* What the hero sees: the cells around it, marked as seen for good. */
-static void look(void)
+static void look()
 {
     uint8_t x, y;
 
@@ -206,7 +206,7 @@ static void reach(uint8_t x, uint8_t y, uint16_t *row, const uint8_t *cells, uin
 }
 
 /* The distance map from the hero, up to REACH steps, by a breadth-first search. */
-static void distances(void)
+static void distances()
 {
     uint16_t head = 0;
 
@@ -239,7 +239,7 @@ static void distances(void)
 
 /* Every creature within reach steps towards the hero, or bites when next to it. Ghouls are slow:
  * they move every other turn. */
-static void creatures(void)
+static void creatures()
 {
     uint8_t i, k;
 
@@ -283,14 +283,14 @@ static void creatures(void)
     }
 }
 
-uint8_t hero_turn(uint8_t dir)
+[[nodiscard]] bool hero_turn(uint8_t dir)
 {
     uint8_t nx = (uint8_t)(hero_x + STEP_X[dir]);
     uint8_t ny = (uint8_t)(hero_y + STEP_Y[dir]);
     uint8_t o;
 
     if (tiles[ny][nx] < T_FLOOR) {
-        return 0;
+        return false;
     }
     message = 0;
     o = occupant[ny][nx];
@@ -328,10 +328,10 @@ uint8_t hero_turn(uint8_t dir)
         depth++;
         dungeon_make(random16());
         message = "DOWN THE STAIRS";
-        return 1;
+        return true;
     }
     look();
     distances();
     creatures();
-    return 1;
+    return true;
 }

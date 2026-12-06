@@ -100,17 +100,112 @@ in `game.h`. These are the roots of the call graph.
 ## The subset
 
 **Types.** `int8_t`, `uint8_t`, `int16_t`, `uint16_t`, `int32_t`, `uint32_t`, `char` (text
-only, see below), `void`, pointers, arrays (also multi-dimensional), pointers to arrays
-(`const uint8_t (*rows)[16]`), structs, enums and `typedef`s of these. `const`, `static` and `extern` as in C99. Plain `int`, `short`, `long`,
-`unsigned`, `signed`, `long long`, `float`, `double`, `_Bool`, unions and bit fields are rejected, in casts as
-well; the one exception is `int main(void)`, which the PC build needs (on the SNES the return value
-is ignored). There are no 64-bit types (`<stdint.h>` has no `uint64_t`). Also rejected today:
-`restrict`, `register`, enums with a fixed underlying type, flexible array members, anonymous
-struct members, typedefs of function types, and attributes other than those of `DAMPF_BUDGET`,
+only, see below), `bool` (also `_Bool`; one byte, same storage as `uint8_t`,
+ADR-6GGQFFVD), `void`, pointers, arrays (also multi-dimensional), pointers to arrays
+(`const uint8_t (*rows)[16]`), structs, enums and `typedef`s of these. `const`, `static`
+and `extern` as in C99. Plain `int`, `short`, `long`, `unsigned`, `signed`, `long long`,
+`float`, `double`, unions and bit fields are rejected, in casts as well; the one exception
+is `int main(void)`, which the PC build needs (on the SNES the return value is ignored).
+There are no 64-bit types (`<stdint.h>` has no `uint64_t`). Also rejected today:
+`restrict`, `register`, flexible array members,
+typedefs of function types, and attributes other than those of `DAMPF_BUDGET`,
 `DAMPF_ASM` ([hints.md](hints.md)) and `DAMPF_INTERRUPT`. Plain
 integer types are rejected because their size differs between compilers: `int` is 32 bit on the
 PC and 16 bit with the other 65816 compilers (816-tcc, Calypsi). dampf itself gives `int` its PC
 meaning in the integer promotions, but game code says what width it means.
+
+**Predefined constants.** C23 `true`, `false` and `nullptr` are accepted anywhere an
+integer constant is (ADR-6GGQFFVD). `true` and `false` have value 1 and 0; `nullptr` has
+value 0 and converts to any pointer type (`uint8_t *p = nullptr;`, `p == nullptr`), the
+same path as the integer constant 0 in a pointer context. `nullptr` in a non-pointer
+target (`int x = nullptr;`) is a compile error (ADR-6GK64V8X); write `0` or `false` in
+that case.
+
+**Named constants.** C23 `constexpr` on a scalar integer declaration makes the name a typed
+compile-time constant (ADR-6GEDNF5K): `constexpr uint8_t MAX_LIVES = 3;` replaces
+`#define MAX_LIVES 3`, with a type the compiler and the debugger see and with no macro
+expansion in call sites. The initializer must fold to a constant at compile time (literals,
+enumerators, other `constexpr` names, and arithmetic, casts and `?:` on them); a function
+call is not a constant expression. A `constexpr` name may be used wherever an integer
+constant expression is: an array size, a `case` label, another `constexpr` initializer, a
+static initializer. Arrays, structs and pointers are rejected today
+(`constexpr is only supported for scalar integer types`). Mixing storage-class specifiers is
+rejected (`static constexpr` says "more than one storage class"), although C23 allows the
+combination; write plain `constexpr` at file scope or inside a function.
+
+**Compile-time assertions.** Both spellings of the assertion are accepted at file scope and
+inside function bodies: C11 `_Static_assert(expr, "message")` and C23 `static_assert(expr)`
+or `static_assert(expr, "message")` (the message is optional in C23). The condition must
+fold to an integer constant expression (the same rules as `constexpr`); a zero fails the
+build with the message after `static assertion failed:`, a non-zero is silent. A condition
+that cannot be folded (such as a read of a non-`constexpr` variable) is rejected with
+`static_assert needs a compile-time constant condition`.
+
+**Type-based selection.** C11 `_Generic(x, T1: e1, T2: e2, ..., default: eD)` picks one of
+the expressions by the type of the controlling operand `x`, at compile time. The operand
+is not evaluated at run time; only its type after array-to-pointer decay is used. The type
+match is exact (no implicit integer or signed/unsigned conversions), so `_Generic` dispatches
+on the operand's declared type. If no type matches and no `default` is given, it is a
+compile error (`_Generic has no association for type ... and no default`); two associations
+for the same type, or two defaults, are also rejected. In a call position
+`_Generic(x, T: f_T, ...)(args)` dampf resolves the pick to the chosen function and calls it
+directly (ADR-6GKA36KM); the chosen branch must be a plain function name, not a value.
+
+**Enums with a fixed underlying type.** C23 `enum E : T { ... }` pins the storage of enum
+objects to `T` regardless of the enumerator range (ADR-6GGZT78Y). `T` is any dampf integer
+type (`int8_t` through `uint32_t`, or a `typedef` of one); `char`, `bool`, pointers and
+other enums are rejected. Every enumerator must fit in `T`. `sizeof(enum E)` is allowed
+for the fixed-underlying form (dampf and clang in `-std=c23` return the same size); the
+pre-C23 form (ADR-6FKZFDJ3) keeps its auto-sizing and its `sizeof` restriction.
+
+**typeof.** C23 `typeof(x)` and `typeof_unqual(x)` are accepted as type specifiers in a
+declaration or inside `sizeof`. The operand is either an expression (whose type is used,
+after array-to-pointer decay) or a type name. The operand is not evaluated at run time;
+only its type is used. dampf's `Type` does not carry `const`, so `typeof_unqual` differs
+from `typeof` only in stripping `volatile` from a pointer target.
+
+**Empty parameter list.** `f()` means `f(void)` (C23), a prototype for a function that
+takes no arguments. The pre-C23 "unspecified K&R parameters" reading is not used.
+
+**Digit separators.** C23 allows a single quote between adjacent digits of an integer
+constant and ignores it: `1'000'000`, `0xFF'FF`, `0b1010'1010`. The separator may not
+appear at the start or the end of the digit sequence.
+
+**unreachable().** C23's `unreachable()` (from `<stddef.h>` in the standard, from
+`<dampf.h>` here) is the programmer's promise that control does not reach this point.
+dampf lowers it to an MIR unreachable terminator (a hint for range analysis and dead-code
+removal); on the PC `<dampf.h>` maps it to `__builtin_unreachable()` or `__assume(0)` so
+UBSan catches a wrong hint in the host build. Reaching the statement is undefined
+behaviour on both sides.
+
+**Anonymous struct members.** C11's `struct { ... };` inside another struct (no tag, no
+field name) is accepted (ADR-6GHHW1GV). Its members are accessed directly on the outer
+struct and the fields are flattened in-place at the current offset; nested anonymous
+structs flatten all the way out. A duplicate name (outer and flattened inner, or two
+flattened inner names) is a compile error. Anonymous unions are still rejected by the
+"unions are not supported" rule.
+
+**Standard attributes.** Three C23 standard attributes are accepted and enforced; any
+other attribute name from the standard namespace (one identifier inside `[[ ]]`) is a
+compile error so unknown attributes do not silently go nowhere.
+
+- `[[nodiscard]]` on a function definition: discarding the call's result is an error
+  (`the result of 'f' is marked [[nodiscard]] and must not be discarded`). Assigning,
+  passing, casting to `(void)` and using the value anywhere else is fine.
+- `[[fallthrough]];` inside a switch body: marks that the preceding case body intentionally
+  falls through to the next case label. Without this marker (or a terminator —
+  `break`, `return`, `continue`, `unreachable()`), an implicit fallthrough from a
+  non-empty case body is a compile error (`implicit fallthrough into case N`).
+  Back-to-back case labels with nothing between them still fall through silently.
+- `[[maybe_unused]]` on a parameter, a local variable, or in the leading position of a
+  declaration: silences the "unused parameter" / "unused variable" error that dampf now
+  raises for any local or parameter that is never read in the function body.
+
+Implementation-namespace attributes (`gnu::...`, `clang::...`, with the `::`) are
+accepted and ignored. dampf's own hints `[[dampf::budget(n)]]`,
+`[[dampf::interrupt(nmi|irq)]]` and `[[dampf::asm("file.s")]]` carry the three
+function-level hints the kit calls `DAMPF_BUDGET`, `DAMPF_INTERRUPT` and `DAMPF_ASM`;
+`<dampf.h>` expands the macros to these on the dampf side and to nothing on the PC side.
 
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
@@ -181,7 +276,7 @@ cast from an integer to a pointer is accepted anywhere.
 
 **Interrupt handlers.** A game has an IRQ, `game_irq` (`sdevkit/irq.h`, ADR-6FRX1GYC), which
 runs at a row of the picture on the SNES and on Rachael. The NMI is the kit's: a game that
-publishes its data (`sdevkit/publish.h`) gets it, and it runs the game's vertical blank
+publishes its data (`sdevkit/easy/publish.h`) gets it, and it runs the game's vertical blank
 (ADR-6FS0T4WB).
 `DAMPF_INTERRUPT(nmi)` or `DAMPF_INTERRUPT(irq)` from `<dampf.h>`, in front of a function
 definition, makes the function the handler of that interrupt. It must be `void name(void)`, there
@@ -198,11 +293,11 @@ ordinary function, which the program may call itself in code dampf does not comp
 (`#ifndef __DAMPF__`: `exec/interrupts.c` does, to compute the handlers' results there). A call of
 a handler that dampf sees is an error, also in the branch of `DAMPF_HAS_INTERRUPTS` not taken, so
 that branch calls what the handler calls. A handler reads the game's data through the copy the tick publishes
-(`sdevkit/publish.h`, ADR-6FPV1EQV, ADR-6FRDS030): one struct, copied after every tick into a copy
+(`sdevkit/easy/publish.h`, ADR-6FPV1EQV, ADR-6FRDS030): one struct, copied after every tick into a copy
 no handler reads and switched to in the vertical blank, which a handler always finds complete, and
 writes no game state. `DAMPF_HAS_INTERRUPTS` from `<dampf.h>` is 1 with dampf and 0 on the PC,
 where nothing calls a handler: code that leaves a job to a handler on the SNES and does it itself
-on the PC asks it, and dampf drops the branch not taken (`sdevkit/publish.h`'s `game_vblank`,
+on the PC asks it, and dampf drops the branch not taken (`sdevkit/easy/publish.h`'s `game_vblank`,
 ADR-6FS0T4WB). dampf keeps every store in the program's order and
 removes none, and never reuses or hoists a volatile load; the kit's publishing relies on that
 (`exec/published.c`).
@@ -216,13 +311,15 @@ struct assignment.
 
 **Preprocessor.** dampf's own, a subset of C99's (ADR-6FD4GDN5), with its own `include/`, so
 host headers and host macros never reach the code. It has `#include` with `""` and `<>`,
-`#define` and `#undef` (object-like, function-like and variadic macros with `__VA_ARGS__`, `#`
-and `##`), `#if`, `#elif`, `#ifdef`, `#ifndef`, `#else`, `#endif` and `defined` (arithmetic in
-64 bits), `#error`, `#pragma` (passed on; `#pragma once`), `__FILE__`, `__LINE__`, `__STDC__`,
-`__STDC_VERSION__` (199901L), `__STDC_HOSTED__` and `__DAMPF__`. Rejected, with an error that
-names them: `__VA_OPT__`, `#line`, `#include_next`, an include of a macro, `#warning` and gcc's
-other directives, named variadic parameters, `__COUNTER__`, `__DATE__`, `__TIME__`, `_Pragma`,
-`__has_include`. Trigraphs, digraphs and universal character names are not handled.
+C23 `#embed` with `""` and `<>` (ADR-6GHKSC00; expands to a comma-separated list of integer
+constants; `limit(N)`, `prefix(...)`, `suffix(...)` and `if_empty(...)` parameters), `#define` and `#undef` (object-like, function-like and
+variadic macros with `__VA_ARGS__`, `#` and `##`), `#if`, `#elif`, `#ifdef`, `#ifndef`,
+`#else`, `#endif` and `defined` (arithmetic in 64 bits), `#error`, `#pragma` (passed on;
+`#pragma once`), `__FILE__`, `__LINE__`, `__STDC__`, `__STDC_VERSION__` (199901L),
+`__STDC_HOSTED__` and `__DAMPF__`. Rejected, with an error that names them: `__VA_OPT__`,
+`#line`, `#include_next`, an include of a macro, `#warning` and gcc's other directives,
+named variadic parameters, `__COUNTER__`, `__DATE__`, `__TIME__`, `_Pragma`, `__has_include`.
+Trigraphs, digraphs and universal character names are not handled.
 
 **Whole program.** All `.c` files are compiled as one program; there is no separate compilation.
 `static` names stay local to their file (`phase` exists as a static local in two functions, for

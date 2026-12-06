@@ -18,20 +18,20 @@
  */
 #include "ertuep.h"
 
-#define A(k)        ((uint16_t)(((k) >> 3) * 32 + ((k) & 7) * 2))
-#define B(k)        ((uint16_t)(256 + ((k) >> 3) * 32 + ((k) & 7) * 2))
-#define PRIO        0x30
-#define HFLIP       0x40
-#define VFLIP       0x80
-#define PAL_A       0x00
-#define PAL_B       0x02
-#define PAL_RUCKEL  0x04
-#define PAL_WHITE   0x06
-#define PAL_C       0x08
-#define C(k)        B(32 + (k))
-#define REEL_X      6                      /* the slot machine's reels in its picture */
-#define REEL_Y      26
-#define REEL_STEP   14
+static inline uint16_t A(uint8_t k) { return (uint16_t)((k >> 3) * 32 + (k & 7) * 2); }
+static inline uint16_t B(uint8_t k) { return (uint16_t)(256 + (k >> 3) * 32 + (k & 7) * 2); }
+constexpr uint8_t PRIO       = 0x30;
+constexpr uint8_t HFLIP      = 0x40;
+constexpr uint8_t VFLIP      = 0x80;
+constexpr uint8_t PAL_A      = 0x00;
+constexpr uint8_t PAL_B      = 0x02;
+constexpr uint8_t PAL_RUCKEL = 0x04;
+constexpr uint8_t PAL_WHITE  = 0x06;
+constexpr uint8_t PAL_C      = 0x08;
+static inline uint16_t C(uint8_t k) { return B((uint8_t)(32 + k)); }
+constexpr uint8_t REEL_X    = 6;           /* the slot machine's reels in its picture */
+constexpr uint8_t REEL_Y    = 26;
+constexpr uint8_t REEL_STEP = 14;
 
 static uint8_t oam[SDEVKIT_OAM_BYTES];     /* the sprite table, in the hardware's format */
 static uint8_t n_spr;                      /* sprites written this frame */
@@ -125,7 +125,7 @@ static void tuba(const Obj *e, uint8_t pal)
     }
 }
 
-static void begin(void)
+static void begin()
 {
     uint8_t i;
 
@@ -135,7 +135,7 @@ static void begin(void)
     }
 }
 
-static void finish(void)
+static void finish()
 {
     uint8_t n;
 
@@ -148,7 +148,7 @@ static void finish(void)
 }
 
 /* In game_vblank: the entries finish counted, and the high table. */
-void sprites_copy(void)
+void sprites_copy()
 {
     if (copy_n != 0) {
         sdevkit_oam_copy(0, oam, (uint16_t)((uint16_t)copy_n * 4));
@@ -161,7 +161,7 @@ void draw_sprite(int16_t x, int16_t y, uint16_t tile, uint8_t pal, uint8_t large
     spr(x, y, tile, (uint8_t)(pal << 1), large);
 }
 
-void sprites_hide_all(void)
+void sprites_hide_all()
 {
     begin();
     last_n = 128;
@@ -169,7 +169,7 @@ void sprites_hide_all(void)
 }
 
 /* --- the player ------------------------------------------------------------------------------ */
-static void draw_player(void)
+static void draw_player()
 {
     if (ship_alive && (ship_blink & 4) == 0) {
         uint16_t t = A(ship_tilt * 2);
@@ -227,7 +227,7 @@ static void draw_bullets(uint8_t flicker)
     }
 }
 
-static void draw_items(void)
+static void draw_items()
 {
     uint8_t i;
 
@@ -260,7 +260,7 @@ static void draw_items(void)
     }
 }
 
-static void draw_shots(void)
+static void draw_shots()
 {
     uint8_t i;
 
@@ -341,7 +341,7 @@ static void draw_enemies(uint8_t flicker)
     }
 }
 
-static void draw_parts(void)
+static void draw_parts()
 {
     uint8_t i;
 
@@ -385,7 +385,7 @@ void draw_all(uint8_t flicker)
 }
 
 /* The title: "ER-TÜP" in big letters (sheet A, rows 4 and 5) and the subtitle (row 6). */
-void draw_title_logo(void)
+void draw_title_logo()
 {
     uint8_t k;
 

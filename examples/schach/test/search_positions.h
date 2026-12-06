@@ -2,7 +2,8 @@
  * Positions with one right move for the console (or one move it must not play), for both
  * colours: the console plays black in the game, the tests also look at white.
  */
-#define SEARCH_POSITIONS 10
+#include <stdint.h>
+constexpr uint8_t SEARCH_POSITIONS = 10;
 
 static const char *const SEARCH_NAME[SEARCH_POSITIONS] = {
     "mate in one (white)", "mate in one (black)", "mate in one, back rank", "mate in two (white)",

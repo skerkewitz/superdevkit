@@ -15,13 +15,13 @@ uint32_t counts[PERFT_POSITIONS];
 uint8_t wrong;                          /* the positions whose count is not the known one, a bit each */
 uint32_t end_hash[PERFT_POSITIONS];     /* the hash after perft: the board was given back */
 
-void test_main(void)
+void test_main()
 {
     uint8_t i;
 
     chess_init();
     for (i = 0; i < PERFT_POSITIONS; i++) {
-        set_fen(PERFT_FEN[i]);
+        (void)set_fen(PERFT_FEN[i]);
         counts[i] = perft(SNES_DEPTH[i]);
         end_hash[i] = chess_hash();
         if (counts[i] != PERFT_COUNT[i][SNES_DEPTH[i] - 1]) {

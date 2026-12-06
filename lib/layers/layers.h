@@ -1,5 +1,5 @@
 /*
- * The optional layers above the core (sdevkit/shadow.h, sprites.h, queue.h, input.h, easy.h;
+ * The optional layers above the core (sdevkit/easy/shadow.h, sprites.h, queue.h, input.h, easy.h;
  * ADR-6FNPPCSX), the same on both platforms: included once by lib/snes/layers.c and once by
  * lib/rachael/layers.c, as lib/sound/sfx_voices.h is by the two sfx.c. Everything here reaches
  * the hardware through the core (sdevkit_reg_write, sdevkit_oam_copy, ...), which dampf inlines on
@@ -20,7 +20,7 @@
 
 #include "sdevkit/easy.h"
 
-/* --- The register shadow (sdevkit/shadow.h) --------------------------------------------------- */
+/* --- The register shadow (sdevkit/easy/shadow.h) --------------------------------------------------- */
 /* As the console after the kit's reset, but mode 1 (the hardware's mode 0 is one Rachael does not
  * draw) and every group marked, so the first commit writes them all. */
 sdevkit_ppu_regs sdevkit_ppu = {
@@ -110,7 +110,7 @@ static void commit_registers(uint8_t marks)
     }
 }
 
-void sdevkit_shadow_commit(void)
+void sdevkit_shadow_commit()
 {
     uint8_t marks = sdevkit_marks;
 
@@ -123,7 +123,7 @@ void sdevkit_shadow_commit(void)
     sdevkit_reg_write(SDEVKIT_PPU_INIDISP, sdevkit_ppu.inidisp);
 }
 
-/* --- The sprite list (sdevkit/sprites.h) ------------------------------------------------------ */
+/* --- The sprite list (sdevkit/easy/sprites.h) ------------------------------------------------------ */
 uint8_t sdevkit_oam[SDEVKIT_OAM_BYTES];
 
 static uint8_t sprites_n;      /* entries the list filled in this tick */
@@ -172,7 +172,7 @@ void sdevkit_sprite(int16_t x, int16_t y, uint16_t tile, uint8_t attr, uint8_t l
  * not now, hidden (from sprites_hidden), and their bytes of the high table zero (a large sprite
  * hidden below the picture would reach into its top). All by DMA, no loop in the vertical blank:
  * up to four copies, 544 bytes at most. */
-void sdevkit_sprites_commit(void)
+void sdevkit_sprites_commit()
 {
     uint8_t n = sprites_n;
     uint8_t last = sprites_last;
@@ -197,7 +197,7 @@ void sdevkit_sprites_commit(void)
     sprites_n = 0;
 }
 
-/* --- The upload queue (sdevkit/queue.h) ------------------------------------------------------- */
+/* --- The upload queue (sdevkit/easy/queue.h) ------------------------------------------------------- */
 /* What the checks may hash (no pointers, no padding); the sources are the platform's. */
 typedef struct {
     uint16_t dest[SDEVKIT_QUEUE_ENTRIES];    /* a VRAM word address or a CGRAM colour */
@@ -270,20 +270,20 @@ uint8_t sdevkit_queue_color(uint8_t i, uint16_t bgr)
     return 1;
 }
 
-uint16_t sdevkit_queue_room(void)
+uint16_t sdevkit_queue_room()
 {
     uint16_t left = (uint16_t)(SDEVKIT_QUEUE_BYTES - queue.used);
     return queue.n >= SDEVKIT_QUEUE_ENTRIES || left <= SDEVKIT_QUEUE_COST ? 0 : (uint16_t)(left - SDEVKIT_QUEUE_COST);
 }
 
 /* After the commit has run the queue. */
-static void queue_done(void)
+static void queue_done()
 {
     queue.n = 0;
     queue.used = 0;
 }
 
-/* --- The buttons pressed (sdevkit/input.h) ---------------------------------------------------- */
+/* --- The buttons pressed (sdevkit/easy/input.h) ---------------------------------------------------- */
 sdevkit_input_state sdevkit_input;
 
 void sdevkit_input_update(const uint16_t pad[SDEVKIT_PADS])
@@ -297,7 +297,7 @@ void sdevkit_input_update(const uint16_t pad[SDEVKIT_PADS])
 }
 
 /* --- All of them (sdevkit/easy.h) ------------------------------------------------------------- */
-void sdevkit_commit(void)
+void sdevkit_commit()
 {
     uint8_t marks = sdevkit_marks;
 
