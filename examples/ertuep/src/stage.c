@@ -177,7 +177,7 @@ uint8_t cam_sub;
 uint8_t scroll_step = 8;
 uint8_t scrolled;
 uint16_t shown_cam;
-uint8_t walls_off;
+bool walls_off;
 
 static uint8_t wave_next;
 static void waves_from(uint16_t at);
@@ -240,7 +240,7 @@ void stage_start(uint16_t at)
     uint8_t i;
 
     stage_init();
-    walls_off = 0;
+    walls_off = false;
     cam_x = at;
     cam_sub = 0;
     shown_cam = at;

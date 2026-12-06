@@ -113,7 +113,7 @@ static void tile_start()
  * cardioid is q (q + x') <= y^2 / 4; the circle is (x + 1)^2 + y^2 <= 1/16. q in 4.12 so that its
  * product with q + x' fits 32 bits: the cardioid lies within -0.75 <= x <= 0.375 and
  * |y| <= 0.66, where q stays below 1.5; outside that box it is not tested. */
-static uint8_t in_bulbs()
+static bool in_bulbs()
 {
     int32_t y2 = (int32_t)cy * cy;
     sdevkit_fx4_12 xb = (sdevkit_fx4_12)(cx + 4096);
@@ -122,7 +122,7 @@ static uint8_t in_bulbs()
         sdevkit_fx4_12 xq = (sdevkit_fx4_12)(cx - 1024);
         sdevkit_fx4_12 q = (sdevkit_fx4_12)(((int32_t)xq * xq + y2) >> 12);
         if ((int32_t)q * (int16_t)(q + xq) <= (y2 >> 2)) {
-            return 1;
+            return true;
         }
     }
     return (uint8_t)((int32_t)xb * xb + y2 <= ((int32_t)1 << 20));
