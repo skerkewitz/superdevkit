@@ -26,7 +26,7 @@
 
 static uint16_t sdevkit__splash_frame(uint8_t brightness);
 
-static void sdevkit__splash(void)
+static void sdevkit__splash()
 {
     uint16_t f, pad, last = 0;
     uint8_t skip = 0;

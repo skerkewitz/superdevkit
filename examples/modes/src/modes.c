@@ -90,7 +90,7 @@ static void tile_set(uint8_t *buf, uint8_t bpp, uint8_t t, uint8_t x, uint8_t y,
 }
 
 /* Mode 0 and 4's 2-bit tiles: 1 solid, 2 a checker of blocks, 3 a frame, 4 diagonal stripes. */
-static void tiles2(void)
+static void tiles2()
 {
     uint8_t t, y, x;
 
@@ -116,7 +116,7 @@ static void tiles2(void)
 
 /* 4-bit tiles: 1 stripes of colours 1 to 8 with a gap (rows 6 and 7), 2 a checker of 9 and 10,
  * 3 squares around a hole in colours 1 to 7, 4 a frame in colours 1 to 3. */
-static void tiles4(void)
+static void tiles4()
 {
     uint8_t t, y, x;
 
@@ -143,7 +143,7 @@ static void tiles4(void)
 }
 
 /* Direct colour's 8-bit tiles: each pixel BBGGGRRR, red and green running across and down. */
-static void tiles8_direct(void)
+static void tiles8_direct()
 {
     uint8_t t, y, x;
 
@@ -161,7 +161,7 @@ static void tiles8_direct(void)
 
 /* Mode 7: tile 0 a checker of colours 1 and 2, tile 1 a diagonal of 3 and 4 with bit 7 set (in
  * front of the sprites with EXTBG); the map rings of tile 1 on tile 0. */
-static void make_mode7(void)
+static void make_mode7()
 {
     uint16_t y, x;
 
@@ -181,7 +181,7 @@ static void make_mode7(void)
 /* Screen 8's bitmap: 256 x 64 pixels, stripes in colours 1 to 15 with a frame, laid out row by
  * row as the VRAM port takes it with SDEVKIT_VMAIN_REMAP_4BPP: per row of pixels, for each tile
  * of 8 pixels a word of planes 0 and 1, then a word of planes 2 and 3. */
-static void make_bitmap(void)
+static void make_bitmap()
 {
     uint16_t y, tc;
     uint8_t x;
@@ -253,7 +253,7 @@ static void print(uint16_t *map, uint8_t x, uint8_t y, const char *s, uint8_t p)
 /* --- The screens ------------------------------------------------------------------------------ */
 
 /* Every register a screen sets, back to 0, with the screen off. */
-static void reset_registers(void)
+static void reset_registers()
 {
     uint8_t r;
     static const uint8_t REGS[] = {
@@ -275,7 +275,7 @@ static void reset_registers(void)
 }
 
 /* The label and the footer, in front of everything (priority 3); the other sprites hidden. */
-static void label(void)
+static void label()
 {
     uint16_t i;
 
@@ -291,7 +291,7 @@ static void label(void)
 }
 
 /* The colours: the sprites' palette 7, white letters with a dark shadow. */
-static void sprite_colours(void)
+static void sprite_colours()
 {
     pal[240 + 1] = SDEVKIT_RGB5(31, 31, 31);
     pal[240 + 2] = SDEVKIT_RGB5(2, 2, 6);
@@ -299,7 +299,7 @@ static void sprite_colours(void)
 
 /* Screen 0, mode 0: BG1 frames in bands, BG2 checkers, BG3 stripes, BG4 the background; each
  * layer's 8 palettes of 4 colours at (n - 1) * 32: BG1 reds, BG2 greens, BG3 blues, BG4 greys. */
-static void setup_mode0(void)
+static void setup_mode0()
 {
     uint16_t i;
     uint8_t bg, p, c;
@@ -340,7 +340,7 @@ static void setup_mode0(void)
 
 /* Screen 1, mode 2: BG1 stripes moved down by a wave, column by column; BG2 a checker behind,
  * shifted sideways by columns. BG3's map at 0x1800 holds the offsets (opt[], each frame). */
-static void setup_mode2(void)
+static void setup_mode2()
 {
     uint16_t i;
     uint8_t c;
@@ -369,7 +369,7 @@ static void setup_mode2(void)
 
 /* The picture of 256 colours as BG1 at 0x0000, its map at 0x2000: 16 x 12 tiles from column 8,
  * row 7, the empty tile around. Its colours are CGRAM 1 to 239. */
-static void picture(void)
+static void picture()
 {
     uint16_t i;
 
@@ -386,7 +386,7 @@ static void picture(void)
 
 /* Screen 2, mode 3: the picture, and BG2 (16 colours, tiles at 0x4000) a frame around it in the
  * picture's colours 1 to 3. */
-static void setup_mode3(void)
+static void setup_mode3()
 {
     uint16_t i;
 
@@ -409,7 +409,7 @@ static void setup_mode3(void)
 
 /* Screen 3, mode 3 with direct colour: four 8-bit tiles whose pixels are colours; the map entries'
  * palette bits add the low bit of each channel. */
-static void setup_direct(void)
+static void setup_direct()
 {
     uint16_t i;
 
@@ -429,7 +429,7 @@ static void setup_direct(void)
 
 /* Screen 4, mode 4: the picture, BG2 (4 colours, tiles at 0x4000) diagonal stripes behind it, and
  * BG3's map at 0x2800 one row of offsets per tile for BG1 (opt[], each frame). */
-static void setup_mode4(void)
+static void setup_mode4()
 {
     uint16_t i;
 
@@ -452,7 +452,7 @@ static void setup_mode4(void)
 
 /* Screen 5, mode 1 with mosaic on BG1 (squares) and BG3 (stripes on the left, in front); BG2 a
  * checker along the bottom without it. */
-static void setup_mosaic(void)
+static void setup_mosaic()
 {
     uint16_t i;
     uint8_t c;
@@ -518,7 +518,7 @@ static void setup_mode7(uint8_t extbg)
  * the font at 0x2000 and a text row 17 at 0x1400, which is read back twice and written to rows 19
  * and 21 (the second as it comes); palette 1 of BG2 read back from CGRAM and written as palette 2 with its colours 1 and 2
  * swapped (row 23); the label's sprites read back from OAM and written lower, at y 198. */
-static void setup_vram(void)
+static void setup_vram()
 {
     uint16_t i;
     uint8_t n;
@@ -595,7 +595,7 @@ static void setup_vram(void)
 
 /* The screen set up from scratch, with the screen off; game_vblank switches it on after its
  * writes of the frame. */
-static void setup(void)
+static void setup()
 {
     sdevkit_reg_write(SDEVKIT_PPU_INIDISP, SDEVKIT_FORCED_BLANK);
     reset_registers();
@@ -688,7 +688,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(&mosaic, 1);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     uint8_t k;
 

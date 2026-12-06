@@ -14,16 +14,16 @@
 /* Waits for the browser's next frame in which a tick of the 60 Hz clock is due, and returns how many
  * are due (1 to 4): on a 120 Hz screen every other frame has one, on a 30 Hz one each frame two. A
  * tab that was hidden comes back with at most 4; the time it was away is not caught up. */
-int sdevkit__web_frame(void);
+int sdevkit__web_frame();
 
 /* The size of the browser's window, which the canvas fills. */
 void sdevkit__web_size(int *width, int *height);
 
 /* /save, kept in the browser's IndexedDB: mounted and read in (waits until it is). */
-void sdevkit__web_mount(void);
+void sdevkit__web_mount();
 
 /* Writes what changed in /save back to IndexedDB (in the background). */
-void sdevkit__web_sync(void);
+void sdevkit__web_sync();
 
 /* Offers a file of the program's memory file system as a download (F11's recording, F12's screenshot). */
 void sdevkit__web_download(const char *path);

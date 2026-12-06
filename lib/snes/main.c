@@ -18,13 +18,13 @@
 #include "sdevkit/snes.h"
 #include "hw.h"
 
-void sdevkit__reset_ppu(void);
-void sdevkit__wait_vblank(void);
+void sdevkit__reset_ppu();
+void sdevkit__wait_vblank();
 void sdevkit__read_pads(uint16_t *pad1, uint16_t *pad2);
-void sdevkit__sfx_frame(void);
+void sdevkit__sfx_frame();
 
 /* Before game_init: the console in a known state, the screen off. */
-void sdevkit__start(void)
+void sdevkit__start()
 {
     WRIO = 0xFF;        /* the H/V counter latch needs bit 7 set */
     NMITIMEN = 0;
@@ -35,7 +35,7 @@ void sdevkit__start(void)
 /* After each game_tick: the mark the checks count ticks by (the tick's checksum ends there), the
  * next vertical blank, the game's writes, then the sound effects of the tick (after game_vblank,
  * so they take none of the vertical blank). */
-void sdevkit__frame(void)
+void sdevkit__frame()
 {
     DBG_TICK = 0;
     sdevkit__wait_vblank();
@@ -57,7 +57,7 @@ static uint16_t sdevkit__splash_frame(uint8_t brightness)
 
 #include "../splash/splash.h"
 
-int main(void)
+int main()
 {
     uint16_t pad[SDEVKIT_PADS];
 

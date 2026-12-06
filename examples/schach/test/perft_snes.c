@@ -15,7 +15,7 @@ uint32_t counts[PERFT_POSITIONS];
 uint8_t wrong;                          /* the positions whose count is not the known one, a bit each */
 uint32_t end_hash[PERFT_POSITIONS];     /* the hash after perft: the board was given back */
 
-void test_main(void)
+void test_main()
 {
     uint8_t i;
 

@@ -49,7 +49,7 @@ extern uint8_t ep;                      /* the square a pawn may take en passant
 extern uint8_t half;                    /* half moves since the last capture or pawn move */
 extern uint16_t fullmove;
 extern uint16_t hash_lo, hash_hi;       /* Zobrist, in two halves (rule slow-32-bit) */
-uint32_t chess_hash(void);              /* the two halves as one number */
+uint32_t chess_hash();              /* the two halves as one number */
 extern int16_t psq;                     /* material and piece squares, without kings, white's view */
 extern uint8_t phase;                   /* 0 (bare kings and pawns) to 24 (all pieces) */
 
@@ -77,24 +77,24 @@ extern const int16_t KING_MG[64], KING_EG[64];
 extern const uint8_t PHASE_OF[8];
 extern const int16_t PIECE_VALUE[8];   /* centipawns, by type */
 
-void chess_init(void);                  /* tables: Zobrist keys, piece squares; once */
+void chess_init();                  /* tables: Zobrist keys, piece squares; once */
 uint8_t set_fen(const char *fen);       /* 1 when the FEN was read */
-void set_start(void);
+void set_start();
 uint8_t attacked(uint8_t sq, uint8_t by);
-uint8_t in_check(void);                 /* the side to move */
-uint8_t left_in_check(void);            /* after make_move: the side that moved */
+uint8_t in_check();                 /* the side to move */
+uint8_t left_in_check();            /* after make_move: the side that moved */
 uint8_t illegal_after(uint8_t from, uint8_t was_in_check);   /* the same, cheaper */
-uint8_t gave_check(void);               /* after make_move: the side to move is in check */
+uint8_t gave_check();               /* after make_move: the side to move is in check */
 /* Appends the moves of the side to move to the move list: GEN_ALL, GEN_CAPTURES (with every
  * promotion) or GEN_QUIETS (the rest); check says whether the side is in check (no castling). */
 enum { GEN_ALL, GEN_CAPTURES, GEN_QUIETS };
 void gen_moves(uint8_t kind, uint8_t check);
 void make_move(uint8_t from, uint8_t to, uint8_t flag);
-void unmake_move(void);
-uint8_t repeated(void);                 /* the position was there before, same side to move */
-void make_null(void);                   /* the search's null move: the other side moves again */
-void unmake_null(void);
-uint8_t has_pieces(void);               /* the side to move has more than king and pawns */
+void unmake_move();
+uint8_t repeated();                 /* the position was there before, same side to move */
+void make_null();                   /* the search's null move: the other side moves again */
+void unmake_null();
+uint8_t has_pieces();               /* the side to move has more than king and pawns */
 
 /* perft: the number of legal move sequences of a depth; divide[] gets the count per first move. */
 constexpr uint8_t DIVIDE_MAX = 64;
@@ -106,10 +106,10 @@ uint32_t perft(uint8_t depth);
 constexpr uint8_t LEGAL_MAX = 220;
 extern uint8_t legal_from[LEGAL_MAX], legal_to[LEGAL_MAX], legal_flag[LEGAL_MAX];
 extern uint8_t legal_n;
-void list_legal(void);                  /* the legal moves of the position into legal_* */
+void list_legal();                  /* the legal moves of the position into legal_* */
 
 enum { END_NONE, END_MATE, END_STALEMATE, END_FIFTY, END_REPETITION, END_MATERIAL };
-uint8_t game_end(void);                 /* list_legal first */
+uint8_t game_end();                 /* list_legal first */
 void play_move(uint8_t from, uint8_t to, uint8_t flag);   /* a move of the game, kept */
 void move_text(uint8_t from, uint8_t to, uint8_t flag, char *out);   /* algebraic, before the move */
 

@@ -48,7 +48,7 @@
  *     }
  * }
  *
- * void game_vblank(void)
+ * void game_vblank()
  * {
  *     sdevkit_reg_write_twice(SDEVKIT_PPU_BG1HOFS, (uint16_t)x);   // the hardware
  * }
@@ -105,6 +105,6 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS]);
  * The registers and the copies the tick prepared (sdevkit/snes.h), within the vertical blank's
  * time; or one call of sdevkit_commit (sdevkit/easy.h) for a game on the optional layers.
  */
-void game_vblank(void);
+void game_vblank();
 
 #endif /* SDEVKIT_LOOP_H */

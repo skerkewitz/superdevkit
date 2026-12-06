@@ -29,7 +29,7 @@ static void shadow_check(uint8_t marks)
 
 /* The queue, in order, on channel 0: it fits by its count (layers.h). The registers are written
  * here, not through the core's copies: the vertical blank pays for every cycle of the setup. */
-void sdevkit_queue_commit(void)
+void sdevkit_queue_commit()
 {
     uint8_t k;
     uint8_t n = queue.n;

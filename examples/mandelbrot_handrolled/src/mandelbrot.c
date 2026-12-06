@@ -93,7 +93,7 @@ static uint8_t angle;
 static int16_t ma, mb, mc, md;
 
 /* The first pixel of the tile: c at its upper left corner, z = c (the first iteration). */
-static void tile_start(void)
+static void tile_start()
 {
     const View *v = &VIEWS_[view];
     uint8_t tx = (uint8_t)(tile & 15), ty = (uint8_t)(tile >> 4);
@@ -111,7 +111,7 @@ static void tile_start(void)
  * cardioid is q (q + x') <= y^2 / 4; the circle is (x + 1)^2 + y^2 <= 1/16. q in 4.12 so that its
  * product with q + x' fits 32 bits: the cardioid lies within -0.75 <= x <= 0.375 and
  * |y| <= 0.66, where q stays below 1.5; outside that box it is not tested. */
-static uint8_t in_bulbs(void)
+static uint8_t in_bulbs()
 {
     int32_t y2 = (int32_t)cy * cy;
     int16_t xb = (int16_t)(cx + 4096);
@@ -165,7 +165,7 @@ static uint8_t pixel_done(uint8_t inside)
 
 /* Up to ITERATIONS iterations of z = z * z + c, pixel after pixel; stops early when a tile is
  * finished, so at most one tile a tick goes to VRAM. */
-static void compute(void)
+static void compute()
 {
     uint8_t n;
     uint8_t max_iter = VIEWS_[view].max_iter;
@@ -218,7 +218,7 @@ static void compute(void)
 }
 
 /* --- the picture ------------------------------------------------------------------------------- */
-static void make_palette(void)
+static void make_palette()
 {
     uint8_t k, i, n = 0;
 
@@ -234,7 +234,7 @@ static void make_palette(void)
 }
 
 /* The colours shifted by palette_shift: they flow outward while a view is shown. */
-static void cycle_palette(void)
+static void cycle_palette()
 {
     uint8_t i, j = palette_shift;
 
@@ -251,7 +251,7 @@ static void cycle_palette(void)
 }
 
 /* The matrix: the picture at twice the size, turned by angle while it is shown. */
-static void set_matrix(void)
+static void set_matrix()
 {
     int16_t s = SIN[angle], c = SIN[(uint8_t)(angle + 64)];
 
@@ -262,7 +262,7 @@ static void set_matrix(void)
 }
 
 /* Mode 7's matrix into its registers: in game_vblank, or with the screen off. */
-static void write_matrix(void)
+static void write_matrix()
 {
     sdevkit_reg_write_twice(SDEVKIT_PPU_M7A, (uint16_t)ma);
     sdevkit_reg_write_twice(SDEVKIT_PPU_M7B, (uint16_t)mb);
@@ -339,7 +339,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(&angle, sizeof angle);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     if (upload_ready) {
         sdevkit_mode7_tiles_copy((uint16_t)(upload_tile * 64), upload, sizeof upload);

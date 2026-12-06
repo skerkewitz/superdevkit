@@ -35,7 +35,7 @@ void sdevkit_irq_line(uint8_t row)
     NMITIMEN = (uint8_t)(NMITIMEN_PADS | NMITIMEN_HV_IRQ | nmi_bit);
 }
 
-void sdevkit_irq_off(void)
+void sdevkit_irq_off()
 {
     timer_bits = 0;
     NMITIMEN = (uint8_t)(NMITIMEN_PADS | nmi_bit);
@@ -45,8 +45,8 @@ void sdevkit_irq_off(void)
  * start and nothing has read it, so the NMI comes right after this write and serves this
  * vertical blank. Declared in sdevkit/easy/publish.h, which is not included here: it declares the
  * published data, which only a game that publishes defines. */
-void sdevkit_publish_nmi_on(void);
-void sdevkit_publish_nmi_on(void)
+void sdevkit_publish_nmi_on();
+void sdevkit_publish_nmi_on()
 {
     if (nmi_bit) {
         return;
@@ -62,7 +62,7 @@ void sdevkit_irq_hdma(uint8_t channels, uint8_t bytes)
     (void)bytes;
 }
 
-void sdevkit_irq_wait_hblank(void)
+void sdevkit_irq_wait_hblank()
 {
     while (!(REG16(0x4212) & HVBJOY_HBLANK)) {
     }

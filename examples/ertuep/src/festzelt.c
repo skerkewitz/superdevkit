@@ -175,7 +175,7 @@ uint8_t festzelt_on;                       /* VRAM below 0x4000 and sheet B's lo
 uint8_t oompah;                            /* frames of the tuba's blast: the floor jumps */
 static uint8_t which;                      /* 0: the tent is loaded, 1: the carousel */
 
-static void split_on(void)
+static void split_on()
 {
     sdevkit_hdma_set(4, SDEVKIT_PPU_BGMODE, SDEVKIT_HDMA_ONE, SPLIT_MODE);
     sdevkit_hdma_set(5, SDEVKIT_PPU_TM, SDEVKIT_HDMA_ONE, SPLIT_TM);
@@ -183,7 +183,7 @@ static void split_on(void)
 }
 
 /* With the screen off: the tent's picture, the stage's sprites, the split. */
-void festzelt_load(void)
+void festzelt_load()
 {
     sdevkit_mode7_tiles_copy(0, festzelt_tiles, FESTZELT_TILES_SIZE);
     sdevkit_mode7_map_copy(0, festzelt_map, FESTZELT_MAP_SIZE);
@@ -202,7 +202,7 @@ void festzelt_load(void)
 }
 
 /* How drunk the picture is: 0 to 3, by the bottles in the crate. */
-uint8_t festzelt_drunk(void)
+uint8_t festzelt_drunk()
 {
     uint8_t b = crate_state != C_NONE ? crate_bottles : 0;
 
@@ -210,7 +210,7 @@ uint8_t festzelt_drunk(void)
 }
 
 /* The picture of this frame in the tent: the camera on its loop, swaying with the beer. */
-void festzelt_view(void)
+void festzelt_view()
 {
     uint8_t drunk = festzelt_drunk();
     uint16_t angle, zoom = 256;
@@ -232,12 +232,12 @@ void festzelt_view(void)
 
 /* The horizontal scroll mode 7 is at: the camera's point under CENTER. Also the base of the
  * sway's lines (game.c). */
-uint16_t festzelt_hofs(void)
+uint16_t festzelt_hofs()
 {
     return (uint16_t)((view_x - CENTER_X) & 0x1FFF);
 }
 
-void festzelt_vblank(void)
+void festzelt_vblank()
 {
     if (view_ready) {
         sdevkit_reg_write_twice(SDEVKIT_PPU_M7A, (uint16_t)m7a);
@@ -254,7 +254,7 @@ void festzelt_vblank(void)
 
 /* Back to mode 1, with the screen off: sheet B's lower half (game.c restores its tiles), no
  * split. The VRAM below 0x4000 is the stage's again once load_stage_gfx has copied its tiles. */
-void festzelt_unload(void)
+void festzelt_unload()
 {
     sdevkit_hdma_enable(0);
     festzelt_on = 0;
@@ -278,7 +278,7 @@ static int16_t chair_x[CHAIRS], chair_y[CHAIRS];   /* where they are this frame,
 static uint8_t crown_hp, crown_open, timer, chairs_left, dying;
 static uint16_t phase_time;
 
-void carousel_start(void)
+void carousel_start()
 {
     uint8_t i;
 
@@ -310,14 +310,14 @@ void carousel_start(void)
 }
 
 /* How far out the chairs fly, screen pixels: the canopy's rim, and more the faster it turns. */
-static int16_t chair_radius(void)
+static int16_t chair_radius()
 {
     int16_t v = spin_speed < 0 ? (int16_t)-spin_speed : spin_speed;
 
     return (int16_t)(62 + (v >> 3));
 }
 
-static void place_chairs(void)
+static void place_chairs()
 {
     uint8_t i;
     int16_t r = chair_radius();
@@ -340,7 +340,7 @@ static void organ(uint8_t offset)
     }
 }
 
-void carousel_update(void)
+void carousel_update()
 {
     uint8_t i;
 
@@ -425,7 +425,7 @@ void carousel_update(void)
 }
 
 /* The picture of this frame: the turn, the zoom, the beer's sway on top. */
-void carousel_view(void)
+void carousel_view()
 {
     uint8_t drunk = festzelt_drunk();
     uint16_t angle = (uint16_t)(spin >> 6);
@@ -456,7 +456,7 @@ static void crown_damage(uint8_t n)
     crown_hp = (uint8_t)(crown_hp - n);
 }
 
-void carousel_collide(void)
+void carousel_collide()
 {
     uint8_t i, j;
     int16_t px = PX(ship_x), py = PX(ship_y);
@@ -518,7 +518,7 @@ void carousel_collide(void)
 }
 
 /* The chairs, then the crown above them (four sprites, sheet C's palette). */
-void carousel_draw(void)
+void carousel_draw()
 {
     uint8_t i;
     uint16_t crown = (uint16_t)(crown_open ? SPRITE_B(32 + 26) : SPRITE_B(32 + 24));
@@ -540,13 +540,13 @@ void carousel_draw(void)
     }
 }
 
-int16_t carousel_aim_y(void)
+int16_t carousel_aim_y()
 {
     return crown_open ? CENTER_Y : -1;
 }
 
 /* The state for the checks */
-void festzelt_hash(void)
+void festzelt_hash()
 {
     sdevkit_dbg_hash(&view_x, sizeof view_x);
     sdevkit_dbg_hash(&view_y, sizeof view_y);

@@ -23,7 +23,7 @@
  *     }
  * }
  *
- * void game_vblank(void)
+ * void game_vblank()
  * {
  *     sdevkit_sprites_commit();
  * }
@@ -62,6 +62,6 @@ void sdevkit_sprite(int16_t x, int16_t y, uint16_t tile, uint8_t attr, uint8_t l
  * high table, the entries of the tick before to hide and theirs, zero. 60 to 560 cycles besides
  * the DMAs. A tick that appends nothing hides what the tick before showed.
  */
-void sdevkit_sprites_commit(void);
+void sdevkit_sprites_commit();
 
 #endif /* SDEVKIT_SPRITES_H */

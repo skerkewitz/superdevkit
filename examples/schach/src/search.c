@@ -63,7 +63,7 @@ static uint8_t tt_flag[TT_SIZE], tt_from[TT_SIZE], tt_to[TT_SIZE];
 static inline uint8_t WHITE_INDEX(uint8_t sq) { return (uint8_t)((7 - RANK_OF(sq)) * 8 + FILE_OF(sq)); }
 static inline uint8_t BLACK_INDEX(uint8_t sq) { return (uint8_t)(RANK_OF(sq) * 8 + FILE_OF(sq)); }
 
-int16_t evaluate(void)
+int16_t evaluate()
 {
     int16_t s = psq;
     uint8_t w = WHITE_INDEX(KING_SQ(WHITE)), b = BLACK_INDEX(KING_SQ(BLACK));
@@ -120,7 +120,7 @@ static void tt_store(uint8_t p, int16_t v, uint8_t flag)
     tt_to[i] = s_bto[p];
 }
 
-void search_clear(void)
+void search_clear()
 {
     uint16_t i;
 
@@ -178,7 +178,7 @@ static void score_moves(uint8_t p, uint16_t first, uint8_t hint_from, uint8_t hi
 }
 
 /* --- the search ------------------------------------------------------------------------------ */
-static void start_iteration(void)
+static void start_iteration()
 {
     ply = 0;
     s_alpha[0] = -INF;
@@ -215,7 +215,7 @@ static void leave(int16_t v)
 /* The node limit in the middle of an iteration: take every move back. The root's best move of
  * this iteration counts if it has one: the first move tried is the last iteration's best, so a
  * different one was found better by a deeper search. */
-static void stop(void)
+static void stop()
 {
     while (ply > 0) {
         ply--;
@@ -252,7 +252,7 @@ static void generate(uint8_t p, uint8_t hint_from, uint8_t hint_to)
     s_stage[p] = ST_NEXT;
 }
 
-static void enter(void)
+static void enter()
 {
     uint8_t p = ply;
     int8_t depth = s_depth[p];
@@ -351,7 +351,7 @@ static void enter(void)
 }
 
 /* After the null move: a cut if the other side, moving twice, still could not get below beta. */
-static void null_done(void)
+static void null_done()
 {
     uint8_t p = ply;
     int16_t v = (int16_t)-ret;
@@ -364,7 +364,7 @@ static void null_done(void)
     generate(p, s_hint_from[p], s_hint_to[p]);
 }
 
-static void finish(void)
+static void finish()
 {
     uint8_t p = ply;
 
@@ -401,7 +401,7 @@ static uint8_t skip_capture(uint8_t p, uint8_t from, uint8_t to, uint8_t flag)
     return (uint8_t)((!OFF(to - 15) && board[to - 15] == pawn) || (!OFF(to - 17) && board[to - 17] == pawn));
 }
 
-static void next(void)
+static void next()
 {
     uint8_t p = ply;
     uint16_t m = s_cur[p], end = mv_count, i, pick;
@@ -471,7 +471,7 @@ static void next(void)
     ply = (uint8_t)(p + 1);
 }
 
-static void child(void)
+static void child()
 {
     uint8_t p = ply;
     uint16_t m = s_made[p];

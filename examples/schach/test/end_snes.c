@@ -8,7 +8,7 @@
 uint8_t ends[END_POSITIONS];
 uint8_t end_wrong;                      /* how many positions give another end than expected */
 
-void test_main(void)
+void test_main()
 {
     uint8_t i;
 

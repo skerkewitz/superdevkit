@@ -52,7 +52,7 @@ static uint16_t rng = 0x1234;
 static const int8_t DX[4] = { 1, 0, -1, 0 };
 static const int8_t DY[4] = { 0, -1, 0, 1 };
 
-uint16_t random16(void)
+uint16_t random16()
 {
     uint16_t bit = (uint16_t)(((rng >> 0) ^ (rng >> 2) ^ (rng >> 3) ^ (rng >> 5)) & 1);
     rng = (uint16_t)((rng >> 1) | (bit << 15));
@@ -136,7 +136,7 @@ void cave_start(uint8_t number)
     rng = (uint16_t)(rng ^ 0x5A5A);
 }
 
-void cave_tick_begin(void)
+void cave_tick_begin()
 {
     parity = (uint8_t)(parity ^ DONE);
 }

@@ -145,7 +145,7 @@ public final class ExampleBench {
         String key = named.replaceFirst("^(\\.\\./)+", "");   /* as ExampleProfile.cLines names it */
         List<String> src = Files.readAllLines(snes);
         Set<String> lines = new HashSet<>();
-        for (String name : List.of("void sdevkit__wait_vblank(void)", "void sdevkit__read_pads(")) {
+        for (String name : List.of("void sdevkit__wait_vblank()", "void sdevkit__read_pads(")) {
             int i = 0;
             // the definition, not a declaration of it further up (a line ending in ";")
             while (i < src.size() && !(src.get(i).startsWith(name) && !src.get(i).strip().endsWith(";"))) {

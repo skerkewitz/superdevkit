@@ -14,6 +14,6 @@
  * screen is off there), for a picture before a long job such as sdevkit_sfx_init. 249 to 6,381
  * cycles; lib/README.md ("The commit's time") has its worst case against the vertical blank.
  */
-void sdevkit_commit(void);
+void sdevkit_commit();
 
 #endif /* SDEVKIT_COMMIT_H */

@@ -13,13 +13,13 @@ typedef struct {
     unsigned lost;                   /* bytes lost so far */
 } sdevkit__run_state;
 
-int  sdevkit__debug_is_open(void);
+int  sdevkit__debug_is_open();
 void sdevkit__debug_set_open(int open, int tab);    /* tab: 0 game, 1 palettes, 2 tiles, 3 sprites */
-void sdevkit__debug_keys(void);                     /* F1 opens and closes it */
+void sdevkit__debug_keys();                     /* F1 opens and closes it */
 /* Draws the boxes over the picture (at dst, scale window pixels per SNES pixel) and the panel at
  * the window's right edge, and handles the mouse. Returns the name of a registration the panel
  * changed in this frame, or null. Inside BeginDrawing / EndDrawing. */
 const char *sdevkit__debug_draw(Rectangle dst, float scale, float window_w, float window_h, sdevkit__run_state *run);
-void sdevkit__debug_unload(void);
+void sdevkit__debug_unload();
 
 #endif

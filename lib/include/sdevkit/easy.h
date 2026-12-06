@@ -38,7 +38,7 @@
  *     sdevkit_sprite(x, y, 0, SDEVKIT_OAM_ATTR(0, 3, 0, 0), 1);
  * }
  *
- * void game_vblank(void)
+ * void game_vblank()
  * {
  *     sdevkit_commit();
  * }

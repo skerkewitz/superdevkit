@@ -44,7 +44,7 @@ static void print(uint8_t x, uint8_t y, const char *s)
     map_changed = 1;
 }
 
-static void show_state(void)
+static void show_state()
 {
     print(12, 20, playing ? "PLAYING" : "STOPPED");
 }
@@ -102,7 +102,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     sdevkit_dbg_hash(&playing, 1);
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     sdevkit_commit();
 }

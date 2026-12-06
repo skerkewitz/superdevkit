@@ -8,9 +8,9 @@
 
 #include "chess.h"
 
-int16_t evaluate(void);                 /* from the side to move's view, in centipawns */
+int16_t evaluate();                 /* from the side to move's view, in centipawns */
 
-void search_clear(void);                /* a new game: forget the transposition table */
+void search_clear();                /* a new game: forget the transposition table */
 /* Start thinking about the position on the board: at most node_limit nodes (whole iterations
  * finished before it count; the first iteration always runs to its end) and max_depth plies. */
 void search_start(uint16_t node_limit, uint8_t max_depth);

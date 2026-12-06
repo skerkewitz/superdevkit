@@ -75,10 +75,10 @@
 static void sfx_dsp(uint8_t reg, uint8_t value);
 static void sfx_upload_begin(uint16_t address);
 static void sfx_upload(const uint8_t *data, uint16_t size);
-static void sfx_upload_end(void);
+static void sfx_upload_end();
 static void snd_command(uint8_t command, uint16_t arg);
 static void snd_load(const uint8_t *data, uint16_t size);
-static void snd_load_end(void);
+static void snd_load_end();
 
 /*
  * The driver, SPC700 code at $0200. It waits until the CPU changes port 0, then writes the value
@@ -184,7 +184,7 @@ static void music_load(uint8_t track)
     music_track = track;
 }
 
-static void music_start(void)
+static void music_start()
 {
     snd_command(SND_PLAY, 0);
     music_playing = 1;
@@ -195,7 +195,7 @@ static void music_init(const sdevkit_music_bank *bank)
     snd_start_music(bank);
 }
 
-static void music_stop(void)
+static void music_stop()
 {
     if (music_playing) {
         snd_command(SND_STOP, 0);
@@ -344,7 +344,7 @@ static uint8_t sfx_voice(uint8_t prio)
 }
 
 /* After each tick: the voices count down, the effects asked for start, all with one key on. */
-static void sfx_voices_frame(void)
+static void sfx_voices_frame()
 {
     const sdevkit_sfx_bank *b = sfx_bank;
     uint8_t i, v, id, base, kon;

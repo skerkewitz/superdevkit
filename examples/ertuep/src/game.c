@@ -121,13 +121,13 @@ static void hud_pfand_at(uint8_t x, uint8_t y)
     hud_text(x, y, s);
 }
 
-static void hud_pfand(void)
+static void hud_pfand()
 {
     hud_pfand_at(7, 0);
 }
 
 /* The crate's six slots, four bottles each. */
-void hud_crate(void)
+void hud_crate()
 {
     uint8_t i;
 
@@ -145,7 +145,7 @@ void hud_crate(void)
 }
 
 /* The Sekt bottle: its neck fills as the charge grows. */
-void hud_sekt(void)
+void hud_sekt()
 {
     if (!has_sekt) {
         hud_put(24, 0, TILE_BAR);
@@ -158,7 +158,7 @@ void hud_sekt(void)
     hud_put(26, 0, charge >= 100 ? TILE_SEKT + 4 : TILE_BAR);
 }
 
-static void hud_lives(void)
+static void hud_lives()
 {
     uint8_t i;
 
@@ -167,7 +167,7 @@ static void hud_lives(void)
     }
 }
 
-static void hud_clear_row1(void)
+static void hud_clear_row1()
 {
     uint8_t i;
 
@@ -187,7 +187,7 @@ void hud_message(const char *text, uint8_t frames)
     message_time = frames;
 }
 
-static void hud_play(void)
+static void hud_play()
 {
     uint8_t i;
 
@@ -202,7 +202,7 @@ static void hud_play(void)
     hud_lives();
 }
 
-static void hud_blank_below(void)
+static void hud_blank_below()
 {
     uint16_t i;
 
@@ -228,7 +228,7 @@ void add_pfand(uint8_t cents)
     }
 }
 
-void start_ruckel(void)
+void start_ruckel()
 {
     ruckel = 240;
     hud_message("AUTHENTIC SLOWDOWN@", 240);
@@ -245,14 +245,14 @@ static void fade_to(uint8_t then)
  * whose picture took the place of a wall). */
 /* Mode 1 with BG1 and BG2 in 16 x 16 tiles, the status line (BG3) in front of everything: the
  * three layers and the sprites on the main screen. With the screen off. */
-static void mode1(void)
+static void mode1()
 {
     sdevkit_reg_write(SDEVKIT_PPU_BGMODE, SDEVKIT_BG_MODE1 | SDEVKIT_BG1_TILES_16 | SDEVKIT_BG2_TILES_16
                                           | SDEVKIT_BG3_MODE1_PRIORITY_HIGH);
     sdevkit_reg_write(SDEVKIT_PPU_TM, SDEVKIT_BG1_ENABLE | SDEVKIT_BG2_ENABLE | SDEVKIT_BG3_ENABLE | SDEVKIT_OBJ_ENABLE);
 }
 
-static void load_stage_gfx(void)
+static void load_stage_gfx()
 {
     if (stage_no == 2) {
         festzelt_load();
@@ -338,7 +338,7 @@ static void sway(uint16_t base, uint16_t mask, const int8_t *wave, uint8_t step)
 }
 
 /* The tables' count bytes, which never change: 16 lines a band, 0 at the end. */
-static void sway_init(void)
+static void sway_init()
 {
     uint8_t h, i;
 
@@ -351,7 +351,7 @@ static void sway_init(void)
 }
 
 /* What moves the picture besides the camera: the brewhouse's sway and Mett, the tent's view. */
-static void effects(void)
+static void effects()
 {
     if (stage_no == 1) {
         sway(shown_cam, 0x3FF, SWAY[SWAY_BREW], 12);
@@ -371,7 +371,7 @@ static void effects(void)
     }
 }
 
-static void effects_vblank(void)
+static void effects_vblank()
 {
     if (sway_ready) {
         sway_half ^= 1;
@@ -410,14 +410,14 @@ static void respawn(uint16_t at)
 }
 
 /* The stage a new game starts with, chosen on the title with Select. */
-static void title_stage(void)
+static void title_stage()
 {
     static const char *const NAMES[STAGES] = { "  1: DIE KNEIPE  ", " 2: DAS SUDHAUS  ", " 3: DAS FESTZELT " };
 
     hud_text(7, 19, NAMES[start_stage]);
 }
 
-static void title(void)
+static void title()
 {
     uint8_t i;
 
@@ -447,7 +447,7 @@ static void title(void)
 }
 
 /* The end of the game: back in the pub, which has closed; the deposit collected. */
-static void ending(void)
+static void ending()
 {
     sdevkit_reg_write(SDEVKIT_PPU_INIDISP, SDEVKIT_FORCED_BLANK);   /* off at once, to load */
     shown_brightness = 0;
@@ -480,7 +480,7 @@ static void ending(void)
  * They are the game's benchmark: the checks measure every tick of them (check.txt). */
 static uint8_t demo_count;
 
-static void start_demo(void)
+static void start_demo()
 {
     static const uint16_t AT[STAGES] = { DEMO_AT, DEMO2_AT, DEMO3_AT };
     static const uint16_t FRAMES[STAGES] = { 2400, 3800, 2400 };   /* to the end of each boss */
@@ -501,7 +501,7 @@ static void start_demo(void)
     wait = FRAMES[which];
 }
 
-static void new_game(void)
+static void new_game()
 {
     stage_select(start_stage);
     demo = 0;
@@ -513,7 +513,7 @@ static void new_game(void)
     respawn(0);
 }
 
-void lose_life(void)
+void lose_life()
 {
     lives--;
     hud_lives();
@@ -523,7 +523,7 @@ void lose_life(void)
 
 /* The end of the stage: when the last wave is gone the lights go out and the deposit machine
  * comes; when it is broken and its deposit is collected (or gone), the pub closes. */
-static void end_of_stage(void)
+static void end_of_stage()
 {
     uint8_t i, left = 0;
 
@@ -571,7 +571,7 @@ static void play(uint16_t pad, uint16_t pressed, uint16_t released)
 }
 
 /* The picture of this frame: with the stutter only every fourth one, and with flicker. */
-static void picture(void)
+static void picture()
 {
     if (ruckel > 0) {
         ruckel--;
@@ -760,7 +760,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     }
 }
 
-void game_vblank(void)
+void game_vblank()
 {
     sprites_copy();
     stage_vblank();

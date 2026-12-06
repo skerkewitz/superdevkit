@@ -19,7 +19,7 @@ uint16_t rnd = 1;
 static uint8_t part_next;
 static uint8_t spawn_at;                   /* where enemy_spawn looks for a free slot first */                  /* the particle slot to use next: the oldest goes first */
 
-uint16_t random16(void)
+uint16_t random16()
 {
     uint16_t x = rnd;
     x ^= (uint16_t)(x << 7);
@@ -29,7 +29,7 @@ uint16_t random16(void)
     return x;
 }
 
-void objects_clear(void)
+void objects_clear()
 {
     memset(shots, 0, sizeof shots);
     memset(enemies, 0, sizeof enemies);
@@ -611,7 +611,7 @@ uint8_t slot_reel(const Obj *e, uint8_t i)
     return (uint8_t)((e->vx >> (i * 2)) & 3);
 }
 
-void enemies_update(void)
+void enemies_update()
 {
     uint8_t i;
 
@@ -676,7 +676,7 @@ void enemies_update(void)
     }
 }
 
-void bullets_update(void)
+void bullets_update()
 {
     uint8_t i;
 
@@ -697,7 +697,7 @@ void bullets_update(void)
     }
 }
 
-void items_update(void)
+void items_update()
 {
     uint8_t i;
 
@@ -731,7 +731,7 @@ void items_update(void)
     }
 }
 
-void parts_update(void)
+void parts_update()
 {
     uint8_t i;
 
@@ -824,7 +824,7 @@ static uint8_t bucket(int16_t x)
     return (uint8_t)(u >= 0x8000 ? 0 : BUCKETS - 1);   /* left of -64 (or far right) */
 }
 
-void collide(void)
+void collide()
 {
     uint8_t i, j, live = 0;
     uint16_t live_near, bit = 1;
