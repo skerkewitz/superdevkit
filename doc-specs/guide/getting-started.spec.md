@@ -33,7 +33,8 @@ seen every tool the kit needs work once and know where everything is in the home
 The page opens, before the first H2, with what a superdevkit home is in two sentences: one
 folder with the compiler, the `superdevkit` command, the kit's library, the tools, the examples
 and this book; a game lives in a folder of its own, with a `superdevkit.toml` that names the
-kit's version, and the home's `superdevkit` command builds it.
+kit's version, and the home's `superdevkit` command builds it. Then, in one sentence: SNES builds
+need nothing; desktop builds need a C++ toolchain (Visual Studio on Windows, gcc or clang on Linux).
 
 1. **Which environment to use** – a short block, before **What you need**, so a Windows user
    does not pick the wrong zip. Three cases: native Linux takes the Linux zip; native Windows
@@ -78,9 +79,10 @@ kit's version, and the home's `superdevkit` command builds it.
 6. **What you get** – the files the build writes into `build/` (`build/snes/` with the ROM and
    the args file, `build/gen/`, `build/compile_commands.json`), in a short list, each with a
    phrase; link [The generated files](/reference/output-files).
-7. **On the desktop** – the same game built with `superdevkit build linux` (on Windows
-   `superdevkit build win64`) and played in a window with `superdevkit run`, which on Windows
-   needs Visual Studio; without it, `superdevkit build snes` still works; the keys of the joypad from the example's README; link
+7. **On the desktop** – note first: desktop builds need a C++ toolchain (Visual Studio with
+   "Desktop development with C++" on Windows, gcc or clang on Linux); SNES builds work without
+   it. Then: the same game built with `superdevkit build linux` (on Windows
+   `superdevkit build win64`) and played in a window with `superdevkit run`; the keys of the joypad from the example's README; link
    [The desktop](/guide/the-desktop). Then, in a sentence or two, the browser:
    `superdevkit build web` and `superdevkit run web`, with a link to [The web](/guide/the-web).
 8. **Look at it in Mesen** – say in one sentence that any SNES emulator plays the ROM, and that
