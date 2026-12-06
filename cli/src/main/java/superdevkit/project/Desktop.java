@@ -54,6 +54,16 @@ final class Desktop {
         if (target.equals("win64") && !windows() && !wsl()) {
             throw new Build.Failure("the target win64 builds on Windows or WSL, with MSVC (ADR-6F60Z709)");
         }
+        try {
+            if (target.equals("win64")) {
+                visualStudio();
+            } else if (target.equals("linux")) {
+                checkLinuxCompiler();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted checking for the C++ toolchain", e);
+        }
         List<Build.Step> steps = new ArrayList<>();
         Path ray = Raylib.folder(kit, target);
         steps.add(new Build.Step("raylib", Raylib.VERSION + " for " + target + " in " + ray
@@ -231,8 +241,23 @@ final class Desktop {
         return steps;
     }
 
-    private static final String NO_MSVC = "Install Visual Studio with the workload \"Desktop development with C++\", "
-            + "or build for the SNES, which needs nothing else: superdevkit build snes";
+    private static final String NO_MSVC = "Install Visual Studio with the workload \"Desktop development with C++\" "
+            + "(https://visualstudio.microsoft.com/downloads/), "
+            + "or build for the SNES, which needs nothing: superdevkit build snes";
+
+    private static final String NO_CC = "linux builds need a C compiler; install gcc or clang "
+            + "(e.g. sudo apt install gcc build-essential libgl1-mesa-dev libx11-dev), "
+            + "or build for the SNES, which needs nothing: superdevkit build snes";
+
+    private static void checkLinuxCompiler() throws Build.Failure, IOException, InterruptedException {
+        String cc = System.getenv().getOrDefault("CC", "cc");
+        Process pr = new ProcessBuilder("which", cc).redirectErrorStream(true).start();
+        pr.getInputStream().transferTo(java.io.OutputStream.nullOutputStream());
+        pr.waitFor(10, TimeUnit.SECONDS);
+        if (pr.exitValue() != 0) {
+            throw new Build.Failure(cc + " not found; " + NO_CC);
+        }
+    }
 
     private static String visualStudio() throws Build.Failure, IOException, InterruptedException {
         Path vswhere = windows() ? Path.of("C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe")
