@@ -17,6 +17,7 @@ public final class Function {
     private SourcePos definitionPos;
     private Long budget;
     private Interrupt interrupt;
+    private boolean nodiscard;
 
     public Function(String name, String label, Type returnType, List<Type> paramTypes, SourcePos pos) {
         this.name = name;
@@ -100,6 +101,15 @@ public final class Function {
 
     public void setInterrupt(Interrupt kind) {
         this.interrupt = kind;
+    }
+
+    /** True if the function is marked {@code [[nodiscard]]}: discarding its return is an error. */
+    public boolean nodiscard() {
+        return nodiscard;
+    }
+
+    public void setNodiscard() {
+        this.nodiscard = true;
     }
 
     private String asmFile;

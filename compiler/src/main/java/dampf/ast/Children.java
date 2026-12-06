@@ -56,6 +56,7 @@ public final class Children {
             case Stmt.Case c -> List.of();
             case Stmt.Range r -> List.of();
             case Stmt.Unreachable u -> List.of();
+            case Stmt.Fallthrough f -> List.of();
         };
     }
 
@@ -75,6 +76,7 @@ public final class Children {
             case Stmt.Case c -> List.of();
             case Stmt.Range r -> List.of();
             case Stmt.Unreachable u -> List.of();
+            case Stmt.Fallthrough f -> List.of();
         };
     }
 }

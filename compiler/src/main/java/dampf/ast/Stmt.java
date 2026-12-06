@@ -50,4 +50,11 @@ public sealed interface Stmt {
      * the naive back end (reaching it is undefined behaviour).
      */
     record Unreachable(SourcePos pos) implements Stmt {}
+
+    /**
+     * C23 {@code [[fallthrough]];}: a marker in a switch body that the preceding case body
+     * intentionally falls through to the following case. Makes no code; its only role is to
+     * silence the "case body does not terminate before the next case label" error.
+     */
+    record Fallthrough(SourcePos pos) implements Stmt {}
 }

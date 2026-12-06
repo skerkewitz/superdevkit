@@ -34,6 +34,9 @@ BSD licence of the grammar files is Sam Harwell's and covers only those (see `NO
 - `CLexer.g4`: C23 digit separators — the integer-constant fragments accept an optional
   `'` between adjacent digits (`1'000`, `0xFF'FF`, `0b1010'1010`). Upstream has no
   separator.
+- `CParser.g4`: `declaration` accepts a leading `attributeSpecifierSequence?` on the
+  declaration-specifiers form, so `[[maybe_unused]] uint8_t x;` parses; upstream has
+  leading attributes only on `functionDefinition`.
 
 The grammar parses C23 plus GNU extensions, which is far more than the dampf subset. That is on
 purpose: the subset checker reports what is not supported, with a clear message, instead of a

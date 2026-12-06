@@ -174,6 +174,26 @@ removal); on the PC `<dampf.h>` maps it to `__builtin_unreachable()` or `__assum
 UBSan catches a wrong hint in the host build. Reaching the statement is undefined
 behaviour on both sides.
 
+**Standard attributes.** Three C23 standard attributes are accepted and enforced; any
+other attribute name from the standard namespace (one identifier inside `[[ ]]`) is a
+compile error so unknown attributes do not silently go nowhere.
+
+- `[[nodiscard]]` on a function definition: discarding the call's result is an error
+  (`the result of 'f' is marked [[nodiscard]] and must not be discarded`). Assigning,
+  passing, casting to `(void)` and using the value anywhere else is fine.
+- `[[fallthrough]];` inside a switch body: marks that the preceding case body intentionally
+  falls through to the next case label. Without this marker (or a terminator —
+  `break`, `return`, `continue`, `unreachable()`), an implicit fallthrough from a
+  non-empty case body is a compile error (`implicit fallthrough into case N`).
+  Back-to-back case labels with nothing between them still fall through silently.
+- `[[maybe_unused]]` on a parameter, a local variable, or in the leading position of a
+  declaration: silences the "unused parameter" / "unused variable" error that dampf now
+  raises for any local or parameter that is never read in the function body.
+
+Implementation-namespace attributes (`gnu::...`, `clang::...`, with the `::`) are
+accepted and ignored. `__attribute__((dampf_budget))`, `__attribute__((dampf_interrupt))`
+and `__attribute__((dampf_asm))` continue to use the GNU spelling.
+
 **Semantics.** Exactly what gcc and clang do on the PC (x86-64): integer constants and the
 integer promotions use a 32-bit `int`, overflow of unsigned types wraps, conversions to narrower
 types truncate, signed division rounds towards zero, `>>` of a negative value is an arithmetic

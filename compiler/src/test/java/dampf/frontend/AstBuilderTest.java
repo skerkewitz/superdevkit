@@ -528,5 +528,70 @@ class AstBuilderTest {
                 """).diagnostics().getFirst().message();
         assertTrue(msg.contains("unreachable() takes no arguments"), msg);
     }
+
+    @Test
+    void nodiscardRejectsDiscardedCall() {
+        String msg = fails("""
+                #include <stdint.h>
+                [[nodiscard]] static uint8_t get(void) { return 1; }
+                void test_main(void) { get(); }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("marked [[nodiscard]]"), msg);
+    }
+
+    @Test
+    void implicitFallthroughIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) { uint8_t k = 1;
+                    switch (k) { case 1: r = 1; case 2: r = 2; break; }
+                }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("implicit fallthrough into case 2"), msg);
+    }
+
+    @Test
+    void fallthroughSilencesTheFallthroughError() throws Exception {
+        build("""
+                #include <stdint.h>
+                uint8_t r;
+                void test_main(void) { uint8_t k = 1;
+                    switch (k) { case 1: r = 1; [[fallthrough]]; case 2: r = 2; break; }
+                }
+                """);
+    }
+
+    @Test
+    void unusedParameterIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                static uint8_t f(uint8_t x) { return 7; }
+                void test_main(void) { uint8_t y = f(0); (void)y; }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("unused parameter 'x'"), msg);
+    }
+
+    @Test
+    void maybeUnusedSilencesTheUnusedError() throws Exception {
+        build("""
+                #include <stdint.h>
+                static uint8_t f([[maybe_unused]] uint8_t x) { return 7; }
+                void test_main(void) {
+                    [[maybe_unused]] uint8_t local = 3;
+                    uint8_t y = f(0); (void)y;
+                }
+                """);
+    }
+
+    @Test
+    void unknownC23AttributeIsAnError() {
+        String msg = fails("""
+                #include <stdint.h>
+                [[nontheless]] static uint8_t f(void) { return 1; }
+                void test_main(void) { (void)f(); }
+                """).diagnostics().getFirst().message();
+        assertTrue(msg.contains("'nontheless'"), msg);
+    }
 }
 

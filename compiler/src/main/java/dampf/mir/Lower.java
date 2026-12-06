@@ -455,6 +455,9 @@ public final class Lower {
                 emit(new Instr.Unreachable(u.pos()));
                 deadBlock();
             }
+            case Stmt.Fallthrough f -> {
+                // [[fallthrough]] is a marker in a switch body; no code.
+            }
         }
     }
 
