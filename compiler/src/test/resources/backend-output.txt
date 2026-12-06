@@ -51,10 +51,10 @@ example_schach.mir.timing 1b40fbeb7cb6ede7ab3bab91
 example_schach.naive.s0 12a9335a1b5f3126a1a79a81
 example_schach.naive.s1 9ef19c163ffe9b9e30dd9888
 example_schach.naive.s2 f35a4875471d671698e9a7e2
-example_steinschlag.mir.s0 e5eae6460530ced339d77e22
+example_steinschlag.mir.s0 dbf841c922d205639259acfd
 example_steinschlag.mir.timing f03117449f4628b2418c0f8f
-example_steinschlag.naive.s0 b37ad3b7e3268dcba228062b
-example_steinschlag.naive.s1 c77a59d41d81b2d8d477a155
+example_steinschlag.naive.s0 2e6ce50ebe987c8d22bd9155
+example_steinschlag.naive.s1 1e25c570948ca665c5d53f70
 exec_arith32.layout.s0 572cbc3b7f262b60fe6b82b5
 exec_arith32.layout.timing 27fbff4eefbab5ecc60fafcc
 exec_arith32.mir.s0 572cbc3b7f262b60fe6b82b5

@@ -40,7 +40,7 @@ extern uint8_t depth;
 extern const char *message;                 /* what happened in the last turn, or 0 */
 
 void dungeon_make(uint16_t seed);
-uint8_t hero_turn(uint8_t dir);             /* 1 if a turn passed; dir: 0 right, 1 up, 2 left, 3 down */
+[[nodiscard]] bool hero_turn(uint8_t dir);  /* 1 if a turn passed; dir: 0 right, 1 up, 2 left, 3 down */
 
 constexpr uint8_t HP_MAX = 20;
 
