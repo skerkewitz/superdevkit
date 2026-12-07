@@ -99,7 +99,7 @@ impl UnOp {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Expr {
     Const { value: i64, ty: IntType, pos: SourcePos },
     Var { var: Rc<Variable>, pos: SourcePos },

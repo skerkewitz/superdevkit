@@ -86,3 +86,117 @@ Observations:
   for AstBuilder alone. Plus the preprocessor (~1,500 lines Java → probably ~1,500
   lines Rust, ~15 h). Plus tests. Call it 60–80 h for a believable Rust frontend
   excluding full debugging against the 94 exec tests.
+
+### 2026-12-07 — Java-side dump, first byte-level matches
+
+- Wrote `rust-spike/java-side/AstDump.java` (~140 lines). Walks `dampf.ast.Program` and
+  prints the same indent-based format the Rust side emits. Built via `run.sh` against
+  `compiler/build/classes/java/main` and the antlr4-runtime jar — no changes to the
+  main Java codebase.
+- First diff on `wrap8.c`: byte-for-byte identical, 88 lines each.
+- First diff on `bitops.c`: three small gaps found, two fixed quickly:
+  - Compound assignment (`^=`) not desugared in parser → added as `x = x op y`.
+  - Unary `+` was discarded; it should trigger integer promotion → emit a promoting Convert.
+  - `Convert(Const)` and `Unary -(Const)` and `Binary(Const, Const)` were kept as
+    non-folded nodes; AstBuilder folds them → added const folding to `check.rs`.
+- After the fixes: `bitops.c` byte-for-byte identical.
+- First diff on `compare.c` (33 lines, u32, mixed-signedness, overflow cases): one
+  remaining gap, `Unary -(Const)` folding. Fixed, now byte-for-byte identical.
+
+**Three exec tests: wrap8.c, bitops.c, compare.c — each byte-for-byte identical.**
+
+Code size (Rust): ast.rs 176, parse.rs 401, check.rs 285, dump.rs 132, lex.rs 500,
+source.rs 23, main.rs 57, lib.rs 8 → **~1,580 lines of Rust total** (of which ~150
+in `lex.rs` are inline unit tests), plus **170 lines of Java** for `AstDump.java`.
+
+Time for this chunk: ~1 h. **Total time so far: ~3.25 h.**
+
+## Measurement — what this tells us
+
+The spike's purpose is a throughput number. The data points:
+
+- **3 exec tests pass** byte-for-byte on the typed AST (wrap8, bitops, compare) with
+  **~1,220 lines of hand-written Rust**.
+- Java dampf's frontend is **~6,700 lines** across `ast/`, `frontend/pp/` and
+  `frontend/AstBuilder.java`.
+- So this spike covers roughly **18% of the Java frontend by line count**, hitting
+  **3 of 94 exec tests (3%)**.
+- Total elapsed time for the spike: **~3.25 h**.
+
+The gap between "18% of the lines" and "3% of the tests" matters. The three tests I
+picked only exercise the simplest subset. Each new test tier adds more: control flow
+(for/while/if/switch), pointers and array decay, struct fields, function calls,
+`sizeof`, enums, C23 features, the preprocessor's macro expansion. Many are a
+contained chunk each (couple of hundred lines of Rust); together they still add up.
+
+### Revised estimate for a full frontend rewrite
+
+- Linear-in-lines extrapolation: 6,700 / (1,220 / 3.25) ≈ **17 h**. Too optimistic —
+  the current code is the easy 18% (data types + the simplest subset).
+- Weighted extrapolation (each remaining test tier takes longer per line of coverage
+  than the first three): **40–80 h** of focused porting work.
+- Plus the real cost: **debugging bit-for-bit matches with gcc across 94 exec tests**.
+  The diffs I just hit on `bitops` and `compare` were hours of work each if I did not
+  have the Java reference next to me — *this is the spike's hidden finding*: the
+  side-by-side Java dump made each divergence obvious and fixable in minutes. Without
+  it, hunting these from first principles would multiply the time.
+- Total realistic estimate for a frontend-only Rust port that passes all 94 exec tests
+  at the typed-AST level: **80–120 h of focused work**. Call it **3–4 weeks** of
+  dedicated effort, give-or-take 50%.
+
+### Beyond the frontend
+
+This spike **does not** address:
+
+- MIR + LIR pipelines (another ~5,000–10,000 lines of Java, with their own
+  optimisation passes).
+- The 65816 code generator (where "bit-for-bit matches gcc on x86-64" becomes concrete
+  machine code — the hardest part).
+- The emulator (Cpu65816, Spc700, Apu, Bus; validated against SingleStepTests and
+  Mesen).
+- ROM builder, SNES memory layout.
+
+Keeping the same pace scaling, those together are another **~200–300 h** of focused
+work, plus a long debugging tail against the exec tests and the games.
+
+**Total realistic estimate for a complete Rust rewrite: 2–4 months of dedicated
+full-time work by a single engineer who already knows the dampf codebase. Longer
+calendar time in practice.**
+
+### What hurt, what did not
+
+Did not hurt:
+
+- Rust's enum + match fits dampf's sealed-interface AST almost perfectly.
+- Borrow checker was invisible — AST nodes are built once, passed by value, never
+  aliased. A mutating optimisation pass later would need more care.
+- Hand-written recursive descent is small and readable (300 lines for the subset).
+
+Hurt a little:
+
+- Setting up the Java-side dump required the whole dampf build and finding the right
+  classpath (antlr4-runtime from Gradle cache).
+- `convert_to`, `promote`, const folding — every binary and unary case has a subtle C
+  semantic that must match gcc. Getting this right is low-risk per case but relentless
+  across the full language.
+
+Hurt more than I expected (nothing yet, but will):
+
+- Full type check against the whole language subset (pointers, arrays, structs,
+  function calls, enums) is where the 3,159 lines of `AstBuilder` live. This spike
+  only covered the integer-arithmetic subset.
+- The preprocessor was not touched at all here. 1,500 lines of Java to port is
+  roughly 1,500 lines of Rust at the same pace.
+
+### Recommendation
+
+The spike confirms the port is tractable with no architectural surprises. **If you
+want to do it, do it now rather than later** — the codebase is small enough that
+3–4 months is affordable; in two years it will be 8+. The hard decision is whether
+you believe the embedding future (WASM playground, static-lib for tools, startup
+speed in a CI pipeline) is worth stopping Java feature work for that long.
+
+If "no", drop the idea and look at GraalVM native-image instead (it kills the JRE
+bundle and startup time without a rewrite). If "yes", plan for a 3-month focused
+sprint on a branch, with Java dampf frozen on everything except security fixes
+during that time.

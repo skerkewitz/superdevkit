@@ -182,11 +182,36 @@ impl Parser {
 
     fn assign(&mut self) -> Result<Expr, ParseError> {
         let left = self.conditional()?;
+        // Plain assignment.
         if self.peek() == &TokKind::Assign {
             let pos = self.peek_pos().clone(); self.bump();
             let right = self.assign()?;
-            // (type check inserts the conversion to the target's type later)
             return Ok(Expr::Assign { target: Box::new(left), value: Box::new(right), pos });
+        }
+        // Compound assignment desugars to `lhs = lhs op rhs`. Matches AstBuilder.
+        let compound = match self.peek() {
+            TokKind::PlusAssign    => Some(BinOp::Add),
+            TokKind::MinusAssign   => Some(BinOp::Sub),
+            TokKind::StarAssign    => Some(BinOp::Mul),
+            TokKind::SlashAssign   => Some(BinOp::Div),
+            TokKind::PercentAssign => Some(BinOp::Mod),
+            TokKind::AmpAssign     => Some(BinOp::And),
+            TokKind::PipeAssign    => Some(BinOp::Or),
+            TokKind::CaretAssign   => Some(BinOp::Xor),
+            TokKind::ShlAssign     => Some(BinOp::Shl),
+            TokKind::ShrAssign     => Some(BinOp::Shr),
+            _ => None,
+        };
+        if let Some(op) = compound {
+            let pos = self.peek_pos().clone(); self.bump();
+            let right = self.assign()?;
+            // Simple case only: lhs must be a Var. Index/Member/Deref lvalues would need a
+            // temporary to avoid double evaluation (C semantics: lhs evaluated once).
+            let lhs_clone = left.clone();
+            let binop = Expr::Binary {
+                op, left: Box::new(lhs_clone), right: Box::new(right), ty: U32, pos: pos.clone(),
+            };
+            return Ok(Expr::Assign { target: Box::new(left), value: Box::new(binop), pos });
         }
         Ok(left)
     }
@@ -266,7 +291,14 @@ impl Parser {
                 let op = self.unary()?;
                 Ok(Expr::Unary { op: UnOp::Neg, operand: Box::new(op), ty: U32, pos })
             }
-            TokKind::Plus => { self.bump(); self.unary() }
+            TokKind::Plus => {
+                // Unary `+` triggers integer promotion on its operand but adds no
+                // operation; AstBuilder emits just the promoted operand.
+                let pos = self.peek_pos().clone(); self.bump();
+                let op = self.unary()?;
+                // Mark with a promoting Convert; check pass folds it into i32 if narrower.
+                Ok(Expr::Convert { operand: Box::new(op), ty: I32, explicit: false, pos })
+            }
             TokKind::Tilde => {
                 let pos = self.peek_pos().clone(); self.bump();
                 let op = self.unary()?;

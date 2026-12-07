@@ -92,6 +92,12 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                 let result_ty = if op.is_cmp() { I32 } else { common };
                 (left, right, result_ty)
             };
+            // Fold when both operands are already constants — matches AstBuilder.
+            if let (Expr::Const { value: lv, .. }, Expr::Const { value: rv, .. }) = (&left, &right) {
+                if let Some(v) = fold_binary(op, *lv, *rv, &ty) {
+                    return Ok(Expr::Const { value: v, ty: ty.clone(), pos });
+                }
+            }
             Ok(Expr::Binary { op, left: Box::new(left), right: Box::new(right), ty, pos })
         }
 
@@ -99,6 +105,14 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             let operand = check_expr(*operand)?;
             let operand = promote(operand);
             let ty = int_ty_of(&operand, &pos)?;
+            // Fold when the operand is a constant — matches AstBuilder.
+            if let Expr::Const { value, .. } = &operand {
+                let v: i64 = match op {
+                    UnOp::Neg => value.wrapping_neg(),
+                    UnOp::Not => !*value,
+                };
+                return Ok(Expr::Const { value: truncate(v, &ty), ty, pos });
+            }
             Ok(Expr::Unary { op, operand: Box::new(operand), ty, pos })
         }
 
@@ -129,8 +143,11 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
 
         Expr::Convert { operand, ty, explicit, pos } => {
             let operand = check_expr(*operand)?;
-            // Promote narrower operands before an explicit cast (no-op if already wider).
-            let operand = promote(operand);
+            // A Convert is the conversion; it does not pre-promote its operand (C semantics).
+            // Fold a constant operand directly to avoid a Convert of Const.
+            if let Expr::Const { value, pos: cp, .. } = &operand {
+                return Ok(Expr::Const { value: truncate(*value, &ty), ty, pos: cp.clone() });
+            }
             Ok(Expr::Convert { operand: Box::new(operand), ty, explicit, pos })
         }
 
@@ -188,15 +205,47 @@ fn usual_arithmetic(a: &IntType, b: &IntType) -> IntType {
     if a.bits > b.bits { a.clone() } else { b.clone() }
 }
 
-/// Insert a `Convert` unless the operand already has the target type.
+/// Insert a `Convert` unless the operand already has the target type. Folds Const operands
+/// into a retyped Const — matches AstBuilder.
 fn convert_to(e: Expr, target: IntType, explicit: bool) -> Expr {
     let current = match e.ty() {
         Type::Int(it) => it,
         Type::Void => return e,
     };
     if current == target { return e; }
+    if let Expr::Const { value, pos, .. } = &e {
+        return Expr::Const { value: truncate(*value, &target), ty: target, pos: pos.clone() };
+    }
     let pos = e.pos().clone();
     Expr::Convert { operand: Box::new(e), ty: target, explicit, pos }
+}
+
+/// Fold a binary operator over two concrete i64 values into one i64 of the given type.
+/// Returns `None` for operations the spike does not fold (shifts with non-matching semantics,
+/// division by zero, comparisons that need int result but values in another type).
+fn fold_binary(op: BinOp, a: i64, b: i64, ty: &IntType) -> Option<i64> {
+    use BinOp::*;
+    let v: i64 = match op {
+        Add => a.wrapping_add(b),
+        Sub => a.wrapping_sub(b),
+        Mul => a.wrapping_mul(b),
+        Div => if b == 0 { return None } else { a.wrapping_div(b) },
+        Mod => if b == 0 { return None } else { a.wrapping_rem(b) },
+        And => a & b,
+        Or  => a | b,
+        Xor => a ^ b,
+        Shl => a.wrapping_shl(b as u32),
+        Shr => if ty.signed { a.wrapping_shr(b as u32) } else { (a as u64 >> b) as i64 },
+        Lt => (a <  b) as i64,
+        Le => (a <= b) as i64,
+        Gt => (a >  b) as i64,
+        Ge => (a >= b) as i64,
+        Eq => (a == b) as i64,
+        Ne => (a != b) as i64,
+    };
+    // Comparisons produce an i32 result regardless of the operand type.
+    let result_ty = if op.is_cmp() { &I32 } else { ty };
+    Some(truncate(v, result_ty))
 }
 
 /// Truncate a signed i64 value to the given integer type, matching how gcc stores it after
