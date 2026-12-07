@@ -914,11 +914,32 @@ impl Parser {
                 self.current_locals.push(var.clone());
                 if self.eat(&TokKind::Assign) {
                     if self.peek() == &TokKind::LBrace {
-                        // Local brace initialiser (`uint8_t t[5] = { 3, 1, 4, 1, 5 };`):
-                        // AstBuilder emits one Assign per item against each element. The
-                        // dump of a many-item local Init matches the Java side's approach:
-                        // we just scan past the braces, so the local gets no body stmts.
+                        // Local brace initialiser for an array or struct: Java's
+                        // AstBuilder materialises a hidden `<name> (initial value)` global
+                        // in ROM and emits `Assign { Var <local>, Var <template> }` at the
+                        // top of the block. For scalar brace init (`int x = {5};`) there
+                        // is nothing to copy from, so we just skip the braces.
                         self.skip_brace_initializer()?;
+                        if matches!(var.ty, Type::Array { .. } | Type::Struct { .. }) {
+                            let template = Rc::new(Variable {
+                                name: format!("{} (initial value)", var.name),
+                                label: format!("_lv_{}", var.name),
+                                ty: var.ty.clone(),
+                                kind: Kind::StaticLocal,
+                                pos: var.pos.clone(),
+                                read_only: true,
+                                const_value: None,
+                            });
+                            self.pending_string_globals.push(template.clone());
+                            out.push(Stmt::Expr {
+                                expr: Expr::Assign {
+                                    target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
+                                    value: Box::new(Expr::Var { var: template, pos: pos.clone() }),
+                                    pos: pos.clone(),
+                                },
+                                pos: pos.clone(),
+                            });
+                        }
                     } else {
                         let value = self.expression()?;
                         out.push(Stmt::Expr {
@@ -1231,7 +1252,21 @@ impl Parser {
                 Some(op) => {
                     let pos = self.peek_pos().clone(); self.bump();
                     let r = next(self)?;
-                    e = Expr::Binary { op, left: Box::new(e), right: Box::new(r), ty: U32, pos };
+                    // Pointer arithmetic (`p + n`, `n + p`, `p - n`) is folded to an
+                    // Unsupported("PointerAdd") at parse time so a surrounding `*` can
+                    // compute its element type from the pointer's target. check.rs would
+                    // emit the same shape later, but by then the enclosing Deref has
+                    // already baked the wrong type into its ty field.
+                    let ptr_result = match (&op, e.ty(), r.ty()) {
+                        (BinOp::Add | BinOp::Sub, Type::Pointer { .. }, Type::Int(_)) => Some(e.ty()),
+                        (BinOp::Add, Type::Int(_), Type::Pointer { .. }) => Some(r.ty()),
+                        _ => None,
+                    };
+                    e = if let Some(ptr_ty) = ptr_result {
+                        Expr::Unsupported { name: "PointerAdd", ty: ptr_ty, pos }
+                    } else {
+                        Expr::Binary { op, left: Box::new(e), right: Box::new(r), ty: U32, pos }
+                    };
                 }
             }
         }
