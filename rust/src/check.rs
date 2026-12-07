@@ -43,13 +43,20 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
             Ok(Stmt::Expr { expr: discarded(expr), pos })
         }
         Stmt::Return { value, pos } => {
-            // Insert a conversion to the function's return type (matches AstBuilder).
             let value = match value {
                 None => None,
                 Some(v) => {
                     let v = check_expr(v)?;
                     let v = match ret {
                         Type::Int(it) => convert_to(v, it.clone(), false),
+                        Type::Pointer { .. } => {
+                            // `return 0;` from a pointer-returning function: AstBuilder
+                            // wraps the integer in Expr.PointerCast of the return type.
+                            if matches!(v.ty(), Type::Int(_)) {
+                                let vpos = v.pos().clone();
+                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos }
+                            } else { v }
+                        }
                         _ => v,
                     };
                     Some(v)
@@ -176,9 +183,19 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                 let result_ty = if op.is_cmp() { I32 } else { common };
                 (left, right, result_ty)
             };
-            // Fold when both operands are already constants — matches AstBuilder.
-            if let (Expr::Const { value: lv, .. }, Expr::Const { value: rv, .. }) = (&left, &right) {
-                if let Some(v) = fold_binary(op, *lv, *rv, &ty) {
+            // Fold when both operands are constants — including Var references to constexpr
+            // integer objects (`Variable.const_value`). Matches `AstBuilder.fold`.
+            fn const_value(e: &Expr) -> Option<i64> {
+                match e {
+                    Expr::Const { value, .. } => Some(*value),
+                    Expr::EnumConst { value, .. } => Some(*value),
+                    Expr::Var { var, .. } => var.const_value,
+                    Expr::Convert { operand, .. } => const_value(operand),
+                    _ => None,
+                }
+            }
+            if let (Some(lv), Some(rv)) = (const_value(&left), const_value(&right)) {
+                if let Some(v) = fold_binary(op, lv, rv, &ty) {
                     return Ok(Expr::Const { value: v, ty: ty.clone(), pos });
                 }
             }
@@ -213,7 +230,16 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             let cond = check_expr(*cond)?;
             let then = check_expr(*then)?;
             let otherwise = check_expr(*otherwise)?;
-            // Pick common type the same way as a binary op for the spike's int-only case.
+            // Pointer-typed branches: keep the pointer type; no further conversion.
+            let then_is_ptr = matches!(then.ty(), Type::Pointer { .. } | Type::Array { .. });
+            let other_is_ptr = matches!(otherwise.ty(), Type::Pointer { .. } | Type::Array { .. });
+            if then_is_ptr || other_is_ptr {
+                let ty = if then_is_ptr { then.ty() } else { otherwise.ty() };
+                return Ok(Expr::Conditional {
+                    cond: Box::new(cond), then: Box::new(then), otherwise: Box::new(otherwise),
+                    ty, pos,
+                });
+            }
             let t_ty = int_ty_of(&then, &pos)?;
             let o_ty = int_ty_of(&otherwise, &pos)?;
             let common = common_int(&t_ty, &o_ty);

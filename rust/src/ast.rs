@@ -102,6 +102,8 @@ pub struct Variable {
     pub kind: Kind,
     pub pos: SourcePos,
     pub read_only: bool,
+    /// Folded value of a `constexpr` scalar integer object; `None` otherwise.
+    pub const_value: Option<i64>,
 }
 
 // ---------- expressions ----------

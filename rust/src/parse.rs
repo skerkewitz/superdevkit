@@ -38,6 +38,7 @@ pub fn parse_with_header_typedefs(
         enum_sizes: HashMap::new(),
         enumerators: HashMap::new(),
         pending_anon_enum: None,
+        last_string_bytes: None,
         current_locals: Vec::new(),
         current_params: Vec::new(),
         pending_statics: Vec::new(),
@@ -70,6 +71,9 @@ struct Parser {
     /// Names of enumerators added during the last anonymous `enum { … }`, so `typedef_decl`
     /// can patch their owning-display from `<anon-enum>` to the typedef alias.
     pending_anon_enum: Option<Vec<String>>,
+    /// Byte-length of the last string literal parsed (content bytes + NUL), so
+    /// `char name[] = "..."` can retype the incomplete-array into a complete one.
+    last_string_bytes: Option<i32>,
     /// Locals of the function currently being parsed (accumulated for Function.locals).
     current_locals: Vec<Rc<Variable>>,
     /// Params of the function currently being parsed.
@@ -130,18 +134,18 @@ impl Parser {
     /// Top-level declaration: either a typedef, a function or a global variable.
     fn top_decl(&mut self, prog: &mut Program) -> Result<(), ParseError> {
         self.skip_attributes()?;
-        // A `typedef` makes a new type alias — compile-time only, no dump output.
         if self.peek() == &TokKind::Kw(Keyword::Typedef) {
             return self.typedef_decl();
         }
         let mut read_only = false;
+        let mut is_constexpr = false;
         loop {
             match self.peek() {
                 TokKind::Kw(Keyword::Static) | TokKind::Kw(Keyword::Extern) => { self.bump(); }
                 TokKind::Kw(Keyword::Const) => { self.bump(); read_only = true; }
-                // `constexpr` as a C23 storage-class-like specifier: treat read-only, otherwise
-                // discard. (Real `constexpr` folding is an AstBuilder feature we have not ported.)
-                TokKind::Ident(name) if name == "constexpr" => { self.bump(); read_only = true; }
+                TokKind::Ident(name) if name == "constexpr" => {
+                    self.bump(); read_only = true; is_constexpr = true;
+                }
                 _ => break,
             }
         }
@@ -166,18 +170,18 @@ impl Parser {
         if self.peek() == &TokKind::LParen {
             self.function_def(prog, ty, name, name_pos)
         } else {
-            self.global_var_from(prog, ty, name, name_pos, read_only, base_ty_for_commas)
+            self.global_var_from(prog, ty, name, name_pos, read_only, is_constexpr, base_ty_for_commas)
         }
     }
 
     fn global_var_from(
         &mut self, prog: &mut Program, ty: Type, name: String, pos: SourcePos, read_only: bool,
-        base_ty_for_commas: Type,
+        is_constexpr: bool, base_ty_for_commas: Type,
     ) -> Result<(), ParseError> {
-        self.one_global(prog, ty, name, pos, read_only, &base_ty_for_commas)?;
+        self.one_global(prog, ty, name, pos, read_only, is_constexpr, &base_ty_for_commas)?;
         while self.eat(&TokKind::Comma) {
             let (ty, name, pos) = self.declarator(&base_ty_for_commas)?;
-            self.one_global(prog, ty, name, pos, read_only, &base_ty_for_commas)?;
+            self.one_global(prog, ty, name, pos, read_only, is_constexpr, &base_ty_for_commas)?;
         }
         self.expect(&TokKind::Semi, ";")?;
         Ok(())
@@ -361,7 +365,7 @@ impl Parser {
 
     fn one_global(
         &mut self, prog: &mut Program, mut ty: Type, name: String, pos: SourcePos, read_only: bool,
-        base_ty: &Type,
+        is_constexpr: bool, base_ty: &Type,
     ) -> Result<(), ParseError> {
         let _ = base_ty;
         // Optional array suffix `[N]` (or `[]`).
@@ -378,9 +382,19 @@ impl Parser {
                     // as `= 0` in Java (single-item pointer Init with value 0).
                     Err(_) if matches!(ty, Type::Pointer { .. }) => Some(0),
                     // Char-array initialised with a string literal (`char s[] = "abc";`):
-                    // the Init has many items so the dump prints no `= value`. We discard.
+                    // the Init has many items so the dump prints no `= value`. If the array
+                    // has no explicit length, retype it to the string's length (`char[N]`).
                     Err(_) if matches!(&ty, Type::Array { element, .. } if matches!(**element, Type::Int(ref it) if it.bits == 8))
-                        && matches!(e, Expr::Unsupported { name, .. } if name == "String") => None,
+                        && matches!(e, Expr::Unsupported { name, .. } if name == "String") => {
+                        if let (Some(len), Type::Array { element, length: _ }) = (self.last_string_bytes.take(), &ty) {
+                            if let Type::Array { length, .. } = &ty {
+                                if *length < 0 {
+                                    ty = Type::Array { element: element.clone(), length: len };
+                                }
+                            }
+                        }
+                        None
+                    }
                     Err(err) => return Err(err),
                 }
             }
@@ -388,8 +402,9 @@ impl Parser {
             None
         };
         let label = format!("_g_{name}");
+        let const_value = if is_constexpr && matches!(ty, Type::Int(_)) { init_value } else { None };
         let var = Rc::new(Variable {
-            name: name.clone(), label, ty, kind: Kind::Global, pos, read_only,
+            name: name.clone(), label, ty, kind: Kind::Global, pos, read_only, const_value,
         });
         self.globals.insert(name, var.clone());
         if let Some(v) = init_value {
@@ -490,7 +505,7 @@ impl Parser {
                 let label = format!("_p_{name}_{pname}");
                 let var = Rc::new(Variable {
                     name: pname.clone(), label, ty: pty, kind: Kind::Param, pos: ppos,
-                    read_only: false,
+                    read_only: false, const_value: None,
                 });
                 self.scopes.last_mut().unwrap().insert(pname, var.clone());
                 self.current_params.push(var);
@@ -654,12 +669,17 @@ impl Parser {
         self.skip_attributes()?;
         let mut read_only = false;
         let mut is_static = false;
+        let mut is_constexpr = false;
         loop {
             match self.peek() {
                 TokKind::Kw(Keyword::Static) => { self.bump(); is_static = true; }
                 TokKind::Kw(Keyword::Extern) => { self.bump(); }
                 TokKind::Kw(Keyword::Const) => { self.bump(); read_only = true; }
-                TokKind::Ident(n) if n == "constexpr" => { self.bump(); read_only = true; }
+                // A `constexpr` local has static storage (AstBuilder puts it in
+                // `Program.globals`) and folds at use sites.
+                TokKind::Ident(n) if n == "constexpr" => {
+                    self.bump(); read_only = true; is_constexpr = true; is_static = true;
+                }
                 _ => break,
             }
         }
@@ -678,9 +698,22 @@ impl Parser {
             let ty = self.maybe_array_suffix(ty)?;
             let kind = if is_static { Kind::StaticLocal } else { Kind::Local };
             let label = if is_static { format!("_sl_{name}") } else { format!("_l_{name}") };
+            let const_value = if is_constexpr && matches!(ty, Type::Int(_)) {
+                // Peek ahead to fold the initialiser before building the Variable (Rc is
+                // immutable, so we can't patch const_value later).
+                let saved_i = self.i;
+                let v = if self.peek() == &TokKind::Assign {
+                    self.bump();
+                    let e = self.expression()?;
+                    let r = const_fold_scalar(&e).ok();
+                    self.i = saved_i;
+                    r
+                } else { None };
+                v
+            } else { None };
             let var = Rc::new(Variable {
                 name: name.clone(), label, ty: ty.clone(), kind, pos: pos.clone(),
-                read_only,
+                read_only, const_value,
             });
             // Declare BEFORE the initialiser can reference it.
             self.scopes.last_mut().expect("local declared at file scope")
@@ -692,7 +725,11 @@ impl Parser {
                         None
                     } else {
                         let e = self.expression()?;
-                        Some(const_fold_scalar(&e)?)
+                        match const_fold_scalar(&e) {
+                            Ok(v) => Some(v),
+                            Err(_) if matches!(ty, Type::Pointer { .. }) => Some(0),
+                            Err(err) => return Err(err),
+                        }
                     }
                 } else { None };
                 self.pending_statics.push((var, init_value));
@@ -1215,12 +1252,15 @@ impl Parser {
                 self.bump();
                 Ok(Expr::Const { value: ch as i64, ty: I32, pos })
             }
-            TokKind::StringLit(_) => {
+            TokKind::StringLit(s) => {
                 self.bump();
+                let mut total = s.len() as i32;
                 // Consume adjacent string literals (`"a" "b"` → one string).
-                while matches!(self.peek(), TokKind::StringLit(_)) {
+                while let TokKind::StringLit(extra) = self.peek().clone() {
                     self.bump();
+                    total += extra.len() as i32;
                 }
+                self.last_string_bytes = Some(total + 1); // +1 for the NUL terminator
                 let ty = Type::Pointer {
                     target: Box::new(Type::Int(CHAR)),
                     volatile_target: false,
@@ -1295,6 +1335,8 @@ impl Parser {
 fn const_fold_scalar(e: &Expr) -> Result<i64, ParseError> {
     match e {
         Expr::Const { value, .. } | Expr::EnumConst { value, .. } => Ok(*value),
+        // constexpr integer variable: fold to its stored value.
+        Expr::Var { var, .. } if var.const_value.is_some() => Ok(var.const_value.unwrap()),
         Expr::Unary { op: UnOp::Neg, operand, .. } => Ok(const_fold_scalar(operand)?.wrapping_neg()),
         Expr::Unary { op: UnOp::Not, operand, .. } => Ok(!const_fold_scalar(operand)?),
         Expr::Convert { operand, ty, .. } => {

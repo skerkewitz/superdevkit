@@ -1,5 +1,6 @@
 arith32
 bank_7f
+bank_7f_pointers
 bit_select
 bitops
 byte_loops
@@ -17,6 +18,8 @@ calls
 compare
 compare_sum
 compare_zero
+const_elements
+constexpr_objects
 control
 dead_loops
 divide_known_sign
