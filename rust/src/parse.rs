@@ -233,11 +233,21 @@ impl Parser {
         let mut fields: Vec<(String, Type)> = Vec::new();
         while self.peek() != &TokKind::RBrace {
             self.skip_attributes()?;
-            // consume const / etc. on the member type
             loop {
                 if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); } else { break; }
             }
             let base_ty = self.type_specifier()?;
+            // Anonymous struct member (C11): `struct { ... };` with no field name — the
+            // inner struct's fields flatten into the outer at the current offset.
+            if self.peek() == &TokKind::Semi {
+                if let Type::Struct { name: inner } = &base_ty {
+                    if let Some(inner_fields) = self.struct_defs.get(inner).cloned() {
+                        fields.extend(inner_fields);
+                    }
+                }
+                self.bump();
+                continue;
+            }
             // Multiple comma-separated member declarators.
             loop {
                 let mut mt = base_ty.clone();

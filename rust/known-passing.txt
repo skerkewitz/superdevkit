@@ -6,6 +6,7 @@ banks
 bit_select
 bitops
 byte_loops
+c23_anon_struct
 c23_binary_literals
 c23_bool
 c23_digit_separators
