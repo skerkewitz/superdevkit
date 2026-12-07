@@ -262,6 +262,193 @@ fn apply_paste(s: &str) -> String {
     out
 }
 
+/// Evaluate a `#if` / `#elif` controlling expression against `map`'s current defines.
+/// Returns `Some(value)` when evaluable, `None` otherwise. Supports integer literals in
+/// decimal / hex / octal with optional `u`/`l` suffixes, `defined NAME` / `defined(NAME)`,
+/// identifier lookup (undefined names are 0 per the standard), the full set of boolean
+/// comparisons and bitwise/arithmetic operators, unary `! - ~ +`, parens and the ternary
+/// `? :`.
+fn eval_if_expr(src: &str, map: &HashMap<String, Macro>) -> Option<i64> {
+    let toks = tokenize_pp_expr(src)?;
+    let mut p = PpParser { toks, i: 0, map };
+    let v = p.ternary()?;
+    if p.i == p.toks.len() { Some(v) } else { None }
+}
+
+#[derive(Clone, Debug)]
+enum PpTok {
+    Num(i64),
+    Ident(String),
+    Op(&'static str),
+    LParen,
+    RParen,
+}
+
+fn tokenize_pp_expr(src: &str) -> Option<Vec<PpTok>> {
+    let b = src.as_bytes();
+    let mut i = 0;
+    let mut out: Vec<PpTok> = Vec::new();
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii_whitespace() { i += 1; continue; }
+        if c == b'(' { out.push(PpTok::LParen); i += 1; continue; }
+        if c == b')' { out.push(PpTok::RParen); i += 1; continue; }
+        if c.is_ascii_alphabetic() || c == b'_' {
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') { i += 1; }
+            out.push(PpTok::Ident(std::str::from_utf8(&b[start..i]).ok()?.to_string()));
+            continue;
+        }
+        if c.is_ascii_digit() {
+            let (radix, prefix) = if c == b'0' && i + 1 < b.len() && (b[i + 1] == b'x' || b[i + 1] == b'X') {
+                (16, 2)
+            } else if c == b'0' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
+                (8, 1)
+            } else { (10, 0) };
+            i += prefix;
+            let start = i;
+            while i < b.len() && (b[i].is_ascii_hexdigit() || b[i] == b'\'') { i += 1; }
+            let text = std::str::from_utf8(&b[start..i]).ok()?.replace('\'', "");
+            while i < b.len() && (b[i] == b'u' || b[i] == b'U' || b[i] == b'l' || b[i] == b'L') { i += 1; }
+            let v = if text.is_empty() { 0 } else { i64::from_str_radix(&text, radix).ok()? };
+            out.push(PpTok::Num(v));
+            continue;
+        }
+        // Multi-char operators first.
+        let rest2 = if i + 1 < b.len() { &b[i..i + 2] } else { &[][..] };
+        let two: Option<&'static str> = match rest2 {
+            b"==" => Some("=="), b"!=" => Some("!="), b"<=" => Some("<="), b">=" => Some(">="),
+            b"<<" => Some("<<"), b">>" => Some(">>"),
+            b"&&" => Some("&&"), b"||" => Some("||"),
+            _ => None,
+        };
+        if let Some(op) = two { out.push(PpTok::Op(op)); i += 2; continue; }
+        let op: Option<&'static str> = match c {
+            b'!' => Some("!"), b'~' => Some("~"),
+            b'+' => Some("+"), b'-' => Some("-"), b'*' => Some("*"),
+            b'/' => Some("/"), b'%' => Some("%"),
+            b'<' => Some("<"), b'>' => Some(">"),
+            b'&' => Some("&"), b'|' => Some("|"), b'^' => Some("^"),
+            b'?' => Some("?"), b':' => Some(":"),
+            _ => None,
+        };
+        if let Some(op) = op { out.push(PpTok::Op(op)); i += 1; continue; }
+        return None;
+    }
+    Some(out)
+}
+
+struct PpParser<'a> {
+    toks: Vec<PpTok>,
+    i: usize,
+    map: &'a HashMap<String, Macro>,
+}
+
+impl<'a> PpParser<'a> {
+    fn peek(&self) -> Option<&PpTok> { self.toks.get(self.i) }
+    fn bump(&mut self) -> Option<PpTok> { let t = self.toks.get(self.i).cloned(); self.i += 1; t }
+    fn eat_op(&mut self, op: &str) -> bool {
+        if matches!(self.peek(), Some(PpTok::Op(o)) if *o == op) { self.i += 1; true } else { false }
+    }
+    fn ternary(&mut self) -> Option<i64> {
+        let c = self.log_or()?;
+        if self.eat_op("?") {
+            let t = self.ternary()?;
+            if !self.eat_op(":") { return None; }
+            let e = self.ternary()?;
+            Some(if c != 0 { t } else { e })
+        } else { Some(c) }
+    }
+    fn log_or(&mut self) -> Option<i64> {
+        let mut v = self.log_and()?;
+        while self.eat_op("||") {
+            let r = self.log_and()?;
+            v = ((v != 0) || (r != 0)) as i64;
+        }
+        Some(v)
+    }
+    fn log_and(&mut self) -> Option<i64> {
+        let mut v = self.bit_or()?;
+        while self.eat_op("&&") {
+            let r = self.bit_or()?;
+            v = ((v != 0) && (r != 0)) as i64;
+        }
+        Some(v)
+    }
+    fn bit_or(&mut self)  -> Option<i64> { self.left(&[("|", |a, b| a | b)], Self::bit_xor) }
+    fn bit_xor(&mut self) -> Option<i64> { self.left(&[("^", |a, b| a ^ b)], Self::bit_and) }
+    fn bit_and(&mut self) -> Option<i64> { self.left(&[("&", |a, b| a & b)], Self::eq) }
+    fn eq(&mut self) -> Option<i64> {
+        self.left(&[("==", |a, b| (a == b) as i64), ("!=", |a, b| (a != b) as i64)], Self::rel)
+    }
+    fn rel(&mut self) -> Option<i64> {
+        self.left(&[
+            ("<=", |a, b| (a <= b) as i64), (">=", |a, b| (a >= b) as i64),
+            ("<",  |a, b| (a <  b) as i64), (">",  |a, b| (a >  b) as i64),
+        ], Self::shift)
+    }
+    fn shift(&mut self) -> Option<i64> {
+        self.left(&[("<<", |a, b| a.wrapping_shl(b as u32)), (">>", |a, b| a.wrapping_shr(b as u32))], Self::add)
+    }
+    fn add(&mut self) -> Option<i64> {
+        self.left(&[("+", |a, b| a.wrapping_add(b)), ("-", |a, b| a.wrapping_sub(b))], Self::mul)
+    }
+    fn mul(&mut self) -> Option<i64> {
+        self.left(&[
+            ("*", |a, b| a.wrapping_mul(b)),
+            ("/", |a, b| if b == 0 { 0 } else { a.wrapping_div(b) }),
+            ("%", |a, b| if b == 0 { 0 } else { a.wrapping_rem(b) }),
+        ], Self::unary)
+    }
+    fn left(&mut self, ops: &[(&str, fn(i64, i64) -> i64)], next: fn(&mut Self) -> Option<i64>) -> Option<i64> {
+        let mut v = next(self)?;
+        loop {
+            let matched = ops.iter().find(|(name, _)| matches!(self.peek(), Some(PpTok::Op(o)) if *o == *name)).map(|(_, f)| *f);
+            match matched {
+                None => return Some(v),
+                Some(f) => { self.i += 1; let r = next(self)?; v = f(v, r); }
+            }
+        }
+    }
+    fn unary(&mut self) -> Option<i64> {
+        if self.eat_op("!") { return Some((self.unary()? == 0) as i64); }
+        if self.eat_op("~") { return Some(!self.unary()?); }
+        if self.eat_op("-") { return Some(self.unary()?.wrapping_neg()); }
+        if self.eat_op("+") { return self.unary(); }
+        self.primary()
+    }
+    fn primary(&mut self) -> Option<i64> {
+        match self.bump()? {
+            PpTok::Num(n) => Some(n),
+            PpTok::LParen => {
+                let v = self.ternary()?;
+                if matches!(self.bump(), Some(PpTok::RParen)) { Some(v) } else { None }
+            }
+            PpTok::Ident(name) if name == "defined" => {
+                let want_paren = matches!(self.peek(), Some(PpTok::LParen));
+                if want_paren { self.i += 1; }
+                let name = match self.bump()? {
+                    PpTok::Ident(n) => n,
+                    _ => return None,
+                };
+                if want_paren && !matches!(self.bump(), Some(PpTok::RParen)) { return None; }
+                Some(self.map.contains_key(&name) as i64)
+            }
+            PpTok::Ident(name) => {
+                // Expand a macro whose body parses as an expression; otherwise an
+                // undefined identifier is 0 per the standard.
+                match self.map.get(&name) {
+                    Some(m) if !m.is_function_like => {
+                        eval_if_expr(&m.body, self.map).or(Some(0))
+                    }
+                    _ => Some(0),
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
 /// Replace every whole-word occurrence of `needle` in `s` with `replacement`. A whole word
 /// is one bounded by non-identifier characters (or string edges). Simpler than full tokenisation
 /// but good enough for the `#define F(a, b) body` substitutions in dampf's headers.
@@ -382,11 +569,11 @@ fn collect_macros_into(src: &str, map: &mut HashMap<String, Macro>) {
             taken_stack.push(!outer_skipping && cond);
             continue;
         }
-        if rest.starts_with("if ") || rest == "if" {
-            // Unknown condition: assume false for the if-branch (prefer unguarded forms).
+        if let Some(expr) = rest.strip_prefix("if ").or_else(|| if rest == "if" { Some("") } else { None }) {
             let outer_skipping = *skip_stack.last().unwrap_or(&false);
-            skip_stack.push(outer_skipping || true);
-            taken_stack.push(false);
+            let cond = eval_if_expr(expr, map).unwrap_or(0) != 0;
+            skip_stack.push(outer_skipping || !cond);
+            taken_stack.push(!outer_skipping && cond);
             continue;
         }
         if rest.starts_with("else") {
@@ -398,12 +585,16 @@ fn collect_macros_into(src: &str, map: &mut HashMap<String, Macro>) {
             }
             continue;
         }
-        if rest.starts_with("elif") {
-            // We do not evaluate the elif's condition — just mark its branch as not taken
-            // (matches first-definition-wins).
-            if let Some(skip) = skip_stack.last_mut() {
-                *skip = true;
-            }
+        if let Some(expr) = rest.strip_prefix("elif") {
+            // Evaluate the condition only if no previous branch has been taken; otherwise
+            // leave the arm skipped.
+            let outer_skipping = if skip_stack.len() >= 2 { skip_stack[skip_stack.len() - 2] } else { false };
+            let taken_prev = *taken_stack.last().unwrap_or(&false);
+            let cond = if !taken_prev && !outer_skipping {
+                eval_if_expr(expr, map).unwrap_or(0) != 0
+            } else { false };
+            if let Some(skip) = skip_stack.last_mut() { *skip = outer_skipping || taken_prev || !cond; }
+            if let Some(taken) = taken_stack.last_mut() { *taken = *taken || cond; }
             continue;
         }
         if rest.starts_with("endif") {
@@ -451,6 +642,49 @@ fn collect_macros_into(src: &str, map: &mut HashMap<String, Macro>) {
     }
 }
 
+/// Track `#if`/`#elif` state during the main lex pass so code inside a branch whose
+/// condition is false (or skipped because a prior branch was taken) is not tokenised.
+#[derive(Default)]
+struct CondState {
+    /// For each nesting level, true when the current branch's body should be skipped.
+    skip_stack: Vec<bool>,
+    /// For each nesting level, true when some arm of this `#if`-chain has already been
+    /// taken; a later `#elif` or `#else` then gets skipped.
+    taken_stack: Vec<bool>,
+}
+
+impl CondState {
+    fn skipping(&self) -> bool { *self.skip_stack.last().unwrap_or(&false) }
+
+    fn on_if(&mut self, cond: bool) {
+        let outer = self.skipping();
+        self.skip_stack.push(outer || !cond);
+        self.taken_stack.push(!outer && cond);
+    }
+
+    fn on_else(&mut self) {
+        let outer = if self.skip_stack.len() >= 2 { self.skip_stack[self.skip_stack.len() - 2] } else { false };
+        if let Some(&taken_prev) = self.taken_stack.last() {
+            let new_skip = outer || taken_prev;
+            if let Some(s) = self.skip_stack.last_mut() { *s = new_skip; }
+            if let Some(t) = self.taken_stack.last_mut() { *t = *t || !new_skip; }
+        }
+    }
+
+    fn on_elif(&mut self, cond: bool) {
+        let outer = if self.skip_stack.len() >= 2 { self.skip_stack[self.skip_stack.len() - 2] } else { false };
+        let taken_prev = *self.taken_stack.last().unwrap_or(&false);
+        let take = cond && !taken_prev && !outer;
+        if let Some(s) = self.skip_stack.last_mut() { *s = outer || taken_prev || !cond; }
+        if let Some(t) = self.taken_stack.last_mut() { *t = *t || take; }
+    }
+
+    fn on_endif(&mut self) {
+        self.skip_stack.pop();
+        self.taken_stack.pop();
+    }
+}
+
 fn lex_with_macros(
     src: &str, file: Rc<String>, macros: &HashMap<String, Macro>, depth: u32,
 ) -> Result<Vec<Tok>, LexError> {
@@ -476,6 +710,7 @@ fn lex_with_macros(
         *i += 1;
     };
 
+    let mut cond = CondState::default();
     while i < bytes.len() {
         let c = bytes[i];
         // whitespace
@@ -518,21 +753,43 @@ fn lex_with_macros(
             }
             continue;
         }
-        // Preprocessor directive line: skip to the newline, following `\<newline>` splices
-        // so multi-line #defines are consumed whole (collect_macros reads them first).
+        // Preprocessor directive line: capture the content (following `\<newline>`
+        // splices), update `#if`/`#elif`/`#else`/`#endif` state so later code in a
+        // non-taken branch is skipped, then discard the line.
         if c == b'#' && col == 1 {
+            let mut line_text = String::new();
+            step(&mut i, &mut line, &mut col); // consume '#'
             while i < bytes.len() && bytes[i] != b'\n' {
                 if bytes[i] == b'\\' && i + 1 < bytes.len() && (bytes[i + 1] == b'\n' || bytes[i + 1] == b'\r') {
-                    // Skip the backslash, the optional CR, and the newline. Keep going.
                     step(&mut i, &mut line, &mut col);
                     if i < bytes.len() && bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
                         step(&mut i, &mut line, &mut col);
                     }
                     if i < bytes.len() { step(&mut i, &mut line, &mut col); }
+                    line_text.push(' ');
                     continue;
                 }
+                line_text.push(bytes[i] as char);
                 step(&mut i, &mut line, &mut col);
             }
+            let rest = line_text.trim_start();
+            if let Some(name) = rest.strip_prefix("ifdef").map(str::trim) {
+                cond.on_if(macros.contains_key(name));
+            } else if let Some(name) = rest.strip_prefix("ifndef").map(str::trim) {
+                cond.on_if(!macros.contains_key(name));
+            } else if let Some(expr) = rest.strip_prefix("if ").or_else(|| if rest == "if" { Some("") } else { None }) {
+                cond.on_if(eval_if_expr(expr, macros).unwrap_or(0) != 0);
+            } else if let Some(expr) = rest.strip_prefix("elif") {
+                cond.on_elif(eval_if_expr(expr, macros).unwrap_or(0) != 0);
+            } else if rest.starts_with("else") {
+                cond.on_else();
+            } else if rest.starts_with("endif") {
+                cond.on_endif();
+            }
+            continue;
+        }
+        if cond.skipping() {
+            step(&mut i, &mut line, &mut col);
             continue;
         }
 
