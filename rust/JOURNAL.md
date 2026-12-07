@@ -155,6 +155,30 @@ Picks up `bank_7f`, `compare_zero`, `c23_nullptr`, `global_index_offset`,
 
 Session total: 46 of 92 byte-for-byte.
 
+### 2026-12-07 — #define, #include, sizeof, const folding, pre-inc/dec: 46 → 52
+
+- Pre-inc / pre-dec: `++x` and `--x` parsed and lowered to `x = x ± 1`
+  (same shape as the `discarded(x++)` rewrite).
+- `sizeof`: parses `sizeof expr` and `sizeof(type)`. Computed against SNES sizes
+  (1 for char/bool, 2 for 16-bit, 4 for 32-bit and pointer, element * length
+  for arrays, sum of fields for structs — matches dampf's `Type.size()`).
+  Emitted as `Const N : uint32_t`.
+- `#define NAME <body>` substitution. The lexer runs a pre-pass to collect
+  simple macros (function-like macros are ignored), then expands any Ident that
+  matches during tokenisation. Macros from `#include` headers (that resolve in
+  dampf's own include directory) are folded in too, so `INT16_MAX` from
+  `<stdint.h>` resolves correctly without actually inlining the header text
+  (source line numbers stay faithful, which anonymous-struct naming needs).
+- Constant folder for initialisers now handles every integer `Binary` op,
+  every `Unary` op, `Convert` of a constant (truncating to the target int
+  type), and comparisons. Unblocks tests like `uint16_t ru[N * 8]`, `uint16_t
+  v3 = (uint16_t)(-32767);`.
+
+Picks up `locals`, `mul_by_256`, `multiply_runtime`, `regress_phi_overlap`,
+`sizeof_types`, `tables`.
+
+Session total: 52 of 92 byte-for-byte.
+
 ### Stopping point
 
 Each remaining C feature needs its own chunk and some of them are large:

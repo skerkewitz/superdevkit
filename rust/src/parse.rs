@@ -870,6 +870,23 @@ impl Parser {
                 let op = self.unary()?;
                 Ok(Expr::Unary { op: UnOp::Not, operand: Box::new(op), ty: U32, pos })
             }
+            // Pre-increment / pre-decrement: `++x` and `--x`. AstBuilder lowers both to
+            // `x = x ± 1` (same shape as discarded `x++`), so we emit an Assign directly.
+            TokKind::Inc | TokKind::Dec => {
+                let is_inc = matches!(self.peek(), TokKind::Inc);
+                let pos = self.peek_pos().clone(); self.bump();
+                let target = self.unary()?;
+                let op = if is_inc { BinOp::Add } else { BinOp::Sub };
+                let one = Expr::Const { value: 1, ty: I32, pos: pos.clone() };
+                let binop = Expr::Binary {
+                    op,
+                    left: Box::new(target.clone()),
+                    right: Box::new(one),
+                    ty: U32,
+                    pos: pos.clone(),
+                };
+                Ok(Expr::Assign { target: Box::new(target), value: Box::new(binop), pos })
+            }
             // Pointer dereference: `*ptr` → pointee type.
             TokKind::Star => {
                 let pos = self.peek_pos().clone(); self.bump();
@@ -887,6 +904,23 @@ impl Parser {
                 let op = self.unary()?;
                 let ty = Type::Pointer { target: Box::new(op.ty()), volatile_target: false };
                 Ok(Expr::Unsupported { name: "AddressOf", ty, pos })
+            }
+            // sizeof — dampf's size in bytes on the SNES, folded to a Const uint32_t.
+            TokKind::Kw(Keyword::Sizeof) => {
+                let pos = self.peek_pos().clone(); self.bump();
+                let ty = if self.peek() == &TokKind::LParen && self.is_type_ahead(1) {
+                    self.bump();
+                    let t = self.type_specifier()?;
+                    let t = self.maybe_pointer_level(t);
+                    let t = self.maybe_array_suffix(t)?;
+                    self.expect(&TokKind::RParen, ")")?;
+                    t
+                } else {
+                    let op = self.unary()?;
+                    op.ty()
+                };
+                let size = size_of(&ty, &self.struct_defs);
+                Ok(Expr::Const { value: size, ty: U32, pos })
             }
             TokKind::Bang => {
                 let pos = self.peek_pos().clone(); self.bump();
@@ -913,12 +947,27 @@ impl Parser {
 
     fn is_cast_ahead(&self) -> bool {
         if self.toks[self.i].kind != TokKind::LParen { return false; }
-        match &self.toks[self.i + 1].kind {
-            TokKind::Kw(Keyword::Void) => true,
+        self.is_type_ahead(1)
+    }
+
+    /// True if the token at `self.i + off` is a type specifier.
+    fn is_type_ahead(&self, off: usize) -> bool {
+        match &self.toks[self.i + off].kind {
+            TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Struct) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
-                "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"),
+                "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
+                | "bool" | "_Bool") || self.typedefs.contains_key(name),
             _ => false,
         }
+    }
+
+    /// Consume `*` modifiers after a type specifier and wrap into `Pointer`s.
+    fn maybe_pointer_level(&mut self, mut ty: Type) -> Type {
+        while self.eat(&TokKind::Star) {
+            ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+            if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+        }
+        ty
     }
 
     fn postfix(&mut self) -> Result<Expr, ParseError> {
@@ -1031,14 +1080,49 @@ impl Parser {
     }
 }
 
-/// Fold a scalar initialiser expression to a constant. Supports literals, unary minus/plus,
-/// and the integer arithmetic our spike needs. Not full constant folding — that's the
-/// evaluator in the full type check.
+/// Fold a scalar initialiser expression to a constant. Covers literals, unary minus/plus,
+/// bitwise not, every integer Binary (add/sub/mul/div/mod/shift/bitwise), the comparison
+/// operators (int result), and explicit casts of constants.
 fn const_fold_scalar(e: &Expr) -> Result<i64, ParseError> {
     match e {
         Expr::Const { value, .. } => Ok(*value),
-        Expr::Unary { op: UnOp::Neg, operand, .. } => Ok(-const_fold_scalar(operand)?),
+        Expr::Unary { op: UnOp::Neg, operand, .. } => Ok(const_fold_scalar(operand)?.wrapping_neg()),
         Expr::Unary { op: UnOp::Not, operand, .. } => Ok(!const_fold_scalar(operand)?),
+        Expr::Convert { operand, ty, .. } => {
+            // Truncate to the target int type.
+            let v = const_fold_scalar(operand)?;
+            let bits = ty.bits as i64;
+            let mask: i64 = if bits >= 64 { -1 } else { (1i64 << bits) - 1 };
+            let m = v & mask;
+            if ty.signed && bits < 64 {
+                let sign = 1i64 << (bits - 1);
+                Ok(if m & sign != 0 { m | !mask } else { m })
+            } else {
+                Ok(m)
+            }
+        }
+        Expr::Binary { op, left, right, .. } => {
+            let a = const_fold_scalar(left)?;
+            let b = const_fold_scalar(right)?;
+            Ok(match op {
+                BinOp::Add => a.wrapping_add(b),
+                BinOp::Sub => a.wrapping_sub(b),
+                BinOp::Mul => a.wrapping_mul(b),
+                BinOp::Div => if b == 0 { return Err(ParseError { pos: e.pos().clone(), msg: "const div by zero".into() }); } else { a.wrapping_div(b) },
+                BinOp::Mod => if b == 0 { return Err(ParseError { pos: e.pos().clone(), msg: "const mod by zero".into() }); } else { a.wrapping_rem(b) },
+                BinOp::And => a & b,
+                BinOp::Or  => a | b,
+                BinOp::Xor => a ^ b,
+                BinOp::Shl => a.wrapping_shl(b as u32),
+                BinOp::Shr => a.wrapping_shr(b as u32),
+                BinOp::Lt => (a <  b) as i64,
+                BinOp::Le => (a <= b) as i64,
+                BinOp::Gt => (a >  b) as i64,
+                BinOp::Ge => (a >= b) as i64,
+                BinOp::Eq => (a == b) as i64,
+                BinOp::Ne => (a != b) as i64,
+            })
+        }
         _ => Err(ParseError { pos: e.pos().clone(), msg: "non-constant initialiser not supported in the spike".into() }),
     }
 }
@@ -1059,6 +1143,24 @@ impl Parser {
         }
         let _ = name;
         Ok(Type::Int(U8))
+    }
+}
+
+/// Size in bytes on the SNES — matches dampf's `Type.size()`: char/bool 1, 16-bit types 2,
+/// 32-bit types 4, pointer 4 (bank+addr+zero), array = element * length, struct = sum of
+/// field sizes (no padding — dampf packs structs tight).
+fn size_of(t: &Type, struct_defs: &HashMap<String, Vec<(String, Type)>>) -> i64 {
+    match t {
+        Type::Void => 0,
+        Type::Int(it) => it.byte_size(),
+        Type::Pointer { .. } => 4,
+        Type::Array { element, length } => size_of(element, struct_defs) * (*length).max(0) as i64,
+        Type::Struct { name } => {
+            match struct_defs.get(name) {
+                Some(fields) => fields.iter().map(|(_, ty)| size_of(ty, struct_defs)).sum(),
+                None => 0,
+            }
+        }
     }
 }
 

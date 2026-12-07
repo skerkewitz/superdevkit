@@ -4,6 +4,7 @@
 //! Not yet: string literals, floating literals, universal character names, wide/UTF literals.
 
 use crate::source::SourcePos;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -156,6 +157,122 @@ pub struct LexError {
 }
 
 pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
+    // Collect `#define` macros from the source AND from any `#include`d headers that
+    // resolve in dampf's include tree. The source itself is lexed as-is so line/column
+    // numbers stay faithful (positions feed anonymous-struct names that must match Java).
+    let macros = collect_macros_with_includes(src, &*file);
+    lex_with_macros(src, file, &macros, 0)
+}
+
+fn collect_macros_with_includes(src: &str, source_file: &str) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    gather(&mut out, src, source_file, 0);
+    return out;
+
+    fn gather(out: &mut HashMap<String, String>, src: &str, source_file: &str, depth: u32) {
+        if depth > 16 { return; }
+        // Collect direct #defines first.
+        for (k, v) in collect_macros(src) { out.entry(k).or_insert(v); }
+        // Then traverse any #include <...> lines.
+        for line in src.lines() {
+            let t = line.trim_start();
+            let rest = match t.strip_prefix('#') { Some(r) => r.trim_start(), None => continue };
+            let name_part = match rest.strip_prefix("include") { Some(r) => r.trim(), None => continue };
+            let header: Option<&str> = if let Some(s) = name_part.strip_prefix('<') {
+                s.strip_suffix('>')
+            } else if let Some(s) = name_part.strip_prefix('"') {
+                s.strip_suffix('"')
+            } else { None };
+            if let Some(h) = header {
+                if let Some(content) = read_header(h, source_file) {
+                    gather(out, &content, source_file, depth + 1);
+                }
+            }
+        }
+    }
+}
+
+fn read_header(name: &str, source_file: &str) -> Option<String> {
+    use std::path::{Path, PathBuf};
+    // Look in dampf's include dir (built from the compiler resources tree), and next to the
+    // source file. Anchor to the repo through this crate's position: Cargo.toml is in rust/.
+    let candidates: Vec<PathBuf> = {
+        let mut v: Vec<PathBuf> = Vec::new();
+        // repo-relative path from the source file: find a parent that contains `compiler/`.
+        let mut p = Path::new(source_file).parent();
+        while let Some(dir) = p {
+            let probe = dir.join("compiler/src/main/resources/dampf/include").join(name);
+            if probe.is_file() { v.push(probe); break; }
+            let probe = dir.join("compiler/build/resources/main/dampf/include").join(name);
+            if probe.is_file() { v.push(probe); break; }
+            p = dir.parent();
+        }
+        // Next to the source file.
+        if let Some(dir) = Path::new(source_file).parent() {
+            v.push(dir.join(name));
+        }
+        v
+    };
+    for c in candidates {
+        if let Ok(s) = std::fs::read_to_string(&c) {
+            return Some(s);
+        }
+    }
+    None
+}
+
+fn collect_macros(src: &str) -> HashMap<String, String> {
+    let mut map: HashMap<String, String> = HashMap::new();
+    // Join lines spliced with `\<newline>` so a multi-line #define reads as one.
+    let joined: String = {
+        let mut out = String::with_capacity(src.len());
+        let b = src.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'\\' && i + 1 < b.len() && (b[i + 1] == b'\n' || b[i + 1] == b'\r') {
+                i += 1;
+                if b[i] == b'\r' && i + 1 < b.len() && b[i + 1] == b'\n' { i += 1; }
+                i += 1;
+                out.push(' ');
+                continue;
+            }
+            out.push(b[i] as char);
+            i += 1;
+        }
+        out
+    };
+    for line in joined.lines() {
+        let s = line.trim_start();
+        if !s.starts_with("#") { continue; }
+        let rest = s[1..].trim_start();
+        if let Some(body) = rest.strip_prefix("define") {
+            let body = body.trim_start();
+            // Parse the name.
+            let name_end = body.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(body.len());
+            if name_end == 0 { continue; }
+            let name = &body[..name_end];
+            let rest = &body[name_end..];
+            // Function-like macros: `#define F(x) ...` — not supported. Skip.
+            if rest.starts_with('(') { continue; }
+            let value = rest.trim();
+            if !value.is_empty() {
+                map.insert(name.to_string(), value.to_string());
+            }
+        }
+    }
+    map
+}
+
+fn lex_with_macros(
+    src: &str, file: Rc<String>, macros: &HashMap<String, String>, depth: u32,
+) -> Result<Vec<Tok>, LexError> {
+    if depth > 16 {
+        return Err(LexError {
+            pos: SourcePos::new(file, 0, 0),
+            msg: "macro expansion depth limit".into(),
+        });
+    }
     let bytes = src.as_bytes();
     let mut i = 0;
     let mut line: u32 = 1;
@@ -234,7 +351,20 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
             let word = std::str::from_utf8(&bytes[start..i]).unwrap().to_string();
             let kind = match keyword(&word) {
                 Some(kw) => TokKind::Kw(kw),
-                None => TokKind::Ident(word),
+                None => {
+                    // Simple `#define` substitution: expand the body each time the name is
+                    // seen. Position of the expanded tokens stays at the use site.
+                    if let Some(body) = macros.get(&word) {
+                        let expanded = lex_with_macros(body, file.clone(), macros, depth + 1)?;
+                        for t in expanded.into_iter() {
+                            if !matches!(t.kind, TokKind::Eof) {
+                                out.push(Tok { kind: t.kind, pos: pos.clone() });
+                            }
+                        }
+                        continue;
+                    }
+                    TokKind::Ident(word)
+                }
             };
             out.push(Tok { kind, pos });
             continue;

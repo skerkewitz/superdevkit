@@ -41,6 +41,11 @@ impl Type {
     }
 }
 
+impl IntType {
+    /// Byte size of the integer type (matches `IntType.size()` = bits / 8 on the Java side).
+    pub fn byte_size(&self) -> i64 { (self.bits as i64) / 8 }
+}
+
 /// Integer type: `bits` is 8/16/32, `signed` as in C's signed/unsigned. `plain_char` marks
 /// a `char` that is neither explicitly signed nor unsigned — relevant for the subset rule
 /// in AstBuilder's docs, but semantically equivalent to i8 for gcc on x86-64.
