@@ -501,14 +501,26 @@ impl Parser {
         };
         let label = format!("_g_{name}");
         let const_value = if is_constexpr && matches!(ty, Type::Int(_)) { init_value } else { None };
-        let var = Rc::new(Variable {
-            name: name.clone(), label, ty, kind: Kind::Global, pos, read_only, const_value,
-        });
-        self.globals.insert(name, var.clone());
+        // Redeclaration of a known global (common via the extern/declaration + macro-definition
+        // pattern in kit headers): keep the first Variable so later references identify them,
+        // and dump-wise emit the global only once (matches Java's AstBuilder, which merges
+        // compatible redeclarations into the existing Function/Variable).
+        let is_new = !self.globals.contains_key(&name);
+        let var = if let Some(existing) = self.globals.get(&name) {
+            existing.clone()
+        } else {
+            let v = Rc::new(Variable {
+                name: name.clone(), label, ty, kind: Kind::Global, pos, read_only, const_value,
+            });
+            self.globals.insert(name, v.clone());
+            v
+        };
         if let Some(v) = init_value {
             prog.initial_values.push((var.clone(), v));
         }
-        prog.globals.push(var);
+        if is_new {
+            prog.globals.push(var);
+        }
         // Drain string-literal globals discovered in the initialiser so they land right
         // after the user — matches Java's `version: char * = 0` immediately followed by
         // `"VERSION 1.4.0": int8_t[14]`.
@@ -648,30 +660,44 @@ impl Parser {
         // Attributes after the parameter list: `[[nodiscard]]`, `[[dampf::asm("…")]]`, etc.
         self.skip_attributes()?;
 
-        // Function prototype without body: declaration only.
-        if self.eat(&TokKind::Semi) {
+        // Function prototype without body: declaration only. Java's AstBuilder also adds
+        // these to `functions` at first declaration, in order, so prototype-only functions
+        // from a header (e.g. `game_init` in `sdevkit/loop.h`) appear in the dump before any
+        // of the functions declared later.
+        let is_prototype = self.eat(&TokKind::Semi);
+        let (body, locals, params) = if is_prototype {
             self.scopes.pop();
+            (None, Vec::new(), std::mem::take(&mut self.current_params))
+        } else {
+            let body = self.block()?;
+            let locals = std::mem::take(&mut self.current_locals);
+            let params = std::mem::take(&mut self.current_params);
+            self.scopes.pop();
+            // Flush any static locals into the global tables — AstBuilder puts them there.
+            for (var, init_value) in std::mem::take(&mut self.pending_statics) {
+                self.globals.insert(var.name.clone(), var.clone());
+                if let Some(v) = init_value {
+                    prog.initial_values.push((var.clone(), v));
+                }
+                prog.globals.push(var);
+            }
+            (Some(body), locals, params)
+        };
+
+        // On redeclaration: Java's AstBuilder keeps the first Function and only updates
+        // fields that the second declaration carries (notably the body). Match that.
+        if let Some(existing) = prog.functions.iter_mut().find(|f| f.name == name) {
+            if body.is_some() {
+                existing.body = body;
+                existing.params = params;
+                existing.locals = locals;
+            }
             return Ok(());
         }
-
-        let body = self.block()?;
-        let locals = std::mem::take(&mut self.current_locals);
-        let params = std::mem::take(&mut self.current_params);
-        self.scopes.pop();
-
-        // Flush any static locals into the global tables — AstBuilder puts them there.
-        for (var, init_value) in std::mem::take(&mut self.pending_statics) {
-            self.globals.insert(var.name.clone(), var.clone());
-            if let Some(v) = init_value {
-                prog.initial_values.push((var.clone(), v));
-            }
-            prog.globals.push(var);
-        }
-
         let label = format!("_f_{name}");
         let f = Function {
             name, label, return_type: ret_ty, param_types, pos,
-            params, locals, body: Some(body),
+            params, locals, body,
         };
         prog.functions.push(f);
         // String literals materialised inside the function body are pushed after the
