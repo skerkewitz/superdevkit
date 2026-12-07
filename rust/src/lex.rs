@@ -179,6 +179,16 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
             step(&mut i, &mut line, &mut col);
             continue;
         }
+        // Line continuation: `\` followed by a newline joins the next line. Standard C
+        // translation phase 2.
+        if c == b'\\' && i + 1 < bytes.len() && (bytes[i + 1] == b'\n' || bytes[i + 1] == b'\r') {
+            step(&mut i, &mut line, &mut col);
+            if i < bytes.len() && bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                step(&mut i, &mut line, &mut col);
+            }
+            if i < bytes.len() { step(&mut i, &mut line, &mut col); }
+            continue;
+        }
         // line comment
         if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
             while i < bytes.len() && bytes[i] != b'\n' {

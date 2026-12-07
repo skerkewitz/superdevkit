@@ -101,20 +101,52 @@ starts where that one ended (3 tests passing, ~1,580 lines of Rust, byte-for-byt
   dominated by `typedef`/`struct`/`enum`/`#define` (30), `switch` (7), and string
   literals / `sizeof` / some edge-case macro use.
 
-### Stopping point for this session
+### 2026-12-07 — typedef, nullptr, multi-dim arrays, switch, static locals, more: 25 → 35
 
-Each remaining class of test needs a chain of new features in the Rust frontend:
-globals with arrays and brace-initialisers; function definitions with parameters;
-local variable declarations; control flow (if/while/for/do/switch); function calls
-(the Java side emits `UNSUPPORTED Expr: Call` for every call, which is useful — but
-to keep type check correct around a call the Rust side still needs the function's
-return type). Each is a self-contained commit, together many days of work. The
-spike's 80–120 h estimate still stands.
+- `typedef <type> <name>;` registered as a type alias, resolved in `type_specifier`.
+  Simple aliases work; a `typedef struct { … } Name;` still fails the inner `struct`
+  parse (no struct support yet).
+- `nullptr` → `Const 0 : int32_t` (close to AstBuilder's handling — the exact Java
+  dump wraps it in an `UNSUPPORTED Expr: PointerCast` once it meets a pointer target,
+  which we do not replicate; comparisons like `p == nullptr` still fail in the type
+  check as "expected integer expression").
+- Parameter list now accepts `[[attr]]`, `*`, and `[N]` suffixes; local variable
+  declarations accept `*`s per-declarator. Unlocks `c23_maybe_unused`, `c23_nullptr`
+  (almost — see above), `indexed_pointer`, `regress_local_array_index`.
+- `switch (expr) { … }` lexes and parses but produces `Stmt::Unsupported("Switch")`:
+  the Java dump's default-stmt case emits the same one-line form. Body tokens are
+  skipped (balanced braces); no dump output is lost because unsupported statements
+  never descend. Introduces `Stmt::Unsupported` (counterpart to `Expr::Unsupported`).
+- Static local variables: `static uint8_t n = 40;` inside a function now becomes a
+  `StaticLocal` Variable pushed into `Program.globals` with its initial value in
+  `Program.initial_values` — the body gets no `Assign`. Matches AstBuilder.
+- Multi-dimensional array declarator order: `uint8_t t[8][16]` is now parsed as
+  `Array[8] of Array[16] of uint8_t` (outermost-first, as C requires); dump prints
+  `uint8_t[16][8]` per the inside-out `Type.Array.toString`.
+- Array-to-pointer decay inserted when an array expression is assigned to a pointer
+  target (`UNSUPPORTED Expr: Decay`, matches AstBuilder).
+- `(void)x` cast drops the cast and keeps the inner expression.
+- Lexer accepts the C translation-phase-2 line splice `\` + newline.
 
-Session end: 5 of 92 tests byte-for-byte, the `rustFrontendDiff` harness wired into
-`check`, PR #175 open for review. Next worker (me or another) picks up from
-"stopping point" above, commits each feature as its own step, moves tests into
-`known-passing.txt` as they match.
+Session total: 35 of 92 byte-for-byte, up from the 3 the spike had.
+
+### Stopping point
+
+Each remaining C feature needs its own chunk and some of them are large:
+
+- **Structs** (29 failing tests): struct bodies, tag resolution, member access
+  (`.name` / `->name`), the dump's tricky anonymous naming (`<anonymous at
+  <file>:<line>:<col>>`). Day-ish of focused work.
+- **`#define`** (at least 6 tests through `N` / `N16` identifiers): a mini
+  preprocessor. Many more tests gated on this indirectly.
+- **Strings** (6 tests): string literals in the lexer, dump as a string Const.
+- **Specific features**: `sizeof`, `_Generic`, `typeof`, `DAMPF_RANGE` macro,
+  `static_assert`, enums with/without underlying type, complex non-constant
+  initialisers.
+- **Pointer compare in check** (c23_nullptr + a few others): the check still
+  insists on integer operands in `Binary`.
+
+Next worker picks one chunk, commits, moves tests into `known-passing.txt`.
 
 Observations:
 

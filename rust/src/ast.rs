@@ -185,6 +185,10 @@ pub enum Stmt {
     For { init: Option<Box<Stmt>>, cond: Option<Expr>, step: Vec<Expr>, body: Box<Stmt>, pos: SourcePos },
     Break { pos: SourcePos },
     Continue { pos: SourcePos },
+    /// Catch-all for statements AstDump.java's `default` case renders as a one-line
+    /// `UNSUPPORTED Stmt: <name>`: Switch, Case, Range, Fallthrough, Unreachable. Children
+    /// are not recorded since the dump never descends.
+    Unsupported { name: &'static str, pos: SourcePos },
 }
 
 // ---------- function and program ----------

@@ -25,8 +25,10 @@ pub fn parse(toks: Vec<Tok>) -> Result<Program, ParseError> {
         globals: HashMap::new(),
         scopes: Vec::new(),
         functions: HashMap::new(),
+        typedefs: HashMap::new(),
         current_locals: Vec::new(),
         current_params: Vec::new(),
+        pending_statics: Vec::new(),
     };
     p.program()
 }
@@ -40,10 +42,16 @@ struct Parser {
     scopes: Vec<HashMap<String, Rc<Variable>>>,
     /// Functions seen so far: name → return type (for call type resolution).
     functions: HashMap<String, Type>,
+    /// Typedefs: aliases introduced by `typedef <type> <name>;`, resolved in `type_specifier`.
+    typedefs: HashMap<String, Type>,
     /// Locals of the function currently being parsed (accumulated for Function.locals).
     current_locals: Vec<Rc<Variable>>,
     /// Params of the function currently being parsed.
     current_params: Vec<Rc<Variable>>,
+    /// Static locals seen in the current function: they live in `Program.globals` with the
+    /// initial value in `Program.initialValues`, not as regular locals. The dump puts them in
+    /// its Globals section. Drained into `prog` when the function definition completes.
+    pending_statics: Vec<(Rc<Variable>, Option<i64>)>,
 }
 
 impl Parser {
@@ -93,9 +101,13 @@ impl Parser {
         Ok(prog)
     }
 
-    /// Top-level declaration: either a function or a global variable.
+    /// Top-level declaration: either a typedef, a function or a global variable.
     fn top_decl(&mut self, prog: &mut Program) -> Result<(), ParseError> {
         self.skip_attributes()?;
+        // A `typedef` makes a new type alias — compile-time only, no dump output.
+        if self.peek() == &TokKind::Kw(Keyword::Typedef) {
+            return self.typedef_decl();
+        }
         let mut read_only = false;
         loop {
             match self.peek() {
@@ -137,6 +149,24 @@ impl Parser {
             self.one_global(prog, ty, name, pos, read_only, &base_ty_for_commas)?;
         }
         self.expect(&TokKind::Semi, ";")?;
+        Ok(())
+    }
+
+    /// `typedef <type-specifier> [*...] <name> [[N]] ;`. A compile-time alias; the dump never
+    /// shows the typedef itself, only the resolved type on variables that use it. Struct/enum
+    /// typedefs beyond a simple alias to another type are not supported yet and fall through
+    /// to a parse error later.
+    fn typedef_decl(&mut self) -> Result<(), ParseError> {
+        self.expect(&TokKind::Kw(Keyword::Typedef), "typedef")?;
+        let base = self.type_specifier()?;
+        let mut ty = base.clone();
+        while self.eat(&TokKind::Star) {
+            ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+        }
+        let name = self.ident()?;
+        let ty = self.maybe_array_suffix(ty)?;
+        self.expect(&TokKind::Semi, ";")?;
+        self.typedefs.insert(name, ty);
         Ok(())
     }
 
@@ -206,7 +236,11 @@ impl Parser {
         Ok((ty, name, pos))
     }
 
-    fn maybe_array_suffix(&mut self, mut ty: Type) -> Result<Type, ParseError> {
+    fn maybe_array_suffix(&mut self, base: Type) -> Result<Type, ParseError> {
+        // Collect dimensions left-to-right as written in the source, then wrap right-to-left
+        // so the leftmost `[N]` becomes the outermost array — matches C semantics (and Java's
+        // Type.Array.toString which prints `element[len]` outside-in).
+        let mut dims: Vec<i32> = Vec::new();
         while self.eat(&TokKind::LBracket) {
             let length: i32 = if self.peek() == &TokKind::RBracket {
                 -1
@@ -215,7 +249,11 @@ impl Parser {
                 const_fold_scalar(&e)? as i32
             };
             self.expect(&TokKind::RBracket, "]")?;
-            ty = Type::Array { element: Box::new(ty), length };
+            dims.push(length);
+        }
+        let mut ty = base;
+        for d in dims.into_iter().rev() {
+            ty = Type::Array { element: Box::new(ty), length: d };
         }
         Ok(ty)
     }
@@ -252,6 +290,7 @@ impl Parser {
             self.bump(); // consume void
         } else if self.peek() != &TokKind::RParen {
             loop {
+                self.skip_attributes()?;
                 // allow storage/qualifier keywords on params too
                 loop {
                     match self.peek() {
@@ -260,11 +299,17 @@ impl Parser {
                         _ => break,
                     }
                 }
-                let pty = self.type_specifier()?;
+                let mut pty = self.type_specifier()?;
                 if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+                while self.eat(&TokKind::Star) {
+                    pty = Type::Pointer { target: Box::new(pty), volatile_target: false };
+                    if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+                }
+                self.skip_attributes()?;
                 let ppos = self.peek_pos().clone();
                 // A parameter name can be omitted in a prototype, but we only accept definitions.
                 let pname = self.ident()?;
+                let pty = self.maybe_array_suffix(pty)?;
                 param_types.push(pty.clone());
                 let label = format!("_p_{name}_{pname}");
                 let var = Rc::new(Variable {
@@ -289,6 +334,15 @@ impl Parser {
         let params = std::mem::take(&mut self.current_params);
         self.scopes.pop();
 
+        // Flush any static locals into the global tables — AstBuilder puts them there.
+        for (var, init_value) in std::mem::take(&mut self.pending_statics) {
+            self.globals.insert(var.name.clone(), var.clone());
+            if let Some(v) = init_value {
+                prog.initial_values.push((var.clone(), v));
+            }
+            prog.globals.push(var);
+        }
+
         let label = format!("_f_{name}");
         let f = Function {
             name, label, return_type: ret_ty, param_types, pos,
@@ -306,16 +360,24 @@ impl Parser {
             return Ok(Type::Void);
         }
         if let TokKind::Ident(name) = self.peek().clone() {
-            let it = match name.as_str() {
-                "uint8_t" => U8, "int8_t" => I8,
-                "uint16_t" => U16, "int16_t" => I16,
-                "uint32_t" => U32, "int32_t" => I32,
-                // C23 bool == dampf's U8 (one-byte unsigned).
-                "bool" | "_Bool" => U8,
-                _ => return Err(self.err(format!("expected a type, got identifier {name:?}"))),
+            // Built-in integer typedefs from <stdint.h>.
+            let it: Option<IntType> = match name.as_str() {
+                "uint8_t" => Some(U8), "int8_t" => Some(I8),
+                "uint16_t" => Some(U16), "int16_t" => Some(I16),
+                "uint32_t" => Some(U32), "int32_t" => Some(I32),
+                "bool" | "_Bool" => Some(U8),
+                _ => None,
             };
-            self.bump();
-            Ok(Type::Int(it))
+            if let Some(it) = it {
+                self.bump();
+                return Ok(Type::Int(it));
+            }
+            // User-declared typedef.
+            if let Some(t) = self.typedefs.get(&name).cloned() {
+                self.bump();
+                return Ok(t);
+            }
+            Err(self.err(format!("expected a type, got identifier {name:?}")))
         } else {
             Err(self.err("expected a type specifier"))
         }
@@ -356,10 +418,11 @@ impl Parser {
             }
         }
         match &self.toks[j].kind {
-            TokKind::Kw(Keyword::Void) => true,
+            TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Typedef) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
                 "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
-                | "bool" | "_Bool"),
+                | "bool" | "_Bool")
+                || self.typedefs.contains_key(name),
             _ => false,
         }
     }
@@ -394,40 +457,69 @@ impl Parser {
     /// Local variable declaration. One statement per initialiser (assignment); a declaration
     /// without an initialiser produces no statement — matches AstBuilder: the variable goes
     /// into the function's locals list; its reference comes through `Var` later.
+    ///
+    /// A `static` local is special: it has static storage, so AstBuilder puts it in
+    /// `program.globals()` with its initial value in `program.initialValues()`. We buffer
+    /// such a variable in `pending_statics`, flushed when the function body closes.
     fn local_declaration(&mut self, out: &mut Vec<Stmt>) -> Result<(), ParseError> {
         self.skip_attributes()?;
         let mut read_only = false;
+        let mut is_static = false;
         loop {
             match self.peek() {
-                TokKind::Kw(Keyword::Static) | TokKind::Kw(Keyword::Extern) => { self.bump(); }
+                TokKind::Kw(Keyword::Static) => { self.bump(); is_static = true; }
+                TokKind::Kw(Keyword::Extern) => { self.bump(); }
                 TokKind::Kw(Keyword::Const) => { self.bump(); read_only = true; }
                 TokKind::Ident(n) if n == "constexpr" => { self.bump(); read_only = true; }
                 _ => break,
             }
         }
-        let ty = self.type_specifier()?;
+        let base_ty = self.type_specifier()?;
         if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); read_only = true; }
         self.skip_attributes()?;
         loop {
+            // Each declarator can add its own pointer levels and array suffix.
+            let mut ty = base_ty.clone();
+            while self.eat(&TokKind::Star) {
+                ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+                if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+            }
             let pos = self.peek_pos().clone();
             let name = self.ident()?;
-            let label = format!("_l_{name}");
+            let ty = self.maybe_array_suffix(ty)?;
+            let kind = if is_static { Kind::StaticLocal } else { Kind::Local };
+            let label = if is_static { format!("_sl_{name}") } else { format!("_l_{name}") };
             let var = Rc::new(Variable {
-                name: name.clone(), label, ty: ty.clone(), kind: Kind::Local, pos: pos.clone(),
+                name: name.clone(), label, ty: ty.clone(), kind, pos: pos.clone(),
                 read_only,
             });
-            // Declare BEFORE the initialiser can reference it (C scope: visible from its own init).
-            self.declare_local(var.clone());
-            if self.eat(&TokKind::Assign) {
-                let value = self.expression()?;
-                out.push(Stmt::Expr {
-                    expr: Expr::Assign {
-                        target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
-                        value: Box::new(value),
-                        pos: pos.clone(),
-                    },
-                    pos,
-                });
+            // Declare BEFORE the initialiser can reference it.
+            self.scopes.last_mut().expect("local declared at file scope")
+                .insert(var.name.clone(), var.clone());
+            if is_static {
+                let init_value = if self.eat(&TokKind::Assign) {
+                    if self.peek() == &TokKind::LBrace {
+                        self.skip_brace_initializer()?;
+                        None
+                    } else {
+                        let e = self.expression()?;
+                        Some(const_fold_scalar(&e)?)
+                    }
+                } else { None };
+                self.pending_statics.push((var, init_value));
+            } else {
+                self.current_locals.push(var.clone());
+                if self.eat(&TokKind::Assign) {
+                    let value = self.expression()?;
+                    out.push(Stmt::Expr {
+                        expr: Expr::Assign {
+                            target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
+                            value: Box::new(value),
+                            pos: pos.clone(),
+                        },
+                        pos,
+                    });
+                }
             }
             if !self.eat(&TokKind::Comma) { break; }
         }
@@ -459,6 +551,7 @@ impl Parser {
                 self.expect(&TokKind::Semi, ";")?;
                 Ok(Stmt::Break { pos })
             }
+            TokKind::Kw(Keyword::Switch) => self.switch_stmt(),
             TokKind::Kw(Keyword::Continue) => {
                 let pos = self.peek_pos().clone(); self.bump();
                 self.expect(&TokKind::Semi, ";")?;
@@ -503,6 +596,42 @@ impl Parser {
         self.expect(&TokKind::RParen, ")")?;
         self.expect(&TokKind::Semi, ";")?;
         Ok(Stmt::DoWhile { body: Box::new(body), cond, pos })
+    }
+
+    /// Switch: the Java dump renders Switch / Case / Default / Fallthrough / Unreachable as
+    /// `UNSUPPORTED Stmt: <Name>` default-case lines. We emit the same and skip the body as
+    /// a balanced-brace block — the dump never descends into unsupported statements, so
+    /// nothing inside the body shows up.
+    fn switch_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let pos = self.peek_pos().clone();
+        self.bump();
+        self.expect(&TokKind::LParen, "(")?;
+        // Scan to the matching ')': this skips type-checking the switch expression, which is
+        // acceptable because the dump never prints anything of the Switch statement.
+        let mut depth: usize = 1;
+        while depth > 0 {
+            match self.peek() {
+                TokKind::LParen => { depth += 1; self.bump(); }
+                TokKind::RParen => { depth -= 1; self.bump(); }
+                TokKind::Eof => return Err(self.err("unterminated switch expression")),
+                _ => { self.bump(); }
+            }
+        }
+        // Body: `{ ... }` with balanced braces.
+        if self.peek() != &TokKind::LBrace {
+            return Err(self.err("expected `{` after switch(...)"));
+        }
+        self.bump();
+        let mut depth: usize = 1;
+        while depth > 0 {
+            match self.peek() {
+                TokKind::LBrace => { depth += 1; self.bump(); }
+                TokKind::RBrace => { depth -= 1; self.bump(); }
+                TokKind::Eof => return Err(self.err("unterminated switch body")),
+                _ => { self.bump(); }
+            }
+        }
+        Ok(Stmt::Unsupported { name: "Switch", pos })
     }
 
     fn for_stmt(&mut self) -> Result<Stmt, ParseError> {
@@ -787,6 +916,11 @@ impl Parser {
                     return Ok(Expr::Const { value: 1, ty: I32, pos });
                 }
                 if name == "false" {
+                    return Ok(Expr::Const { value: 0, ty: I32, pos });
+                }
+                // C23 `nullptr`: a null pointer constant. AstBuilder treats it as `int32_t 0`
+                // whose type is promotable to any pointer; the dump shows `Const 0 : int32_t`.
+                if name == "nullptr" {
                     return Ok(Expr::Const { value: 0, ty: I32, pos });
                 }
                 // Call: ident followed by `(`

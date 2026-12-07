@@ -76,6 +76,9 @@ fn dump_stmt(s: &mut String, stmt: &Stmt, lvl: usize) {
         }
         Stmt::Break { .. } => { indent(s, lvl); s.push_str("Break\n"); }
         Stmt::Continue { .. } => { indent(s, lvl); s.push_str("Continue\n"); }
+        Stmt::Unsupported { name, .. } => {
+            indent(s, lvl); s.push_str("UNSUPPORTED Stmt: "); s.push_str(name); s.push('\n');
+        }
     }
 }
 

@@ -75,7 +75,7 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
             step: step.into_iter().map(|e| check_expr(e).map(discarded)).collect::<Result<_, _>>()?,
             body: Box::new(check_stmt(*body, ret)?), pos,
         }),
-        s @ (Stmt::Break { .. } | Stmt::Continue { .. }) => Ok(s),
+        s @ (Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Unsupported { .. }) => Ok(s),
     }
 }
 
@@ -170,11 +170,24 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         Expr::Assign { target, value, pos } => {
             let target = check_expr(*target)?;
             let value = check_expr(*value)?;
-            // Convert value to the target's integer type (truncation if narrower). For a
-            // pointer/array target, pass the value through unchanged.
             let value = match target.ty() {
                 Type::Int(it) => convert_to(value, it, false),
                 Type::Void => return Err(CheckError { pos, msg: "cannot assign to void".into() }),
+                Type::Pointer { .. } => {
+                    // Array-to-pointer decay when assigning an array expression to a pointer
+                    // target: AstBuilder inserts an Expr.Decay node, rendered as
+                    // `UNSUPPORTED Expr: Decay` by the Java dump.
+                    if matches!(value.ty(), Type::Array { .. }) {
+                        let vpos = value.pos().clone();
+                        Expr::Unsupported {
+                            name: "Decay",
+                            ty: target.ty(),
+                            pos: vpos,
+                        }
+                    } else {
+                        value
+                    }
+                }
                 _ => value,
             };
             Ok(Expr::Assign { target: Box::new(target), value: Box::new(value), pos })
