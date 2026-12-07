@@ -20,15 +20,22 @@ pub struct ParseError {
 }
 
 pub fn parse(toks: Vec<Tok>) -> Result<Program, ParseError> {
+    parse_with_header_typedefs(toks, HashMap::new())
+}
+
+pub fn parse_with_header_typedefs(
+    toks: Vec<Tok>, header_typedefs: HashMap<String, Type>,
+) -> Result<Program, ParseError> {
     let mut p = Parser {
         toks, i: 0,
         globals: HashMap::new(),
         scopes: Vec::new(),
         functions: HashMap::new(),
-        typedefs: HashMap::new(),
+        typedefs: header_typedefs,
         struct_defs: HashMap::new(),
         anon_counter: 0,
         enum_tags: HashMap::new(),
+        enum_sizes: HashMap::new(),
         enumerators: HashMap::new(),
         pending_anon_enum: None,
         current_locals: Vec::new(),
@@ -55,6 +62,9 @@ struct Parser {
     anon_counter: u32,
     /// Enum tags that have been seen, tag → (display name used in the dump, signed-values).
     enum_tags: HashMap<String, (String, bool)>,
+    /// Enum display name → byte size (from a C23 `enum X : T { … }` underlying type, or the
+    /// default 4 for an auto-sized enum).
+    enum_sizes: HashMap<String, i64>,
     /// Every enumerator value seen so far: name → (value, owning enum display name).
     enumerators: HashMap<String, (i64, String)>,
     /// Names of enumerators added during the last anonymous `enum { … }`, so `typedef_decl`
@@ -236,10 +246,14 @@ impl Parser {
             self.bump();
             Some(name)
         } else { None };
-        // Optional C23 underlying type: `enum E : T { … }`. We skip the specifier itself.
+        // Optional C23 underlying type: `enum E : T { … }`. Remember its byte size so
+        // `sizeof(enum E)` matches Java.
+        let mut explicit_size: Option<i64> = None;
         if self.peek() == &TokKind::Colon {
             self.bump();
-            let _under = self.type_specifier()?;
+            let under = self.type_specifier()?;
+            let defs = self.struct_defs.clone();
+            explicit_size = Some(size_of(&under, &defs));
         }
         if self.peek() != &TokKind::LBrace {
             // Reference to an existing (or forward-declared) enum.
@@ -277,6 +291,9 @@ impl Parser {
         self.expect(&TokKind::RBrace, "}")?;
         if let Some(t) = &tag {
             self.enum_tags.insert(t.clone(), (format!("enum {}", t), any_negative));
+        }
+        if let Some(sz) = explicit_size {
+            self.enum_sizes.insert(display.clone(), sz);
         }
         // Stash the list of names under the display so typedef_decl can patch them when it
         // renames the anonymous enum.
@@ -1039,7 +1056,7 @@ impl Parser {
                     let op = self.unary()?;
                     op.ty()
                 };
-                let size = size_of(&ty, &self.struct_defs);
+                let size = self.size_of_resolved(&ty);
                 Ok(Expr::Const { value: size, ty: U32, pos })
             }
             TokKind::Bang => {
@@ -1299,6 +1316,22 @@ fn const_fold_scalar(e: &Expr) -> Result<i64, ParseError> {
 }
 
 impl Parser {
+    /// Byte size of a type, using the parser's struct/enum tables.
+    fn size_of_resolved(&self, t: &Type) -> i64 {
+        match t {
+            Type::Void => 0,
+            Type::Int(it) => it.byte_size(),
+            Type::Pointer { .. } => 4,
+            Type::Array { element, length } =>
+                self.size_of_resolved(element) * (*length).max(0) as i64,
+            Type::Struct { name } => match self.struct_defs.get(name) {
+                Some(fields) => fields.iter().map(|(_, ty)| self.size_of_resolved(ty)).sum(),
+                None => 0,
+            },
+            Type::Enum { display, .. } => self.enum_sizes.get(display).copied().unwrap_or(4),
+        }
+    }
+
     /// Look up the type of struct field `name` on `t`. Falls back to `uint8_t` when the
     /// struct body is unknown or the field is missing; keeps the port moving — the dump
     /// renders `UNSUPPORTED Expr: Member` with no children, so children never diverge.

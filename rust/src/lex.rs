@@ -173,12 +173,56 @@ fn collect_macros_with_includes(src: &str, source_file: &str) -> HashMap<String,
 
     fn gather(out: &mut HashMap<String, Macro>, src: &str, source_file: &str, depth: u32) {
         if depth > 16 { return; }
-        // Collect direct #defines first.
         for (k, v) in collect_macros(src) { out.entry(k).or_insert(v); }
-        // Then traverse any #include <...> lines.
         for line in src.lines() {
             let t = line.trim_start();
             let rest = match t.strip_prefix('#') { Some(r) => r.trim_start(), None => continue };
+            let name_part = match rest.strip_prefix("include") { Some(r) => r.trim(), None => continue };
+            let header: Option<&str> = if let Some(s) = name_part.strip_prefix('<') {
+                s.strip_suffix('>')
+            } else if let Some(s) = name_part.strip_prefix('"') {
+                s.strip_suffix('"')
+            } else { None };
+            if let Some(h) = header {
+                if let Some(content) = read_header(h, source_file) {
+                    gather(out, &content, source_file, depth + 1);
+                }
+            }
+        }
+    }
+}
+
+/// Collect simple typedefs (`typedef <base-type> <name>;`) from the source and from included
+/// headers. Only aliases whose base is a known stdint type are kept — enough to resolve the
+/// one-level typedefs in sdevkit's own headers (`typedef int16_t sdevkit_fx8_8;`).
+pub fn collect_header_typedefs(src: &str, source_file: &str) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    gather(&mut out, src, source_file, 0);
+    return out;
+
+    fn gather(out: &mut HashMap<String, String>, src: &str, source_file: &str, depth: u32) {
+        if depth > 16 { return; }
+        for line in src.lines() {
+            let s = line.trim_start();
+            if let Some(rest) = s.strip_prefix("typedef") {
+                let rest = rest.trim_start();
+                // Pattern: <base-type> <alias>;   where base-type is a single word.
+                let rest = rest.trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+                let mut parts = rest.split_whitespace();
+                if let (Some(base), Some(alias), None) = (parts.next(), parts.next(), parts.next()) {
+                    let base_is_known = matches!(base,
+                        "uint8_t" | "int8_t" | "uint16_t" | "int16_t"
+                        | "uint32_t" | "int32_t" | "bool" | "_Bool");
+                    let alias_ok = !alias.is_empty()
+                        && alias.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        && alias.chars().next().map_or(false, |c| c.is_ascii_alphabetic() || c == '_');
+                    if base_is_known && alias_ok {
+                        out.entry(alias.to_string()).or_insert(base.to_string());
+                    }
+                }
+                continue;
+            }
+            let rest = match s.strip_prefix('#') { Some(r) => r.trim_start(), None => continue };
             let name_part = match rest.strip_prefix("include") { Some(r) => r.trim(), None => continue };
             let header: Option<&str> = if let Some(s) = name_part.strip_prefix('<') {
                 s.strip_suffix('>')
@@ -234,6 +278,10 @@ fn read_header(name: &str, source_file: &str) -> Option<String> {
             if probe.is_file() { v.push(probe); break; }
             let probe = dir.join("compiler/build/resources/main/dampf/include").join(name);
             if probe.is_file() { v.push(probe); break; }
+            // sdevkit's own headers for a game live in lib/include/ (and in the installed
+            // distribution under lib/include/ too). `#include "sdevkit/..."` searches here.
+            let probe = dir.join("lib/include").join(name);
+            if probe.is_file() { v.push(probe); break; }
             p = dir.parent();
         }
         // Next to the source file.
@@ -254,6 +302,7 @@ fn read_header(name: &str, source_file: &str) -> Option<String> {
 /// for a function-like macro (`#define F(a, b) ...`).
 #[derive(Clone, Debug)]
 pub struct Macro {
+    pub is_function_like: bool,
     pub params: Vec<String>,
     pub body: String,
 }
@@ -301,16 +350,21 @@ fn collect_macros(src: &str) -> HashMap<String, Macro> {
                     };
                     let body = rest[close + 1..].trim().to_string();
                     // First definition wins — dampf's headers redefine macros under `#if`
-                    // guards that we do not interpret. The first definition is the one meant
-                    // for the SNES build (the earliest, unguarded form).
-                    map.entry(name.to_string()).or_insert(Macro { params, body });
+                    // guards that we do not interpret.
+                    map.entry(name.to_string()).or_insert(Macro {
+                        is_function_like: true, params, body,
+                    });
                 }
                 continue;
             }
             let value = rest.trim();
             if !value.is_empty() {
                 map.entry(name.to_string())
-                    .or_insert(Macro { params: Vec::new(), body: value.to_string() });
+                    .or_insert(Macro {
+                        is_function_like: false,
+                        params: Vec::new(),
+                        body: value.to_string(),
+                    });
             }
         }
     }
@@ -407,8 +461,10 @@ fn lex_with_macros(
                 None => {
                     if let Some(m) = macros.get(&word) {
                         // Function-like macro: expand `NAME ( args )` with the actual
-                        // argument strings substituted into the body.
-                        if !m.params.is_empty() {
+                        // argument strings substituted into the body. Zero-param
+                        // function-like macros like `#define F() body` still need their
+                        // `( )` consumed from the source.
+                        if m.is_function_like {
                             // Skip optional whitespace before `(`.
                             let saved_i = i;
                             let saved_line = line;

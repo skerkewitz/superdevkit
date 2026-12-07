@@ -7,10 +7,12 @@ c23_binary_literals
 c23_bool
 c23_digit_separators
 c23_empty_parens
+c23_enum_underlying
 c23_fallthrough
 c23_maybe_unused
 c23_nodiscard
 c23_nullptr
+c23_unreachable
 calls
 compare
 compare_sum

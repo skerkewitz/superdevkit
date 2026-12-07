@@ -40,11 +40,17 @@ fn cmd_tokens(path: &str) -> ExitCode {
 
 fn cmd_ast_dump(path: &str) -> ExitCode {
     let Some((src, file)) = read(path) else { return ExitCode::from(1) };
-    let toks = match dampf_rs::lex::lex(&src, file) {
+    let toks = match dampf_rs::lex::lex(&src, (*file).clone().into()) {
         Ok(t) => t,
         Err(e) => { eprintln!("{}: lex error: {}", e.pos, e.msg); return ExitCode::from(1); }
     };
-    let mut prog = match dampf_rs::parse::parse(toks) {
+    // Pick up simple header typedefs (`typedef int16_t sdevkit_fx8_8;`) so the parser
+    // recognises them as types without running the full header through the C parser.
+    let header_typedefs: std::collections::HashMap<String, dampf_rs::ast::Type> =
+        dampf_rs::lex::collect_header_typedefs(&src, &*file).into_iter()
+            .filter_map(|(alias, base)| map_base_to_type(&base).map(|t| (alias, t)))
+            .collect();
+    let mut prog = match dampf_rs::parse::parse_with_header_typedefs(toks, header_typedefs) {
         Ok(p) => p,
         Err(e) => { eprintln!("{}: parse error: {}", e.pos, e.msg); return ExitCode::from(1); }
     };
@@ -54,4 +60,16 @@ fn cmd_ast_dump(path: &str) -> ExitCode {
     }
     print!("{}", dampf_rs::dump::dump(&prog));
     ExitCode::SUCCESS
+}
+
+fn map_base_to_type(base: &str) -> Option<dampf_rs::ast::Type> {
+    use dampf_rs::ast::{Type, I8, U8, I16, U16, I32, U32};
+    let it = match base {
+        "uint8_t" => U8, "int8_t" => I8,
+        "uint16_t" => U16, "int16_t" => I16,
+        "uint32_t" => U32, "int32_t" => I32,
+        "bool" | "_Bool" => U8,
+        _ => return None,
+    };
+    Some(Type::Int(it))
 }
