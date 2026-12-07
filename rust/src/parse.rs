@@ -178,6 +178,11 @@ impl Parser {
                 TokKind::Ident(name) if name == "constexpr" => {
                     self.bump(); read_only = true; is_constexpr = true;
                 }
+                // `inline`, `_Inline`, `_Noreturn`: storage-class-like keywords used in sdevkit
+                // headers. Consumed silently — none affects the dump.
+                TokKind::Ident(name) if name == "inline" || name == "_Inline" || name == "_Noreturn" => {
+                    self.bump();
+                }
                 _ => break,
             }
         }
@@ -217,6 +222,41 @@ impl Parser {
         }
         self.expect(&TokKind::Semi, ";")?;
         Ok(())
+    }
+
+    /// Consume a run of `signed`/`unsigned`/`short`/`int`/`char`/`long` keywords and return
+    /// the resolved integer type. Plain `char` keeps its dampf-specific `plain_char` flag.
+    fn compound_int_specifier(&mut self) -> IntType {
+        let mut signed: Option<bool> = None;
+        let mut has_char = false;
+        let mut has_short = false;
+        let mut has_int = false;
+        loop {
+            match self.peek() {
+                TokKind::Kw(Keyword::Signed) => { signed = Some(true); self.bump(); }
+                TokKind::Kw(Keyword::Unsigned) => { signed = Some(false); self.bump(); }
+                TokKind::Kw(Keyword::Char) => { has_char = true; self.bump(); }
+                TokKind::Kw(Keyword::Short) => { has_short = true; self.bump(); }
+                TokKind::Kw(Keyword::Int) => { has_int = true; self.bump(); }
+                TokKind::Kw(Keyword::Long) => { self.bump(); } // treat as `int`
+                _ => break,
+            }
+        }
+        if has_char {
+            // `char` alone is plain-char (signed on x86-64, 1-byte). With a signedness
+            // modifier it becomes int8_t / uint8_t.
+            match signed {
+                None => CHAR,
+                Some(true) => I8,
+                Some(false) => U8,
+            }
+        } else if has_short {
+            if matches!(signed, Some(false)) { U16 } else { I16 }
+        } else {
+            // `int`, `long int`, bare `signed` / `unsigned`, or anything else: 32-bit int.
+            let _ = has_int;
+            if matches!(signed, Some(false)) { U32 } else { I32 }
+        }
     }
 
     /// `struct TAG [{ fields }]` or `struct { fields }` (anonymous). Returns the `Type::Struct`
@@ -656,10 +696,15 @@ impl Parser {
         if self.peek() == &TokKind::Kw(Keyword::Enum) {
             return self.enum_specifier();
         }
-        // `char` as a dampf plain-char type (same storage as int8_t, special in the dump).
-        if self.peek() == &TokKind::Kw(Keyword::Char) {
-            self.bump();
-            return Ok(Type::Int(CHAR));
+        // Compound integer specifiers (`signed char`, `unsigned short`, `int`,
+        // `unsigned int`, …). Needed only for stdint.h's own `typedef signed char int8_t;`
+        // style — user code is confined to the stdint typedefs by the subset rules.
+        if matches!(self.peek(),
+            TokKind::Kw(Keyword::Signed)   | TokKind::Kw(Keyword::Unsigned)
+            | TokKind::Kw(Keyword::Short)  | TokKind::Kw(Keyword::Long)
+            | TokKind::Kw(Keyword::Int)    | TokKind::Kw(Keyword::Char))
+        {
+            return Ok(Type::Int(self.compound_int_specifier()));
         }
         // C23 `typeof(expr)` / `typeof_unqual(expr)`: the type of the expression (or type
         // name) in parens, no run-time evaluation.
