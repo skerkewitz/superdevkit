@@ -63,10 +63,12 @@ regress_x_two_entries
 regress_y_index_range
 register_part_of_loop
 returns
+romdata
 shift_constant
 signed_compare
 sizeof_types
 split_words
+strings
 switch_narrow
 switch_table
 tables
