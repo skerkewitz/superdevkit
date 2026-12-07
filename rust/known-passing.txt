@@ -24,6 +24,7 @@ eight_bit_stretches
 enums
 flags_after
 global_index_offset
+hint_range
 indexed_pointer
 induction_tests_moved
 inlined_everywhere

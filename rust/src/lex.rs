@@ -12,6 +12,7 @@ pub enum TokKind {
     // Literals
     IntLit(u64, IntSuffix),
     CharLit(u32), // unicode scalar; char constants are int in C
+    StringLit(String),
     // Identifiers and keywords
     Ident(String),
     Kw(Keyword),
@@ -605,6 +606,103 @@ fn lex_with_macros(
             continue;
         }
 
+        // string literal: `"..."` with simple escapes. Adjacent string literals are joined
+        // into a single StringLit — a cheap version of translation-phase-6 concatenation.
+        if c == b'"' {
+            step(&mut i, &mut line, &mut col);
+            let mut s = String::new();
+            loop {
+                if i >= bytes.len() {
+                    return Err(LexError { pos, msg: "unterminated string literal".into() });
+                }
+                let ch = bytes[i];
+                if ch == b'"' {
+                    step(&mut i, &mut line, &mut col);
+                    break;
+                }
+                if ch == b'\\' {
+                    step(&mut i, &mut line, &mut col);
+                    if i >= bytes.len() {
+                        return Err(LexError { pos, msg: "unterminated string escape".into() });
+                    }
+                    let esc = bytes[i];
+                    step(&mut i, &mut line, &mut col);
+                    let v: u8 = match esc {
+                        b'n' => b'\n',
+                        b't' => b'\t',
+                        b'r' => b'\r',
+                        b'0' => 0,
+                        b'\\' => b'\\',
+                        b'\'' => b'\'',
+                        b'"' => b'"',
+                        b'a' => 7,
+                        b'b' => 8,
+                        b'f' => 12,
+                        b'v' => 11,
+                        b'x' => {
+                            // read up to 2 hex digits
+                            let mut v: u32 = 0;
+                            while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                                let d = bytes[i];
+                                let n = match d {
+                                    b'0'..=b'9' => (d - b'0') as u32,
+                                    b'a'..=b'f' => (d - b'a' + 10) as u32,
+                                    b'A'..=b'F' => (d - b'A' + 10) as u32,
+                                    _ => 0,
+                                };
+                                v = v * 16 + n;
+                                step(&mut i, &mut line, &mut col);
+                            }
+                            (v & 0xFF) as u8
+                        }
+                        _ => esc,
+                    };
+                    s.push(v as char);
+                    continue;
+                }
+                s.push(ch as char);
+                step(&mut i, &mut line, &mut col);
+            }
+            // Join adjacent string literals (optional whitespace between).
+            loop {
+                let mut j = i;
+                while j < bytes.len() && (bytes[j] == b' ' || bytes[j] == b'\t' || bytes[j] == b'\n' || bytes[j] == b'\r') {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'"' {
+                    // advance to the next `"` via the main loop by resetting i and continuing
+                    while i < j { step(&mut i, &mut line, &mut col); }
+                    // Consume the leading `"` then collect until the closing one (reusing
+                    // the inline string-body loop would be cleaner; this duplicates it).
+                    step(&mut i, &mut line, &mut col);
+                    loop {
+                        if i >= bytes.len() { return Err(LexError { pos: pos.clone(), msg: "unterminated string literal".into() }); }
+                        let ch = bytes[i];
+                        if ch == b'"' { step(&mut i, &mut line, &mut col); break; }
+                        if ch == b'\\' {
+                            step(&mut i, &mut line, &mut col);
+                            if i >= bytes.len() { return Err(LexError { pos: pos.clone(), msg: "unterminated string escape".into() }); }
+                            let esc = bytes[i];
+                            step(&mut i, &mut line, &mut col);
+                            let v: u8 = match esc {
+                                b'n' => b'\n', b't' => b'\t', b'r' => b'\r', b'0' => 0,
+                                b'\\' => b'\\', b'\'' => b'\'', b'"' => b'"',
+                                b'a' => 7, b'b' => 8, b'f' => 12, b'v' => 11,
+                                _ => esc,
+                            };
+                            s.push(v as char);
+                            continue;
+                        }
+                        s.push(ch as char);
+                        step(&mut i, &mut line, &mut col);
+                    }
+                } else {
+                    break;
+                }
+            }
+            out.push(Tok { kind: TokKind::StringLit(s), pos });
+            continue;
+        }
         // char literal
         if c == b'\'' {
             step(&mut i, &mut line, &mut col);

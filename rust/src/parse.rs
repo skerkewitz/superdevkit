@@ -372,12 +372,15 @@ impl Parser {
                 None
             } else {
                 let e = self.expression()?;
-                // For a pointer global, the initialiser may be an array name (decay) or an
-                // address-of expression; neither folds to a scalar here. Java's dump emits
-                // `= 0` for such Init items, so we do the same.
                 match const_fold_scalar(&e) {
                     Ok(v) => Some(v),
+                    // Pointer-typed globals with non-constant inits (array decay, &x) dump
+                    // as `= 0` in Java (single-item pointer Init with value 0).
                     Err(_) if matches!(ty, Type::Pointer { .. }) => Some(0),
+                    // Char-array initialised with a string literal (`char s[] = "abc";`):
+                    // the Init has many items so the dump prints no `= value`. We discard.
+                    Err(_) if matches!(&ty, Type::Array { element, .. } if matches!(**element, Type::Int(ref it) if it.bits == 8))
+                        && matches!(e, Expr::Unsupported { name, .. } if name == "String") => None,
                     Err(err) => return Err(err),
                 }
             }
@@ -538,6 +541,11 @@ impl Parser {
         if self.peek() == &TokKind::Kw(Keyword::Enum) {
             return self.enum_specifier();
         }
+        // `char` as a dampf plain-char type (same storage as int8_t, special in the dump).
+        if self.peek() == &TokKind::Kw(Keyword::Char) {
+            self.bump();
+            return Ok(Type::Int(CHAR));
+        }
         if let TokKind::Ident(name) = self.peek().clone() {
             // Built-in integer typedefs from <stdint.h>.
             let it: Option<IntType> = match name.as_str() {
@@ -598,7 +606,8 @@ impl Parser {
         }
         match &self.toks[j].kind {
             TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Typedef)
-            | TokKind::Kw(Keyword::Struct) | TokKind::Kw(Keyword::Enum) => true,
+            | TokKind::Kw(Keyword::Struct) | TokKind::Kw(Keyword::Enum)
+            | TokKind::Kw(Keyword::Char) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
                 "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
                 | "bool" | "_Bool")
@@ -1107,7 +1116,7 @@ impl Parser {
     fn is_type_ahead(&self, off: usize) -> bool {
         match &self.toks[self.i + off].kind {
             TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Struct)
-            | TokKind::Kw(Keyword::Enum) => true,
+            | TokKind::Kw(Keyword::Enum) | TokKind::Kw(Keyword::Char) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
                 "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
                 | "bool" | "_Bool") || self.typedefs.contains_key(name),
@@ -1205,6 +1214,18 @@ impl Parser {
             TokKind::CharLit(ch) => {
                 self.bump();
                 Ok(Expr::Const { value: ch as i64, ty: I32, pos })
+            }
+            TokKind::StringLit(_) => {
+                self.bump();
+                // Consume adjacent string literals (`"a" "b"` → one string).
+                while matches!(self.peek(), TokKind::StringLit(_)) {
+                    self.bump();
+                }
+                let ty = Type::Pointer {
+                    target: Box::new(Type::Int(CHAR)),
+                    volatile_target: false,
+                };
+                Ok(Expr::Unsupported { name: "String", ty, pos })
             }
             TokKind::Ident(name) => {
                 self.bump();

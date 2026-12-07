@@ -77,6 +77,7 @@ impl IntType {
 
 pub const I8: IntType = IntType::new(8, true);
 pub const U8: IntType = IntType::new(8, false);
+pub const CHAR: IntType = IntType { bits: 8, signed: true, plain_char: true };
 pub const I16: IntType = IntType::new(16, true);
 pub const U16: IntType = IntType::new(16, false);
 pub const I32: IntType = IntType::new(32, true);
