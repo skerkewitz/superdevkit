@@ -35,6 +35,7 @@ divide_known_sign
 eight_bit_stretches
 enum_objects
 enums
+fixed_point
 flags_after
 global_index_offset
 hint_range
