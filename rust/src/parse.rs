@@ -26,6 +26,8 @@ pub fn parse(toks: Vec<Tok>) -> Result<Program, ParseError> {
         scopes: Vec::new(),
         functions: HashMap::new(),
         typedefs: HashMap::new(),
+        struct_defs: HashMap::new(),
+        anon_counter: 0,
         current_locals: Vec::new(),
         current_params: Vec::new(),
         pending_statics: Vec::new(),
@@ -44,6 +46,10 @@ struct Parser {
     functions: HashMap<String, Type>,
     /// Typedefs: aliases introduced by `typedef <type> <name>;`, resolved in `type_specifier`.
     typedefs: HashMap<String, Type>,
+    /// Struct definitions: name → field list (name, type). Looked up by member access.
+    struct_defs: HashMap<String, Vec<(String, Type)>>,
+    /// Counter for anonymous struct names so each one gets a unique identifier.
+    anon_counter: u32,
     /// Locals of the function currently being parsed (accumulated for Function.locals).
     current_locals: Vec<Rc<Variable>>,
     /// Params of the function currently being parsed.
@@ -120,6 +126,11 @@ impl Parser {
             }
         }
         let mut ty = self.type_specifier()?;
+        // `struct S { ... };` alone — a type definition without a variable.
+        if self.peek() == &TokKind::Semi {
+            self.bump();
+            return Ok(());
+        }
         if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); read_only = true; }
         self.skip_attributes()?;
         // Leading `*`s turn the base type into a pointer. We treat `const` after a `*` as a
@@ -150,6 +161,59 @@ impl Parser {
         }
         self.expect(&TokKind::Semi, ";")?;
         Ok(())
+    }
+
+    /// `struct TAG [{ fields }]` or `struct { fields }` (anonymous). Returns the `Type::Struct`
+    /// identified by the tag — or by a generated `<anonymous ...>` name that matches Java's
+    /// format. Fields are stored in `struct_defs` when the body is present.
+    fn struct_specifier(&mut self) -> Result<Type, ParseError> {
+        // Remember the `struct` keyword position for anonymous naming — matches Java's
+        // `new StructDef("<anonymous at " + pos(ss) + ">")` using pos of the struct specifier.
+        let kw_pos = self.peek_pos().clone();
+        self.expect(&TokKind::Kw(Keyword::Struct), "struct")?;
+        // Optional tag.
+        let tag = if let TokKind::Ident(name) = self.peek().clone() {
+            self.bump();
+            Some(name)
+        } else { None };
+        // No body → a reference to an existing (or forward-declared) struct.
+        if self.peek() != &TokKind::LBrace {
+            let name = tag.ok_or_else(|| self.err("struct without tag or body"))?;
+            self.struct_defs.entry(name.clone()).or_default();
+            return Ok(Type::Struct { name });
+        }
+        // With body: pick a name. Tagged keeps the tag; anonymous uses the position.
+        let name = match tag {
+            Some(t) => t,
+            None => format!("<anonymous at {}:{}:{}>", kw_pos.file, kw_pos.line, kw_pos.col),
+        };
+        let _ = self.anon_counter;
+        self.expect(&TokKind::LBrace, "{")?;
+        let mut fields: Vec<(String, Type)> = Vec::new();
+        while self.peek() != &TokKind::RBrace {
+            self.skip_attributes()?;
+            // consume const / etc. on the member type
+            loop {
+                if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); } else { break; }
+            }
+            let base_ty = self.type_specifier()?;
+            // Multiple comma-separated member declarators.
+            loop {
+                let mut mt = base_ty.clone();
+                while self.eat(&TokKind::Star) {
+                    mt = Type::Pointer { target: Box::new(mt), volatile_target: false };
+                    if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+                }
+                let mname = self.ident()?;
+                let mt = self.maybe_array_suffix(mt)?;
+                fields.push((mname, mt));
+                if !self.eat(&TokKind::Comma) { break; }
+            }
+            self.expect(&TokKind::Semi, ";")?;
+        }
+        self.expect(&TokKind::RBrace, "}")?;
+        self.struct_defs.insert(name.clone(), fields);
+        Ok(Type::Struct { name })
     }
 
     /// `typedef <type-specifier> [*...] <name> [[N]] ;`. A compile-time alias; the dump never
@@ -359,6 +423,9 @@ impl Parser {
             self.bump();
             return Ok(Type::Void);
         }
+        if self.peek() == &TokKind::Kw(Keyword::Struct) {
+            return self.struct_specifier();
+        }
         if let TokKind::Ident(name) = self.peek().clone() {
             // Built-in integer typedefs from <stdint.h>.
             let it: Option<IntType> = match name.as_str() {
@@ -418,7 +485,8 @@ impl Parser {
             }
         }
         match &self.toks[j].kind {
-            TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Typedef) => true,
+            TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Typedef)
+            | TokKind::Kw(Keyword::Struct) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
                 "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
                 | "bool" | "_Bool")
@@ -873,19 +941,24 @@ impl Parser {
                     let elem_ty = element_type(&e.ty(), &pos)?;
                     e = Expr::Unsupported { name: "Index", ty: elem_ty, pos };
                 }
-                // Struct/union member: `base.name` → member type (unknown without structs;
-                // we don't support structs yet, but for completeness use Type::Int(U8) as a
-                // placeholder — a test that hits this will show up as a mismatch and prompt
-                // real struct support).
+                // Struct member access: `base.name` → type of that field.
                 TokKind::Dot => {
                     let pos = self.peek_pos().clone(); self.bump();
-                    let _name = self.ident()?;
-                    e = Expr::Unsupported { name: "Member", ty: Type::Int(U8), pos };
+                    let name = self.ident()?;
+                    let base_ty = e.ty();
+                    let ty = self.field_type(&base_ty, &name, &pos)?;
+                    e = Expr::Unsupported { name: "Member", ty, pos };
                 }
+                // Pointer-to-struct member access: `base->name` → field type behind pointer.
                 TokKind::Arrow => {
                     let pos = self.peek_pos().clone(); self.bump();
-                    let _name = self.ident()?;
-                    e = Expr::Unsupported { name: "Member", ty: Type::Int(U8), pos };
+                    let name = self.ident()?;
+                    let base_ty = match e.ty() {
+                        Type::Pointer { target, .. } => (*target).clone(),
+                        other => other,
+                    };
+                    let ty = self.field_type(&base_ty, &name, &pos)?;
+                    e = Expr::Unsupported { name: "Member", ty, pos };
                 }
                 _ => break,
             }
@@ -967,6 +1040,25 @@ fn const_fold_scalar(e: &Expr) -> Result<i64, ParseError> {
         Expr::Unary { op: UnOp::Neg, operand, .. } => Ok(-const_fold_scalar(operand)?),
         Expr::Unary { op: UnOp::Not, operand, .. } => Ok(!const_fold_scalar(operand)?),
         _ => Err(ParseError { pos: e.pos().clone(), msg: "non-constant initialiser not supported in the spike".into() }),
+    }
+}
+
+impl Parser {
+    /// Look up the type of struct field `name` on `t`. Falls back to `uint8_t` when the
+    /// struct body is unknown or the field is missing; keeps the port moving — the dump
+    /// renders `UNSUPPORTED Expr: Member` with no children, so children never diverge.
+    fn field_type(&self, t: &Type, name: &str, _pos: &SourcePos) -> Result<Type, ParseError> {
+        let struct_name = match t {
+            Type::Struct { name } => name.clone(),
+            _ => return Ok(Type::Int(U8)),
+        };
+        if let Some(fields) = self.struct_defs.get(&struct_name) {
+            if let Some((_, ty)) = fields.iter().find(|(n, _)| n == name) {
+                return Ok(ty.clone());
+            }
+        }
+        let _ = name;
+        Ok(Type::Int(U8))
     }
 }
 

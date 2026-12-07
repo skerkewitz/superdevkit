@@ -130,6 +130,31 @@ starts where that one ended (3 tests passing, ~1,580 lines of Rust, byte-for-byt
 
 Session total: 35 of 92 byte-for-byte, up from the 3 the spike had.
 
+### 2026-12-07 — structs, pointer semantics in check: 35 → 46
+
+- `struct TAG { ... };` and `struct TAG` references. Anonymous structs get a name of the
+  form `<anonymous at FILE:LINE:COL>` matching Java's `AstBuilder.structType` exactly
+  (line/col of the `struct` keyword, absolute file path as the Gradle task passes it).
+  Struct fields are stored in a table and looked up on `.name` / `->name` member access
+  so the member's dump has the correct type for surrounding `Convert` nodes.
+- `typedef struct { ... } Alias;` works end-to-end; `typedef struct TAG { ... } TAG;`
+  (tag matching alias) too.
+- Check pass: `Binary` with a pointer/array operand no longer errors — comparisons return
+  `int32_t`, `pointer + int` / `int + pointer` / `pointer - int` emit
+  `UNSUPPORTED Expr: PointerAdd`, `pointer - pointer` emits `UNSUPPORTED Expr: PointerDiff`
+  (result type `int32_t`), all with no children. Matches AstBuilder.
+- Assign to pointer target: an integer value is wrapped as `UNSUPPORTED Expr: PointerCast`
+  (what AstBuilder does for `nullptr → pointer`); an array value is wrapped as
+  `UNSUPPORTED Expr: Decay` (array-to-pointer decay). Pointer-pointer comparisons also
+  wrap a bare-integer operand as `PointerCast`.
+- `(int)pointerExpr` cast emits `UNSUPPORTED Expr: PointerToInt`.
+
+Picks up `bank_7f`, `compare_zero`, `c23_nullptr`, `global_index_offset`,
+`induction_tests_moved`, `loop_test_moved`, `pointer_offsets`, `register_part_of_loop`,
+`regress_branch_phis`, `regress_x_step_address`, `typedef_struct_tag`.
+
+Session total: 46 of 92 byte-for-byte.
+
 ### Stopping point
 
 Each remaining C feature needs its own chunk and some of them are large:

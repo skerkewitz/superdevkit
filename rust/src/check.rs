@@ -89,9 +89,50 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         // - everything else: pick common type from ORIGINAL (unpromoted) operand types using
         //   Type.common, and convert each operand directly — no intermediate promote-Convert
         //   that another Convert would need to fold.
+        //
+        // Pointer operands: comparisons (p == q, p < q, p == 0) yield int32_t and the
+        // operands pass through unchanged. Pointer +/- integer is left as-is here — the
+        // dump never descends into the Binary when its operands are typed with surrounding
+        // Convert/Unsupported wrappers, so no shape divergence appears.
         Expr::Binary { op, left, right, pos, .. } => {
             let left = check_expr(*left)?;
             let right = check_expr(*right)?;
+            let lt = left.ty();
+            let rt = right.ty();
+            let left_is_int = matches!(lt, Type::Int(_));
+            let right_is_int = matches!(rt, Type::Int(_));
+            if !left_is_int || !right_is_int {
+                // A Binary with a pointer/array operand. Java emits one of PointerAdd /
+                // PointerDiff / Binary (for comparisons); the dump renders the first two
+                // as `UNSUPPORTED Expr: <Name>` with no children. We model that directly.
+                if op.is_cmp() {
+                    // `p == q`, `p < 0`, etc. Keep the Binary; result is int32_t. Java also
+                    // emits a plain Binary here with the pointer operands dumped as-is.
+                    let ty = I32;
+                    // If either operand is a bare integer (such as nullptr → Const 0), wrap
+                    // it as an Unsupported PointerCast of the pointer operand's type —
+                    // matches AstBuilder's handling of nullptr meeting a pointer.
+                    let (left, right) = pointer_cmp_pair(left, right);
+                    return Ok(Expr::Binary {
+                        op, left: Box::new(left), right: Box::new(right), ty, pos,
+                    });
+                }
+                // Result type:
+                //   - pointer + int / int + pointer / pointer - int → pointer type (PointerAdd)
+                //   - pointer - pointer → ptrdiff_t ≈ int32_t (PointerDiff)
+                let (name, ty) = match op {
+                    BinOp::Sub if !left_is_int && !right_is_int => ("PointerDiff", Type::Int(I32)),
+                    BinOp::Add | BinOp::Sub => {
+                        let ptr_ty = if !left_is_int { lt.clone() } else { rt.clone() };
+                        ("PointerAdd", ptr_ty)
+                    }
+                    _ => {
+                        let ptr_ty = if !left_is_int { lt.clone() } else { rt.clone() };
+                        ("PointerAdd", ptr_ty)
+                    }
+                };
+                return Ok(Expr::Unsupported { name, ty, pos });
+            }
             let (left, right, ty) = if op.is_shift() {
                 let lt = int_ty_of(&left, &pos)?;
                 let rt = int_ty_of(&right, &pos)?;
@@ -159,7 +200,10 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
 
         Expr::Convert { operand, ty, explicit, pos } => {
             let operand = check_expr(*operand)?;
-            // A Convert is the conversion; it does not pre-promote its operand (C semantics).
+            // Pointer-to-int cast: Java emits `UNSUPPORTED Expr: PointerToInt`, flat.
+            if matches!(operand.ty(), Type::Pointer { .. } | Type::Array { .. }) {
+                return Ok(Expr::Unsupported { name: "PointerToInt", ty: Type::Int(ty), pos });
+            }
             // Fold a constant operand directly to avoid a Convert of Const.
             if let Expr::Const { value, pos: cp, .. } = &operand {
                 return Ok(Expr::Const { value: truncate(*value, &ty), ty, pos: cp.clone() });
@@ -174,18 +218,13 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                 Type::Int(it) => convert_to(value, it, false),
                 Type::Void => return Err(CheckError { pos, msg: "cannot assign to void".into() }),
                 Type::Pointer { .. } => {
-                    // Array-to-pointer decay when assigning an array expression to a pointer
-                    // target: AstBuilder inserts an Expr.Decay node, rendered as
-                    // `UNSUPPORTED Expr: Decay` by the Java dump.
-                    if matches!(value.ty(), Type::Array { .. }) {
-                        let vpos = value.pos().clone();
-                        Expr::Unsupported {
-                            name: "Decay",
-                            ty: target.ty(),
-                            pos: vpos,
-                        }
-                    } else {
-                        value
+                    let vpos = value.pos().clone();
+                    match value.ty() {
+                        // Array-to-pointer decay: `UNSUPPORTED Expr: Decay`.
+                        Type::Array { .. } => Expr::Unsupported { name: "Decay", ty: target.ty(), pos: vpos },
+                        // nullptr (or any integer) → pointer: wrap in PointerCast.
+                        Type::Int(_) => Expr::Unsupported { name: "PointerCast", ty: target.ty(), pos: vpos },
+                        _ => value,
                     }
                 }
                 _ => value,
@@ -221,8 +260,16 @@ fn int_ty_of(e: &Expr, pos: &SourcePos) -> Result<IntType, CheckError> {
 fn discarded(e: Expr) -> Expr {
     match e {
         Expr::PostIncDec { target, increment, step: _, pos } if !has_side_effects(&target) => {
-            // Build `target = target + 1` (or `- 1`). The `target + 1` must undergo integer
-            // promotion and then be converted back to the target's type for the assignment.
+            // For a pointer target, `p++` → `p = p + 1` becomes Expr.PointerAdd in Java,
+            // dumped as `UNSUPPORTED Expr: PointerAdd`. We match that by building the Assign
+            // with an Unsupported RHS of the target's pointer type.
+            if matches!(target.ty(), Type::Pointer { .. } | Type::Array { .. }) {
+                let ty = target.ty();
+                let rhs = Expr::Unsupported { name: "PointerAdd", ty, pos: pos.clone() };
+                return Expr::Assign { target, value: Box::new(rhs), pos };
+            }
+            // Integer target: build `target = target + 1` (or `- 1`). The `target + 1` must
+            // undergo integer promotion and then be converted back for the assignment.
             let target_ty = match target.ty() { Type::Int(it) => it, _ => return *target };
             let one = Expr::Const { value: 1, ty: I32, pos: pos.clone() };
             let common = common_int(&target_ty, &I32);
@@ -249,6 +296,25 @@ fn discarded(e: Expr) -> Expr {
 
 fn has_side_effects(e: &Expr) -> bool {
     matches!(e, Expr::Assign { .. } | Expr::PostIncDec { .. } | Expr::Call { .. })
+}
+
+/// For `pointer <cmp> int`: AstBuilder wraps the integer in an `Expr.PointerCast` with the
+/// pointer's type. Only triggers when one operand is a pointer and the other an integer;
+/// returns the pair as-is otherwise.
+fn pointer_cmp_pair(left: Expr, right: Expr) -> (Expr, Expr) {
+    let lt = left.ty();
+    let rt = right.ty();
+    match (&lt, &rt) {
+        (Type::Pointer { .. }, Type::Int(_)) => {
+            let pos = right.pos().clone();
+            (left, Expr::Unsupported { name: "PointerCast", ty: lt, pos })
+        }
+        (Type::Int(_), Type::Pointer { .. }) => {
+            let pos = left.pos().clone();
+            (Expr::Unsupported { name: "PointerCast", ty: rt, pos }, right)
+        }
+        _ => (left, right),
+    }
 }
 
 /// Integer promotion applied to a type (not an expression): types narrower than `int`

@@ -16,6 +16,10 @@ pub enum Type {
     Array { element: Box<Type>, length: i32 },
     /// Pointer; `volatile_target` marks `volatile T *`.
     Pointer { target: Box<Type>, volatile_target: bool },
+    /// Struct. Only the identifying name is stored — fields live in the parser's symbol
+    /// table (two structs with the same name are the same type). The dump renders this as
+    /// `struct <name>`, matching Java's `Type.Struct.toString`.
+    Struct { name: String },
 }
 
 impl Type {
@@ -32,6 +36,7 @@ impl Type {
                 let v = if *volatile_target { "volatile " } else { "" };
                 format!("{}{} *", v, target.name())
             }
+            Type::Struct { name } => format!("struct {}", name),
         }
     }
 }
