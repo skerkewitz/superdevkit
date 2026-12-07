@@ -95,8 +95,18 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         // dump never descends into the Binary when its operands are typed with surrounding
         // Convert/Unsupported wrappers, so no shape divergence appears.
         Expr::Binary { op, left, right, pos, .. } => {
-            let left = check_expr(*left)?;
-            let right = check_expr(*right)?;
+            let mut left = check_expr(*left)?;
+            let mut right = check_expr(*right)?;
+            // Enum operand: convert to its promoted int type in a visible Convert node
+            // (AstBuilder does the same as part of integer promotion for enum values).
+            if let Type::Enum { signed_values, .. } = left.ty() {
+                let int_ty = if signed_values { I32 } else { U32 };
+                left = Expr::Convert { operand: Box::new(left), ty: int_ty, explicit: false, pos: pos.clone() };
+            }
+            if let Type::Enum { signed_values, .. } = right.ty() {
+                let int_ty = if signed_values { I32 } else { U32 };
+                right = Expr::Convert { operand: Box::new(right), ty: int_ty, explicit: false, pos: pos.clone() };
+            }
             let lt = left.ty();
             let rt = right.ty();
             let left_is_int = matches!(lt, Type::Int(_));
@@ -207,9 +217,15 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
 
         Expr::Convert { operand, ty, explicit, pos } => {
             let operand = check_expr(*operand)?;
-            // Pointer-to-int cast: Java emits `UNSUPPORTED Expr: PointerToInt`, flat.
+            // Pointer-to-int cast: Java wraps the pointer in `Expr.PointerToInt` (int-sized)
+            // and then applies the explicit Convert to the target int type if it's narrower.
             if matches!(operand.ty(), Type::Pointer { .. } | Type::Array { .. }) {
-                return Ok(Expr::Unsupported { name: "PointerToInt", ty: Type::Int(ty), pos });
+                let opos = operand.pos().clone();
+                let p2i = Expr::Unsupported { name: "PointerToInt", ty: Type::Int(U32), pos: opos };
+                if ty == U32 {
+                    return Ok(p2i);
+                }
+                return Ok(Expr::Convert { operand: Box::new(p2i), ty, explicit, pos });
             }
             // Fold a constant operand directly to avoid a Convert of Const.
             if let Expr::Const { value, pos: cp, .. } = &operand {
@@ -255,9 +271,18 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
 // ---------- helpers ----------
 
 fn int_ty_of(e: &Expr, pos: &SourcePos) -> Result<IntType, CheckError> {
-    match e.ty() {
+    match enum_to_int(e.ty()) {
         Type::Int(it) => Ok(it),
         _ => Err(CheckError { pos: pos.clone(), msg: "expected integer expression".into() }),
+    }
+}
+
+/// Collapse an enum type to its promoted int type for arithmetic (int32_t or uint32_t), as
+/// `EnumDef.valueType()` does on the Java side.
+fn enum_to_int(t: Type) -> Type {
+    match t {
+        Type::Enum { signed_values, .. } => Type::Int(if signed_values { I32 } else { U32 }),
+        other => other,
     }
 }
 

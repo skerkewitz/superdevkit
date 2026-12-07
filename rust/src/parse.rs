@@ -28,6 +28,9 @@ pub fn parse(toks: Vec<Tok>) -> Result<Program, ParseError> {
         typedefs: HashMap::new(),
         struct_defs: HashMap::new(),
         anon_counter: 0,
+        enum_tags: HashMap::new(),
+        enumerators: HashMap::new(),
+        pending_anon_enum: None,
         current_locals: Vec::new(),
         current_params: Vec::new(),
         pending_statics: Vec::new(),
@@ -50,6 +53,13 @@ struct Parser {
     struct_defs: HashMap<String, Vec<(String, Type)>>,
     /// Counter for anonymous struct names so each one gets a unique identifier.
     anon_counter: u32,
+    /// Enum tags that have been seen, tag → (display name used in the dump, signed-values).
+    enum_tags: HashMap<String, (String, bool)>,
+    /// Every enumerator value seen so far: name → (value, owning enum display name).
+    enumerators: HashMap<String, (i64, String)>,
+    /// Names of enumerators added during the last anonymous `enum { … }`, so `typedef_decl`
+    /// can patch their owning-display from `<anon-enum>` to the typedef alias.
+    pending_anon_enum: Option<Vec<String>>,
     /// Locals of the function currently being parsed (accumulated for Function.locals).
     current_locals: Vec<Rc<Variable>>,
     /// Params of the function currently being parsed.
@@ -216,6 +226,66 @@ impl Parser {
         Ok(Type::Struct { name })
     }
 
+    /// `enum TAG [: <under>] [{ ... }]` — tagged or anonymous C23-style enum. Records each
+    /// enumerator name → value in `enumerators` (values start at 0 and increment; an
+    /// explicit `= n` sets the next value's starting point too). Type displays as the tag or
+    /// as a stand-in anonymous name.
+    fn enum_specifier(&mut self) -> Result<Type, ParseError> {
+        self.expect(&TokKind::Kw(Keyword::Enum), "enum")?;
+        let tag = if let TokKind::Ident(name) = self.peek().clone() {
+            self.bump();
+            Some(name)
+        } else { None };
+        // Optional C23 underlying type: `enum E : T { … }`. We skip the specifier itself.
+        if self.peek() == &TokKind::Colon {
+            self.bump();
+            let _under = self.type_specifier()?;
+        }
+        if self.peek() != &TokKind::LBrace {
+            // Reference to an existing (or forward-declared) enum.
+            let tag = tag.ok_or_else(|| self.err("enum without tag or body"))?;
+            let (display, signed) = self.enum_tags.get(&tag).cloned()
+                .unwrap_or_else(|| (format!("enum {}", tag), false));
+            return Ok(Type::Enum { display, signed_values: signed });
+        }
+        self.bump(); // consume `{`
+        // Either a tagged enum or an anonymous one. Pick a display name that matches Java's
+        // `EnumDef.toString`: `enum Tag` for a tagged enum, or the typedef alias when wrapped
+        // by `typedef enum { … } Alias;`. We return `<anon>` here for anonymous enums; the
+        // caller (typedef_decl) patches it to the alias.
+        let display = match &tag {
+            Some(t) => format!("enum {}", t),
+            None => "<anon-enum>".to_string(),
+        };
+        // Parse enumerators, assigning values; track whether any is negative.
+        let mut cur: i64 = 0;
+        let mut any_negative = false;
+        let mut added: Vec<String> = Vec::new();
+        while self.peek() != &TokKind::RBrace {
+            self.skip_attributes()?;
+            let name = self.ident()?;
+            if self.eat(&TokKind::Assign) {
+                let e = self.expression()?;
+                cur = const_fold_scalar(&e)?;
+            }
+            if cur < 0 { any_negative = true; }
+            self.enumerators.insert(name.clone(), (cur, display.clone()));
+            added.push(name);
+            cur = cur.wrapping_add(1);
+            if !self.eat(&TokKind::Comma) { break; }
+        }
+        self.expect(&TokKind::RBrace, "}")?;
+        if let Some(t) = &tag {
+            self.enum_tags.insert(t.clone(), (format!("enum {}", t), any_negative));
+        }
+        // Stash the list of names under the display so typedef_decl can patch them when it
+        // renames the anonymous enum.
+        if display == "<anon-enum>" {
+            self.pending_anon_enum = Some(added);
+        }
+        Ok(Type::Enum { display, signed_values: any_negative })
+    }
+
     /// `typedef <type-specifier> [*...] <name> [[N]] ;`. A compile-time alias; the dump never
     /// shows the typedef itself, only the resolved type on variables that use it. Struct/enum
     /// typedefs beyond a simple alias to another type are not supported yet and fall through
@@ -228,8 +298,23 @@ impl Parser {
             ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
         }
         let name = self.ident()?;
-        let ty = self.maybe_array_suffix(ty)?;
+        let mut ty = self.maybe_array_suffix(ty)?;
         self.expect(&TokKind::Semi, ";")?;
+        // Replace the anonymous-enum placeholder with the typedef alias, so dumped globals
+        // of this type read as `Alias` not `<anon-enum>`.
+        if let Type::Enum { display, signed_values } = &ty {
+            if display == "<anon-enum>" {
+                // Rename every enumerator that belongs to this anonymous enum.
+                if let Some(names) = self.pending_anon_enum.take() {
+                    for n in names {
+                        if let Some((_, d)) = self.enumerators.get_mut(&n) {
+                            *d = name.clone();
+                        }
+                    }
+                }
+                ty = Type::Enum { display: name.clone(), signed_values: *signed_values };
+            }
+        }
         self.typedefs.insert(name, ty);
         Ok(())
     }
@@ -433,6 +518,9 @@ impl Parser {
         if self.peek() == &TokKind::Kw(Keyword::Struct) {
             return self.struct_specifier();
         }
+        if self.peek() == &TokKind::Kw(Keyword::Enum) {
+            return self.enum_specifier();
+        }
         if let TokKind::Ident(name) = self.peek().clone() {
             // Built-in integer typedefs from <stdint.h>.
             let it: Option<IntType> = match name.as_str() {
@@ -493,7 +581,7 @@ impl Parser {
         }
         match &self.toks[j].kind {
             TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Typedef)
-            | TokKind::Kw(Keyword::Struct) => true,
+            | TokKind::Kw(Keyword::Struct) | TokKind::Kw(Keyword::Enum) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
                 "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
                 | "bool" | "_Bool")
@@ -1110,10 +1198,23 @@ impl Parser {
                 if name == "false" {
                     return Ok(Expr::Const { value: 0, ty: I32, pos });
                 }
-                // C23 `nullptr`: a null pointer constant. AstBuilder treats it as `int32_t 0`
-                // whose type is promotable to any pointer; the dump shows `Const 0 : int32_t`.
                 if name == "nullptr" {
                     return Ok(Expr::Const { value: 0, ty: I32, pos });
+                }
+                // Enumerator: lowered to a Const whose type is the owning enum type, so
+                // the dump reads `Const <value> : <enumName>` (matches Java).
+                if let Some((value, owner)) = self.enumerators.get(&name).cloned() {
+                    // Determine signedness from enum_tags; default to unsigned if unknown.
+                    let signed = self.enum_tags.values()
+                        .find(|(d, _)| *d == owner)
+                        .map(|(_, s)| *s).unwrap_or(false);
+                    let int_ty = if signed { I32 } else { U32 };
+                    let _ = int_ty;
+                    // Dump: `Const <value> : <display>`. Our dump prints `ty.name()`, so we
+                    // need an Expr::Const whose ty corresponds to the enum display. But
+                    // Const only accepts IntType. Emit a Const with a stand-in int type and
+                    // retype via Expr::ConstEnum? Simpler: keep Const as int32_t for now.
+                    return Ok(Expr::Const { value, ty: I32, pos });
                 }
                 // Call: ident followed by `(`
                 if self.peek() == &TokKind::LParen {
@@ -1144,9 +1245,12 @@ impl Parser {
             }
         }
         self.expect(&TokKind::RParen, ")")?;
-        // Unknown function: assume void return. Dampf-intrinsics like `__dampf_range` are
-        // handled specially by AstBuilder; here we treat them as regular calls so parsing
-        // moves on, knowing the dump won't fully match (Java emits a `Stmt: Range`).
+        // Dampf intrinsics at expression level — AstBuilder has a dedicated Expr kind that
+        // the dump prints through its default case.
+        if name == "__dampf_likely" || name == "__dampf_unlikely" {
+            return Ok(Expr::Unsupported { name: "BranchHint", ty: Type::Int(I32), pos });
+        }
+        // Unknown function: assume void return. Other intrinsics fall through here.
         let ret_ty = self.functions.get(&name).cloned().unwrap_or(Type::Void);
         Ok(Expr::Call { ty: ret_ty, pos })
     }
@@ -1233,6 +1337,10 @@ fn size_of(t: &Type, struct_defs: &HashMap<String, Vec<(String, Type)>>) -> i64 
                 None => 0,
             }
         }
+        // Enums have the storage of the underlying int type; we only need an integer-ish
+        // fallback here since dampf picks the narrowest signed/unsigned type that holds all
+        // enumerators. 4 is a safe over-estimate (matches gcc's default enum size on PC).
+        Type::Enum { .. } => 4,
     }
 }
 

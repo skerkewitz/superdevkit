@@ -203,6 +203,26 @@ Session total: 52 of 92 byte-for-byte.
 
 Session total: 61 of 92 byte-for-byte.
 
+### 2026-12-07 — BranchHint, PointerToInt wrap, enum scaffolding: 61 → 63
+
+- `__dampf_likely(cond)` and `__dampf_unlikely(cond)` emit
+  `UNSUPPORTED Expr: BranchHint` (matches AstBuilder's Expr.BranchHint).
+- Cast of a pointer to a narrower int: now emits `PointerToInt` at `uint32_t` and
+  wraps it in an outer `Convert (cast) to <narrower>`. Matches Java's two-step
+  pointer-to-int cast.
+- Enum scaffolding: `Type::Enum { display, signed_values }`, parses tagged and
+  anonymous `enum`, records enumerator values, resolves them in expressions,
+  patches anonymous names to typedef aliases, and treats enum operands in
+  `Binary` as their promoted int type (with a visible `Convert` node).
+  Does not yet match the Java dump exactly for enum-valued Consts
+  (`Const 11 : GameState` would require `Expr::Const` to carry a `Type` instead
+  of `IntType`); the enums.c / enum_objects.c / c23_enum_underlying.c tests
+  stay failing but the shape is right.
+
+Picks up `licm_likely`, `pointer_to_int`.
+
+Session total: 63 of 92 byte-for-byte.
+
 ### Stopping point
 
 Each remaining C feature needs its own chunk and some of them are large:

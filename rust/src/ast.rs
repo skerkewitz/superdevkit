@@ -20,6 +20,12 @@ pub enum Type {
     /// table (two structs with the same name are the same type). The dump renders this as
     /// `struct <name>`, matching Java's `Type.Struct.toString`.
     Struct { name: String },
+    /// Enum. `display` is the name the dump prints: `enum Tag` for a tagged enum, or just
+    /// the typedef alias for an anonymous `typedef enum { … } Alias;` — matches
+    /// `EnumDef.toString` in the Java sources. `signed_values` is true when any enumerator
+    /// is negative, which makes the enum's int type `int32_t` instead of `uint32_t` (matches
+    /// `EnumDef.valueType()`).
+    Enum { display: String, signed_values: bool },
 }
 
 impl Type {
@@ -37,6 +43,7 @@ impl Type {
                 format!("{}{} *", v, target.name())
             }
             Type::Struct { name } => format!("struct {}", name),
+            Type::Enum { display, .. } => display.clone(),
         }
     }
 }

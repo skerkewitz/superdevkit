@@ -25,6 +25,7 @@ indexed_pointer
 induction_tests_moved
 inlined_everywhere
 inlined_outer_loop
+licm_likely
 locals
 loop_bounds
 loop_collapse
@@ -33,6 +34,7 @@ mul_by_256
 multiply_runtime
 pointer_index
 pointer_offsets
+pointer_to_int
 regress_branch_phis
 regress_branch_reads_phi
 regress_byte_dec
