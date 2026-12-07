@@ -10,6 +10,35 @@ allprojects {
     }
 }
 
+// rust-emu/: the Rust port of dampf's SNES emulator (Track B). The task shells out to `cargo`
+// and skips cleanly when the toolchain is not installed, so Java-only builds stay green. Not yet
+// wired into `check`: a later slice adds the cycle-match diff against the Java emulator and
+// hooks that into `check` (see rust-emu/README.md).
+val rustEmuDir = layout.projectDirectory.dir("rust-emu")
+
+fun cargoAvailable(): Boolean =
+    providers.exec {
+        commandLine("cargo", "--version")
+        isIgnoreExitValue = true
+    }.result.get().exitValue == 0
+
+val rustEmulatorBuild = tasks.register<Exec>("rustEmulatorBuild") {
+    group = "verification"
+    description = "Builds the Rust SNES emulator port (cargo build --release)."
+    workingDir = rustEmuDir.asFile
+    commandLine("cargo", "build", "--release")
+    onlyIf { cargoAvailable() }
+}
+
+tasks.register<Exec>("rustEmulatorTest") {
+    group = "verification"
+    description = "Tests the Rust SNES emulator port (cargo test)."
+    workingDir = rustEmuDir.asFile
+    commandLine("cargo", "test")
+    onlyIf { cargoAvailable() }
+    dependsOn(rustEmulatorBuild)
+}
+
 // Both launchers find the installation's folder, the jars in java/ (lib/ is the kit's library in a
 // release, ADR-6F60Z9QJ), and the release's own Java in jre/ before any Java of the machine.
 subprojects {

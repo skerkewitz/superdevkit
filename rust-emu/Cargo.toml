@@ -1,0 +1,19 @@
+[package]
+name = "rust-emu"
+version = "0.1.0"
+edition = "2024"
+description = "Rust port of dampf's SNES emulator (compiler/src/main/java/dampf/emu)."
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "rust_emu"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rust-emu"
+path = "src/bin/rust_emu.rs"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,6 +1,9 @@
 .gradle/
 build/
 *.class
+
+# Cargo build artifacts for the Rust emulator port (rust-emu/).
+rust-emu/target/
 .idea/
 *.iml
 out/
