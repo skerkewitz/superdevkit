@@ -16,6 +16,11 @@ docs/book/.vitepress/cache/
 docs/book/.vitepress/dist/
 __pycache__/
 
+# rust-mir: cargo build output and compiled driver classes.
+rust-mir/target/
+rust-mir/Cargo.lock
+rust-mir/java-side/*.class
+
 # The game's findings for the kit quote its code, which stays out of this repository (ADR-6F60Z819).
 docs/superkit-findings.md
 
