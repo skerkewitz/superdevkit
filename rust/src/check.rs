@@ -293,6 +293,21 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             let common = common_int(&t_ty, &o_ty);
             let then = convert_to(then, common.clone(), false);
             let otherwise = convert_to(otherwise, common.clone(), false);
+            // Constant condition: Java folds `k ? a : b` to `a` (k != 0) or `b` (k == 0)
+            // and wraps in assignConvert to the common type. See AstBuilder.conditional.
+            fn const_value(e: &Expr) -> Option<i64> {
+                match e {
+                    Expr::Const { value, .. } => Some(*value),
+                    Expr::EnumConst { value, .. } => Some(*value),
+                    Expr::Var { var, .. } => var.const_value,
+                    Expr::Convert { operand, .. } => const_value(operand),
+                    _ => None,
+                }
+            }
+            if let Some(k) = const_value(&cond) {
+                let chosen = if k != 0 { then } else { otherwise };
+                return Ok(convert_to(chosen, common, false));
+            }
             Ok(Expr::Conditional {
                 cond: Box::new(cond), then: Box::new(then), otherwise: Box::new(otherwise),
                 ty: Type::Int(common), pos,

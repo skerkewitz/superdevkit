@@ -501,14 +501,26 @@ impl Parser {
         };
         let label = format!("_g_{name}");
         let const_value = if is_constexpr && matches!(ty, Type::Int(_)) { init_value } else { None };
-        let var = Rc::new(Variable {
-            name: name.clone(), label, ty, kind: Kind::Global, pos, read_only, const_value,
-        });
-        self.globals.insert(name, var.clone());
+        // Redeclaration of a known global (common via the extern/declaration + macro-definition
+        // pattern in kit headers): keep the first Variable so later references identify them,
+        // and dump-wise emit the global only once (matches Java's AstBuilder, which merges
+        // compatible redeclarations into the existing Function/Variable).
+        let is_new = !self.globals.contains_key(&name);
+        let var = if let Some(existing) = self.globals.get(&name) {
+            existing.clone()
+        } else {
+            let v = Rc::new(Variable {
+                name: name.clone(), label, ty, kind: Kind::Global, pos, read_only, const_value,
+            });
+            self.globals.insert(name, v.clone());
+            v
+        };
         if let Some(v) = init_value {
             prog.initial_values.push((var.clone(), v));
         }
-        prog.globals.push(var);
+        if is_new {
+            prog.globals.push(var);
+        }
         // Drain string-literal globals discovered in the initialiser so they land right
         // after the user — matches Java's `version: char * = 0` immediately followed by
         // `"VERSION 1.4.0": int8_t[14]`.
@@ -648,30 +660,44 @@ impl Parser {
         // Attributes after the parameter list: `[[nodiscard]]`, `[[dampf::asm("…")]]`, etc.
         self.skip_attributes()?;
 
-        // Function prototype without body: declaration only.
-        if self.eat(&TokKind::Semi) {
+        // Function prototype without body: declaration only. Java's AstBuilder also adds
+        // these to `functions` at first declaration, in order, so prototype-only functions
+        // from a header (e.g. `game_init` in `sdevkit/loop.h`) appear in the dump before any
+        // of the functions declared later.
+        let is_prototype = self.eat(&TokKind::Semi);
+        let (body, locals, params) = if is_prototype {
             self.scopes.pop();
+            (None, Vec::new(), std::mem::take(&mut self.current_params))
+        } else {
+            let body = self.block()?;
+            let locals = std::mem::take(&mut self.current_locals);
+            let params = std::mem::take(&mut self.current_params);
+            self.scopes.pop();
+            // Flush any static locals into the global tables — AstBuilder puts them there.
+            for (var, init_value) in std::mem::take(&mut self.pending_statics) {
+                self.globals.insert(var.name.clone(), var.clone());
+                if let Some(v) = init_value {
+                    prog.initial_values.push((var.clone(), v));
+                }
+                prog.globals.push(var);
+            }
+            (Some(body), locals, params)
+        };
+
+        // On redeclaration: Java's AstBuilder keeps the first Function and only updates
+        // fields that the second declaration carries (notably the body). Match that.
+        if let Some(existing) = prog.functions.iter_mut().find(|f| f.name == name) {
+            if body.is_some() {
+                existing.body = body;
+                existing.params = params;
+                existing.locals = locals;
+            }
             return Ok(());
         }
-
-        let body = self.block()?;
-        let locals = std::mem::take(&mut self.current_locals);
-        let params = std::mem::take(&mut self.current_params);
-        self.scopes.pop();
-
-        // Flush any static locals into the global tables — AstBuilder puts them there.
-        for (var, init_value) in std::mem::take(&mut self.pending_statics) {
-            self.globals.insert(var.name.clone(), var.clone());
-            if let Some(v) = init_value {
-                prog.initial_values.push((var.clone(), v));
-            }
-            prog.globals.push(var);
-        }
-
         let label = format!("_f_{name}");
         let f = Function {
             name, label, return_type: ret_ty, param_types, pos,
-            params, locals, body: Some(body),
+            params, locals, body,
         };
         prog.functions.push(f);
         // String literals materialised inside the function body are pushed after the
@@ -914,11 +940,32 @@ impl Parser {
                 self.current_locals.push(var.clone());
                 if self.eat(&TokKind::Assign) {
                     if self.peek() == &TokKind::LBrace {
-                        // Local brace initialiser (`uint8_t t[5] = { 3, 1, 4, 1, 5 };`):
-                        // AstBuilder emits one Assign per item against each element. The
-                        // dump of a many-item local Init matches the Java side's approach:
-                        // we just scan past the braces, so the local gets no body stmts.
+                        // Local brace initialiser for an array or struct: Java's
+                        // AstBuilder materialises a hidden `<name> (initial value)` global
+                        // in ROM and emits `Assign { Var <local>, Var <template> }` at the
+                        // top of the block. For scalar brace init (`int x = {5};`) there
+                        // is nothing to copy from, so we just skip the braces.
                         self.skip_brace_initializer()?;
+                        if matches!(var.ty, Type::Array { .. } | Type::Struct { .. }) {
+                            let template = Rc::new(Variable {
+                                name: format!("{} (initial value)", var.name),
+                                label: format!("_lv_{}", var.name),
+                                ty: var.ty.clone(),
+                                kind: Kind::StaticLocal,
+                                pos: var.pos.clone(),
+                                read_only: true,
+                                const_value: None,
+                            });
+                            self.pending_string_globals.push(template.clone());
+                            out.push(Stmt::Expr {
+                                expr: Expr::Assign {
+                                    target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
+                                    value: Box::new(Expr::Var { var: template, pos: pos.clone() }),
+                                    pos: pos.clone(),
+                                },
+                                pos: pos.clone(),
+                            });
+                        }
                     } else {
                         let value = self.expression()?;
                         out.push(Stmt::Expr {
@@ -1309,7 +1356,22 @@ impl Parser {
                 Some(op) => {
                     let pos = self.peek_pos().clone(); self.bump();
                     let r = next(self)?;
-                    e = Expr::Binary { op, left: Box::new(e), right: Box::new(r), ty: U32, pos };
+                    // Pointer arithmetic (`p + n`, `n + p`, `p - n`) is folded to an
+                    // Unsupported("PointerAdd") at parse time so a surrounding `*` can
+                    // compute its element type from the pointer's target. check.rs would
+                    // emit the same shape later, but by then the enclosing Deref has
+                    // already baked the wrong type into its ty field.
+                    let ptr_result = match (&op, e.ty(), r.ty()) {
+                        (BinOp::Add | BinOp::Sub, Type::Pointer { .. }, Type::Int(_)) => Some(e.ty()),
+                        (BinOp::Add, Type::Int(_), Type::Pointer { .. }) => Some(r.ty()),
+                        _ => None,
+                    };
+                    e = if let Some(ptr_ty) = ptr_result {
+                        let se = expr_has_side_effects(&e) || expr_has_side_effects(&r);
+                        Expr::Unsupported { name: "PointerAdd", ty: ptr_ty, pos, side_effects: se }
+                    } else {
+                        Expr::Binary { op, left: Box::new(e), right: Box::new(r), ty: U32, pos }
+                    };
                 }
             }
         }
