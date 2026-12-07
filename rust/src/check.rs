@@ -50,11 +50,23 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
                     let v = match ret {
                         Type::Int(it) => convert_to(v, it.clone(), false),
                         Type::Pointer { .. } => {
-                            // `return 0;` from a pointer-returning function: AstBuilder
-                            // wraps the integer in Expr.PointerCast of the return type.
                             if matches!(v.ty(), Type::Int(_)) {
                                 let vpos = v.pos().clone();
                                 Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos }
+                            } else { v }
+                        }
+                        Type::Enum { display, signed_values } => {
+                            // Return from an enum-typed function: wrap any non-enum value
+                            // (int from a Conditional, Const from an EnumConst fold) in
+                            // `Convert to <enum display>`, matching AstBuilder.
+                            if !matches!(v.ty(), Type::Enum { .. }) {
+                                let vpos = v.pos().clone();
+                                Expr::ToEnum {
+                                    operand: Box::new(v),
+                                    display: display.clone(),
+                                    signed_values: *signed_values,
+                                    pos: vpos,
+                                }
                             } else { v }
                         }
                         _ => v,
@@ -90,6 +102,9 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
     match e {
         // Literals and variables keep their declared type.
         Expr::Const { .. } | Expr::EnumConst { .. } | Expr::Var { .. } => Ok(e),
+        Expr::ToEnum { operand, display, signed_values, pos } => Ok(Expr::ToEnum {
+            operand: Box::new(check_expr(*operand)?), display, signed_values, pos,
+        }),
 
         // Binary arithmetic / bitwise / shift / comparison. Matches AstBuilder:
         // - shift: promote each operand to int, result type is the promoted left type
@@ -108,17 +123,19 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             // plain Const with the int type; a non-const enum expression gets a visible
             // Convert node (AstBuilder does the same as part of integer promotion).
             fn enum_convert(e: Expr) -> Expr {
-                let int_ty = match e.ty() {
-                    Type::Enum { signed_values, .. } => if signed_values { I32 } else { U32 },
-                    _ => return e,
-                };
                 match &e {
-                    Expr::EnumConst { value, pos, .. } => {
-                        Expr::Const { value: *value, ty: int_ty, pos: pos.clone() }
-                    }
-                    _ => {
-                        let pos = e.pos().clone();
-                        Expr::Convert { operand: Box::new(e), ty: int_ty, explicit: false, pos }
+                    // Enumerator literal: always int32_t (C treats enumerator values as
+                    // `int` constants, independent of the enum's storage signedness).
+                    Expr::EnumConst { value, pos, .. } =>
+                        Expr::Const { value: *value, ty: I32, pos: pos.clone() },
+                    // Non-constant enum value: promote to the enum's valueType.
+                    _ => match e.ty() {
+                        Type::Enum { signed_values, .. } => {
+                            let int_ty = if signed_values { I32 } else { U32 };
+                            let pos = e.pos().clone();
+                            Expr::Convert { operand: Box::new(e), ty: int_ty, explicit: false, pos }
+                        }
+                        _ => e,
                     }
                 }
             }
@@ -228,9 +245,25 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
 
         Expr::Conditional { cond, then, otherwise, pos, .. } => {
             let cond = check_expr(*cond)?;
-            let then = check_expr(*then)?;
-            let otherwise = check_expr(*otherwise)?;
-            // Pointer-typed branches: keep the pointer type; no further conversion.
+            let mut then = check_expr(*then)?;
+            let mut otherwise = check_expr(*otherwise)?;
+            // Enum operand folds to int (same as Binary). Enumerator literal: always I32.
+            fn enum_convert(e: Expr) -> Expr {
+                match &e {
+                    Expr::EnumConst { value, pos, .. } =>
+                        Expr::Const { value: *value, ty: I32, pos: pos.clone() },
+                    _ => match e.ty() {
+                        Type::Enum { signed_values, .. } => {
+                            let int_ty = if signed_values { I32 } else { U32 };
+                            let pos = e.pos().clone();
+                            Expr::Convert { operand: Box::new(e), ty: int_ty, explicit: false, pos }
+                        }
+                        _ => e,
+                    }
+                }
+            }
+            then = enum_convert(then);
+            otherwise = enum_convert(otherwise);
             let then_is_ptr = matches!(then.ty(), Type::Pointer { .. } | Type::Array { .. });
             let other_is_ptr = matches!(otherwise.ty(), Type::Pointer { .. } | Type::Array { .. });
             if then_is_ptr || other_is_ptr {
@@ -279,6 +312,18 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             let value = match target.ty() {
                 Type::Int(it) => convert_to(value, it, false),
                 Type::Void => return Err(CheckError { pos, msg: "cannot assign to void".into() }),
+                Type::Enum { display, signed_values } => {
+                    // Assigning an int or EnumConst to an enum variable: wrap as Convert.
+                    if !matches!(value.ty(), Type::Enum { .. }) {
+                        let vpos = value.pos().clone();
+                        Expr::ToEnum {
+                            operand: Box::new(value),
+                            display: display.clone(),
+                            signed_values,
+                            pos: vpos,
+                        }
+                    } else { value }
+                }
                 Type::Pointer { .. } => {
                     let vpos = value.pos().clone();
                     match value.ty() {
@@ -413,6 +458,14 @@ fn common_int(a: &IntType, b: &IntType) -> IntType {
 /// Insert a `Convert` unless the operand already has the target type. Folds Const operands
 /// into a retyped Const — matches AstBuilder.
 fn convert_to(e: Expr, target: IntType, explicit: bool) -> Expr {
+    // Enum source: promote via Convert as if the enum's valueType.
+    if let Type::Enum { signed_values, .. } = e.ty() {
+        let int_ty = if signed_values { I32 } else { U32 };
+        let pos = e.pos().clone();
+        let promoted = Expr::Convert { operand: Box::new(e), ty: int_ty.clone(), explicit: false, pos: pos.clone() };
+        if int_ty == target { return promoted; }
+        return Expr::Convert { operand: Box::new(promoted), ty: target, explicit, pos };
+    }
     let current = match e.ty() {
         Type::Int(it) => it,
         _ => return e,

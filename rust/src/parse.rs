@@ -1202,10 +1202,18 @@ impl Parser {
                 let op = self.unary()?;
                 match ty {
                     Type::Int(it) => Ok(Expr::Convert { operand: Box::new(op), ty: it, explicit: true, pos }),
-                    // (void) cast: AstBuilder drops the cast and keeps the inner expression —
-                    // `(void)x;` dumps as `Var x : …`, not an Unsupported node.
                     Type::Void => Ok(op),
-                    // Cast to a pointer type: Java's AstBuilder emits Expr.PointerCast.
+                    // Cast of a constant integer to an enum: fold to an `EnumConst` —
+                    // matches AstBuilder.
+                    Type::Enum { display, signed_values } => {
+                        if let Expr::Const { value, pos: cp, .. } = &op {
+                            return Ok(Expr::EnumConst {
+                                value: *value, display, signed_values, pos: cp.clone(),
+                            });
+                        }
+                        Ok(Expr::ToEnum { operand: Box::new(op), display, signed_values, pos })
+                    }
+                    // Cast to a pointer/array type: `UNSUPPORTED Expr: PointerCast`.
                     other => Ok(Expr::Unsupported { name: "PointerCast", ty: other, pos }),
                 }
             }

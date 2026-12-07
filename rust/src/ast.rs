@@ -155,6 +155,9 @@ pub enum Expr {
     Conditional { cond: Box<Expr>, then: Box<Expr>, otherwise: Box<Expr>, ty: Type, pos: SourcePos },
     /// Integer-to-integer conversion. `explicit` is true for a cast written in the source.
     Convert { operand: Box<Expr>, ty: IntType, explicit: bool, pos: SourcePos },
+    /// Conversion to an enum type. Dumped as `Convert to <enum display>`; separate from
+    /// `Convert` because our Convert only carries an integer type.
+    ToEnum { operand: Box<Expr>, display: String, signed_values: bool, pos: SourcePos },
     Assign { target: Box<Expr>, value: Box<Expr>, pos: SourcePos },
     PostIncDec { target: Box<Expr>, increment: bool, step: i32, pos: SourcePos },
     /// A function call. The Java-side AstDump never descends into call arguments — it emits
@@ -174,6 +177,8 @@ impl Expr {
         match self {
             Expr::Const { ty, .. } | Expr::Binary { ty, .. } | Expr::Unary { ty, .. }
             | Expr::Convert { ty, .. } => Type::Int(ty.clone()),
+            Expr::ToEnum { display, signed_values, .. } =>
+                Type::Enum { display: display.clone(), signed_values: *signed_values },
             Expr::EnumConst { display, signed_values, .. } =>
                 Type::Enum { display: display.clone(), signed_values: *signed_values },
             Expr::Var { var, .. } => var.ty.clone(),
@@ -191,7 +196,8 @@ impl Expr {
             Expr::Const { pos, .. } | Expr::EnumConst { pos, .. } | Expr::Var { pos, .. }
             | Expr::Binary { pos, .. }
             | Expr::Unary { pos, .. } | Expr::LogicalNot { pos, .. } | Expr::Logical { pos, .. }
-            | Expr::Conditional { pos, .. } | Expr::Convert { pos, .. } | Expr::Assign { pos, .. }
+            | Expr::Conditional { pos, .. } | Expr::Convert { pos, .. }
+            | Expr::ToEnum { pos, .. } | Expr::Assign { pos, .. }
             | Expr::PostIncDec { pos, .. } | Expr::Call { pos, .. }
             | Expr::Unsupported { pos, .. } => pos,
         }

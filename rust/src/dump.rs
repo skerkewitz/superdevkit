@@ -122,6 +122,10 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
             s.push_str(&format!("Convert{} to {}\n", if *explicit { " (cast)" } else { "" }, ty.name()));
             dump_expr(s, operand, lvl + 1);
         }
+        Expr::ToEnum { operand, display, .. } => {
+            s.push_str(&format!("Convert to {}\n", display));
+            dump_expr(s, operand, lvl + 1);
+        }
         Expr::Assign { target, value, .. } => {
             s.push_str("Assign\n");
             dump_expr(s, target, lvl + 1);
