@@ -13,6 +13,8 @@ c23_digit_separators
 c23_empty_parens
 c23_enum_underlying
 c23_fallthrough
+c23_generic
+c23_generic_dispatch
 c23_maybe_unused
 c23_nodiscard
 c23_nullptr
@@ -50,6 +52,7 @@ multiply_runtime
 pair_loops
 pointer_index
 pointer_offsets
+pointer_to_array
 pointer_to_int
 regress_branch_phis
 regress_branch_reads_phi

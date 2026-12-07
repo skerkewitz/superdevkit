@@ -592,9 +592,7 @@ impl Parser {
                 }
                 self.skip_attributes()?;
                 let ppos = self.peek_pos().clone();
-                // A parameter name can be omitted in a prototype, but we only accept definitions.
-                let pname = self.ident()?;
-                let pty = self.maybe_array_suffix(pty)?;
+                let (pty, pname) = self.declarator_tail(pty)?;
                 param_types.push(pty.clone());
                 let label = format!("_p_{name}_{pname}");
                 let var = Rc::new(Variable {
@@ -829,8 +827,7 @@ impl Parser {
                 if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
             }
             let pos = self.peek_pos().clone();
-            let name = self.ident()?;
-            let ty = self.maybe_array_suffix(ty)?;
+            let (ty, name) = self.declarator_tail(ty)?;
             let kind = if is_static { Kind::StaticLocal } else { Kind::Local };
             let label = if is_static { format!("_sl_{name}") } else { format!("_l_{name}") };
             let const_value = if is_constexpr && matches!(ty, Type::Int(_)) {
@@ -1400,6 +1397,22 @@ impl Parser {
                     let ty = self.field_type(&base_ty, &name, &pos)?;
                     e = Expr::Unsupported { name: "Member", ty, pos };
                 }
+                // Indirect call: an expression (not a bare ident) invoked with `(...)`.
+                // Happens with `_Generic(...)(x)` where the selection yields a function
+                // name: AstBuilder resolves it statically and dumps as `UNSUPPORTED Expr:
+                // Call`.
+                TokKind::LParen => {
+                    let pos = self.peek_pos().clone(); self.bump();
+                    if self.peek() != &TokKind::RParen {
+                        loop {
+                            let _ = self.expression()?;
+                            if !self.eat(&TokKind::Comma) { break; }
+                        }
+                    }
+                    self.expect(&TokKind::RParen, ")")?;
+                    let ty = e.ty();
+                    e = Expr::Call { ty, pos };
+                }
                 _ => break,
             }
         }
@@ -1439,6 +1452,13 @@ impl Parser {
             }
             TokKind::Ident(name) => {
                 self.bump();
+                // C11 `_Generic(expr, type: val, ..., default: val)`: pick the branch whose
+                // type matches `expr.ty()`, falling back to `default`. The controlling
+                // expression is not evaluated at run time, so AstBuilder folds the whole
+                // selection to the chosen value expression.
+                if name == "_Generic" && self.peek() == &TokKind::LParen {
+                    return self.generic_selection(pos);
+                }
                 // C23 keyword constants `true` / `false` (reserved, no <stdbool.h> needed):
                 // AstBuilder lowers them to int32_t constants 1 / 0.
                 if name == "true" {
@@ -1463,6 +1483,12 @@ impl Parser {
                 if self.peek() == &TokKind::LParen {
                     return self.call(name, pos);
                 }
+                // Bare function name used as a value (`_Generic(...) → abs_i16`): stand in
+                // with an UNSUPPORTED node whose type records the return type. Lets the
+                // outer `(args)` find it as callable in `postfix`.
+                if let Some(ret_ty) = self.functions.get(&name).cloned() {
+                    return Ok(Expr::Unsupported { name: "FunctionName", ty: ret_ty, pos });
+                }
                 let var = self.lookup(&name)
                     .ok_or_else(|| ParseError { pos: pos.clone(), msg: format!("undeclared identifier {name:?}") })?;
                 Ok(Expr::Var { var, pos })
@@ -1475,6 +1501,70 @@ impl Parser {
             }
             _ => Err(self.err(format!("unexpected {:?} in expression", self.peek()))),
         }
+    }
+
+    /// After leading `*`s and qualifiers have already modified `base`, parse the declarator
+    /// tail: optionally a parenthesised sub-declarator (`uint8_t (*rows)[4]`) or a plain
+    /// identifier, followed by an array suffix. The paren form reorders modifiers so the
+    /// suffix applies to the base type that the inner `*` wraps — matches C semantics.
+    fn declarator_tail(&mut self, base: Type) -> Result<(Type, String), ParseError> {
+        if self.eat(&TokKind::LParen) {
+            let mut inner_ptrs: u32 = 0;
+            while self.eat(&TokKind::Star) {
+                inner_ptrs += 1;
+                if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+                if let TokKind::Kw(Keyword::Volatile) = self.peek() { self.bump(); }
+            }
+            let name = self.ident()?;
+            self.expect(&TokKind::RParen, ")")?;
+            // Outer suffix modifies the base, then the inner `*`s wrap the result.
+            let mut ty = self.maybe_array_suffix(base)?;
+            for _ in 0..inner_ptrs {
+                ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+            }
+            return Ok((ty, name));
+        }
+        let name = self.ident()?;
+        let ty = self.maybe_array_suffix(base)?;
+        Ok((ty, name))
+    }
+
+    /// C11 `_Generic(expr, type: val, type: val, ..., default: val)`. Match `expr`'s type
+    /// against each branch's type-name and fold the whole expression to the matching
+    /// branch's value — no run-time evaluation, as in the C spec. An exact type match is
+    /// required (no implicit conversions), so `signed int` and `int` behave as one type
+    /// via our `Type` equality.
+    fn generic_selection(&mut self, pos: SourcePos) -> Result<Expr, ParseError> {
+        self.expect(&TokKind::LParen, "(")?;
+        let controlling = self.expression()?;
+        let want_ty = controlling.ty();
+        self.expect(&TokKind::Comma, ",")?;
+        let mut selected: Option<Expr> = None;
+        let mut default_val: Option<Expr> = None;
+        loop {
+            let is_default = matches!(self.peek(), TokKind::Kw(Keyword::Default))
+                || matches!(self.peek(), TokKind::Ident(n) if n == "default");
+            let branch_ty = if is_default {
+                self.bump();
+                None
+            } else {
+                let t = self.type_specifier()?;
+                let t = self.maybe_pointer_level_with_quals(t);
+                Some(t)
+            };
+            self.expect(&TokKind::Colon, ":")?;
+            let val = self.assign()?;
+            if is_default {
+                if default_val.is_none() { default_val = Some(val); }
+            } else if selected.is_none() && branch_ty.as_ref() == Some(&want_ty) {
+                selected = Some(val);
+            }
+            if !self.eat(&TokKind::Comma) { break; }
+        }
+        self.expect(&TokKind::RParen, ")")?;
+        let _ = pos;
+        selected.or(default_val).ok_or_else(||
+            ParseError { pos: controlling.pos().clone(), msg: "no matching _Generic branch".into() })
     }
 
     fn call(&mut self, name: String, pos: SourcePos) -> Result<Expr, ParseError> {
