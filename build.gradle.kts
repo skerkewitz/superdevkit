@@ -1,3 +1,5 @@
+import java.io.ByteArrayOutputStream
+
 // The version of the whole kit (ADR-6F3CJT1P): milestone N is 0.N.0. dampf --version and
 // superdevkit --version print it. `./gradlew installDist` writes the distribution in the shape of a
 // release (ADR-6F60Z9QJ) to build/install/superdevkit: bin/ (dampf, superdevkit), java/, include/.
@@ -34,5 +36,147 @@ subprojects {
                         "if exist \"%JAVA_EXE%\" goto execute\r\n\r\n" +
                         "if defined JAVA_HOME goto findJavaFromJavaHome"))
         }
+    }
+}
+
+// Rust-frontend diff harness: compiles the Rust port of dampf's frontend (rust/), compiles the
+// standalone Java AST-dump helper (rust/java-side/AstDump.java — not part of dampf.Main), and for
+// every .c in compiler/src/test/resources/exec/ compares the two dumps byte-for-byte. A test
+// listed in rust/known-passing.txt must match or the task fails; a test not in that list is
+// reported but does not fail. Lets coverage grow without breaking CI.
+tasks.register("rustFrontendDiff") {
+    group = "verification"
+    description = "Diffs dampf-rs' typed AST against Java dampf's on every exec test"
+    val execDir = rootProject.file("compiler/src/test/resources/exec")
+    val rustDir = rootProject.file("rust")
+    val knownPassingFile = rustDir.resolve("known-passing.txt")
+    val classpathRoots = listOf(
+        rootProject.file("compiler/build/classes/java/main"),
+        rootProject.file("compiler/build/resources/main"),
+    )
+    inputs.dir(rustDir.resolve("src"))
+    inputs.file(rustDir.resolve("Cargo.toml"))
+    inputs.file(rustDir.resolve("java-side/AstDump.java"))
+    inputs.file(knownPassingFile)
+    inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
+    outputs.dir(layout.buildDirectory.dir("rustFrontendDiff"))
+    dependsOn(":compiler:compileJava", ":compiler:processResources")
+    doLast {
+        // 1. cargo build --release
+        rustDir.resolve("target/release").mkdirs()
+        val cargoStatus = ProcessBuilder("cargo", "build", "--release")
+            .directory(rustDir).inheritIO().start().waitFor()
+        if (cargoStatus != 0) {
+            throw GradleException("cargo build --release failed (exit $cargoStatus)")
+        }
+        val rustBin = rustDir.resolve("target/release/dampf-rs")
+        if (!rustBin.canExecute()) {
+            throw GradleException("rust binary not found at $rustBin")
+        }
+
+        // 2. Find antlr4-runtime jar from the Gradle cache (same place run.sh uses).
+        val gradleCaches = file(System.getProperty("user.home")).resolve(".gradle/caches")
+        val antlr = fileTree(gradleCaches) { include("**/antlr4-runtime-*.jar") }.files.firstOrNull()
+            ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        val cp = (classpathRoots + antlr).joinToString(File.pathSeparator) { it.absolutePath }
+
+        // 3. Compile the Java helper once.
+        val javaSideDir = rustDir.resolve("java-side")
+        val javaSideClass = javaSideDir.resolve("AstDump.class")
+        val javaSideSrc = javaSideDir.resolve("AstDump.java")
+        if (!javaSideClass.exists() || javaSideClass.lastModified() < javaSideSrc.lastModified()) {
+            val javacStatus = ProcessBuilder("javac", "-cp", cp, "-d", javaSideDir.absolutePath, javaSideSrc.absolutePath)
+                .inheritIO().start().waitFor()
+            if (javacStatus != 0) {
+                throw GradleException("javac on AstDump.java failed (exit $javacStatus)")
+            }
+        }
+
+        // 4. Per-test diff.
+        val known = knownPassingFile.readLines().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
+        val tests = execDir.listFiles { f -> f.name.endsWith(".c") }!!.sortedBy { it.name }
+        val outDir = layout.buildDirectory.dir("rustFrontendDiff").get().asFile
+        outDir.mkdirs()
+
+        val passed = mutableListOf<String>()
+        val failedKnown = mutableListOf<Pair<String, String>>()
+        val failedOther = mutableListOf<Pair<String, String>>()
+        val newlyPassing = mutableListOf<String>()
+
+        for (c in tests) {
+            val name = c.nameWithoutExtension
+            val rustOut = outDir.resolve("$name.rust.txt")
+            val javaOut = outDir.resolve("$name.java.txt")
+
+            fun capture(cmd: List<String>): Pair<Int, String> {
+                val err = ByteArrayOutputStream()
+                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(rustOut).start()
+                p.errorStream.copyTo(err)
+                return p.waitFor() to err.toString(Charsets.UTF_8)
+            }
+
+            val (rc, rerr) = capture(listOf(rustBin.absolutePath, "ast-dump", c.absolutePath))
+            if (rc != 0) {
+                val msg = "dampf-rs exit $rc: ${rerr.lines().firstOrNull()?.take(200) ?: ""}"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+
+            val javaErr = ByteArrayOutputStream()
+            val jp = ProcessBuilder("java", "-cp", "${javaSideDir.absolutePath}${File.pathSeparator}$cp", "AstDump", c.absolutePath)
+                .redirectErrorStream(false).redirectOutput(javaOut).start()
+            jp.errorStream.copyTo(javaErr)
+            val jrc = jp.waitFor()
+            if (jrc != 0) {
+                val msg = "java AstDump exit $jrc: ${javaErr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+
+            val rustBytes = rustOut.readBytes()
+            val javaBytes = javaOut.readBytes()
+            if (rustBytes.contentEquals(javaBytes)) {
+                passed += name
+                if (name !in known) newlyPassing += name
+            } else {
+                val diffErr = ByteArrayOutputStream()
+                val d = ProcessBuilder("diff", "-u", javaOut.absolutePath, rustOut.absolutePath)
+                    .redirectOutput(outDir.resolve("$name.diff.txt")).redirectErrorStream(true).start()
+                d.errorStream.copyTo(diffErr); d.waitFor()
+                val msg = "ast-dump mismatch (see build/rustFrontendDiff/$name.diff.txt)"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+            }
+        }
+
+        // 5. Report.
+        println()
+        println("rustFrontendDiff: ${passed.size} of ${tests.size} tests match byte-for-byte.")
+        println("  known-passing (must stay green): ${passed.count { it in known }} of ${known.size}")
+        if (newlyPassing.isNotEmpty()) {
+            println("  newly passing (add to known-passing.txt): ${newlyPassing.size}")
+            newlyPassing.sorted().forEach { println("    + $it") }
+        }
+        if (failedOther.isNotEmpty()) {
+            println("  not yet passing (${failedOther.size}):")
+            failedOther.sortedBy { it.first }.forEach { (n, m) -> println("    - $n  $m") }
+        }
+        if (failedKnown.isNotEmpty()) {
+            println()
+            println("REGRESSED known-passing tests (${failedKnown.size}):")
+            failedKnown.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
+            throw GradleException("rustFrontendDiff: ${failedKnown.size} regression(s) in known-passing tests")
+        }
+        val missing = known - passed.toSet()
+        if (missing.isNotEmpty()) {
+            throw GradleException("rustFrontendDiff: known-passing tests not found or skipped: ${missing.sorted()}")
+        }
+    }
+}
+
+// Wire the diff harness into `check` (and therefore `build`) so a regression in the Rust port
+// fails CI, while tests not yet in known-passing.txt only inform.
+subprojects {
+    plugins.withId("java") {
+        tasks.named("check") { dependsOn(rootProject.tasks.named("rustFrontendDiff")) }
     }
 }
