@@ -1,3 +1,5 @@
 bitops
+c23_binary_literals
+c23_digit_separators
 compare
 wrap8

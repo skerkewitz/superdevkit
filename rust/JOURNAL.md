@@ -39,6 +39,35 @@ starts where that one ended (3 tests passing, ~1,580 lines of Rust, byte-for-byt
   breaking CI.
 - First `./gradlew rustFrontendDiff` run: 3 of 92 pass, 3 of 3 known-passing green.
 
+### 2026-12-07 — storage/qualifier keywords: +2 tests
+
+- Parser: accept `static`, `extern`, `const` before a type in a top-level declaration
+  (and `const` after the type). None of them appear in the AST dump — storage class
+  and `readOnly` are not printed — so this is pure syntax acceptance.
+- New known-passing: `c23_binary_literals` (uses `static const uint8_t MASK_HI =
+  0b11110000;`) and `c23_digit_separators` (same pattern plus digit separators in
+  integer literals). Both pass byte-for-byte on first try.
+- 5 of 92 now. Remaining failures by the first error the Rust parser raises:
+  35 "expected ;, got LBracket" (global array declarations),
+  25 "expected a type specifier" (struct/enum/typedef/attribute lines),
+  the rest a mix of string literals, line continuations, C23 attributes
+  (`typeof`, `[[nodiscard]]`, `[[fallthrough]]`), and compound initialisers.
+
+### Stopping point for this session
+
+Each remaining class of test needs a chain of new features in the Rust frontend:
+globals with arrays and brace-initialisers; function definitions with parameters;
+local variable declarations; control flow (if/while/for/do/switch); function calls
+(the Java side emits `UNSUPPORTED Expr: Call` for every call, which is useful — but
+to keep type check correct around a call the Rust side still needs the function's
+return type). Each is a self-contained commit, together many days of work. The
+spike's 80–120 h estimate still stands.
+
+Session end: 5 of 92 tests byte-for-byte, the `rustFrontendDiff` harness wired into
+`check`, PR #175 open for review. Next worker (me or another) picks up from
+"stopping point" above, commits each feature as its own step, moves tests into
+`known-passing.txt` as they match.
+
 Observations:
 
 - The port's hard parts are untouched: the preprocessor (1,515 lines of Java) and

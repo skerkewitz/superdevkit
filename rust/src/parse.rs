@@ -66,18 +66,30 @@ impl Parser {
 
     /// Top-level declaration: either a function or a global variable.
     fn top_decl(&mut self, prog: &mut Program) -> Result<(), ParseError> {
+        // Storage/qualifier keywords before the type: static, extern, const. The dump format
+        // records neither storage class nor const on globals, so we accept and discard them
+        // (except for tracking read-only on the Variable record, which is not dumped either).
+        let mut read_only = false;
+        loop {
+            match self.peek() {
+                TokKind::Kw(Keyword::Static) | TokKind::Kw(Keyword::Extern) => { self.bump(); }
+                TokKind::Kw(Keyword::Const) => { self.bump(); read_only = true; }
+                _ => break,
+            }
+        }
         let ty = self.type_specifier()?;
+        // Allow a `const` after the type too: `uint8_t const x = 5;`.
+        if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); read_only = true; }
         let name_pos = self.peek_pos().clone();
         let name = self.ident()?;
         if self.peek() == &TokKind::LParen {
-            // function definition (or prototype — not supported in the spike)
             self.function_def(prog, ty, name, name_pos)
         } else {
-            self.global_var(prog, ty, name, name_pos)
+            self.global_var(prog, ty, name, name_pos, read_only)
         }
     }
 
-    fn global_var(&mut self, prog: &mut Program, ty: Type, name: String, pos: SourcePos) -> Result<(), ParseError> {
+    fn global_var(&mut self, prog: &mut Program, ty: Type, name: String, pos: SourcePos, read_only: bool) -> Result<(), ParseError> {
         let init = if self.eat(&TokKind::Assign) {
             let e = self.expression()?;
             Some(const_fold_scalar(&e)?)
@@ -87,7 +99,7 @@ impl Parser {
         self.expect(&TokKind::Semi, ";")?;
         let label = format!("_g_{name}");
         let var = Rc::new(Variable {
-            name: name.clone(), label, ty, kind: Kind::Global, pos, read_only: false,
+            name: name.clone(), label, ty, kind: Kind::Global, pos, read_only,
         });
         self.scope.insert(name, var.clone());
         if let Some(v) = init {
