@@ -5,7 +5,7 @@
 //! are indices. This is the Rust way to express Java's object-identity SSA graph without using
 //! `Rc<RefCell<..>>` everywhere.
 
-use crate::frontend::source::SourcePos;
+use dampf_rs::source::SourcePos;
 use std::collections::HashMap;
 
 // ---------------------------------------------------------------------- types
