@@ -25,6 +25,7 @@ compare_sum
 compare_zero
 const_elements
 constexpr_objects
+context_copies
 control
 dead_loops
 divide_known_sign
@@ -38,6 +39,7 @@ indexed_pointer
 induction_tests_moved
 inlined_everywhere
 inlined_outer_loop
+interrupts
 licm_likely
 locals
 loop_bounds
@@ -45,6 +47,7 @@ loop_collapse
 loop_test_moved
 mul_by_256
 multiply_runtime
+pair_loops
 pointer_index
 pointer_offsets
 pointer_to_int
