@@ -144,5 +144,11 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
             s.push_str(name);
             s.push('\n');
         }
+        // Should be rewritten into a Stmt::Block by the statement handler before dump.
+        // If one leaks through (compound assign used in expression context), fall back to
+        // a one-line placeholder so the dump is still readable.
+        Expr::LvalueCompoundAssign { .. } => {
+            s.push_str("UNSUPPORTED Expr: LvalueCompoundAssign\n");
+        }
     }
 }

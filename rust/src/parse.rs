@@ -1017,9 +1017,78 @@ impl Parser {
                 let pos = self.peek_pos().clone();
                 let e = self.expression()?;
                 self.expect(&TokKind::Semi, ";")?;
+                // Unwrap a non-Var compound assignment into AstBuilder's two-statement
+                // block pattern (hidden address temp, then write through its deref). The
+                // simple `v op= x` case stays an Expr, as before.
+                if let Expr::LvalueCompoundAssign { target, op, rhs, pos: p } = e {
+                    return Ok(self.expand_lvalue_compound_assign(*target, op, *rhs, p));
+                }
                 Ok(Stmt::Expr { expr: e, pos })
             }
         }
+    }
+
+    /// Expand `lvalue op= rhs` where `lvalue` isn't a plain Var into the Block AstBuilder
+    /// produces for `lvalueCompoundAssign`: a hidden `(the address of the left side)` local
+    /// Variable of pointer type gets `&lvalue`, then `*temp = *temp op rhs` (through the
+    /// usual integer promotion and assign-convert insertion).
+    fn expand_lvalue_compound_assign(
+        &mut self, target: Expr, op: BinOp, rhs: Expr, pos: SourcePos,
+    ) -> Stmt {
+        let target_ty = target.ty();
+        let ptr_ty = Type::Pointer {
+            target: Box::new(target_ty.clone()),
+            volatile_target: false,
+        };
+        // Hidden pointer temporary — name matches Java's exact phrase so the dump lines up.
+        let hidden_var = Rc::new(Variable {
+            name: "(the address of the left side)".to_string(),
+            label: format!("_lvct_{}", self.current_locals.len()),
+            ty: ptr_ty.clone(),
+            kind: Kind::Local,
+            pos: pos.clone(),
+            read_only: false,
+            const_value: None,
+        });
+        self.current_locals.push(hidden_var.clone());
+        let addr_of = Expr::Unsupported {
+            name: "AddressOf",
+            ty: ptr_ty,
+            pos: target.pos().clone(),
+            side_effects: false,
+        };
+        let stmt1 = Stmt::Expr {
+            expr: Expr::Assign {
+                target: Box::new(Expr::Var { var: hidden_var.clone(), pos: pos.clone() }),
+                value: Box::new(addr_of),
+                pos: pos.clone(),
+            },
+            pos: pos.clone(),
+        };
+        let deref_lhs = Expr::Unsupported {
+            name: "Deref", ty: target_ty.clone(), pos: target.pos().clone(),
+            side_effects: false,
+        };
+        let deref_in_binary = Expr::Unsupported {
+            name: "Deref", ty: target_ty, pos: target.pos().clone(),
+            side_effects: false,
+        };
+        let binop = Expr::Binary {
+            op,
+            left: Box::new(deref_in_binary),
+            right: Box::new(rhs),
+            ty: U32,
+            pos: pos.clone(),
+        };
+        let stmt2 = Stmt::Expr {
+            expr: Expr::Assign {
+                target: Box::new(deref_lhs),
+                value: Box::new(binop),
+                pos: pos.clone(),
+            },
+            pos: pos.clone(),
+        };
+        Stmt::Block { statements: vec![stmt1, stmt2], pos: pos.clone(), end: pos }
     }
 
     fn if_stmt(&mut self) -> Result<Stmt, ParseError> {
@@ -1162,11 +1231,20 @@ impl Parser {
         if let Some(op) = compound {
             let pos = self.peek_pos().clone(); self.bump();
             let right = self.assign()?;
-            let lhs_clone = left.clone();
-            let binop = Expr::Binary {
-                op, left: Box::new(lhs_clone), right: Box::new(right), ty: U32, pos: pos.clone(),
-            };
-            return Ok(Expr::Assign { target: Box::new(left), value: Box::new(binop), pos });
+            // AstBuilder's `lvalueCompoundAssign` kicks in only when the lvalue has side
+            // effects (a `Call`, a `PostIncDec`, or a nested `Assign`). Otherwise it
+            // duplicates the lvalue in the expanded `lhs = lhs op rhs` — cheap and matches
+            // the Java dump for `arr[i] |= x` with a plain index.
+            if !expr_has_side_effects(&left) {
+                let lhs_clone = left.clone();
+                let binop = Expr::Binary {
+                    op, left: Box::new(lhs_clone), right: Box::new(right), ty: U32, pos: pos.clone(),
+                };
+                return Ok(Expr::Assign { target: Box::new(left), value: Box::new(binop), pos });
+            }
+            return Ok(Expr::LvalueCompoundAssign {
+                target: Box::new(left), op, rhs: Box::new(right), pos,
+            });
         }
         Ok(left)
     }
@@ -1255,22 +1333,54 @@ impl Parser {
                 let op = self.unary()?;
                 Ok(Expr::Unary { op: UnOp::Not, operand: Box::new(op), ty: U32, pos })
             }
-            // Pre-increment / pre-decrement: `++x` and `--x`. AstBuilder lowers both to
-            // `x = x ± 1` (same shape as discarded `x++`), so we emit an Assign directly.
+            // Pre-increment / pre-decrement. AstBuilder has two lowerings, picked by whether
+            // the lvalue has side effects:
+            //   no side effects: `++E` → `E = E + 1` (we duplicate E in place).
+            //   side effects:    `++E` → `E++ + 1` (PostIncDec evaluates E once, then + 1).
             TokKind::Inc | TokKind::Dec => {
                 let is_inc = matches!(self.peek(), TokKind::Inc);
                 let pos = self.peek_pos().clone(); self.bump();
                 let target = self.unary()?;
                 let op = if is_inc { BinOp::Add } else { BinOp::Sub };
                 let one = Expr::Const { value: 1, ty: I32, pos: pos.clone() };
+                if !expr_has_side_effects(&target) {
+                    let binop = Expr::Binary {
+                        op,
+                        left: Box::new(target.clone()),
+                        right: Box::new(one),
+                        ty: U32,
+                        pos: pos.clone(),
+                    };
+                    return Ok(Expr::Assign { target: Box::new(target), value: Box::new(binop), pos });
+                }
+                // Side-effecting target: `++E` = PostIncDec(E) + 1, wrapped in a Convert
+                // back to E's type (matches AstBuilder's `assignConvert(binaryOp(+, E++, 1))`).
+                let target_ty = target.ty();
+                let post = Expr::PostIncDec {
+                    target: Box::new(target), increment: is_inc, step: 1, pos: pos.clone(),
+                };
                 let binop = Expr::Binary {
                     op,
-                    left: Box::new(target.clone()),
+                    left: Box::new(post),
                     right: Box::new(one),
                     ty: U32,
                     pos: pos.clone(),
                 };
-                Ok(Expr::Assign { target: Box::new(target), value: Box::new(binop), pos })
+                match target_ty {
+                    Type::Int(int_ty) => Ok(Expr::Convert {
+                        operand: Box::new(binop), ty: int_ty, explicit: false, pos,
+                    }),
+                    // Pointer target: `++p` is PointerAdd back to the pointer type. We
+                    // return the PointerAdd directly (with the right type, since the
+                    // Binary's placeholder type would otherwise leak into a surrounding
+                    // Deref's computed element type).
+                    other => Ok(Expr::Unsupported {
+                        name: "PointerAdd",
+                        ty: other,
+                        pos,
+                        side_effects: true,
+                    }),
+                }
             }
             // Pointer dereference: `*ptr` → pointee type.
             TokKind::Star => {
@@ -1281,14 +1391,20 @@ impl Parser {
                     // Not ideal but keeps us going until pointer arithmetic is wired:
                     other => other,
                 };
-                Ok(Expr::Unsupported { name: "Deref", ty: target_ty, pos })
+                Ok(Expr::Unsupported {
+                    name: "Deref", ty: target_ty, pos,
+                    side_effects: expr_has_side_effects(&op),
+                })
             }
             // Address-of: `&x` → pointer to x's type.
             TokKind::Amp => {
                 let pos = self.peek_pos().clone(); self.bump();
                 let op = self.unary()?;
                 let ty = Type::Pointer { target: Box::new(op.ty()), volatile_target: false };
-                Ok(Expr::Unsupported { name: "AddressOf", ty, pos })
+                Ok(Expr::Unsupported {
+                    name: "AddressOf", ty, pos,
+                    side_effects: expr_has_side_effects(&op),
+                })
             }
             // sizeof — dampf's size in bytes on the SNES, folded to a Const uint32_t.
             TokKind::Kw(Keyword::Sizeof) => {
@@ -1339,7 +1455,10 @@ impl Parser {
                         Ok(Expr::ToEnum { operand: Box::new(op), display, signed_values, pos })
                     }
                     // Cast to a pointer/array type: `UNSUPPORTED Expr: PointerCast`.
-                    other => Ok(Expr::Unsupported { name: "PointerCast", ty: other, pos }),
+                    other => Ok(Expr::Unsupported {
+                        name: "PointerCast", ty: other, pos,
+                        side_effects: expr_has_side_effects(&op),
+                    }),
                 }
             }
             _ => self.postfix(),
@@ -1418,10 +1537,11 @@ impl Parser {
                 // Array/pointer subscript: `base[idx]` → element type.
                 TokKind::LBracket => {
                     let pos = self.peek_pos().clone(); self.bump();
-                    let _idx = self.expression()?;
+                    let idx = self.expression()?;
                     self.expect(&TokKind::RBracket, "]")?;
                     let elem_ty = element_type(&e.ty(), &pos)?;
-                    e = Expr::Unsupported { name: "Index", ty: elem_ty, pos };
+                    let se = expr_has_side_effects(&e) || expr_has_side_effects(&idx);
+                    e = Expr::Unsupported { name: "Index", ty: elem_ty, pos, side_effects: se };
                 }
                 // Struct member access: `base.name` → type of that field.
                 TokKind::Dot => {
@@ -1429,7 +1549,8 @@ impl Parser {
                     let name = self.ident()?;
                     let base_ty = e.ty();
                     let ty = self.field_type(&base_ty, &name, &pos)?;
-                    e = Expr::Unsupported { name: "Member", ty, pos };
+                    let se = expr_has_side_effects(&e);
+                    e = Expr::Unsupported { name: "Member", ty, pos, side_effects: se };
                 }
                 // Pointer-to-struct member access: `base->name` → field type behind pointer.
                 TokKind::Arrow => {
@@ -1440,7 +1561,8 @@ impl Parser {
                         other => other,
                     };
                     let ty = self.field_type(&base_ty, &name, &pos)?;
-                    e = Expr::Unsupported { name: "Member", ty, pos };
+                    let se = expr_has_side_effects(&e);
+                    e = Expr::Unsupported { name: "Member", ty, pos, side_effects: se };
                 }
                 // Indirect call: an expression (not a bare ident) invoked with `(...)`.
                 // Happens with `_Generic(...)(x)` where the selection yields a function
@@ -1493,7 +1615,7 @@ impl Parser {
                 // A string literal has type `int8_t[N]` in Java; when used where a `char *`
                 // is expected, it decays to pointer via the existing Array → Pointer rule.
                 let ty = Type::Array { element: Box::new(Type::Int(I8)), length: n };
-                Ok(Expr::Unsupported { name: "String", ty, pos })
+                Ok(Expr::Unsupported { name: "String", ty, pos, side_effects: false })
             }
             TokKind::Ident(name) => {
                 self.bump();
@@ -1532,7 +1654,7 @@ impl Parser {
                 // with an UNSUPPORTED node whose type records the return type. Lets the
                 // outer `(args)` find it as callable in `postfix`.
                 if let Some(ret_ty) = self.functions.get(&name).cloned() {
-                    return Ok(Expr::Unsupported { name: "FunctionName", ty: ret_ty, pos });
+                    return Ok(Expr::Unsupported { name: "FunctionName", ty: ret_ty, pos, side_effects: false });
                 }
                 let var = self.lookup(&name)
                     .ok_or_else(|| ParseError { pos: pos.clone(), msg: format!("undeclared identifier {name:?}") })?;
@@ -1626,7 +1748,12 @@ impl Parser {
         // Dampf intrinsics at expression level — AstBuilder has a dedicated Expr kind that
         // the dump prints through its default case.
         if name == "__dampf_likely" || name == "__dampf_unlikely" {
-            return Ok(Expr::Unsupported { name: "BranchHint", ty: Type::Int(I32), pos });
+            return Ok(Expr::Unsupported {
+                name: "BranchHint", ty: Type::Int(I32), pos,
+                // BranchHint wraps a condition; the condition's side effects do not
+                // affect compound-assign expansion (BranchHint can't be an lvalue).
+                side_effects: false,
+            });
         }
         // Unknown function: assume void return. Other intrinsics fall through here.
         let ret_ty = self.functions.get(&name).cloned().unwrap_or(Type::Void);
@@ -1738,6 +1865,27 @@ impl Parser {
         }
         let _ = name;
         Ok(Type::Int(U8))
+    }
+}
+
+/// True when evaluating `e` changes something (a call, an assignment, a post-inc/dec, or
+/// any sub-expression that does). Matches AstBuilder's `hasSideEffects`, used to decide
+/// whether a compound assignment needs the hidden-temp two-step pattern or can duplicate
+/// the lvalue in place.
+fn expr_has_side_effects(e: &Expr) -> bool {
+    match e {
+        Expr::Assign { .. } | Expr::PostIncDec { .. } | Expr::Call { .. }
+        | Expr::LvalueCompoundAssign { .. } => true,
+        Expr::Const { .. } | Expr::EnumConst { .. } | Expr::Var { .. } => false,
+        // Unsupported collapses its children's types into one line but remembers whether
+        // any of them had a side effect, so compound-assign picks the right expansion.
+        Expr::Unsupported { side_effects, .. } => *side_effects,
+        Expr::Binary { left, right, .. } | Expr::Logical { left, right, .. } =>
+            expr_has_side_effects(left) || expr_has_side_effects(right),
+        Expr::Unary { operand, .. } | Expr::LogicalNot { operand, .. }
+        | Expr::Convert { operand, .. } | Expr::ToEnum { operand, .. } => expr_has_side_effects(operand),
+        Expr::Conditional { cond, then, otherwise, .. } =>
+            expr_has_side_effects(cond) || expr_has_side_effects(then) || expr_has_side_effects(otherwise),
     }
 }
 

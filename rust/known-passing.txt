@@ -3,8 +3,8 @@ asm_functions
 bank_7f
 bank_7f_pointers
 banks
-bit_select
 bitops
+bit_select
 byte_loops
 c23_anon_struct
 c23_binary_literals
@@ -25,6 +25,7 @@ calls
 compare
 compare_sum
 compare_zero
+compound_side_effects
 const_elements
 constexpr_objects
 context_copies
@@ -54,6 +55,7 @@ pointer_index
 pointer_offsets
 pointer_to_array
 pointer_to_int
+register_part_of_loop
 regress_branch_phis
 regress_branch_reads_phi
 regress_byte_dec
@@ -67,7 +69,6 @@ regress_signed_compare_value
 regress_x_step_address
 regress_x_two_entries
 regress_y_index_range
-register_part_of_loop
 returns
 romdata
 shift_constant
