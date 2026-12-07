@@ -19,6 +19,7 @@ control
 dead_loops
 divide_known_sign
 eight_bit_stretches
+enums
 flags_after
 global_index_offset
 indexed_pointer

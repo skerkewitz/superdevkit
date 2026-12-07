@@ -88,6 +88,9 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
         Expr::Const { value, ty, .. } => {
             s.push_str(&format!("Const {} : {}\n", value, ty.name()));
         }
+        Expr::EnumConst { value, display, .. } => {
+            s.push_str(&format!("Const {} : {}\n", value, display));
+        }
         Expr::Var { var, .. } => {
             s.push_str(&format!("Var {} : {}\n", var.name, type_name(&var.ty)));
         }

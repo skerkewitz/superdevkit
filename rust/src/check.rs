@@ -82,7 +82,7 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
 fn check_expr(e: Expr) -> Result<Expr, CheckError> {
     match e {
         // Literals and variables keep their declared type.
-        Expr::Const { .. } | Expr::Var { .. } => Ok(e),
+        Expr::Const { .. } | Expr::EnumConst { .. } | Expr::Var { .. } => Ok(e),
 
         // Binary arithmetic / bitwise / shift / comparison. Matches AstBuilder:
         // - shift: promote each operand to int, result type is the promoted left type
@@ -97,16 +97,26 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         Expr::Binary { op, left, right, pos, .. } => {
             let mut left = check_expr(*left)?;
             let mut right = check_expr(*right)?;
-            // Enum operand: convert to its promoted int type in a visible Convert node
-            // (AstBuilder does the same as part of integer promotion for enum values).
-            if let Type::Enum { signed_values, .. } = left.ty() {
-                let int_ty = if signed_values { I32 } else { U32 };
-                left = Expr::Convert { operand: Box::new(left), ty: int_ty, explicit: false, pos: pos.clone() };
+            // Enum operand: convert to its promoted int type. An EnumConst folds into a
+            // plain Const with the int type; a non-const enum expression gets a visible
+            // Convert node (AstBuilder does the same as part of integer promotion).
+            fn enum_convert(e: Expr) -> Expr {
+                let int_ty = match e.ty() {
+                    Type::Enum { signed_values, .. } => if signed_values { I32 } else { U32 },
+                    _ => return e,
+                };
+                match &e {
+                    Expr::EnumConst { value, pos, .. } => {
+                        Expr::Const { value: *value, ty: int_ty, pos: pos.clone() }
+                    }
+                    _ => {
+                        let pos = e.pos().clone();
+                        Expr::Convert { operand: Box::new(e), ty: int_ty, explicit: false, pos }
+                    }
+                }
             }
-            if let Type::Enum { signed_values, .. } = right.ty() {
-                let int_ty = if signed_values { I32 } else { U32 };
-                right = Expr::Convert { operand: Box::new(right), ty: int_ty, explicit: false, pos: pos.clone() };
-            }
+            left = enum_convert(left);
+            right = enum_convert(right);
             let lt = left.ty();
             let rt = right.ty();
             let left_is_int = matches!(lt, Type::Int(_));
@@ -229,6 +239,9 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             }
             // Fold a constant operand directly to avoid a Convert of Const.
             if let Expr::Const { value, pos: cp, .. } = &operand {
+                return Ok(Expr::Const { value: truncate(*value, &ty), ty, pos: cp.clone() });
+            }
+            if let Expr::EnumConst { value, pos: cp, .. } = &operand {
                 return Ok(Expr::Const { value: truncate(*value, &ty), ty, pos: cp.clone() });
             }
             Ok(Expr::Convert { operand: Box::new(operand), ty, explicit, pos })

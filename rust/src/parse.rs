@@ -1089,7 +1089,8 @@ impl Parser {
     /// True if the token at `self.i + off` is a type specifier.
     fn is_type_ahead(&self, off: usize) -> bool {
         match &self.toks[self.i + off].kind {
-            TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Struct) => true,
+            TokKind::Kw(Keyword::Void) | TokKind::Kw(Keyword::Struct)
+            | TokKind::Kw(Keyword::Enum) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
                 "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
                 | "bool" | "_Bool") || self.typedefs.contains_key(name),
@@ -1201,20 +1202,14 @@ impl Parser {
                 if name == "nullptr" {
                     return Ok(Expr::Const { value: 0, ty: I32, pos });
                 }
-                // Enumerator: lowered to a Const whose type is the owning enum type, so
-                // the dump reads `Const <value> : <enumName>` (matches Java).
+                // Enumerator: lowered to an `EnumConst` whose dump type is the owning enum.
                 if let Some((value, owner)) = self.enumerators.get(&name).cloned() {
-                    // Determine signedness from enum_tags; default to unsigned if unknown.
                     let signed = self.enum_tags.values()
                         .find(|(d, _)| *d == owner)
                         .map(|(_, s)| *s).unwrap_or(false);
-                    let int_ty = if signed { I32 } else { U32 };
-                    let _ = int_ty;
-                    // Dump: `Const <value> : <display>`. Our dump prints `ty.name()`, so we
-                    // need an Expr::Const whose ty corresponds to the enum display. But
-                    // Const only accepts IntType. Emit a Const with a stand-in int type and
-                    // retype via Expr::ConstEnum? Simpler: keep Const as int32_t for now.
-                    return Ok(Expr::Const { value, ty: I32, pos });
+                    return Ok(Expr::EnumConst {
+                        value, display: owner, signed_values: signed, pos,
+                    });
                 }
                 // Call: ident followed by `(`
                 if self.peek() == &TokKind::LParen {
@@ -1261,7 +1256,7 @@ impl Parser {
 /// operators (int result), and explicit casts of constants.
 fn const_fold_scalar(e: &Expr) -> Result<i64, ParseError> {
     match e {
-        Expr::Const { value, .. } => Ok(*value),
+        Expr::Const { value, .. } | Expr::EnumConst { value, .. } => Ok(*value),
         Expr::Unary { op: UnOp::Neg, operand, .. } => Ok(const_fold_scalar(operand)?.wrapping_neg()),
         Expr::Unary { op: UnOp::Not, operand, .. } => Ok(!const_fold_scalar(operand)?),
         Expr::Convert { operand, ty, .. } => {

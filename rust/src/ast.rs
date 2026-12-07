@@ -141,6 +141,9 @@ impl UnOp {
 #[derive(Clone, Debug)]
 pub enum Expr {
     Const { value: i64, ty: IntType, pos: SourcePos },
+    /// An integer constant whose static type is an enum (its enumerator's owning enum).
+    /// Dumped as `Const <value> : <enum display>`.
+    EnumConst { value: i64, display: String, signed_values: bool, pos: SourcePos },
     Var { var: Rc<Variable>, pos: SourcePos },
     Binary { op: BinOp, left: Box<Expr>, right: Box<Expr>, ty: IntType, pos: SourcePos },
     Unary { op: UnOp, operand: Box<Expr>, ty: IntType, pos: SourcePos },
@@ -168,6 +171,8 @@ impl Expr {
         match self {
             Expr::Const { ty, .. } | Expr::Binary { ty, .. } | Expr::Unary { ty, .. }
             | Expr::Convert { ty, .. } => Type::Int(ty.clone()),
+            Expr::EnumConst { display, signed_values, .. } =>
+                Type::Enum { display: display.clone(), signed_values: *signed_values },
             Expr::Var { var, .. } => var.ty.clone(),
             Expr::LogicalNot { .. } | Expr::Logical { .. } => Type::Int(I32),
             Expr::Conditional { ty, .. } => ty.clone(),
@@ -180,7 +185,8 @@ impl Expr {
 
     pub fn pos(&self) -> &SourcePos {
         match self {
-            Expr::Const { pos, .. } | Expr::Var { pos, .. } | Expr::Binary { pos, .. }
+            Expr::Const { pos, .. } | Expr::EnumConst { pos, .. } | Expr::Var { pos, .. }
+            | Expr::Binary { pos, .. }
             | Expr::Unary { pos, .. } | Expr::LogicalNot { pos, .. } | Expr::Logical { pos, .. }
             | Expr::Conditional { pos, .. } | Expr::Convert { pos, .. } | Expr::Assign { pos, .. }
             | Expr::PostIncDec { pos, .. } | Expr::Call { pos, .. }
