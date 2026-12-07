@@ -160,89 +160,28 @@ pub struct LexError {
 }
 
 pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
-    // Collect `#define` macros from the source AND from any `#include`d headers that
-    // resolve in dampf's include tree. The source itself is lexed as-is so line/column
-    // numbers stay faithful (positions feed anonymous-struct names that must match Java).
-    let macros = collect_macros_with_includes(src, &*file);
-    lex_with_macros(src, file, &macros, 0)
-}
-
-fn collect_macros_with_includes(src: &str, source_file: &str) -> HashMap<String, Macro> {
-    let mut out: HashMap<String, Macro> = HashMap::new();
-    // Predefined: compiling with dampf, not the host; no MSVC; no <assert.h>; no NDEBUG.
-    // These are the flags dampf's `ifdef` chains in `dampf.h` use to pick the SNES branch.
-    out.insert("__DAMPF__".into(), Macro {
+    // Macros are discovered during lex — `#define` adds, `#include` inlines a header's
+    // tokens (and its #defines, carried in `macros`). An include-once set stops repeated
+    // inclusions and lets standard `#ifndef X / #define X / #endif` guards work naturally:
+    // on first inclusion X isn't defined yet, so the body runs and defines X; a later
+    // `#include` of the same header is skipped outright. Positions of tokens from an
+    // included header point to the header file; the main source's line/col numbers stay
+    // faithful (they anchor anonymous-struct names).
+    let mut macros: HashMap<String, Macro> = HashMap::new();
+    macros.insert("__DAMPF__".into(), Macro {
         is_function_like: false, params: Vec::new(), body: "1".into(),
     });
-    gather(&mut out, src, source_file, 0);
-    return out;
-
-    fn gather(out: &mut HashMap<String, Macro>, src: &str, source_file: &str, depth: u32) {
-        if depth > 16 { return; }
-        collect_macros_into(src, out);
-        for line in src.lines() {
-            let t = line.trim_start();
-            let rest = match t.strip_prefix('#') { Some(r) => r.trim_start(), None => continue };
-            let name_part = match rest.strip_prefix("include") { Some(r) => r.trim(), None => continue };
-            let header: Option<&str> = if let Some(s) = name_part.strip_prefix('<') {
-                s.strip_suffix('>')
-            } else if let Some(s) = name_part.strip_prefix('"') {
-                s.strip_suffix('"')
-            } else { None };
-            if let Some(h) = header {
-                if let Some(content) = read_header(h, source_file) {
-                    gather(out, &content, source_file, depth + 1);
-                }
-            }
-        }
-    }
+    let mut included: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let source_file: String = (*file).clone();
+    let mut out = Vec::new();
+    lex_with_macros(src, file, &source_file, &mut macros, &mut included, &mut out, 0)?;
+    Ok(out)
 }
 
-/// Collect simple typedefs (`typedef <base-type> <name>;`) from the source and from included
-/// headers. Only aliases whose base is a known stdint type are kept — enough to resolve the
-/// one-level typedefs in sdevkit's own headers (`typedef int16_t sdevkit_fx8_8;`).
-pub fn collect_header_typedefs(src: &str, source_file: &str) -> HashMap<String, String> {
-    let mut out: HashMap<String, String> = HashMap::new();
-    gather(&mut out, src, source_file, 0);
-    return out;
-
-    fn gather(out: &mut HashMap<String, String>, src: &str, source_file: &str, depth: u32) {
-        if depth > 16 { return; }
-        for line in src.lines() {
-            let s = line.trim_start();
-            if let Some(rest) = s.strip_prefix("typedef") {
-                let rest = rest.trim_start();
-                // Pattern: <base-type> <alias>;   where base-type is a single word.
-                let rest = rest.trim_end_matches(|c: char| c == ';' || c.is_whitespace());
-                let mut parts = rest.split_whitespace();
-                if let (Some(base), Some(alias), None) = (parts.next(), parts.next(), parts.next()) {
-                    let base_is_known = matches!(base,
-                        "uint8_t" | "int8_t" | "uint16_t" | "int16_t"
-                        | "uint32_t" | "int32_t" | "bool" | "_Bool");
-                    let alias_ok = !alias.is_empty()
-                        && alias.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                        && alias.chars().next().map_or(false, |c| c.is_ascii_alphabetic() || c == '_');
-                    if base_is_known && alias_ok {
-                        out.entry(alias.to_string()).or_insert(base.to_string());
-                    }
-                }
-                continue;
-            }
-            let rest = match s.strip_prefix('#') { Some(r) => r.trim_start(), None => continue };
-            let name_part = match rest.strip_prefix("include") { Some(r) => r.trim(), None => continue };
-            let header: Option<&str> = if let Some(s) = name_part.strip_prefix('<') {
-                s.strip_suffix('>')
-            } else if let Some(s) = name_part.strip_prefix('"') {
-                s.strip_suffix('"')
-            } else { None };
-            if let Some(h) = header {
-                if let Some(content) = read_header(h, source_file) {
-                    gather(out, &content, source_file, depth + 1);
-                }
-            }
-        }
-    }
-}
+// Header macro collection and typedef pre-scanning are gone: `lex_with_macros` now inlines
+// `#include`d header bodies directly, so typedefs and function definitions from headers
+// become part of the token stream and macros accumulate in the shared `HashMap` as the
+// lexer walks them.
 
 /// Apply preprocessor `##` token pasting: wherever `##` appears (with optional whitespace
 /// on either side), the two surrounding tokens are joined. Text-level approximation —
@@ -476,37 +415,67 @@ fn replace_whole_word(s: &str, needle: &str, replacement: &str) -> String {
     out
 }
 
-fn read_header(name: &str, source_file: &str) -> Option<String> {
+/// Parse `#include` payload: `<name>` or `"name"`. Returns the bare header name.
+fn parse_header_name(s: &str) -> Option<&str> {
+    let s = s.trim();
+    if let Some(r) = s.strip_prefix('<') { r.strip_suffix('>') }
+    else if let Some(r) = s.strip_prefix('"') { r.strip_suffix('"') }
+    else { None }
+}
+
+/// Find `name` on disk. Searches dampf's own include tree
+/// (`compiler/src/main/resources/dampf/include/` or its `build/` copy) and sdevkit's game
+/// headers in `lib/include/`, climbing out from `source_file`'s directory; falls back to a
+/// path next to the source file. Returns None if none exists.
+fn resolve_header(name: &str, source_file: &str) -> Option<std::path::PathBuf> {
     use std::path::{Path, PathBuf};
-    // Look in dampf's include dir (built from the compiler resources tree), and next to the
-    // source file. Anchor to the repo through this crate's position: Cargo.toml is in rust/.
-    let candidates: Vec<PathBuf> = {
-        let mut v: Vec<PathBuf> = Vec::new();
-        // repo-relative path from the source file: find a parent that contains `compiler/`.
-        let mut p = Path::new(source_file).parent();
-        while let Some(dir) = p {
-            let probe = dir.join("compiler/src/main/resources/dampf/include").join(name);
-            if probe.is_file() { v.push(probe); break; }
-            let probe = dir.join("compiler/build/resources/main/dampf/include").join(name);
-            if probe.is_file() { v.push(probe); break; }
-            // sdevkit's own headers for a game live in lib/include/ (and in the installed
-            // distribution under lib/include/ too). `#include "sdevkit/..."` searches here.
-            let probe = dir.join("lib/include").join(name);
-            if probe.is_file() { v.push(probe); break; }
-            p = dir.parent();
+    let mut p = Path::new(source_file).parent();
+    while let Some(dir) = p {
+        for candidate in &[
+            "compiler/src/main/resources/dampf/include",
+            "compiler/build/resources/main/dampf/include",
+            "lib/include",
+        ] {
+            let probe: PathBuf = dir.join(candidate).join(name);
+            if probe.is_file() { return Some(probe); }
         }
-        // Next to the source file.
-        if let Some(dir) = Path::new(source_file).parent() {
-            v.push(dir.join(name));
-        }
-        v
-    };
-    for c in candidates {
-        if let Ok(s) = std::fs::read_to_string(&c) {
-            return Some(s);
-        }
+        p = dir.parent();
+    }
+    if let Some(dir) = Path::new(source_file).parent() {
+        let probe = dir.join(name);
+        if probe.is_file() { return Some(probe); }
     }
     None
+}
+
+/// Parse the body of a `#define` line and store into `macros`. Handles both object-like
+/// and function-like macros. First-definition-wins across `#if` guards.
+fn parse_and_store_define(body: &str, macros: &mut HashMap<String, Macro>) {
+    let body = body.trim_start();
+    let name_end = body.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(body.len());
+    if name_end == 0 { return; }
+    let name = &body[..name_end];
+    let rest = &body[name_end..];
+    if rest.starts_with('(') {
+        if let Some(close) = rest.find(')') {
+            let params_str = &rest[1..close];
+            let params: Vec<String> = if params_str.trim().is_empty() {
+                Vec::new()
+            } else {
+                params_str.split(',').map(|s| s.trim().to_string()).collect()
+            };
+            let body = rest[close + 1..].trim().to_string();
+            macros.entry(name.to_string())
+                .or_insert(Macro { is_function_like: true, params, body });
+        }
+        return;
+    }
+    let value = rest.trim();
+    if !value.is_empty() {
+        macros.entry(name.to_string())
+            .or_insert(Macro { is_function_like: false, params: Vec::new(), body: value.to_string() });
+    }
 }
 
 /// Macro definition. `params` is empty for an object-like macro (`#define N 5`); non-empty
@@ -686,8 +655,14 @@ impl CondState {
 }
 
 fn lex_with_macros(
-    src: &str, file: Rc<String>, macros: &HashMap<String, Macro>, depth: u32,
-) -> Result<Vec<Tok>, LexError> {
+    src: &str,
+    file: Rc<String>,
+    source_file: &str,
+    macros: &mut HashMap<String, Macro>,
+    included: &mut std::collections::HashSet<String>,
+    out: &mut Vec<Tok>,
+    depth: u32,
+) -> Result<(), LexError> {
     if depth > 16 {
         return Err(LexError {
             pos: SourcePos::new(file, 0, 0),
@@ -698,7 +673,6 @@ fn lex_with_macros(
     let mut i = 0;
     let mut line: u32 = 1;
     let mut col: u32 = 1;
-    let mut out = Vec::new();
 
     let step = |i: &mut usize, line: &mut u32, col: &mut u32| {
         if bytes[*i] == b'\n' {
@@ -785,6 +759,24 @@ fn lex_with_macros(
                 cond.on_else();
             } else if rest.starts_with("endif") {
                 cond.on_endif();
+            } else if !cond.skipping() {
+                // Non-conditional directives are honoured only in a taken branch.
+                if let Some(body) = rest.strip_prefix("define") {
+                    parse_and_store_define(body, macros);
+                } else if let Some(hdr) = rest.strip_prefix("include").map(str::trim) {
+                    if let Some(name) = parse_header_name(hdr) {
+                        if let Some(path) = resolve_header(name, source_file) {
+                            let key = path.to_string_lossy().into_owned();
+                            if !included.contains(&key) {
+                                included.insert(key.clone());
+                                if let Ok(content) = std::fs::read_to_string(&path) {
+                                    let header_file = Rc::new(key.clone());
+                                    lex_with_macros(&content, header_file, source_file, macros, included, out, depth + 1)?;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             continue;
         }
@@ -805,11 +797,10 @@ fn lex_with_macros(
             let kind = match keyword(&word) {
                 Some(kw) => TokKind::Kw(kw),
                 None => {
-                    if let Some(m) = macros.get(&word) {
-                        // Function-like macro: expand `NAME ( args )` with the actual
-                        // argument strings substituted into the body. Zero-param
-                        // function-like macros like `#define F() body` still need their
-                        // `( )` consumed from the source.
+                    // Clone the macro definition (if any) so we can mutably borrow `macros`
+                    // for the recursive expansion call below.
+                    let macro_def: Option<Macro> = macros.get(&word).cloned();
+                    if let Some(m) = macro_def {
                         if m.is_function_like {
                             // Skip optional whitespace before `(`.
                             let saved_i = i;
@@ -854,11 +845,10 @@ fn lex_with_macros(
                                     body = replace_whole_word(&body, p, a);
                                 }
                                 body = apply_paste(&body);
-                                let expanded = lex_with_macros(&body, file.clone(), macros, depth + 1)?;
+                                let mut expanded: Vec<Tok> = Vec::new();
+                                lex_with_macros(&body, file.clone(), source_file, macros, included, &mut expanded, depth + 1)?;
                                 for t in expanded.into_iter() {
-                                    if !matches!(t.kind, TokKind::Eof) {
-                                        out.push(Tok { kind: t.kind, pos: pos.clone() });
-                                    }
+                                    out.push(Tok { kind: t.kind, pos: pos.clone() });
                                 }
                                 continue;
                             } else {
@@ -870,11 +860,11 @@ fn lex_with_macros(
                             }
                         } else {
                             // Object-like macro.
-                            let expanded = lex_with_macros(&m.body, file.clone(), macros, depth + 1)?;
+                            let body = m.body.clone();
+                            let mut expanded: Vec<Tok> = Vec::new();
+                            lex_with_macros(&body, file.clone(), source_file, macros, included, &mut expanded, depth + 1)?;
                             for t in expanded.into_iter() {
-                                if !matches!(t.kind, TokKind::Eof) {
-                                    out.push(Tok { kind: t.kind, pos: pos.clone() });
-                                }
+                                out.push(Tok { kind: t.kind, pos: pos.clone() });
                             }
                             continue;
                         }
@@ -1169,8 +1159,13 @@ fn lex_with_macros(
         out.push(Tok { kind, pos });
     }
 
-    out.push(Tok { kind: TokKind::Eof, pos: SourcePos::new(file, line, col) });
-    Ok(out)
+    // Only the top-level invocation emits Eof; recursive calls (for macro expansion or an
+    // included header) must not — otherwise the parser would see a stray Eof in the middle
+    // of the main source.
+    if depth == 0 {
+        out.push(Tok { kind: TokKind::Eof, pos: SourcePos::new(file, line, col) });
+    }
+    Ok(())
 }
 
 #[cfg(test)]

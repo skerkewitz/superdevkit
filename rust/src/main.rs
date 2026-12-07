@@ -44,13 +44,7 @@ fn cmd_ast_dump(path: &str) -> ExitCode {
         Ok(t) => t,
         Err(e) => { eprintln!("{}: lex error: {}", e.pos, e.msg); return ExitCode::from(1); }
     };
-    // Pick up simple header typedefs (`typedef int16_t sdevkit_fx8_8;`) so the parser
-    // recognises them as types without running the full header through the C parser.
-    let header_typedefs: std::collections::HashMap<String, dampf_rs::ast::Type> =
-        dampf_rs::lex::collect_header_typedefs(&src, &*file).into_iter()
-            .filter_map(|(alias, base)| map_base_to_type(&base).map(|t| (alias, t)))
-            .collect();
-    let mut prog = match dampf_rs::parse::parse_with_header_typedefs(toks, header_typedefs) {
+    let mut prog = match dampf_rs::parse::parse(toks) {
         Ok(p) => p,
         Err(e) => { eprintln!("{}: parse error: {}", e.pos, e.msg); return ExitCode::from(1); }
     };
@@ -62,6 +56,7 @@ fn cmd_ast_dump(path: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+#[allow(dead_code)]
 fn map_base_to_type(base: &str) -> Option<dampf_rs::ast::Type> {
     use dampf_rs::ast::{Type, I8, U8, I16, U16, I32, U32};
     let it = match base {
