@@ -53,20 +53,193 @@ starts where that one ended (3 tests passing, ~1,580 lines of Rust, byte-for-byt
   the rest a mix of string literals, line continuations, C23 attributes
   (`typeof`, `[[nodiscard]]`, `[[fallthrough]]`), and compound initialisers.
 
-### Stopping point for this session
+### 2026-12-07 — functions with params, locals, control flow, calls: 5 → 10
 
-Each remaining class of test needs a chain of new features in the Rust frontend:
-globals with arrays and brace-initialisers; function definitions with parameters;
-local variable declarations; control flow (if/while/for/do/switch); function calls
-(the Java side emits `UNSUPPORTED Expr: Call` for every call, which is useful — but
-to keep type check correct around a call the Rust side still needs the function's
-return type). Each is a self-contained commit, together many days of work. The
-spike's 80–120 h estimate still stands.
+- Parameters: `type name(T a, T b, ...)`, each a Variable of `Kind::Param` added to the
+  function and to a new scope. `(void)` stays a parameterless function.
+- Local variable declarations inside blocks: `type name [= expr];`, zero-or-more
+  comma-separated declarators. A declaration with an initialiser becomes an
+  `Expr(Assign(Var, value))`; without an initialiser, no statement — matches
+  AstBuilder (the Variable lives in `Function.locals`, referenced from `Var`).
+- Control flow: `if`/`else`, `while`, `do-while`, `for`, `break`, `continue`.
+- Function calls: `name(args)`. The Java-side `AstDump.java` emits the default-case
+  line `UNSUPPORTED Expr: Call` for every call with no indented children. The Rust
+  side carries only the return type (resolved from a `functions` map built as each
+  definition is seen) and emits the same one-line form.
+- Return statements now insert a `Convert` to the function's return type (matches
+  AstBuilder: a `uint8_t` returned from a `uint16_t` function needs the widening).
+- Binary arithmetic no longer promotes-then-converts: `Type.common(lt, rt)` is
+  computed from the original operand types and each operand is converted directly,
+  so consecutive Converts never stack. Matches `AstBuilder.binary`.
+- `discarded(e)`: a standalone `x++` on a side-effect-free lvalue becomes
+  `x = x + 1`. Called on expression statements and for-loop step expressions,
+  matching `AstBuilder.discarded`.
 
-Session end: 5 of 92 tests byte-for-byte, the `rustFrontendDiff` harness wired into
-`check`, PR #175 open for review. Next worker (me or another) picks up from
-"stopping point" above, commits each feature as its own step, moves tests into
-`known-passing.txt` as they match.
+### 2026-12-07 — `[[attr]]`, `bool`, `true`/`false`, `constexpr`: 10 → 12
+
+- `[[ ... ]]` attributes consumed and discarded anywhere the parser expects one
+  (top-level decls, local decls). Attribute arguments can nest; the skipper
+  matches `]]`.
+- `bool` / `_Bool` recognised as `uint8_t` (what dampf/clang do on x86-64).
+- `true` and `false` lowered to `int32_t` constants 1/0 — matches AstBuilder.
+- `constexpr` accepted as a storage-class-like qualifier (sets `read_only`,
+  not folded yet).
+
+### 2026-12-07 — arrays, pointers, index/deref/addr-of as Unsupported: 12 → 25
+
+- `Type::Array { element, length }` and `Type::Pointer { target, volatile_target }`.
+- Global and local declarators now accept `*`s, `[N]`, and `{ ... }` initialisers
+  (the initialiser is scanned and discarded — the Java dump only prints `= value`
+  when the Init has exactly one scalar item).
+- Multi-declarator declarations: `uint32_t a = x, b = y, c[12];`.
+- Postfix `base[idx]`, `base.name`, `base->name` and prefix `*ptr`, `&x` all emit
+  `Expr::Unsupported { name, ty, pos }`. The dump renders this as
+  `UNSUPPORTED Expr: <name>` with no children, matching `AstDump.java`'s default
+  case exactly. The `ty` field keeps surrounding `Convert` insertions correct.
+- `(void)x` casts drop the cast and keep the inner expression (matches Java).
+- Jumped from 12 to 25 tests byte-for-byte. The remaining failures are now
+  dominated by `typedef`/`struct`/`enum`/`#define` (30), `switch` (7), and string
+  literals / `sizeof` / some edge-case macro use.
+
+### 2026-12-07 — typedef, nullptr, multi-dim arrays, switch, static locals, more: 25 → 35
+
+- `typedef <type> <name>;` registered as a type alias, resolved in `type_specifier`.
+  Simple aliases work; a `typedef struct { … } Name;` still fails the inner `struct`
+  parse (no struct support yet).
+- `nullptr` → `Const 0 : int32_t` (close to AstBuilder's handling — the exact Java
+  dump wraps it in an `UNSUPPORTED Expr: PointerCast` once it meets a pointer target,
+  which we do not replicate; comparisons like `p == nullptr` still fail in the type
+  check as "expected integer expression").
+- Parameter list now accepts `[[attr]]`, `*`, and `[N]` suffixes; local variable
+  declarations accept `*`s per-declarator. Unlocks `c23_maybe_unused`, `c23_nullptr`
+  (almost — see above), `indexed_pointer`, `regress_local_array_index`.
+- `switch (expr) { … }` lexes and parses but produces `Stmt::Unsupported("Switch")`:
+  the Java dump's default-stmt case emits the same one-line form. Body tokens are
+  skipped (balanced braces); no dump output is lost because unsupported statements
+  never descend. Introduces `Stmt::Unsupported` (counterpart to `Expr::Unsupported`).
+- Static local variables: `static uint8_t n = 40;` inside a function now becomes a
+  `StaticLocal` Variable pushed into `Program.globals` with its initial value in
+  `Program.initial_values` — the body gets no `Assign`. Matches AstBuilder.
+- Multi-dimensional array declarator order: `uint8_t t[8][16]` is now parsed as
+  `Array[8] of Array[16] of uint8_t` (outermost-first, as C requires); dump prints
+  `uint8_t[16][8]` per the inside-out `Type.Array.toString`.
+- Array-to-pointer decay inserted when an array expression is assigned to a pointer
+  target (`UNSUPPORTED Expr: Decay`, matches AstBuilder).
+- `(void)x` cast drops the cast and keeps the inner expression.
+- Lexer accepts the C translation-phase-2 line splice `\` + newline.
+
+Session total: 35 of 92 byte-for-byte, up from the 3 the spike had.
+
+### 2026-12-07 — structs, pointer semantics in check: 35 → 46
+
+- `struct TAG { ... };` and `struct TAG` references. Anonymous structs get a name of the
+  form `<anonymous at FILE:LINE:COL>` matching Java's `AstBuilder.structType` exactly
+  (line/col of the `struct` keyword, absolute file path as the Gradle task passes it).
+  Struct fields are stored in a table and looked up on `.name` / `->name` member access
+  so the member's dump has the correct type for surrounding `Convert` nodes.
+- `typedef struct { ... } Alias;` works end-to-end; `typedef struct TAG { ... } TAG;`
+  (tag matching alias) too.
+- Check pass: `Binary` with a pointer/array operand no longer errors — comparisons return
+  `int32_t`, `pointer + int` / `int + pointer` / `pointer - int` emit
+  `UNSUPPORTED Expr: PointerAdd`, `pointer - pointer` emits `UNSUPPORTED Expr: PointerDiff`
+  (result type `int32_t`), all with no children. Matches AstBuilder.
+- Assign to pointer target: an integer value is wrapped as `UNSUPPORTED Expr: PointerCast`
+  (what AstBuilder does for `nullptr → pointer`); an array value is wrapped as
+  `UNSUPPORTED Expr: Decay` (array-to-pointer decay). Pointer-pointer comparisons also
+  wrap a bare-integer operand as `PointerCast`.
+- `(int)pointerExpr` cast emits `UNSUPPORTED Expr: PointerToInt`.
+
+Picks up `bank_7f`, `compare_zero`, `c23_nullptr`, `global_index_offset`,
+`induction_tests_moved`, `loop_test_moved`, `pointer_offsets`, `register_part_of_loop`,
+`regress_branch_phis`, `regress_x_step_address`, `typedef_struct_tag`.
+
+Session total: 46 of 92 byte-for-byte.
+
+### 2026-12-07 — #define, #include, sizeof, const folding, pre-inc/dec: 46 → 52
+
+- Pre-inc / pre-dec: `++x` and `--x` parsed and lowered to `x = x ± 1`
+  (same shape as the `discarded(x++)` rewrite).
+- `sizeof`: parses `sizeof expr` and `sizeof(type)`. Computed against SNES sizes
+  (1 for char/bool, 2 for 16-bit, 4 for 32-bit and pointer, element * length
+  for arrays, sum of fields for structs — matches dampf's `Type.size()`).
+  Emitted as `Const N : uint32_t`.
+- `#define NAME <body>` substitution. The lexer runs a pre-pass to collect
+  simple macros (function-like macros are ignored), then expands any Ident that
+  matches during tokenisation. Macros from `#include` headers (that resolve in
+  dampf's own include directory) are folded in too, so `INT16_MAX` from
+  `<stdint.h>` resolves correctly without actually inlining the header text
+  (source line numbers stay faithful, which anonymous-struct naming needs).
+- Constant folder for initialisers now handles every integer `Binary` op,
+  every `Unary` op, `Convert` of a constant (truncating to the target int
+  type), and comparisons. Unblocks tests like `uint16_t ru[N * 8]`, `uint16_t
+  v3 = (uint16_t)(-32767);`.
+
+Picks up `locals`, `mul_by_256`, `multiply_runtime`, `regress_phi_overlap`,
+`sizeof_types`, `tables`.
+
+Session total: 52 of 92 byte-for-byte.
+
+### 2026-12-07 — function-like macros, intrinsics, more pointer shape: 52 → 61
+
+- Function-like `#define F(a, b) body`: `collect_macros` now records parameter lists
+  and `lex_with_macros` substitutes them at call sites (naive whole-word replacement,
+  enough for `DAMPF_RANGE_HOLDS`-style macros). First-definition-wins when a macro
+  is redefined under `#if` guards (we don't interpret the guards).
+- `volatile` as a keyword; cast parens and pointer declarators accept
+  `const` / `volatile` qualifiers both inside the parens and after each `*`.
+- `__dampf_range(...)` and `__dampf_unreachable(...)` / `unreachable(...)` at
+  statement level are lowered to `Stmt::Unsupported("Range")` /
+  `Stmt::Unsupported("Unreachable")` — matches AstBuilder's dedicated Stmt kinds
+  which the dump renders through its default case.
+- Pointer arithmetic: a pointer/array operand to a `Binary +/-` produces
+  `UNSUPPORTED Expr: PointerAdd` (with the pointer element type — array operands
+  decay to pointer-to-element here); a pointer-minus-pointer produces
+  `UNSUPPORTED Expr: PointerDiff` with int32_t.
+- For-loop declaration init is always wrapped in a `Stmt::Block`, matching Java's
+  scope-introducing block for a `for (int i = ...; ... ) …`.
+- Pointer-typed globals initialised with a non-constant (array decay,
+  `&array[i]`) now store `0` as the init value — matches the Java dump, which
+  emits `= 0` for single-item pointer Inits.
+
+Session total: 61 of 92 byte-for-byte.
+
+### 2026-12-07 — BranchHint, PointerToInt wrap, enum scaffolding: 61 → 63
+
+- `__dampf_likely(cond)` and `__dampf_unlikely(cond)` emit
+  `UNSUPPORTED Expr: BranchHint` (matches AstBuilder's Expr.BranchHint).
+- Cast of a pointer to a narrower int: now emits `PointerToInt` at `uint32_t` and
+  wraps it in an outer `Convert (cast) to <narrower>`. Matches Java's two-step
+  pointer-to-int cast.
+- Enum scaffolding: `Type::Enum { display, signed_values }`, parses tagged and
+  anonymous `enum`, records enumerator values, resolves them in expressions,
+  patches anonymous names to typedef aliases, and treats enum operands in
+  `Binary` as their promoted int type (with a visible `Convert` node).
+  Does not yet match the Java dump exactly for enum-valued Consts
+  (`Const 11 : GameState` would require `Expr::Const` to carry a `Type` instead
+  of `IntType`); the enums.c / enum_objects.c / c23_enum_underlying.c tests
+  stay failing but the shape is right.
+
+Picks up `licm_likely`, `pointer_to_int`.
+
+Session total: 63 of 92 byte-for-byte.
+
+### Stopping point
+
+Each remaining C feature needs its own chunk and some of them are large:
+
+- **Structs** (29 failing tests): struct bodies, tag resolution, member access
+  (`.name` / `->name`), the dump's tricky anonymous naming (`<anonymous at
+  <file>:<line>:<col>>`). Day-ish of focused work.
+- **`#define`** (at least 6 tests through `N` / `N16` identifiers): a mini
+  preprocessor. Many more tests gated on this indirectly.
+- **Strings** (6 tests): string literals in the lexer, dump as a string Const.
+- **Specific features**: `sizeof`, `_Generic`, `typeof`, `DAMPF_RANGE` macro,
+  `static_assert`, enums with/without underlying type, complex non-constant
+  initialisers.
+- **Pointer compare in check** (c23_nullptr + a few others): the check still
+  insists on integer operands in `Binary`.
+
+Next worker picks one chunk, commits, moves tests into `known-passing.txt`.
 
 Observations:
 

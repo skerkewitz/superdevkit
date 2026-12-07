@@ -34,10 +34,7 @@ fn indent(s: &mut String, level: usize) {
 }
 
 fn type_name(t: &Type) -> String {
-    match t {
-        Type::Void => "void".to_string(),
-        Type::Int(it) => it.name(),
-    }
+    t.name()
 }
 
 fn dump_stmt(s: &mut String, stmt: &Stmt, lvl: usize) {
@@ -79,6 +76,9 @@ fn dump_stmt(s: &mut String, stmt: &Stmt, lvl: usize) {
         }
         Stmt::Break { .. } => { indent(s, lvl); s.push_str("Break\n"); }
         Stmt::Continue { .. } => { indent(s, lvl); s.push_str("Continue\n"); }
+        Stmt::Unsupported { name, .. } => {
+            indent(s, lvl); s.push_str("UNSUPPORTED Stmt: "); s.push_str(name); s.push('\n');
+        }
     }
 }
 
@@ -87,6 +87,9 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
     match expr {
         Expr::Const { value, ty, .. } => {
             s.push_str(&format!("Const {} : {}\n", value, ty.name()));
+        }
+        Expr::EnumConst { value, display, .. } => {
+            s.push_str(&format!("Const {} : {}\n", value, display));
         }
         Expr::Var { var, .. } => {
             s.push_str(&format!("Var {} : {}\n", var.name, type_name(&var.ty)));
@@ -119,6 +122,10 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
             s.push_str(&format!("Convert{} to {}\n", if *explicit { " (cast)" } else { "" }, ty.name()));
             dump_expr(s, operand, lvl + 1);
         }
+        Expr::ToEnum { operand, display, .. } => {
+            s.push_str(&format!("Convert to {}\n", display));
+            dump_expr(s, operand, lvl + 1);
+        }
         Expr::Assign { target, value, .. } => {
             s.push_str("Assign\n");
             dump_expr(s, target, lvl + 1);
@@ -127,6 +134,15 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
         Expr::PostIncDec { target, increment, .. } => {
             s.push_str(&format!("Post{}\n", if *increment { "Inc" } else { "Dec" }));
             dump_expr(s, target, lvl + 1);
+        }
+        Expr::Call { .. } => {
+            // Matches AstDump.java's default case: just the line, no indented children.
+            s.push_str("UNSUPPORTED Expr: Call\n");
+        }
+        Expr::Unsupported { name, .. } => {
+            s.push_str("UNSUPPORTED Expr: ");
+            s.push_str(name);
+            s.push('\n');
         }
     }
 }

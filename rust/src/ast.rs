@@ -12,6 +12,45 @@ use std::rc::Rc;
 pub enum Type {
     Void,
     Int(IntType),
+    /// Array; length -1 while unknown (e.g. `extern uint8_t x[];`).
+    Array { element: Box<Type>, length: i32 },
+    /// Pointer; `volatile_target` marks `volatile T *`.
+    Pointer { target: Box<Type>, volatile_target: bool },
+    /// Struct. Only the identifying name is stored — fields live in the parser's symbol
+    /// table (two structs with the same name are the same type). The dump renders this as
+    /// `struct <name>`, matching Java's `Type.Struct.toString`.
+    Struct { name: String },
+    /// Enum. `display` is the name the dump prints: `enum Tag` for a tagged enum, or just
+    /// the typedef alias for an anonymous `typedef enum { … } Alias;` — matches
+    /// `EnumDef.toString` in the Java sources. `signed_values` is true when any enumerator
+    /// is negative, which makes the enum's int type `int32_t` instead of `uint32_t` (matches
+    /// `EnumDef.valueType()`).
+    Enum { display: String, signed_values: bool },
+}
+
+impl Type {
+    /// Human-readable type name, matching `Type.toString()` on the Java side.
+    pub fn name(&self) -> String {
+        match self {
+            Type::Void => "void".to_string(),
+            Type::Int(it) => it.name(),
+            Type::Array { element, length } => {
+                if *length < 0 { format!("{}[]", element.name()) }
+                else { format!("{}[{}]", element.name(), length) }
+            }
+            Type::Pointer { target, volatile_target } => {
+                let v = if *volatile_target { "volatile " } else { "" };
+                format!("{}{} *", v, target.name())
+            }
+            Type::Struct { name } => format!("struct {}", name),
+            Type::Enum { display, .. } => display.clone(),
+        }
+    }
+}
+
+impl IntType {
+    /// Byte size of the integer type (matches `IntType.size()` = bits / 8 on the Java side).
+    pub fn byte_size(&self) -> i64 { (self.bits as i64) / 8 }
 }
 
 /// Integer type: `bits` is 8/16/32, `signed` as in C's signed/unsigned. `plain_char` marks
@@ -38,6 +77,7 @@ impl IntType {
 
 pub const I8: IntType = IntType::new(8, true);
 pub const U8: IntType = IntType::new(8, false);
+pub const CHAR: IntType = IntType { bits: 8, signed: true, plain_char: true };
 pub const I16: IntType = IntType::new(16, true);
 pub const U16: IntType = IntType::new(16, false);
 pub const I32: IntType = IntType::new(32, true);
@@ -62,6 +102,8 @@ pub struct Variable {
     pub kind: Kind,
     pub pos: SourcePos,
     pub read_only: bool,
+    /// Folded value of a `constexpr` scalar integer object; `None` otherwise.
+    pub const_value: Option<i64>,
 }
 
 // ---------- expressions ----------
@@ -102,6 +144,9 @@ impl UnOp {
 #[derive(Clone, Debug)]
 pub enum Expr {
     Const { value: i64, ty: IntType, pos: SourcePos },
+    /// An integer constant whose static type is an enum (its enumerator's owning enum).
+    /// Dumped as `Const <value> : <enum display>`.
+    EnumConst { value: i64, display: String, signed_values: bool, pos: SourcePos },
     Var { var: Rc<Variable>, pos: SourcePos },
     Binary { op: BinOp, left: Box<Expr>, right: Box<Expr>, ty: IntType, pos: SourcePos },
     Unary { op: UnOp, operand: Box<Expr>, ty: IntType, pos: SourcePos },
@@ -110,9 +155,21 @@ pub enum Expr {
     Conditional { cond: Box<Expr>, then: Box<Expr>, otherwise: Box<Expr>, ty: Type, pos: SourcePos },
     /// Integer-to-integer conversion. `explicit` is true for a cast written in the source.
     Convert { operand: Box<Expr>, ty: IntType, explicit: bool, pos: SourcePos },
+    /// Conversion to an enum type. Dumped as `Convert to <enum display>`; separate from
+    /// `Convert` because our Convert only carries an integer type.
+    ToEnum { operand: Box<Expr>, display: String, signed_values: bool, pos: SourcePos },
     Assign { target: Box<Expr>, value: Box<Expr>, pos: SourcePos },
     PostIncDec { target: Box<Expr>, increment: bool, step: i32, pos: SourcePos },
-    // call omitted from the spike
+    /// A function call. The Java-side AstDump never descends into call arguments — it emits
+    /// just `UNSUPPORTED Expr: Call` with no children. We match that by carrying only the
+    /// return type and the position; argument expressions are still parsed and checked, then
+    /// discarded, so the Rust side sees the same code the Java side sees.
+    Call { ty: Type, pos: SourcePos },
+    /// Catch-all for expressions AstDump.java's `default` case renders as a one-line
+    /// `UNSUPPORTED Expr: <name>`: Index, Member, Deref, AddressOf, Decay, PointerAdd,
+    /// PointerDiff, PointerCast, PointerToInt, BranchHint. Keeps the type for surrounding
+    /// Convert nodes; children are dropped since the dump never descends into them.
+    Unsupported { name: &'static str, ty: Type, pos: SourcePos },
 }
 
 impl Expr {
@@ -120,20 +177,29 @@ impl Expr {
         match self {
             Expr::Const { ty, .. } | Expr::Binary { ty, .. } | Expr::Unary { ty, .. }
             | Expr::Convert { ty, .. } => Type::Int(ty.clone()),
+            Expr::ToEnum { display, signed_values, .. } =>
+                Type::Enum { display: display.clone(), signed_values: *signed_values },
+            Expr::EnumConst { display, signed_values, .. } =>
+                Type::Enum { display: display.clone(), signed_values: *signed_values },
             Expr::Var { var, .. } => var.ty.clone(),
             Expr::LogicalNot { .. } | Expr::Logical { .. } => Type::Int(I32),
             Expr::Conditional { ty, .. } => ty.clone(),
             Expr::Assign { target, .. } => target.ty(),
             Expr::PostIncDec { target, .. } => target.ty(),
+            Expr::Call { ty, .. } => ty.clone(),
+            Expr::Unsupported { ty, .. } => ty.clone(),
         }
     }
 
     pub fn pos(&self) -> &SourcePos {
         match self {
-            Expr::Const { pos, .. } | Expr::Var { pos, .. } | Expr::Binary { pos, .. }
+            Expr::Const { pos, .. } | Expr::EnumConst { pos, .. } | Expr::Var { pos, .. }
+            | Expr::Binary { pos, .. }
             | Expr::Unary { pos, .. } | Expr::LogicalNot { pos, .. } | Expr::Logical { pos, .. }
-            | Expr::Conditional { pos, .. } | Expr::Convert { pos, .. } | Expr::Assign { pos, .. }
-            | Expr::PostIncDec { pos, .. } => pos,
+            | Expr::Conditional { pos, .. } | Expr::Convert { pos, .. }
+            | Expr::ToEnum { pos, .. } | Expr::Assign { pos, .. }
+            | Expr::PostIncDec { pos, .. } | Expr::Call { pos, .. }
+            | Expr::Unsupported { pos, .. } => pos,
         }
     }
 }
@@ -151,6 +217,10 @@ pub enum Stmt {
     For { init: Option<Box<Stmt>>, cond: Option<Expr>, step: Vec<Expr>, body: Box<Stmt>, pos: SourcePos },
     Break { pos: SourcePos },
     Continue { pos: SourcePos },
+    /// Catch-all for statements AstDump.java's `default` case renders as a one-line
+    /// `UNSUPPORTED Stmt: <name>`: Switch, Case, Range, Fallthrough, Unreachable. Children
+    /// are not recorded since the dump never descends.
+    Unsupported { name: &'static str, pos: SourcePos },
 }
 
 // ---------- function and program ----------

@@ -4,6 +4,7 @@
 //! Not yet: string literals, floating literals, universal character names, wide/UTF literals.
 
 use crate::source::SourcePos;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -11,6 +12,7 @@ pub enum TokKind {
     // Literals
     IntLit(u64, IntSuffix),
     CharLit(u32), // unicode scalar; char constants are int in C
+    StringLit(String),
     // Identifiers and keywords
     Ident(String),
     Kw(Keyword),
@@ -90,6 +92,7 @@ pub enum Keyword {
     Signed,
     Unsigned,
     Const,
+    Volatile,
     Static,
     Extern,
     Typedef,
@@ -121,6 +124,7 @@ fn keyword(s: &str) -> Option<Keyword> {
         "signed" => Signed,
         "unsigned" => Unsigned,
         "const" => Const,
+        "volatile" => Volatile,
         "static" => Static,
         "extern" => Extern,
         "typedef" => Typedef,
@@ -156,6 +160,306 @@ pub struct LexError {
 }
 
 pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
+    // Collect `#define` macros from the source AND from any `#include`d headers that
+    // resolve in dampf's include tree. The source itself is lexed as-is so line/column
+    // numbers stay faithful (positions feed anonymous-struct names that must match Java).
+    let macros = collect_macros_with_includes(src, &*file);
+    lex_with_macros(src, file, &macros, 0)
+}
+
+fn collect_macros_with_includes(src: &str, source_file: &str) -> HashMap<String, Macro> {
+    let mut out: HashMap<String, Macro> = HashMap::new();
+    // Predefined: compiling with dampf, not the host; no MSVC; no <assert.h>; no NDEBUG.
+    // These are the flags dampf's `ifdef` chains in `dampf.h` use to pick the SNES branch.
+    out.insert("__DAMPF__".into(), Macro {
+        is_function_like: false, params: Vec::new(), body: "1".into(),
+    });
+    gather(&mut out, src, source_file, 0);
+    return out;
+
+    fn gather(out: &mut HashMap<String, Macro>, src: &str, source_file: &str, depth: u32) {
+        if depth > 16 { return; }
+        collect_macros_into(src, out);
+        for line in src.lines() {
+            let t = line.trim_start();
+            let rest = match t.strip_prefix('#') { Some(r) => r.trim_start(), None => continue };
+            let name_part = match rest.strip_prefix("include") { Some(r) => r.trim(), None => continue };
+            let header: Option<&str> = if let Some(s) = name_part.strip_prefix('<') {
+                s.strip_suffix('>')
+            } else if let Some(s) = name_part.strip_prefix('"') {
+                s.strip_suffix('"')
+            } else { None };
+            if let Some(h) = header {
+                if let Some(content) = read_header(h, source_file) {
+                    gather(out, &content, source_file, depth + 1);
+                }
+            }
+        }
+    }
+}
+
+/// Collect simple typedefs (`typedef <base-type> <name>;`) from the source and from included
+/// headers. Only aliases whose base is a known stdint type are kept — enough to resolve the
+/// one-level typedefs in sdevkit's own headers (`typedef int16_t sdevkit_fx8_8;`).
+pub fn collect_header_typedefs(src: &str, source_file: &str) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    gather(&mut out, src, source_file, 0);
+    return out;
+
+    fn gather(out: &mut HashMap<String, String>, src: &str, source_file: &str, depth: u32) {
+        if depth > 16 { return; }
+        for line in src.lines() {
+            let s = line.trim_start();
+            if let Some(rest) = s.strip_prefix("typedef") {
+                let rest = rest.trim_start();
+                // Pattern: <base-type> <alias>;   where base-type is a single word.
+                let rest = rest.trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+                let mut parts = rest.split_whitespace();
+                if let (Some(base), Some(alias), None) = (parts.next(), parts.next(), parts.next()) {
+                    let base_is_known = matches!(base,
+                        "uint8_t" | "int8_t" | "uint16_t" | "int16_t"
+                        | "uint32_t" | "int32_t" | "bool" | "_Bool");
+                    let alias_ok = !alias.is_empty()
+                        && alias.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        && alias.chars().next().map_or(false, |c| c.is_ascii_alphabetic() || c == '_');
+                    if base_is_known && alias_ok {
+                        out.entry(alias.to_string()).or_insert(base.to_string());
+                    }
+                }
+                continue;
+            }
+            let rest = match s.strip_prefix('#') { Some(r) => r.trim_start(), None => continue };
+            let name_part = match rest.strip_prefix("include") { Some(r) => r.trim(), None => continue };
+            let header: Option<&str> = if let Some(s) = name_part.strip_prefix('<') {
+                s.strip_suffix('>')
+            } else if let Some(s) = name_part.strip_prefix('"') {
+                s.strip_suffix('"')
+            } else { None };
+            if let Some(h) = header {
+                if let Some(content) = read_header(h, source_file) {
+                    gather(out, &content, source_file, depth + 1);
+                }
+            }
+        }
+    }
+}
+
+/// Apply preprocessor `##` token pasting: wherever `##` appears (with optional whitespace
+/// on either side), the two surrounding tokens are joined. Text-level approximation —
+/// good enough for `f##n` style identifier construction.
+fn apply_paste(s: &str) -> String {
+    // Find every `##` and remove the surrounding whitespace, repeatedly.
+    let mut out = s.to_string();
+    while let Some(pos) = out.find("##") {
+        // Trim whitespace to the left of `pos`.
+        let mut l = pos;
+        while l > 0 && out.as_bytes()[l - 1].is_ascii_whitespace() { l -= 1; }
+        // Trim whitespace to the right of `pos + 2`.
+        let mut r = pos + 2;
+        while r < out.len() && out.as_bytes()[r].is_ascii_whitespace() { r += 1; }
+        out.replace_range(l..r, "");
+    }
+    out
+}
+
+/// Replace every whole-word occurrence of `needle` in `s` with `replacement`. A whole word
+/// is one bounded by non-identifier characters (or string edges). Simpler than full tokenisation
+/// but good enough for the `#define F(a, b) body` substitutions in dampf's headers.
+fn replace_whole_word(s: &str, needle: &str, replacement: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let is_ident_start = b.is_ascii_alphabetic() || b == b'_';
+        if is_ident_start {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') { i += 1; }
+            let word = &s[start..i];
+            if word == needle {
+                out.push_str(replacement);
+            } else {
+                out.push_str(word);
+            }
+        } else {
+            out.push(b as char);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn read_header(name: &str, source_file: &str) -> Option<String> {
+    use std::path::{Path, PathBuf};
+    // Look in dampf's include dir (built from the compiler resources tree), and next to the
+    // source file. Anchor to the repo through this crate's position: Cargo.toml is in rust/.
+    let candidates: Vec<PathBuf> = {
+        let mut v: Vec<PathBuf> = Vec::new();
+        // repo-relative path from the source file: find a parent that contains `compiler/`.
+        let mut p = Path::new(source_file).parent();
+        while let Some(dir) = p {
+            let probe = dir.join("compiler/src/main/resources/dampf/include").join(name);
+            if probe.is_file() { v.push(probe); break; }
+            let probe = dir.join("compiler/build/resources/main/dampf/include").join(name);
+            if probe.is_file() { v.push(probe); break; }
+            // sdevkit's own headers for a game live in lib/include/ (and in the installed
+            // distribution under lib/include/ too). `#include "sdevkit/..."` searches here.
+            let probe = dir.join("lib/include").join(name);
+            if probe.is_file() { v.push(probe); break; }
+            p = dir.parent();
+        }
+        // Next to the source file.
+        if let Some(dir) = Path::new(source_file).parent() {
+            v.push(dir.join(name));
+        }
+        v
+    };
+    for c in candidates {
+        if let Ok(s) = std::fs::read_to_string(&c) {
+            return Some(s);
+        }
+    }
+    None
+}
+
+/// Macro definition. `params` is empty for an object-like macro (`#define N 5`); non-empty
+/// for a function-like macro (`#define F(a, b) ...`).
+#[derive(Clone, Debug)]
+pub struct Macro {
+    pub is_function_like: bool,
+    pub params: Vec<String>,
+    pub body: String,
+}
+
+fn collect_macros(src: &str) -> HashMap<String, Macro> {
+    let mut map: HashMap<String, Macro> = HashMap::new();
+    collect_macros_into(src, &mut map);
+    map
+}
+
+fn collect_macros_into(src: &str, map: &mut HashMap<String, Macro>) {
+    // Join lines spliced with `\<newline>` so a multi-line #define reads as one.
+    let joined: String = {
+        let mut out = String::with_capacity(src.len());
+        let b = src.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'\\' && i + 1 < b.len() && (b[i + 1] == b'\n' || b[i + 1] == b'\r') {
+                i += 1;
+                if b[i] == b'\r' && i + 1 < b.len() && b[i + 1] == b'\n' { i += 1; }
+                i += 1;
+                out.push(' ');
+                continue;
+            }
+            out.push(b[i] as char);
+            i += 1;
+        }
+        out
+    };
+    // Lightweight #if/#ifdef/#ifndef/#else/#elif/#endif tracker. `skip_stack` records, for
+    // each nested conditional, whether we are currently inside a branch whose condition was
+    // false (and so lines inside it should be skipped). Conditions we cannot evaluate
+    // without a real preprocessor (`#if <expr>`) are treated as unknown — we still process
+    // the first branch only, matching the first-definition-wins behaviour.
+    let mut skip_stack: Vec<bool> = Vec::new();
+    let mut taken_stack: Vec<bool> = Vec::new();
+    for line in joined.lines() {
+        let s = line.trim_start();
+        if !s.starts_with("#") { continue; }
+        let rest = s[1..].trim_start();
+        // Conditional directives that change `skip_stack`.
+        if let Some(name) = rest.strip_prefix("ifdef").map(str::trim_start) {
+            let cond = map.contains_key(name.trim());
+            let outer_skipping = *skip_stack.last().unwrap_or(&false);
+            skip_stack.push(outer_skipping || !cond);
+            taken_stack.push(!outer_skipping && cond);
+            continue;
+        }
+        if let Some(name) = rest.strip_prefix("ifndef").map(str::trim_start) {
+            let cond = !map.contains_key(name.trim());
+            let outer_skipping = *skip_stack.last().unwrap_or(&false);
+            skip_stack.push(outer_skipping || !cond);
+            taken_stack.push(!outer_skipping && cond);
+            continue;
+        }
+        if rest.starts_with("if ") || rest == "if" {
+            // Unknown condition: assume false for the if-branch (prefer unguarded forms).
+            let outer_skipping = *skip_stack.last().unwrap_or(&false);
+            skip_stack.push(outer_skipping || true);
+            taken_stack.push(false);
+            continue;
+        }
+        if rest.starts_with("else") {
+            let outer_skipping = if skip_stack.len() >= 2 { skip_stack[skip_stack.len() - 2] } else { false };
+            if let Some(&taken_prev) = taken_stack.last() {
+                let new_skip = outer_skipping || taken_prev;
+                if let Some(skip) = skip_stack.last_mut() { *skip = new_skip; }
+                if let Some(taken) = taken_stack.last_mut() { *taken = *taken || !new_skip; }
+            }
+            continue;
+        }
+        if rest.starts_with("elif") {
+            // We do not evaluate the elif's condition — just mark its branch as not taken
+            // (matches first-definition-wins).
+            if let Some(skip) = skip_stack.last_mut() {
+                *skip = true;
+            }
+            continue;
+        }
+        if rest.starts_with("endif") {
+            skip_stack.pop();
+            taken_stack.pop();
+            continue;
+        }
+        if *skip_stack.last().unwrap_or(&false) { continue; }
+        if let Some(body) = rest.strip_prefix("define") {
+            let body = body.trim_start();
+            let name_end = body.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(body.len());
+            if name_end == 0 { continue; }
+            let name = &body[..name_end];
+            let rest = &body[name_end..];
+            // Function-like: `#define F(a, b, c) body`. The `(` must touch the name (no
+            // space); otherwise it's an object-like macro whose body starts with a `(`.
+            if rest.starts_with('(') {
+                if let Some(close) = rest.find(')') {
+                    let params_str = &rest[1..close];
+                    let params: Vec<String> = if params_str.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        params_str.split(',').map(|s| s.trim().to_string()).collect()
+                    };
+                    let body = rest[close + 1..].trim().to_string();
+                    // First definition wins — dampf's headers redefine macros under `#if`
+                    // guards that we do not interpret.
+                    map.entry(name.to_string()).or_insert(Macro {
+                        is_function_like: true, params, body,
+                    });
+                }
+                continue;
+            }
+            let value = rest.trim();
+            if !value.is_empty() {
+                map.entry(name.to_string())
+                    .or_insert(Macro {
+                        is_function_like: false,
+                        params: Vec::new(),
+                        body: value.to_string(),
+                    });
+            }
+        }
+    }
+}
+
+fn lex_with_macros(
+    src: &str, file: Rc<String>, macros: &HashMap<String, Macro>, depth: u32,
+) -> Result<Vec<Tok>, LexError> {
+    if depth > 16 {
+        return Err(LexError {
+            pos: SourcePos::new(file, 0, 0),
+            msg: "macro expansion depth limit".into(),
+        });
+    }
     let bytes = src.as_bytes();
     let mut i = 0;
     let mut line: u32 = 1;
@@ -177,6 +481,16 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
         // whitespace
         if c == b' ' || c == b'\t' || c == b'\r' || c == b'\n' {
             step(&mut i, &mut line, &mut col);
+            continue;
+        }
+        // Line continuation: `\` followed by a newline joins the next line. Standard C
+        // translation phase 2.
+        if c == b'\\' && i + 1 < bytes.len() && (bytes[i + 1] == b'\n' || bytes[i + 1] == b'\r') {
+            step(&mut i, &mut line, &mut col);
+            if i < bytes.len() && bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                step(&mut i, &mut line, &mut col);
+            }
+            if i < bytes.len() { step(&mut i, &mut line, &mut col); }
             continue;
         }
         // line comment
@@ -204,10 +518,19 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
             }
             continue;
         }
-        // preprocessor line marker from `cpp`-style output (ignored at this stage; the real
-        // preprocessor will carry positions in a SourceMap)
+        // Preprocessor directive line: skip to the newline, following `\<newline>` splices
+        // so multi-line #defines are consumed whole (collect_macros reads them first).
         if c == b'#' && col == 1 {
             while i < bytes.len() && bytes[i] != b'\n' {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() && (bytes[i + 1] == b'\n' || bytes[i + 1] == b'\r') {
+                    // Skip the backslash, the optional CR, and the newline. Keep going.
+                    step(&mut i, &mut line, &mut col);
+                    if i < bytes.len() && bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                        step(&mut i, &mut line, &mut col);
+                    }
+                    if i < bytes.len() { step(&mut i, &mut line, &mut col); }
+                    continue;
+                }
                 step(&mut i, &mut line, &mut col);
             }
             continue;
@@ -224,7 +547,83 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
             let word = std::str::from_utf8(&bytes[start..i]).unwrap().to_string();
             let kind = match keyword(&word) {
                 Some(kw) => TokKind::Kw(kw),
-                None => TokKind::Ident(word),
+                None => {
+                    if let Some(m) = macros.get(&word) {
+                        // Function-like macro: expand `NAME ( args )` with the actual
+                        // argument strings substituted into the body. Zero-param
+                        // function-like macros like `#define F() body` still need their
+                        // `( )` consumed from the source.
+                        if m.is_function_like {
+                            // Skip optional whitespace before `(`.
+                            let saved_i = i;
+                            let saved_line = line;
+                            let saved_col = col;
+                            while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+                                step(&mut i, &mut line, &mut col);
+                            }
+                            if i < bytes.len() && bytes[i] == b'(' {
+                                step(&mut i, &mut line, &mut col);
+                                // Collect args at paren depth 0; nested parens count.
+                                let mut args: Vec<String> = Vec::new();
+                                let mut cur = String::new();
+                                let mut depth_p: i32 = 1;
+                                while i < bytes.len() && depth_p > 0 {
+                                    let ch = bytes[i];
+                                    match ch {
+                                        b'(' => { depth_p += 1; cur.push(ch as char); }
+                                        b')' => {
+                                            depth_p -= 1;
+                                            if depth_p == 0 { break; }
+                                            cur.push(ch as char);
+                                        }
+                                        b',' if depth_p == 1 => {
+                                            args.push(cur.trim().to_string());
+                                            cur.clear();
+                                        }
+                                        _ => { cur.push(ch as char); }
+                                    }
+                                    step(&mut i, &mut line, &mut col);
+                                }
+                                if i < bytes.len() { step(&mut i, &mut line, &mut col); }
+                                if !cur.trim().is_empty() || !args.is_empty() {
+                                    args.push(cur.trim().to_string());
+                                }
+                                // Substitute params with args in body (naive token-level
+                                // substitution: replace whole-word matches). Afterwards,
+                                // apply `##` token pasting: strip the `##` and the
+                                // surrounding whitespace so the two tokens form one.
+                                let mut body = m.body.clone();
+                                for (p, a) in m.params.iter().zip(args.iter()) {
+                                    body = replace_whole_word(&body, p, a);
+                                }
+                                body = apply_paste(&body);
+                                let expanded = lex_with_macros(&body, file.clone(), macros, depth + 1)?;
+                                for t in expanded.into_iter() {
+                                    if !matches!(t.kind, TokKind::Eof) {
+                                        out.push(Tok { kind: t.kind, pos: pos.clone() });
+                                    }
+                                }
+                                continue;
+                            } else {
+                                // No `(` followed the name: not an invocation, restore state
+                                // and keep the Ident as-is.
+                                i = saved_i;
+                                line = saved_line;
+                                col = saved_col;
+                            }
+                        } else {
+                            // Object-like macro.
+                            let expanded = lex_with_macros(&m.body, file.clone(), macros, depth + 1)?;
+                            for t in expanded.into_iter() {
+                                if !matches!(t.kind, TokKind::Eof) {
+                                    out.push(Tok { kind: t.kind, pos: pos.clone() });
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                    TokKind::Ident(word)
+                }
             };
             out.push(Tok { kind, pos });
             continue;
@@ -298,6 +697,103 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
             continue;
         }
 
+        // string literal: `"..."` with simple escapes. Adjacent string literals are joined
+        // into a single StringLit — a cheap version of translation-phase-6 concatenation.
+        if c == b'"' {
+            step(&mut i, &mut line, &mut col);
+            let mut s = String::new();
+            loop {
+                if i >= bytes.len() {
+                    return Err(LexError { pos, msg: "unterminated string literal".into() });
+                }
+                let ch = bytes[i];
+                if ch == b'"' {
+                    step(&mut i, &mut line, &mut col);
+                    break;
+                }
+                if ch == b'\\' {
+                    step(&mut i, &mut line, &mut col);
+                    if i >= bytes.len() {
+                        return Err(LexError { pos, msg: "unterminated string escape".into() });
+                    }
+                    let esc = bytes[i];
+                    step(&mut i, &mut line, &mut col);
+                    let v: u8 = match esc {
+                        b'n' => b'\n',
+                        b't' => b'\t',
+                        b'r' => b'\r',
+                        b'0' => 0,
+                        b'\\' => b'\\',
+                        b'\'' => b'\'',
+                        b'"' => b'"',
+                        b'a' => 7,
+                        b'b' => 8,
+                        b'f' => 12,
+                        b'v' => 11,
+                        b'x' => {
+                            // read up to 2 hex digits
+                            let mut v: u32 = 0;
+                            while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
+                                let d = bytes[i];
+                                let n = match d {
+                                    b'0'..=b'9' => (d - b'0') as u32,
+                                    b'a'..=b'f' => (d - b'a' + 10) as u32,
+                                    b'A'..=b'F' => (d - b'A' + 10) as u32,
+                                    _ => 0,
+                                };
+                                v = v * 16 + n;
+                                step(&mut i, &mut line, &mut col);
+                            }
+                            (v & 0xFF) as u8
+                        }
+                        _ => esc,
+                    };
+                    s.push(v as char);
+                    continue;
+                }
+                s.push(ch as char);
+                step(&mut i, &mut line, &mut col);
+            }
+            // Join adjacent string literals (optional whitespace between).
+            loop {
+                let mut j = i;
+                while j < bytes.len() && (bytes[j] == b' ' || bytes[j] == b'\t' || bytes[j] == b'\n' || bytes[j] == b'\r') {
+                    j += 1;
+                }
+                if j < bytes.len() && bytes[j] == b'"' {
+                    // advance to the next `"` via the main loop by resetting i and continuing
+                    while i < j { step(&mut i, &mut line, &mut col); }
+                    // Consume the leading `"` then collect until the closing one (reusing
+                    // the inline string-body loop would be cleaner; this duplicates it).
+                    step(&mut i, &mut line, &mut col);
+                    loop {
+                        if i >= bytes.len() { return Err(LexError { pos: pos.clone(), msg: "unterminated string literal".into() }); }
+                        let ch = bytes[i];
+                        if ch == b'"' { step(&mut i, &mut line, &mut col); break; }
+                        if ch == b'\\' {
+                            step(&mut i, &mut line, &mut col);
+                            if i >= bytes.len() { return Err(LexError { pos: pos.clone(), msg: "unterminated string escape".into() }); }
+                            let esc = bytes[i];
+                            step(&mut i, &mut line, &mut col);
+                            let v: u8 = match esc {
+                                b'n' => b'\n', b't' => b'\t', b'r' => b'\r', b'0' => 0,
+                                b'\\' => b'\\', b'\'' => b'\'', b'"' => b'"',
+                                b'a' => 7, b'b' => 8, b'f' => 12, b'v' => 11,
+                                _ => esc,
+                            };
+                            s.push(v as char);
+                            continue;
+                        }
+                        s.push(ch as char);
+                        step(&mut i, &mut line, &mut col);
+                    }
+                } else {
+                    break;
+                }
+            }
+            out.push(Tok { kind: TokKind::StringLit(s), pos });
+            continue;
+        }
         // char literal
         if c == b'\'' {
             step(&mut i, &mut line, &mut col);

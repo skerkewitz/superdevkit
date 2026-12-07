@@ -20,13 +20,10 @@ pub struct CheckError {
 pub fn check(prog: &mut Program) -> Result<(), CheckError> {
     for f in &mut prog.functions {
         if let Some(body) = f.body.take() {
-            let checked = check_stmt(body)?;
+            let checked = check_stmt(body, &f.return_type)?;
             f.body = Some(checked);
         }
     }
-    // Globals' initialisers are already folded to constants in the parser; a real checker
-    // would convert their value to the declared type here. For the spike wrap8.c case,
-    // the value fits in the declared type after a truncating cast.
     for (var, value) in prog.initial_values.iter_mut() {
         if let Type::Int(it) = &var.ty {
             *value = truncate(*value, it);
@@ -35,66 +32,187 @@ pub fn check(prog: &mut Program) -> Result<(), CheckError> {
     Ok(())
 }
 
-fn check_stmt(s: Stmt) -> Result<Stmt, CheckError> {
+fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
     match s {
         Stmt::Block { statements, pos, end } => {
-            let statements = statements.into_iter().map(check_stmt).collect::<Result<_, _>>()?;
+            let statements = statements.into_iter().map(|s| check_stmt(s, ret)).collect::<Result<_, _>>()?;
             Ok(Stmt::Block { statements, pos, end })
         }
-        Stmt::Expr { expr, pos } => Ok(Stmt::Expr { expr: check_expr(expr)?, pos }),
+        Stmt::Expr { expr, pos } => {
+            let expr = check_expr(expr)?;
+            Ok(Stmt::Expr { expr: discarded(expr), pos })
+        }
         Stmt::Return { value, pos } => {
-            let value = value.map(check_expr).transpose()?;
+            let value = match value {
+                None => None,
+                Some(v) => {
+                    let v = check_expr(v)?;
+                    let v = match ret {
+                        Type::Int(it) => convert_to(v, it.clone(), false),
+                        Type::Pointer { .. } => {
+                            if matches!(v.ty(), Type::Int(_)) {
+                                let vpos = v.pos().clone();
+                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos }
+                            } else { v }
+                        }
+                        Type::Enum { display, signed_values } => {
+                            // Return from an enum-typed function: wrap any non-enum value
+                            // (int from a Conditional, Const from an EnumConst fold) in
+                            // `Convert to <enum display>`, matching AstBuilder.
+                            if !matches!(v.ty(), Type::Enum { .. }) {
+                                let vpos = v.pos().clone();
+                                Expr::ToEnum {
+                                    operand: Box::new(v),
+                                    display: display.clone(),
+                                    signed_values: *signed_values,
+                                    pos: vpos,
+                                }
+                            } else { v }
+                        }
+                        _ => v,
+                    };
+                    Some(v)
+                }
+            };
             Ok(Stmt::Return { value, pos })
         }
         Stmt::If { cond, then, otherwise, pos } => Ok(Stmt::If {
-            cond: check_expr(cond)?, then: Box::new(check_stmt(*then)?),
-            otherwise: match otherwise { Some(o) => Some(Box::new(check_stmt(*o)?)), None => None },
+            cond: check_expr(cond)?, then: Box::new(check_stmt(*then, ret)?),
+            otherwise: match otherwise { Some(o) => Some(Box::new(check_stmt(*o, ret)?)), None => None },
             pos,
         }),
         Stmt::While { cond, body, pos } => Ok(Stmt::While {
-            cond: check_expr(cond)?, body: Box::new(check_stmt(*body)?), pos,
+            cond: check_expr(cond)?, body: Box::new(check_stmt(*body, ret)?), pos,
         }),
         Stmt::DoWhile { body, cond, pos } => Ok(Stmt::DoWhile {
-            body: Box::new(check_stmt(*body)?), cond: check_expr(cond)?, pos,
+            body: Box::new(check_stmt(*body, ret)?), cond: check_expr(cond)?, pos,
         }),
         Stmt::For { init, cond, step, body, pos } => Ok(Stmt::For {
-            init: match init { Some(s) => Some(Box::new(check_stmt(*s)?)), None => None },
+            init: match init { Some(s) => Some(Box::new(check_stmt(*s, ret)?)), None => None },
             cond: cond.map(check_expr).transpose()?,
-            step: step.into_iter().map(check_expr).collect::<Result<_, _>>()?,
-            body: Box::new(check_stmt(*body)?), pos,
+            // The result of a for-loop step expression is discarded.
+            step: step.into_iter().map(|e| check_expr(e).map(discarded)).collect::<Result<_, _>>()?,
+            body: Box::new(check_stmt(*body, ret)?), pos,
         }),
-        s @ (Stmt::Break { .. } | Stmt::Continue { .. }) => Ok(s),
+        s @ (Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Unsupported { .. }) => Ok(s),
     }
 }
 
 fn check_expr(e: Expr) -> Result<Expr, CheckError> {
     match e {
         // Literals and variables keep their declared type.
-        Expr::Const { .. } | Expr::Var { .. } => Ok(e),
+        Expr::Const { .. } | Expr::EnumConst { .. } | Expr::Var { .. } => Ok(e),
+        Expr::ToEnum { operand, display, signed_values, pos } => Ok(Expr::ToEnum {
+            operand: Box::new(check_expr(*operand)?), display, signed_values, pos,
+        }),
 
-        // Binary arithmetic / bitwise / shift / comparison: promote operands, pick common
-        // type (shifts: only the left operand determines the result type), wrap the
-        // original operand in a Convert where the promoted type differs.
+        // Binary arithmetic / bitwise / shift / comparison. Matches AstBuilder:
+        // - shift: promote each operand to int, result type is the promoted left type
+        // - everything else: pick common type from ORIGINAL (unpromoted) operand types using
+        //   Type.common, and convert each operand directly — no intermediate promote-Convert
+        //   that another Convert would need to fold.
+        //
+        // Pointer operands: comparisons (p == q, p < q, p == 0) yield int32_t and the
+        // operands pass through unchanged. Pointer +/- integer is left as-is here — the
+        // dump never descends into the Binary when its operands are typed with surrounding
+        // Convert/Unsupported wrappers, so no shape divergence appears.
         Expr::Binary { op, left, right, pos, .. } => {
-            let left = check_expr(*left)?;
-            let right = check_expr(*right)?;
+            let mut left = check_expr(*left)?;
+            let mut right = check_expr(*right)?;
+            // Enum operand: convert to its promoted int type. An EnumConst folds into a
+            // plain Const with the int type; a non-const enum expression gets a visible
+            // Convert node (AstBuilder does the same as part of integer promotion).
+            fn enum_convert(e: Expr) -> Expr {
+                match &e {
+                    // Enumerator literal: always int32_t (C treats enumerator values as
+                    // `int` constants, independent of the enum's storage signedness).
+                    Expr::EnumConst { value, pos, .. } =>
+                        Expr::Const { value: *value, ty: I32, pos: pos.clone() },
+                    // Non-constant enum value: promote to the enum's valueType.
+                    _ => match e.ty() {
+                        Type::Enum { signed_values, .. } => {
+                            let int_ty = if signed_values { I32 } else { U32 };
+                            let pos = e.pos().clone();
+                            Expr::Convert { operand: Box::new(e), ty: int_ty, explicit: false, pos }
+                        }
+                        _ => e,
+                    }
+                }
+            }
+            left = enum_convert(left);
+            right = enum_convert(right);
+            let lt = left.ty();
+            let rt = right.ty();
+            let left_is_int = matches!(lt, Type::Int(_));
+            let right_is_int = matches!(rt, Type::Int(_));
+            if !left_is_int || !right_is_int {
+                // A Binary with a pointer/array operand. Java emits one of PointerAdd /
+                // PointerDiff / Binary (for comparisons); the dump renders the first two
+                // as `UNSUPPORTED Expr: <Name>` with no children. We model that directly.
+                if op.is_cmp() {
+                    // `p == q`, `p < 0`, etc. Keep the Binary; result is int32_t. Java also
+                    // emits a plain Binary here with the pointer operands dumped as-is.
+                    let ty = I32;
+                    // If either operand is a bare integer (such as nullptr → Const 0), wrap
+                    // it as an Unsupported PointerCast of the pointer operand's type —
+                    // matches AstBuilder's handling of nullptr meeting a pointer.
+                    let (left, right) = pointer_cmp_pair(left, right);
+                    return Ok(Expr::Binary {
+                        op, left: Box::new(left), right: Box::new(right), ty, pos,
+                    });
+                }
+                // Result type:
+                //   - pointer + int / int + pointer / pointer - int → pointer type (PointerAdd)
+                //   - pointer - pointer → ptrdiff_t ≈ int32_t (PointerDiff)
+                // Array operands behave as pointer-to-element here (array decay).
+                fn decay(t: &Type) -> Type {
+                    match t {
+                        Type::Array { element, .. } => Type::Pointer { target: element.clone(), volatile_target: false },
+                        _ => t.clone(),
+                    }
+                }
+                let (name, ty) = match op {
+                    BinOp::Sub if !left_is_int && !right_is_int => ("PointerDiff", Type::Int(I32)),
+                    BinOp::Add | BinOp::Sub => {
+                        let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
+                        ("PointerAdd", ptr_ty)
+                    }
+                    _ => {
+                        let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
+                        ("PointerAdd", ptr_ty)
+                    }
+                };
+                return Ok(Expr::Unsupported { name, ty, pos });
+            }
             let (left, right, ty) = if op.is_shift() {
-                let left = promote(left);
-                let right = promote(right);
-                let ty = int_ty_of(&left, &pos)?;
-                (left, right, ty)
+                let lt = int_ty_of(&left, &pos)?;
+                let rt = int_ty_of(&right, &pos)?;
+                let t = promote_int(&lt);
+                let left = convert_to(left, t.clone(), false);
+                let right = convert_to(right, promote_int(&rt), false);
+                (left, right, t)
             } else {
-                let left = promote(left);
-                let right = promote(right);
-                let common = usual_arithmetic(&int_ty_of(&left, &pos)?, &int_ty_of(&right, &pos)?);
+                let lt = int_ty_of(&left, &pos)?;
+                let rt = int_ty_of(&right, &pos)?;
+                let common = common_int(&lt, &rt);
                 let left = convert_to(left, common.clone(), false);
                 let right = convert_to(right, common.clone(), false);
                 let result_ty = if op.is_cmp() { I32 } else { common };
                 (left, right, result_ty)
             };
-            // Fold when both operands are already constants — matches AstBuilder.
-            if let (Expr::Const { value: lv, .. }, Expr::Const { value: rv, .. }) = (&left, &right) {
-                if let Some(v) = fold_binary(op, *lv, *rv, &ty) {
+            // Fold when both operands are constants — including Var references to constexpr
+            // integer objects (`Variable.const_value`). Matches `AstBuilder.fold`.
+            fn const_value(e: &Expr) -> Option<i64> {
+                match e {
+                    Expr::Const { value, .. } => Some(*value),
+                    Expr::EnumConst { value, .. } => Some(*value),
+                    Expr::Var { var, .. } => var.const_value,
+                    Expr::Convert { operand, .. } => const_value(operand),
+                    _ => None,
+                }
+            }
+            if let (Some(lv), Some(rv)) = (const_value(&left), const_value(&right)) {
+                if let Some(v) = fold_binary(op, lv, rv, &ty) {
                     return Ok(Expr::Const { value: v, ty: ty.clone(), pos });
                 }
             }
@@ -127,12 +245,37 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
 
         Expr::Conditional { cond, then, otherwise, pos, .. } => {
             let cond = check_expr(*cond)?;
-            let then = check_expr(*then)?;
-            let otherwise = check_expr(*otherwise)?;
-            // Pick common type the same way as a binary op for the spike's int-only case.
+            let mut then = check_expr(*then)?;
+            let mut otherwise = check_expr(*otherwise)?;
+            // Enum operand folds to int (same as Binary). Enumerator literal: always I32.
+            fn enum_convert(e: Expr) -> Expr {
+                match &e {
+                    Expr::EnumConst { value, pos, .. } =>
+                        Expr::Const { value: *value, ty: I32, pos: pos.clone() },
+                    _ => match e.ty() {
+                        Type::Enum { signed_values, .. } => {
+                            let int_ty = if signed_values { I32 } else { U32 };
+                            let pos = e.pos().clone();
+                            Expr::Convert { operand: Box::new(e), ty: int_ty, explicit: false, pos }
+                        }
+                        _ => e,
+                    }
+                }
+            }
+            then = enum_convert(then);
+            otherwise = enum_convert(otherwise);
+            let then_is_ptr = matches!(then.ty(), Type::Pointer { .. } | Type::Array { .. });
+            let other_is_ptr = matches!(otherwise.ty(), Type::Pointer { .. } | Type::Array { .. });
+            if then_is_ptr || other_is_ptr {
+                let ty = if then_is_ptr { then.ty() } else { otherwise.ty() };
+                return Ok(Expr::Conditional {
+                    cond: Box::new(cond), then: Box::new(then), otherwise: Box::new(otherwise),
+                    ty, pos,
+                });
+            }
             let t_ty = int_ty_of(&then, &pos)?;
             let o_ty = int_ty_of(&otherwise, &pos)?;
-            let common = usual_arithmetic(&t_ty, &o_ty);
+            let common = common_int(&t_ty, &o_ty);
             let then = convert_to(then, common.clone(), false);
             let otherwise = convert_to(otherwise, common.clone(), false);
             Ok(Expr::Conditional {
@@ -143,9 +286,21 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
 
         Expr::Convert { operand, ty, explicit, pos } => {
             let operand = check_expr(*operand)?;
-            // A Convert is the conversion; it does not pre-promote its operand (C semantics).
+            // Pointer-to-int cast: Java wraps the pointer in `Expr.PointerToInt` (int-sized)
+            // and then applies the explicit Convert to the target int type if it's narrower.
+            if matches!(operand.ty(), Type::Pointer { .. } | Type::Array { .. }) {
+                let opos = operand.pos().clone();
+                let p2i = Expr::Unsupported { name: "PointerToInt", ty: Type::Int(U32), pos: opos };
+                if ty == U32 {
+                    return Ok(p2i);
+                }
+                return Ok(Expr::Convert { operand: Box::new(p2i), ty, explicit, pos });
+            }
             // Fold a constant operand directly to avoid a Convert of Const.
             if let Expr::Const { value, pos: cp, .. } = &operand {
+                return Ok(Expr::Const { value: truncate(*value, &ty), ty, pos: cp.clone() });
+            }
+            if let Expr::EnumConst { value, pos: cp, .. } = &operand {
                 return Ok(Expr::Const { value: truncate(*value, &ty), ty, pos: cp.clone() });
             }
             Ok(Expr::Convert { operand: Box::new(operand), ty, explicit, pos })
@@ -154,12 +309,33 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         Expr::Assign { target, value, pos } => {
             let target = check_expr(*target)?;
             let value = check_expr(*value)?;
-            // Convert value to the target's integer type (truncation if narrower).
-            let target_int = match target.ty() {
-                Type::Int(it) => it,
+            let value = match target.ty() {
+                Type::Int(it) => convert_to(value, it, false),
                 Type::Void => return Err(CheckError { pos, msg: "cannot assign to void".into() }),
+                Type::Enum { display, signed_values } => {
+                    // Assigning an int or EnumConst to an enum variable: wrap as Convert.
+                    if !matches!(value.ty(), Type::Enum { .. }) {
+                        let vpos = value.pos().clone();
+                        Expr::ToEnum {
+                            operand: Box::new(value),
+                            display: display.clone(),
+                            signed_values,
+                            pos: vpos,
+                        }
+                    } else { value }
+                }
+                Type::Pointer { .. } => {
+                    let vpos = value.pos().clone();
+                    match value.ty() {
+                        // Array-to-pointer decay: `UNSUPPORTED Expr: Decay`.
+                        Type::Array { .. } => Expr::Unsupported { name: "Decay", ty: target.ty(), pos: vpos },
+                        // nullptr (or any integer) → pointer: wrap in PointerCast.
+                        Type::Int(_) => Expr::Unsupported { name: "PointerCast", ty: target.ty(), pos: vpos },
+                        _ => value,
+                    }
+                }
+                _ => value,
             };
-            let value = convert_to(value, target_int, false);
             Ok(Expr::Assign { target: Box::new(target), value: Box::new(value), pos })
         }
 
@@ -167,50 +343,132 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             let target = check_expr(*target)?;
             Ok(Expr::PostIncDec { target: Box::new(target), increment, step, pos })
         }
+
+        // Call carries only the return type (arguments were parsed and discarded). The dump
+        // never descends into a call, so there is nothing more to check here.
+        Expr::Call { ty, pos } => Ok(Expr::Call { ty, pos }),
+        // Likewise for Unsupported: the dump never descends, the type is already resolved.
+        Expr::Unsupported { name, ty, pos } => Ok(Expr::Unsupported { name, ty, pos }),
     }
 }
 
 // ---------- helpers ----------
 
 fn int_ty_of(e: &Expr, pos: &SourcePos) -> Result<IntType, CheckError> {
-    match e.ty() {
+    match enum_to_int(e.ty()) {
         Type::Int(it) => Ok(it),
-        Type::Void => Err(CheckError { pos: pos.clone(), msg: "expected integer expression".into() }),
+        _ => Err(CheckError { pos: pos.clone(), msg: "expected integer expression".into() }),
     }
 }
 
-/// Integer promotion: types narrower than `int` (32 bits here) promote to i32.
-/// `int` and `unsigned int` stay as they are.
+/// Collapse an enum type to its promoted int type for arithmetic (int32_t or uint32_t), as
+/// `EnumDef.valueType()` does on the Java side.
+fn enum_to_int(t: Type) -> Type {
+    match t {
+        Type::Enum { signed_values, .. } => Type::Int(if signed_values { I32 } else { U32 }),
+        other => other,
+    }
+}
+
+/// An expression whose value is discarded. Matches `AstBuilder.discarded`: a standalone
+/// `x++` on a side-effect-free target becomes `x = x + 1`, which is simpler to compile and
+/// what the dump records. Called on expression statements and for-loop step expressions.
+fn discarded(e: Expr) -> Expr {
+    match e {
+        Expr::PostIncDec { target, increment, step: _, pos } if !has_side_effects(&target) => {
+            // For a pointer target, `p++` → `p = p + 1` becomes Expr.PointerAdd in Java,
+            // dumped as `UNSUPPORTED Expr: PointerAdd`. We match that by building the Assign
+            // with an Unsupported RHS of the target's pointer type.
+            if matches!(target.ty(), Type::Pointer { .. } | Type::Array { .. }) {
+                let ty = target.ty();
+                let rhs = Expr::Unsupported { name: "PointerAdd", ty, pos: pos.clone() };
+                return Expr::Assign { target, value: Box::new(rhs), pos };
+            }
+            // Integer target: build `target = target + 1` (or `- 1`). The `target + 1` must
+            // undergo integer promotion and then be converted back for the assignment.
+            let target_ty = match target.ty() { Type::Int(it) => it, _ => return *target };
+            let one = Expr::Const { value: 1, ty: I32, pos: pos.clone() };
+            let common = common_int(&target_ty, &I32);
+            let left_promoted = convert_to((*target).clone(), common.clone(), false);
+            let right_promoted = convert_to(one, common.clone(), false);
+            let op = if increment { BinOp::Add } else { BinOp::Sub };
+            // Fold constant-left (shouldn't happen for a side-effect-free lvalue, but matches
+            // the rest of check_expr).
+            let sum = if let (Expr::Const { value: lv, .. }, Expr::Const { value: rv, .. }) = (&left_promoted, &right_promoted) {
+                if let Some(v) = fold_binary(op, *lv, *rv, &common) {
+                    Expr::Const { value: v, ty: common.clone(), pos: pos.clone() }
+                } else {
+                    Expr::Binary { op, left: Box::new(left_promoted), right: Box::new(right_promoted), ty: common.clone(), pos: pos.clone() }
+                }
+            } else {
+                Expr::Binary { op, left: Box::new(left_promoted), right: Box::new(right_promoted), ty: common.clone(), pos: pos.clone() }
+            };
+            let value = convert_to(sum, target_ty, false);
+            Expr::Assign { target, value: Box::new(value), pos }
+        }
+        other => other,
+    }
+}
+
+fn has_side_effects(e: &Expr) -> bool {
+    matches!(e, Expr::Assign { .. } | Expr::PostIncDec { .. } | Expr::Call { .. })
+}
+
+/// For `pointer <cmp> int`: AstBuilder wraps the integer in an `Expr.PointerCast` with the
+/// pointer's type. Only triggers when one operand is a pointer and the other an integer;
+/// returns the pair as-is otherwise.
+fn pointer_cmp_pair(left: Expr, right: Expr) -> (Expr, Expr) {
+    let lt = left.ty();
+    let rt = right.ty();
+    match (&lt, &rt) {
+        (Type::Pointer { .. }, Type::Int(_)) => {
+            let pos = right.pos().clone();
+            (left, Expr::Unsupported { name: "PointerCast", ty: lt, pos })
+        }
+        (Type::Int(_), Type::Pointer { .. }) => {
+            let pos = left.pos().clone();
+            (Expr::Unsupported { name: "PointerCast", ty: rt, pos }, right)
+        }
+        _ => (left, right),
+    }
+}
+
+/// Integer promotion applied to a type (not an expression): types narrower than `int`
+/// become `int`. Matches `Type.promote` in the Java sources.
+fn promote_int(t: &IntType) -> IntType {
+    if t.bits >= 32 { t.clone() } else { I32 }
+}
+
+/// Insert a Convert-to-int on an expression whose promoted type differs. Used only where
+/// AstBuilder does one (currently nowhere outside of shift/unary operand prep).
 fn promote(e: Expr) -> Expr {
-    let it = match e.ty() {
-        Type::Int(it) => it,
-        Type::Void => return e,
-    };
-    if it.bits >= 32 {
-        return e;
-    }
-    // All narrower ints promote to i32 (all of i8/u8/i16/u16 fit in signed 32-bit int).
-    convert_to(e, I32, false)
+    let it = match e.ty() { Type::Int(it) => it, _ => return e };
+    if it.bits >= 32 { e } else { convert_to(e, I32, false) }
 }
 
-/// Usual arithmetic conversions for two already-promoted operands: pick the common type.
-fn usual_arithmetic(a: &IntType, b: &IntType) -> IntType {
-    if a == b { return a.clone(); }
-    // In our subset both are already at least i32, so rank is the same (32 bits).
-    // C: if signedness differs at the same rank, the result is the unsigned one.
-    if a.bits == b.bits {
-        return IntType::new(a.bits, a.signed && b.signed);
-    }
-    // Different bit widths among promoted types: pick the wider.
-    if a.bits > b.bits { a.clone() } else { b.clone() }
+/// Dampf's common arithmetic type (`Type.common`): since no integer is wider than 32 bits in
+/// the subset, the common type is always I32 or U32. Matches the Java code:
+/// `!promote(a).signed() || !promote(b).signed() ? U32 : I32`.
+fn common_int(a: &IntType, b: &IntType) -> IntType {
+    let pa = promote_int(a);
+    let pb = promote_int(b);
+    if !pa.signed || !pb.signed { U32 } else { I32 }
 }
 
 /// Insert a `Convert` unless the operand already has the target type. Folds Const operands
 /// into a retyped Const — matches AstBuilder.
 fn convert_to(e: Expr, target: IntType, explicit: bool) -> Expr {
+    // Enum source: promote via Convert as if the enum's valueType.
+    if let Type::Enum { signed_values, .. } = e.ty() {
+        let int_ty = if signed_values { I32 } else { U32 };
+        let pos = e.pos().clone();
+        let promoted = Expr::Convert { operand: Box::new(e), ty: int_ty.clone(), explicit: false, pos: pos.clone() };
+        if int_ty == target { return promoted; }
+        return Expr::Convert { operand: Box::new(promoted), ty: target, explicit, pos };
+    }
     let current = match e.ty() {
         Type::Int(it) => it,
-        Type::Void => return e,
+        _ => return e,
     };
     if current == target { return e; }
     if let Expr::Const { value, pos, .. } = &e {
@@ -278,8 +536,8 @@ mod tests {
 
     #[test]
     fn promote_narrows_to_i32() {
-        assert_eq!(usual_arithmetic(&I32, &I32), I32);
-        assert_eq!(usual_arithmetic(&I32, &U32), U32);
-        assert_eq!(usual_arithmetic(&U32, &I32), U32);
+        assert_eq!(common_int(&I32, &I32), I32);
+        assert_eq!(common_int(&I32, &U32), U32);
+        assert_eq!(common_int(&U32, &I32), U32);
     }
 }
