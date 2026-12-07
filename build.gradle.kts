@@ -41,6 +41,23 @@ tasks.register<Exec>("rustEmulatorTest") {
     dependsOn(rustEmulatorBuild)
 }
 
+// rust-mir/: the Rust port of dampf's MIR interpreter (Track C). Cross-checks the Rust
+// implementation against Java's MirRunner on every exec test; a divergence fails the build.
+// Skipped on machines without Rust so Java-only builds stay green.
+val rustMirDiff = tasks.register<Exec>("rustMirDiff") {
+    group = "verification"
+    description = "Run the Rust MIR interpreter and Java's MIR interpreter on every exec/*.c; " +
+            "fail on any bit-level divergence of the final global values."
+    workingDir = file("rust-mir")
+    commandLine("sh", "scripts/diff.sh")
+    dependsOn(":compiler:compileJava", ":compiler:processResources")
+    onlyIf { cargoAvailable() }
+    inputs.dir("rust-mir/src")
+    inputs.dir("rust-mir/java-side")
+    inputs.dir("rust-mir/scripts")
+    inputs.dir("compiler/src/test/resources/exec")
+}
+
 // Both launchers find the installation's folder, the jars in java/ (lib/ is the kit's library in a
 // release, ADR-6F60Z9QJ), and the release's own Java in jre/ before any Java of the machine.
 subprojects {
@@ -65,6 +82,9 @@ subprojects {
                         "if exist \"%JAVA_EXE%\" goto execute\r\n\r\n" +
                         "if defined JAVA_HOME goto findJavaFromJavaHome"))
         }
+    }
+    plugins.withId("java") {
+        tasks.named("check") { dependsOn(rustMirDiff) }
     }
 }
 

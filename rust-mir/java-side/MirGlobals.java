@@ -1,0 +1,102 @@
+/* Java-side driver for the rustMirDiff harness.
+ *
+ * Reads one .c file, runs it through dampf's frontend + MIR lowering + MIR interpreter, and
+ * prints each scalar global's label and its bytes (little-endian hex) after test_main returns.
+ * Format matches rust-mir's CLI exactly, so a plain string diff decides.
+ *
+ * Exit codes:
+ *   0   success, globals printed on stdout
+ *   2   skip (program uses features the Rust side cannot handle too: interrupt handler,
+ *       non-scalar global, pointer global, assembly function, call to a prototype etc.)
+ *   1   hard failure (compile error, interpreter error) — a bug
+ *
+ * Compiled once by the harness against compiler/build/classes/java/main and the antlr4-runtime
+ * jar; invoked once per .c file.
+ */
+
+import dampf.Compiler;
+import dampf.ast.Function;
+import dampf.ast.Program;
+import dampf.ast.Type;
+import dampf.ast.Variable;
+import dampf.frontend.CompileError;
+import dampf.mir.Interpreter;
+import dampf.mir.Lower;
+import dampf.mir.MModule;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+
+public final class MirGlobals {
+    public static void main(String[] args) {
+        if (args.length < 1) {
+            System.err.println("usage: MirGlobals <file.c> [include-dir ...]");
+            System.exit(2);
+        }
+        Path source = Path.of(args[0]);
+        List<Path> includes = new java.util.ArrayList<>();
+        for (int i = 1; i < args.length; i++) includes.add(Path.of(args[i]));
+
+        Program program;
+        try {
+            program = Compiler.frontEnd(new Compiler.Options(
+                    List.of(source), includes, List.of(), "test_main", Path.of("unused.sfc")));
+        } catch (CompileError e) {
+            // A compile error is the user's bug; it means both reference (clang) and dampf can't
+            // build this file. Report as hard failure so the harness surfaces it.
+            for (var d : e.diagnostics()) System.err.println(d);
+            System.exit(1);
+            return;
+        } catch (Exception e) {
+            System.err.println("compile error: " + e);
+            System.exit(1);
+            return;
+        }
+
+        // Skip conditions that match ExecutionTest's own skip, or things the Rust port can't yet see.
+        if (program.functions().stream().anyMatch(f -> f.interrupt() != null)) {
+            System.err.println("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
+            System.exit(2);
+        }
+        Function entry = program.function("test_main");
+        if (entry == null || !entry.isDefined()) {
+            System.err.println("skip: no test_main");
+            System.exit(2);
+        }
+
+        MModule m;
+        try {
+            m = Lower.lower(program);
+        } catch (Exception e) {
+            System.err.println("lower error: " + e);
+            System.exit(1);
+            return;
+        }
+
+        Interpreter in = new Interpreter(m, 200_000_000L);
+        try {
+            in.call(entry.label(), List.of());
+        } catch (Exception e) {
+            System.err.println("interpret error: " + e);
+            System.exit(1);
+            return;
+        }
+
+        // Print each scalar global in declaration order, matching rust-mir's `<label> <hex>` format.
+        StringBuilder out = new StringBuilder();
+        for (Variable v : program.globals()) {
+            // Only scalars; mirror what rust-mir prints (its frontend has no arrays/structs).
+            if (!(v.type() instanceof Type.Int)) continue;
+            if (v.readOnly()) continue; // dampf's const-in-ROM; Rust side has no such globals yet
+            int size = v.type().size();
+            long bits = in.load(in.addressOf(v.label()), size);
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < size; i++) {
+                hex.append(String.format(Locale.ROOT, "%02x", (bits >> (8 * i)) & 0xFF));
+            }
+            out.append(v.label()).append(' ').append(hex).append('\n');
+        }
+        System.out.print(out);
+    }
+}

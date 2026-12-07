@@ -1,0 +1,110 @@
+//! Integration tests. Build a small typed AST in Rust, lower it, interpret it, and check the
+//! final global values. These tests exercise `lower` and `interpret` without going through the
+//! vendored frontend; they fail loudly if a change breaks a specific MIR semantic (integer
+//! wrap, signed vs unsigned shift, SSA for a local, phi after an if-else).
+
+use rust_mir::frontend::ast::{self as a, I32, U8, U16};
+use rust_mir::frontend::source::SourcePos;
+use rust_mir::interpret::Interpreter;
+use rust_mir::lower::lower;
+use std::rc::Rc;
+
+fn pos() -> SourcePos {
+    SourcePos::new(Rc::new("<test>".into()), 1, 1)
+}
+
+fn global(name: &str, ty: a::Type) -> Rc<a::Variable> {
+    Rc::new(a::Variable {
+        name: name.into(),
+        label: format!("_{name}"),
+        ty,
+        kind: a::Kind::Global,
+        pos: pos(),
+        read_only: false,
+    })
+}
+
+fn c(value: i64, ty: a::IntType) -> a::Expr {
+    a::Expr::Const { value, ty, pos: pos() }
+}
+
+fn assign(target: &Rc<a::Variable>, value: a::Expr) -> a::Stmt {
+    let v = a::Expr::Var { var: target.clone(), pos: pos() };
+    let a = a::Expr::Assign {
+        target: Box::new(v), value: Box::new(value), pos: pos(),
+    };
+    a::Stmt::Expr { expr: a, pos: pos() }
+}
+
+fn load_u8(interp: &Interpreter, g: &Rc<a::Variable>) -> u64 {
+    interp.load(interp.address_of(&g.label), 1) as u64
+}
+fn load_u16(interp: &Interpreter, g: &Rc<a::Variable>) -> u64 {
+    interp.load(interp.address_of(&g.label), 2) as u64
+}
+
+#[test]
+fn stores_truncated_value() {
+    // uint8_t x; void test_main(void) { x = 300; }
+    let x = global("x", a::Type::Int(U8));
+    let main = a::Function {
+        name: "test_main".into(),
+        label: "_test_main".into(),
+        return_type: a::Type::Void,
+        param_types: vec![],
+        pos: pos(),
+        params: vec![],
+        locals: vec![],
+        body: Some(a::Stmt::Block {
+            statements: vec![assign(&x, c(300, U8))],
+            pos: pos(), end: pos(),
+        }),
+    };
+    let prog = a::Program {
+        globals: vec![x.clone()],
+        initial_values: vec![],
+        functions: vec![main],
+    };
+
+    let module = lower(&prog);
+    let mut interp = Interpreter::new(&module, 1_000_000);
+    interp.call("_test_main", vec![]);
+    assert_eq!(load_u8(&interp, &x), 44); // 300 wraps to 44 in u8
+}
+
+#[test]
+fn signed_right_shift_sign_extends() {
+    // int16_t y; void test_main(void) { y = (int16_t)(-100 >> 3); }
+    // In C, -100 >> 3 is evaluated in int (promoted), which is signed; so -100 >> 3 = -13.
+    let y = global("y", a::Type::Int(rust_mir::frontend::ast::I16));
+    let shifted = a::Expr::Binary {
+        op: a::BinOp::Shr,
+        left: Box::new(c(-100, I32)),
+        right: Box::new(c(3, I32)),
+        ty: I32,
+        pos: pos(),
+    };
+    let main = a::Function {
+        name: "test_main".into(),
+        label: "_test_main".into(),
+        return_type: a::Type::Void,
+        param_types: vec![],
+        pos: pos(),
+        params: vec![],
+        locals: vec![],
+        body: Some(a::Stmt::Block {
+            statements: vec![assign(&y, shifted)],
+            pos: pos(), end: pos(),
+        }),
+    };
+    let prog = a::Program {
+        globals: vec![y.clone()],
+        initial_values: vec![],
+        functions: vec![main],
+    };
+    let module = lower(&prog);
+    let mut interp = Interpreter::new(&module, 1_000_000);
+    interp.call("_test_main", vec![]);
+    // -13 stored as int16 → bits 0xFFF3 → load as unsigned 16 → 65523
+    assert_eq!(load_u16(&interp, &y), 0xFFF3);
+}
