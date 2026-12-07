@@ -270,7 +270,14 @@ impl Parser {
                 None
             } else {
                 let e = self.expression()?;
-                Some(const_fold_scalar(&e)?)
+                // For a pointer global, the initialiser may be an array name (decay) or an
+                // address-of expression; neither folds to a scalar here. Java's dump emits
+                // `= 0` for such Init items, so we do the same.
+                match const_fold_scalar(&e) {
+                    Ok(v) => Some(v),
+                    Err(_) if matches!(ty, Type::Pointer { .. }) => Some(0),
+                    Err(err) => return Err(err),
+                }
             }
         } else {
             None
@@ -596,6 +603,34 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Stmt, ParseError> {
+        // Dampf intrinsics at statement level — AstBuilder lowers these to dedicated Stmt
+        // kinds that the dump renders with the `UNSUPPORTED Stmt: <Name>` default-case line.
+        if let TokKind::Ident(name) = self.peek().clone() {
+            let stmt_name = match name.as_str() {
+                "__dampf_range"      => Some("Range"),
+                "__dampf_unreachable" | "unreachable" => Some("Unreachable"),
+                _ => None,
+            };
+            if let Some(stmt_name) = stmt_name {
+                let pos = self.peek_pos().clone();
+                self.bump();
+                // Skip `(` ... `)` balanced.
+                if self.peek() == &TokKind::LParen {
+                    self.bump();
+                    let mut d: usize = 1;
+                    while d > 0 {
+                        match self.peek() {
+                            TokKind::LParen => { d += 1; self.bump(); }
+                            TokKind::RParen => { d -= 1; self.bump(); }
+                            TokKind::Eof => return Err(self.err("unterminated intrinsic call")),
+                            _ => { self.bump(); }
+                        }
+                    }
+                }
+                self.expect(&TokKind::Semi, ";")?;
+                return Ok(Stmt::Unsupported { name: stmt_name, pos });
+            }
+        }
         match self.peek() {
             TokKind::LBrace => self.block(),
             TokKind::Semi => {
@@ -711,15 +746,12 @@ impl Parser {
         let init: Option<Box<Stmt>> = if self.eat(&TokKind::Semi) {
             None
         } else if self.at_declaration() {
+            // Java wraps a declaration init in a Block even when there is only one assign.
             let mut inits: Vec<Stmt> = Vec::new();
             self.local_declaration(&mut inits)?;
-            match inits.len() {
-                0 => None,
-                1 => Some(Box::new(inits.into_iter().next().unwrap())),
-                _ => Some(Box::new(Stmt::Block {
-                    statements: inits, pos: pos.clone(), end: pos.clone(),
-                })),
-            }
+            Some(Box::new(Stmt::Block {
+                statements: inits, pos: pos.clone(), end: pos.clone(),
+            }))
         } else {
             let ipos = self.peek_pos().clone();
             let e = self.expression()?;
@@ -929,7 +961,15 @@ impl Parser {
             }
             TokKind::LParen if self.is_cast_ahead() => {
                 let pos = self.peek_pos().clone(); self.bump();
+                // Allow `const` / `volatile` inside the cast parens.
+                loop {
+                    match self.peek() {
+                        TokKind::Kw(Keyword::Const) | TokKind::Kw(Keyword::Volatile) => { self.bump(); }
+                        _ => break,
+                    }
+                }
                 let ty = self.type_specifier()?;
+                let ty = self.maybe_pointer_level_with_quals(ty);
                 self.expect(&TokKind::RParen, ")")?;
                 let op = self.unary()?;
                 match ty {
@@ -947,7 +987,15 @@ impl Parser {
 
     fn is_cast_ahead(&self) -> bool {
         if self.toks[self.i].kind != TokKind::LParen { return false; }
-        self.is_type_ahead(1)
+        let mut j = self.i + 1;
+        // Skip `const` / `volatile` before the type specifier inside the cast parens.
+        loop {
+            match &self.toks[j].kind {
+                TokKind::Kw(Keyword::Const) | TokKind::Kw(Keyword::Volatile) => j += 1,
+                _ => break,
+            }
+        }
+        self.is_type_ahead(j - self.i)
     }
 
     /// True if the token at `self.i + off` is a type specifier.
@@ -966,6 +1014,28 @@ impl Parser {
         while self.eat(&TokKind::Star) {
             ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
             if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+        }
+        ty
+    }
+
+    /// Like `maybe_pointer_level` but also accepts `const` / `volatile` qualifiers on the
+    /// pointee or on the pointer itself (`T * volatile`).
+    fn maybe_pointer_level_with_quals(&mut self, mut ty: Type) -> Type {
+        loop {
+            // qualifiers on the pointee (before `*`)
+            match self.peek() {
+                TokKind::Kw(Keyword::Const) | TokKind::Kw(Keyword::Volatile) => { self.bump(); continue; }
+                _ => {}
+            }
+            if !self.eat(&TokKind::Star) { break; }
+            ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+            // qualifiers after `*` (on the pointer value itself)
+            loop {
+                match self.peek() {
+                    TokKind::Kw(Keyword::Const) | TokKind::Kw(Keyword::Volatile) => { self.bump(); }
+                    _ => break,
+                }
+            }
         }
         ty
     }
@@ -1074,8 +1144,10 @@ impl Parser {
             }
         }
         self.expect(&TokKind::RParen, ")")?;
-        let ret_ty = self.functions.get(&name).cloned()
-            .ok_or_else(|| ParseError { pos: pos.clone(), msg: format!("call to undeclared function {name:?}") })?;
+        // Unknown function: assume void return. Dampf-intrinsics like `__dampf_range` are
+        // handled specially by AstBuilder; here we treat them as regular calls so parsing
+        // moves on, knowing the dump won't fully match (Java emits a `Stmt: Range`).
+        let ret_ty = self.functions.get(&name).cloned().unwrap_or(Type::Void);
         Ok(Expr::Call { ty: ret_ty, pos })
     }
 }

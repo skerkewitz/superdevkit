@@ -120,14 +120,21 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                 // Result type:
                 //   - pointer + int / int + pointer / pointer - int → pointer type (PointerAdd)
                 //   - pointer - pointer → ptrdiff_t ≈ int32_t (PointerDiff)
+                // Array operands behave as pointer-to-element here (array decay).
+                fn decay(t: &Type) -> Type {
+                    match t {
+                        Type::Array { element, .. } => Type::Pointer { target: element.clone(), volatile_target: false },
+                        _ => t.clone(),
+                    }
+                }
                 let (name, ty) = match op {
                     BinOp::Sub if !left_is_int && !right_is_int => ("PointerDiff", Type::Int(I32)),
                     BinOp::Add | BinOp::Sub => {
-                        let ptr_ty = if !left_is_int { lt.clone() } else { rt.clone() };
+                        let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
                         ("PointerAdd", ptr_ty)
                     }
                     _ => {
-                        let ptr_ty = if !left_is_int { lt.clone() } else { rt.clone() };
+                        let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
                         ("PointerAdd", ptr_ty)
                     }
                 };

@@ -91,6 +91,7 @@ pub enum Keyword {
     Signed,
     Unsigned,
     Const,
+    Volatile,
     Static,
     Extern,
     Typedef,
@@ -122,6 +123,7 @@ fn keyword(s: &str) -> Option<Keyword> {
         "signed" => Signed,
         "unsigned" => Unsigned,
         "const" => Const,
+        "volatile" => Volatile,
         "static" => Static,
         "extern" => Extern,
         "typedef" => Typedef,
@@ -164,12 +166,12 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
     lex_with_macros(src, file, &macros, 0)
 }
 
-fn collect_macros_with_includes(src: &str, source_file: &str) -> HashMap<String, String> {
-    let mut out: HashMap<String, String> = HashMap::new();
+fn collect_macros_with_includes(src: &str, source_file: &str) -> HashMap<String, Macro> {
+    let mut out: HashMap<String, Macro> = HashMap::new();
     gather(&mut out, src, source_file, 0);
     return out;
 
-    fn gather(out: &mut HashMap<String, String>, src: &str, source_file: &str, depth: u32) {
+    fn gather(out: &mut HashMap<String, Macro>, src: &str, source_file: &str, depth: u32) {
         if depth > 16 { return; }
         // Collect direct #defines first.
         for (k, v) in collect_macros(src) { out.entry(k).or_insert(v); }
@@ -190,6 +192,33 @@ fn collect_macros_with_includes(src: &str, source_file: &str) -> HashMap<String,
             }
         }
     }
+}
+
+/// Replace every whole-word occurrence of `needle` in `s` with `replacement`. A whole word
+/// is one bounded by non-identifier characters (or string edges). Simpler than full tokenisation
+/// but good enough for the `#define F(a, b) body` substitutions in dampf's headers.
+fn replace_whole_word(s: &str, needle: &str, replacement: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        let is_ident_start = b.is_ascii_alphabetic() || b == b'_';
+        if is_ident_start {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') { i += 1; }
+            let word = &s[start..i];
+            if word == needle {
+                out.push_str(replacement);
+            } else {
+                out.push_str(word);
+            }
+        } else {
+            out.push(b as char);
+            i += 1;
+        }
+    }
+    out
 }
 
 fn read_header(name: &str, source_file: &str) -> Option<String> {
@@ -221,8 +250,16 @@ fn read_header(name: &str, source_file: &str) -> Option<String> {
     None
 }
 
-fn collect_macros(src: &str) -> HashMap<String, String> {
-    let mut map: HashMap<String, String> = HashMap::new();
+/// Macro definition. `params` is empty for an object-like macro (`#define N 5`); non-empty
+/// for a function-like macro (`#define F(a, b) ...`).
+#[derive(Clone, Debug)]
+pub struct Macro {
+    pub params: Vec<String>,
+    pub body: String,
+}
+
+fn collect_macros(src: &str) -> HashMap<String, Macro> {
+    let mut map: HashMap<String, Macro> = HashMap::new();
     // Join lines spliced with `\<newline>` so a multi-line #define reads as one.
     let joined: String = {
         let mut out = String::with_capacity(src.len());
@@ -247,17 +284,33 @@ fn collect_macros(src: &str) -> HashMap<String, String> {
         let rest = s[1..].trim_start();
         if let Some(body) = rest.strip_prefix("define") {
             let body = body.trim_start();
-            // Parse the name.
             let name_end = body.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                 .unwrap_or(body.len());
             if name_end == 0 { continue; }
             let name = &body[..name_end];
             let rest = &body[name_end..];
-            // Function-like macros: `#define F(x) ...` — not supported. Skip.
-            if rest.starts_with('(') { continue; }
+            // Function-like: `#define F(a, b, c) body`. The `(` must touch the name (no
+            // space); otherwise it's an object-like macro whose body starts with a `(`.
+            if rest.starts_with('(') {
+                if let Some(close) = rest.find(')') {
+                    let params_str = &rest[1..close];
+                    let params: Vec<String> = if params_str.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        params_str.split(',').map(|s| s.trim().to_string()).collect()
+                    };
+                    let body = rest[close + 1..].trim().to_string();
+                    // First definition wins — dampf's headers redefine macros under `#if`
+                    // guards that we do not interpret. The first definition is the one meant
+                    // for the SNES build (the earliest, unguarded form).
+                    map.entry(name.to_string()).or_insert(Macro { params, body });
+                }
+                continue;
+            }
             let value = rest.trim();
             if !value.is_empty() {
-                map.insert(name.to_string(), value.to_string());
+                map.entry(name.to_string())
+                    .or_insert(Macro { params: Vec::new(), body: value.to_string() });
             }
         }
     }
@@ -265,7 +318,7 @@ fn collect_macros(src: &str) -> HashMap<String, String> {
 }
 
 fn lex_with_macros(
-    src: &str, file: Rc<String>, macros: &HashMap<String, String>, depth: u32,
+    src: &str, file: Rc<String>, macros: &HashMap<String, Macro>, depth: u32,
 ) -> Result<Vec<Tok>, LexError> {
     if depth > 16 {
         return Err(LexError {
@@ -352,16 +405,74 @@ fn lex_with_macros(
             let kind = match keyword(&word) {
                 Some(kw) => TokKind::Kw(kw),
                 None => {
-                    // Simple `#define` substitution: expand the body each time the name is
-                    // seen. Position of the expanded tokens stays at the use site.
-                    if let Some(body) = macros.get(&word) {
-                        let expanded = lex_with_macros(body, file.clone(), macros, depth + 1)?;
-                        for t in expanded.into_iter() {
-                            if !matches!(t.kind, TokKind::Eof) {
-                                out.push(Tok { kind: t.kind, pos: pos.clone() });
+                    if let Some(m) = macros.get(&word) {
+                        // Function-like macro: expand `NAME ( args )` with the actual
+                        // argument strings substituted into the body.
+                        if !m.params.is_empty() {
+                            // Skip optional whitespace before `(`.
+                            let saved_i = i;
+                            let saved_line = line;
+                            let saved_col = col;
+                            while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+                                step(&mut i, &mut line, &mut col);
                             }
+                            if i < bytes.len() && bytes[i] == b'(' {
+                                step(&mut i, &mut line, &mut col);
+                                // Collect args at paren depth 0; nested parens count.
+                                let mut args: Vec<String> = Vec::new();
+                                let mut cur = String::new();
+                                let mut depth_p: i32 = 1;
+                                while i < bytes.len() && depth_p > 0 {
+                                    let ch = bytes[i];
+                                    match ch {
+                                        b'(' => { depth_p += 1; cur.push(ch as char); }
+                                        b')' => {
+                                            depth_p -= 1;
+                                            if depth_p == 0 { break; }
+                                            cur.push(ch as char);
+                                        }
+                                        b',' if depth_p == 1 => {
+                                            args.push(cur.trim().to_string());
+                                            cur.clear();
+                                        }
+                                        _ => { cur.push(ch as char); }
+                                    }
+                                    step(&mut i, &mut line, &mut col);
+                                }
+                                if i < bytes.len() { step(&mut i, &mut line, &mut col); }
+                                if !cur.trim().is_empty() || !args.is_empty() {
+                                    args.push(cur.trim().to_string());
+                                }
+                                // Substitute params with args in body (naive token-level
+                                // substitution: replace whole-word matches).
+                                let mut body = m.body.clone();
+                                for (p, a) in m.params.iter().zip(args.iter()) {
+                                    body = replace_whole_word(&body, p, a);
+                                }
+                                let expanded = lex_with_macros(&body, file.clone(), macros, depth + 1)?;
+                                for t in expanded.into_iter() {
+                                    if !matches!(t.kind, TokKind::Eof) {
+                                        out.push(Tok { kind: t.kind, pos: pos.clone() });
+                                    }
+                                }
+                                continue;
+                            } else {
+                                // No `(` followed the name: not an invocation, restore state
+                                // and keep the Ident as-is.
+                                i = saved_i;
+                                line = saved_line;
+                                col = saved_col;
+                            }
+                        } else {
+                            // Object-like macro.
+                            let expanded = lex_with_macros(&m.body, file.clone(), macros, depth + 1)?;
+                            for t in expanded.into_iter() {
+                                if !matches!(t.kind, TokKind::Eof) {
+                                    out.push(Tok { kind: t.kind, pos: pos.clone() });
+                                }
+                            }
+                            continue;
                         }
-                        continue;
                     }
                     TokKind::Ident(word)
                 }

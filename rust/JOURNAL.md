@@ -179,6 +179,30 @@ Picks up `locals`, `mul_by_256`, `multiply_runtime`, `regress_phi_overlap`,
 
 Session total: 52 of 92 byte-for-byte.
 
+### 2026-12-07 — function-like macros, intrinsics, more pointer shape: 52 → 61
+
+- Function-like `#define F(a, b) body`: `collect_macros` now records parameter lists
+  and `lex_with_macros` substitutes them at call sites (naive whole-word replacement,
+  enough for `DAMPF_RANGE_HOLDS`-style macros). First-definition-wins when a macro
+  is redefined under `#if` guards (we don't interpret the guards).
+- `volatile` as a keyword; cast parens and pointer declarators accept
+  `const` / `volatile` qualifiers both inside the parens and after each `*`.
+- `__dampf_range(...)` and `__dampf_unreachable(...)` / `unreachable(...)` at
+  statement level are lowered to `Stmt::Unsupported("Range")` /
+  `Stmt::Unsupported("Unreachable")` — matches AstBuilder's dedicated Stmt kinds
+  which the dump renders through its default case.
+- Pointer arithmetic: a pointer/array operand to a `Binary +/-` produces
+  `UNSUPPORTED Expr: PointerAdd` (with the pointer element type — array operands
+  decay to pointer-to-element here); a pointer-minus-pointer produces
+  `UNSUPPORTED Expr: PointerDiff` with int32_t.
+- For-loop declaration init is always wrapped in a `Stmt::Block`, matching Java's
+  scope-introducing block for a `for (int i = ...; ... ) …`.
+- Pointer-typed globals initialised with a non-constant (array decay,
+  `&array[i]`) now store `0` as the init value — matches the Java dump, which
+  emits `= 0` for single-item pointer Inits.
+
+Session total: 61 of 92 byte-for-byte.
+
 ### Stopping point
 
 Each remaining C feature needs its own chunk and some of them are large:
