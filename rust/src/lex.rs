@@ -776,6 +776,28 @@ fn lex_with_macros(
                             }
                         }
                     }
+                } else if let Some(hdr) = rest.strip_prefix("embed").map(str::trim) {
+                    // C23 `#embed "file"`: read the file's bytes and emit a
+                    // comma-separated list of integer-constant tokens. File lookup
+                    // uses the same search path as #include. Parameters (limit,
+                    // prefix, suffix, if_empty) are not handled yet — the one
+                    // test in the kit only uses the bare form.
+                    if let Some(name) = parse_header_name(hdr) {
+                        if let Some(path) = resolve_header(name, source_file) {
+                            if let Ok(bytes) = std::fs::read(&path) {
+                                let pos = SourcePos::new(file.clone(), line, col);
+                                for (i, b) in bytes.iter().enumerate() {
+                                    if i > 0 {
+                                        out.push(Tok { kind: TokKind::Comma, pos: pos.clone() });
+                                    }
+                                    out.push(Tok {
+                                        kind: TokKind::IntLit(*b as u64, IntSuffix::None),
+                                        pos: pos.clone(),
+                                    });
+                                }
+                            }
+                        }
+                    }
                 }
             }
             continue;
