@@ -20,13 +20,10 @@ pub struct CheckError {
 pub fn check(prog: &mut Program) -> Result<(), CheckError> {
     for f in &mut prog.functions {
         if let Some(body) = f.body.take() {
-            let checked = check_stmt(body)?;
+            let checked = check_stmt(body, &f.return_type)?;
             f.body = Some(checked);
         }
     }
-    // Globals' initialisers are already folded to constants in the parser; a real checker
-    // would convert their value to the declared type here. For the spike wrap8.c case,
-    // the value fits in the declared type after a truncating cast.
     for (var, value) in prog.initial_values.iter_mut() {
         if let Type::Int(it) = &var.ty {
             *value = truncate(*value, it);
@@ -35,33 +32,48 @@ pub fn check(prog: &mut Program) -> Result<(), CheckError> {
     Ok(())
 }
 
-fn check_stmt(s: Stmt) -> Result<Stmt, CheckError> {
+fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
     match s {
         Stmt::Block { statements, pos, end } => {
-            let statements = statements.into_iter().map(check_stmt).collect::<Result<_, _>>()?;
+            let statements = statements.into_iter().map(|s| check_stmt(s, ret)).collect::<Result<_, _>>()?;
             Ok(Stmt::Block { statements, pos, end })
         }
-        Stmt::Expr { expr, pos } => Ok(Stmt::Expr { expr: check_expr(expr)?, pos }),
+        Stmt::Expr { expr, pos } => {
+            let expr = check_expr(expr)?;
+            Ok(Stmt::Expr { expr: discarded(expr), pos })
+        }
         Stmt::Return { value, pos } => {
-            let value = value.map(check_expr).transpose()?;
+            // Insert a conversion to the function's return type (matches AstBuilder).
+            let value = match value {
+                None => None,
+                Some(v) => {
+                    let v = check_expr(v)?;
+                    let v = match ret {
+                        Type::Int(it) => convert_to(v, it.clone(), false),
+                        _ => v,
+                    };
+                    Some(v)
+                }
+            };
             Ok(Stmt::Return { value, pos })
         }
         Stmt::If { cond, then, otherwise, pos } => Ok(Stmt::If {
-            cond: check_expr(cond)?, then: Box::new(check_stmt(*then)?),
-            otherwise: match otherwise { Some(o) => Some(Box::new(check_stmt(*o)?)), None => None },
+            cond: check_expr(cond)?, then: Box::new(check_stmt(*then, ret)?),
+            otherwise: match otherwise { Some(o) => Some(Box::new(check_stmt(*o, ret)?)), None => None },
             pos,
         }),
         Stmt::While { cond, body, pos } => Ok(Stmt::While {
-            cond: check_expr(cond)?, body: Box::new(check_stmt(*body)?), pos,
+            cond: check_expr(cond)?, body: Box::new(check_stmt(*body, ret)?), pos,
         }),
         Stmt::DoWhile { body, cond, pos } => Ok(Stmt::DoWhile {
-            body: Box::new(check_stmt(*body)?), cond: check_expr(cond)?, pos,
+            body: Box::new(check_stmt(*body, ret)?), cond: check_expr(cond)?, pos,
         }),
         Stmt::For { init, cond, step, body, pos } => Ok(Stmt::For {
-            init: match init { Some(s) => Some(Box::new(check_stmt(*s)?)), None => None },
+            init: match init { Some(s) => Some(Box::new(check_stmt(*s, ret)?)), None => None },
             cond: cond.map(check_expr).transpose()?,
-            step: step.into_iter().map(check_expr).collect::<Result<_, _>>()?,
-            body: Box::new(check_stmt(*body)?), pos,
+            // The result of a for-loop step expression is discarded.
+            step: step.into_iter().map(|e| check_expr(e).map(discarded)).collect::<Result<_, _>>()?,
+            body: Box::new(check_stmt(*body, ret)?), pos,
         }),
         s @ (Stmt::Break { .. } | Stmt::Continue { .. }) => Ok(s),
     }
@@ -72,21 +84,25 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         // Literals and variables keep their declared type.
         Expr::Const { .. } | Expr::Var { .. } => Ok(e),
 
-        // Binary arithmetic / bitwise / shift / comparison: promote operands, pick common
-        // type (shifts: only the left operand determines the result type), wrap the
-        // original operand in a Convert where the promoted type differs.
+        // Binary arithmetic / bitwise / shift / comparison. Matches AstBuilder:
+        // - shift: promote each operand to int, result type is the promoted left type
+        // - everything else: pick common type from ORIGINAL (unpromoted) operand types using
+        //   Type.common, and convert each operand directly — no intermediate promote-Convert
+        //   that another Convert would need to fold.
         Expr::Binary { op, left, right, pos, .. } => {
             let left = check_expr(*left)?;
             let right = check_expr(*right)?;
             let (left, right, ty) = if op.is_shift() {
-                let left = promote(left);
-                let right = promote(right);
-                let ty = int_ty_of(&left, &pos)?;
-                (left, right, ty)
+                let lt = int_ty_of(&left, &pos)?;
+                let rt = int_ty_of(&right, &pos)?;
+                let t = promote_int(&lt);
+                let left = convert_to(left, t.clone(), false);
+                let right = convert_to(right, promote_int(&rt), false);
+                (left, right, t)
             } else {
-                let left = promote(left);
-                let right = promote(right);
-                let common = usual_arithmetic(&int_ty_of(&left, &pos)?, &int_ty_of(&right, &pos)?);
+                let lt = int_ty_of(&left, &pos)?;
+                let rt = int_ty_of(&right, &pos)?;
+                let common = common_int(&lt, &rt);
                 let left = convert_to(left, common.clone(), false);
                 let right = convert_to(right, common.clone(), false);
                 let result_ty = if op.is_cmp() { I32 } else { common };
@@ -132,7 +148,7 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             // Pick common type the same way as a binary op for the spike's int-only case.
             let t_ty = int_ty_of(&then, &pos)?;
             let o_ty = int_ty_of(&otherwise, &pos)?;
-            let common = usual_arithmetic(&t_ty, &o_ty);
+            let common = common_int(&t_ty, &o_ty);
             let then = convert_to(then, common.clone(), false);
             let otherwise = convert_to(otherwise, common.clone(), false);
             Ok(Expr::Conditional {
@@ -154,12 +170,13 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         Expr::Assign { target, value, pos } => {
             let target = check_expr(*target)?;
             let value = check_expr(*value)?;
-            // Convert value to the target's integer type (truncation if narrower).
-            let target_int = match target.ty() {
-                Type::Int(it) => it,
+            // Convert value to the target's integer type (truncation if narrower). For a
+            // pointer/array target, pass the value through unchanged.
+            let value = match target.ty() {
+                Type::Int(it) => convert_to(value, it, false),
                 Type::Void => return Err(CheckError { pos, msg: "cannot assign to void".into() }),
+                _ => value,
             };
-            let value = convert_to(value, target_int, false);
             Ok(Expr::Assign { target: Box::new(target), value: Box::new(value), pos })
         }
 
@@ -167,6 +184,12 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             let target = check_expr(*target)?;
             Ok(Expr::PostIncDec { target: Box::new(target), increment, step, pos })
         }
+
+        // Call carries only the return type (arguments were parsed and discarded). The dump
+        // never descends into a call, so there is nothing more to check here.
+        Expr::Call { ty, pos } => Ok(Expr::Call { ty, pos }),
+        // Likewise for Unsupported: the dump never descends, the type is already resolved.
+        Expr::Unsupported { name, ty, pos } => Ok(Expr::Unsupported { name, ty, pos }),
     }
 }
 
@@ -175,34 +198,66 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
 fn int_ty_of(e: &Expr, pos: &SourcePos) -> Result<IntType, CheckError> {
     match e.ty() {
         Type::Int(it) => Ok(it),
-        Type::Void => Err(CheckError { pos: pos.clone(), msg: "expected integer expression".into() }),
+        _ => Err(CheckError { pos: pos.clone(), msg: "expected integer expression".into() }),
     }
 }
 
-/// Integer promotion: types narrower than `int` (32 bits here) promote to i32.
-/// `int` and `unsigned int` stay as they are.
+/// An expression whose value is discarded. Matches `AstBuilder.discarded`: a standalone
+/// `x++` on a side-effect-free target becomes `x = x + 1`, which is simpler to compile and
+/// what the dump records. Called on expression statements and for-loop step expressions.
+fn discarded(e: Expr) -> Expr {
+    match e {
+        Expr::PostIncDec { target, increment, step: _, pos } if !has_side_effects(&target) => {
+            // Build `target = target + 1` (or `- 1`). The `target + 1` must undergo integer
+            // promotion and then be converted back to the target's type for the assignment.
+            let target_ty = match target.ty() { Type::Int(it) => it, _ => return *target };
+            let one = Expr::Const { value: 1, ty: I32, pos: pos.clone() };
+            let common = common_int(&target_ty, &I32);
+            let left_promoted = convert_to((*target).clone(), common.clone(), false);
+            let right_promoted = convert_to(one, common.clone(), false);
+            let op = if increment { BinOp::Add } else { BinOp::Sub };
+            // Fold constant-left (shouldn't happen for a side-effect-free lvalue, but matches
+            // the rest of check_expr).
+            let sum = if let (Expr::Const { value: lv, .. }, Expr::Const { value: rv, .. }) = (&left_promoted, &right_promoted) {
+                if let Some(v) = fold_binary(op, *lv, *rv, &common) {
+                    Expr::Const { value: v, ty: common.clone(), pos: pos.clone() }
+                } else {
+                    Expr::Binary { op, left: Box::new(left_promoted), right: Box::new(right_promoted), ty: common.clone(), pos: pos.clone() }
+                }
+            } else {
+                Expr::Binary { op, left: Box::new(left_promoted), right: Box::new(right_promoted), ty: common.clone(), pos: pos.clone() }
+            };
+            let value = convert_to(sum, target_ty, false);
+            Expr::Assign { target, value: Box::new(value), pos }
+        }
+        other => other,
+    }
+}
+
+fn has_side_effects(e: &Expr) -> bool {
+    matches!(e, Expr::Assign { .. } | Expr::PostIncDec { .. } | Expr::Call { .. })
+}
+
+/// Integer promotion applied to a type (not an expression): types narrower than `int`
+/// become `int`. Matches `Type.promote` in the Java sources.
+fn promote_int(t: &IntType) -> IntType {
+    if t.bits >= 32 { t.clone() } else { I32 }
+}
+
+/// Insert a Convert-to-int on an expression whose promoted type differs. Used only where
+/// AstBuilder does one (currently nowhere outside of shift/unary operand prep).
 fn promote(e: Expr) -> Expr {
-    let it = match e.ty() {
-        Type::Int(it) => it,
-        Type::Void => return e,
-    };
-    if it.bits >= 32 {
-        return e;
-    }
-    // All narrower ints promote to i32 (all of i8/u8/i16/u16 fit in signed 32-bit int).
-    convert_to(e, I32, false)
+    let it = match e.ty() { Type::Int(it) => it, _ => return e };
+    if it.bits >= 32 { e } else { convert_to(e, I32, false) }
 }
 
-/// Usual arithmetic conversions for two already-promoted operands: pick the common type.
-fn usual_arithmetic(a: &IntType, b: &IntType) -> IntType {
-    if a == b { return a.clone(); }
-    // In our subset both are already at least i32, so rank is the same (32 bits).
-    // C: if signedness differs at the same rank, the result is the unsigned one.
-    if a.bits == b.bits {
-        return IntType::new(a.bits, a.signed && b.signed);
-    }
-    // Different bit widths among promoted types: pick the wider.
-    if a.bits > b.bits { a.clone() } else { b.clone() }
+/// Dampf's common arithmetic type (`Type.common`): since no integer is wider than 32 bits in
+/// the subset, the common type is always I32 or U32. Matches the Java code:
+/// `!promote(a).signed() || !promote(b).signed() ? U32 : I32`.
+fn common_int(a: &IntType, b: &IntType) -> IntType {
+    let pa = promote_int(a);
+    let pb = promote_int(b);
+    if !pa.signed || !pb.signed { U32 } else { I32 }
 }
 
 /// Insert a `Convert` unless the operand already has the target type. Folds Const operands
@@ -210,7 +265,7 @@ fn usual_arithmetic(a: &IntType, b: &IntType) -> IntType {
 fn convert_to(e: Expr, target: IntType, explicit: bool) -> Expr {
     let current = match e.ty() {
         Type::Int(it) => it,
-        Type::Void => return e,
+        _ => return e,
     };
     if current == target { return e; }
     if let Expr::Const { value, pos, .. } = &e {
@@ -278,8 +333,8 @@ mod tests {
 
     #[test]
     fn promote_narrows_to_i32() {
-        assert_eq!(usual_arithmetic(&I32, &I32), I32);
-        assert_eq!(usual_arithmetic(&I32, &U32), U32);
-        assert_eq!(usual_arithmetic(&U32, &I32), U32);
+        assert_eq!(common_int(&I32, &I32), I32);
+        assert_eq!(common_int(&I32, &U32), U32);
+        assert_eq!(common_int(&U32, &I32), U32);
     }
 }

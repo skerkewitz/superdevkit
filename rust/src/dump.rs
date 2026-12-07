@@ -34,10 +34,7 @@ fn indent(s: &mut String, level: usize) {
 }
 
 fn type_name(t: &Type) -> String {
-    match t {
-        Type::Void => "void".to_string(),
-        Type::Int(it) => it.name(),
-    }
+    t.name()
 }
 
 fn dump_stmt(s: &mut String, stmt: &Stmt, lvl: usize) {
@@ -127,6 +124,15 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
         Expr::PostIncDec { target, increment, .. } => {
             s.push_str(&format!("Post{}\n", if *increment { "Inc" } else { "Dec" }));
             dump_expr(s, target, lvl + 1);
+        }
+        Expr::Call { .. } => {
+            // Matches AstDump.java's default case: just the line, no indented children.
+            s.push_str("UNSUPPORTED Expr: Call\n");
+        }
+        Expr::Unsupported { name, .. } => {
+            s.push_str("UNSUPPORTED Expr: ");
+            s.push_str(name);
+            s.push('\n');
         }
     }
 }

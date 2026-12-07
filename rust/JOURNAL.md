@@ -53,6 +53,54 @@ starts where that one ended (3 tests passing, ~1,580 lines of Rust, byte-for-byt
   the rest a mix of string literals, line continuations, C23 attributes
   (`typeof`, `[[nodiscard]]`, `[[fallthrough]]`), and compound initialisers.
 
+### 2026-12-07 — functions with params, locals, control flow, calls: 5 → 10
+
+- Parameters: `type name(T a, T b, ...)`, each a Variable of `Kind::Param` added to the
+  function and to a new scope. `(void)` stays a parameterless function.
+- Local variable declarations inside blocks: `type name [= expr];`, zero-or-more
+  comma-separated declarators. A declaration with an initialiser becomes an
+  `Expr(Assign(Var, value))`; without an initialiser, no statement — matches
+  AstBuilder (the Variable lives in `Function.locals`, referenced from `Var`).
+- Control flow: `if`/`else`, `while`, `do-while`, `for`, `break`, `continue`.
+- Function calls: `name(args)`. The Java-side `AstDump.java` emits the default-case
+  line `UNSUPPORTED Expr: Call` for every call with no indented children. The Rust
+  side carries only the return type (resolved from a `functions` map built as each
+  definition is seen) and emits the same one-line form.
+- Return statements now insert a `Convert` to the function's return type (matches
+  AstBuilder: a `uint8_t` returned from a `uint16_t` function needs the widening).
+- Binary arithmetic no longer promotes-then-converts: `Type.common(lt, rt)` is
+  computed from the original operand types and each operand is converted directly,
+  so consecutive Converts never stack. Matches `AstBuilder.binary`.
+- `discarded(e)`: a standalone `x++` on a side-effect-free lvalue becomes
+  `x = x + 1`. Called on expression statements and for-loop step expressions,
+  matching `AstBuilder.discarded`.
+
+### 2026-12-07 — `[[attr]]`, `bool`, `true`/`false`, `constexpr`: 10 → 12
+
+- `[[ ... ]]` attributes consumed and discarded anywhere the parser expects one
+  (top-level decls, local decls). Attribute arguments can nest; the skipper
+  matches `]]`.
+- `bool` / `_Bool` recognised as `uint8_t` (what dampf/clang do on x86-64).
+- `true` and `false` lowered to `int32_t` constants 1/0 — matches AstBuilder.
+- `constexpr` accepted as a storage-class-like qualifier (sets `read_only`,
+  not folded yet).
+
+### 2026-12-07 — arrays, pointers, index/deref/addr-of as Unsupported: 12 → 25
+
+- `Type::Array { element, length }` and `Type::Pointer { target, volatile_target }`.
+- Global and local declarators now accept `*`s, `[N]`, and `{ ... }` initialisers
+  (the initialiser is scanned and discarded — the Java dump only prints `= value`
+  when the Init has exactly one scalar item).
+- Multi-declarator declarations: `uint32_t a = x, b = y, c[12];`.
+- Postfix `base[idx]`, `base.name`, `base->name` and prefix `*ptr`, `&x` all emit
+  `Expr::Unsupported { name, ty, pos }`. The dump renders this as
+  `UNSUPPORTED Expr: <name>` with no children, matching `AstDump.java`'s default
+  case exactly. The `ty` field keeps surrounding `Convert` insertions correct.
+- `(void)x` casts drop the cast and keep the inner expression (matches Java).
+- Jumped from 12 to 25 tests byte-for-byte. The remaining failures are now
+  dominated by `typedef`/`struct`/`enum`/`#define` (30), `switch` (7), and string
+  literals / `sizeof` / some edge-case macro use.
+
 ### Stopping point for this session
 
 Each remaining class of test needs a chain of new features in the Rust frontend:

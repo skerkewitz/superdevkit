@@ -12,6 +12,28 @@ use std::rc::Rc;
 pub enum Type {
     Void,
     Int(IntType),
+    /// Array; length -1 while unknown (e.g. `extern uint8_t x[];`).
+    Array { element: Box<Type>, length: i32 },
+    /// Pointer; `volatile_target` marks `volatile T *`.
+    Pointer { target: Box<Type>, volatile_target: bool },
+}
+
+impl Type {
+    /// Human-readable type name, matching `Type.toString()` on the Java side.
+    pub fn name(&self) -> String {
+        match self {
+            Type::Void => "void".to_string(),
+            Type::Int(it) => it.name(),
+            Type::Array { element, length } => {
+                if *length < 0 { format!("{}[]", element.name()) }
+                else { format!("{}[{}]", element.name(), length) }
+            }
+            Type::Pointer { target, volatile_target } => {
+                let v = if *volatile_target { "volatile " } else { "" };
+                format!("{}{} *", v, target.name())
+            }
+        }
+    }
 }
 
 /// Integer type: `bits` is 8/16/32, `signed` as in C's signed/unsigned. `plain_char` marks
@@ -112,7 +134,16 @@ pub enum Expr {
     Convert { operand: Box<Expr>, ty: IntType, explicit: bool, pos: SourcePos },
     Assign { target: Box<Expr>, value: Box<Expr>, pos: SourcePos },
     PostIncDec { target: Box<Expr>, increment: bool, step: i32, pos: SourcePos },
-    // call omitted from the spike
+    /// A function call. The Java-side AstDump never descends into call arguments — it emits
+    /// just `UNSUPPORTED Expr: Call` with no children. We match that by carrying only the
+    /// return type and the position; argument expressions are still parsed and checked, then
+    /// discarded, so the Rust side sees the same code the Java side sees.
+    Call { ty: Type, pos: SourcePos },
+    /// Catch-all for expressions AstDump.java's `default` case renders as a one-line
+    /// `UNSUPPORTED Expr: <name>`: Index, Member, Deref, AddressOf, Decay, PointerAdd,
+    /// PointerDiff, PointerCast, PointerToInt, BranchHint. Keeps the type for surrounding
+    /// Convert nodes; children are dropped since the dump never descends into them.
+    Unsupported { name: &'static str, ty: Type, pos: SourcePos },
 }
 
 impl Expr {
@@ -125,6 +156,8 @@ impl Expr {
             Expr::Conditional { ty, .. } => ty.clone(),
             Expr::Assign { target, .. } => target.ty(),
             Expr::PostIncDec { target, .. } => target.ty(),
+            Expr::Call { ty, .. } => ty.clone(),
+            Expr::Unsupported { ty, .. } => ty.clone(),
         }
     }
 
@@ -133,7 +166,8 @@ impl Expr {
             Expr::Const { pos, .. } | Expr::Var { pos, .. } | Expr::Binary { pos, .. }
             | Expr::Unary { pos, .. } | Expr::LogicalNot { pos, .. } | Expr::Logical { pos, .. }
             | Expr::Conditional { pos, .. } | Expr::Convert { pos, .. } | Expr::Assign { pos, .. }
-            | Expr::PostIncDec { pos, .. } => pos,
+            | Expr::PostIncDec { pos, .. } | Expr::Call { pos, .. }
+            | Expr::Unsupported { pos, .. } => pos,
         }
     }
 }

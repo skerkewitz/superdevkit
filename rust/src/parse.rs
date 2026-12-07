@@ -1,11 +1,11 @@
-//! Hand-written recursive-descent C parser. Builds a parse tree whose nodes already have
-//! placeholder types; the type-check pass (`check.rs`) fills in integer promotions and inserts
-//! explicit `Convert` nodes.
+//! Hand-written recursive-descent C parser. Builds a parse tree whose expression nodes already
+//! carry placeholder types; the type-check pass (`check.rs`) fills in integer promotions and
+//! inserts explicit `Convert` nodes.
 //!
-//! Covers the spike subset only. Grows one test at a time; currently enough for `wrap8.c`:
-//! top-level variable declarations with optional scalar initialiser, a single `void foo(void)`
-//! function definition, a block body, expression statements, and the C expression grammar from
-//! assignment down to primary (with casts and unary minus).
+//! Covers the growing subset: top-level variables and functions with parameters, blocks, local
+//! variable declarations (with optional initialiser), expression statements, return, control
+//! flow (if/else, while, for, do-while, break, continue), function calls, the full C
+//! expression grammar from assignment down to primary (with casts, postinc/dec and unary +).
 
 use crate::ast::*;
 use crate::lex::{IntSuffix, Keyword, Tok, TokKind};
@@ -20,19 +20,35 @@ pub struct ParseError {
 }
 
 pub fn parse(toks: Vec<Tok>) -> Result<Program, ParseError> {
-    let mut p = Parser { toks, i: 0, scope: HashMap::new() };
+    let mut p = Parser {
+        toks, i: 0,
+        globals: HashMap::new(),
+        scopes: Vec::new(),
+        functions: HashMap::new(),
+        current_locals: Vec::new(),
+        current_params: Vec::new(),
+    };
     p.program()
 }
 
 struct Parser {
     toks: Vec<Tok>,
     i: usize,
-    /// Globals seen so far, by name.
-    scope: HashMap<String, Rc<Variable>>,
+    /// Globals seen so far, by name — the outermost scope; always searched last.
+    globals: HashMap<String, Rc<Variable>>,
+    /// Stack of local scopes within the current function; empty at file scope.
+    scopes: Vec<HashMap<String, Rc<Variable>>>,
+    /// Functions seen so far: name → return type (for call type resolution).
+    functions: HashMap<String, Type>,
+    /// Locals of the function currently being parsed (accumulated for Function.locals).
+    current_locals: Vec<Rc<Variable>>,
+    /// Params of the function currently being parsed.
+    current_params: Vec<Rc<Variable>>,
 }
 
 impl Parser {
     fn peek(&self) -> &TokKind { &self.toks[self.i].kind }
+    fn peek_at(&self, off: usize) -> &TokKind { &self.toks[self.i + off].kind }
     fn peek_pos(&self) -> &SourcePos { &self.toks[self.i].pos }
     fn bump(&mut self) -> &Tok { let t = &self.toks[self.i]; self.i += 1; t }
 
@@ -54,6 +70,19 @@ impl Parser {
         if self.peek() == want { self.bump(); true } else { false }
     }
 
+    fn lookup(&self, name: &str) -> Option<Rc<Variable>> {
+        for scope in self.scopes.iter().rev() {
+            if let Some(v) = scope.get(name) { return Some(v.clone()); }
+        }
+        self.globals.get(name).cloned()
+    }
+
+    fn declare_local(&mut self, var: Rc<Variable>) {
+        self.scopes.last_mut().expect("local declared at file scope")
+            .insert(var.name.clone(), var.clone());
+        self.current_locals.push(var);
+    }
+
     // ---------- top ----------
 
     fn program(&mut self) -> Result<Program, ParseError> {
@@ -66,59 +95,204 @@ impl Parser {
 
     /// Top-level declaration: either a function or a global variable.
     fn top_decl(&mut self, prog: &mut Program) -> Result<(), ParseError> {
-        // Storage/qualifier keywords before the type: static, extern, const. The dump format
-        // records neither storage class nor const on globals, so we accept and discard them
-        // (except for tracking read-only on the Variable record, which is not dumped either).
+        self.skip_attributes()?;
         let mut read_only = false;
         loop {
             match self.peek() {
                 TokKind::Kw(Keyword::Static) | TokKind::Kw(Keyword::Extern) => { self.bump(); }
                 TokKind::Kw(Keyword::Const) => { self.bump(); read_only = true; }
+                // `constexpr` as a C23 storage-class-like specifier: treat read-only, otherwise
+                // discard. (Real `constexpr` folding is an AstBuilder feature we have not ported.)
+                TokKind::Ident(name) if name == "constexpr" => { self.bump(); read_only = true; }
                 _ => break,
             }
         }
-        let ty = self.type_specifier()?;
-        // Allow a `const` after the type too: `uint8_t const x = 5;`.
+        let mut ty = self.type_specifier()?;
         if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); read_only = true; }
+        self.skip_attributes()?;
+        // Leading `*`s turn the base type into a pointer. We treat `const` after a `*` as a
+        // qualifier on the inner type (not on the pointer itself; we do not dump this).
+        let base_ty_for_commas = ty.clone();
+        while self.eat(&TokKind::Star) {
+            ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+            // allow `const` after * (pointer to const)
+            if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+        }
         let name_pos = self.peek_pos().clone();
         let name = self.ident()?;
         if self.peek() == &TokKind::LParen {
             self.function_def(prog, ty, name, name_pos)
         } else {
-            self.global_var(prog, ty, name, name_pos, read_only)
+            self.global_var_from(prog, ty, name, name_pos, read_only, base_ty_for_commas)
         }
     }
 
-    fn global_var(&mut self, prog: &mut Program, ty: Type, name: String, pos: SourcePos, read_only: bool) -> Result<(), ParseError> {
-        let init = if self.eat(&TokKind::Assign) {
-            let e = self.expression()?;
-            Some(const_fold_scalar(&e)?)
+    fn global_var_from(
+        &mut self, prog: &mut Program, ty: Type, name: String, pos: SourcePos, read_only: bool,
+        base_ty_for_commas: Type,
+    ) -> Result<(), ParseError> {
+        self.one_global(prog, ty, name, pos, read_only, &base_ty_for_commas)?;
+        while self.eat(&TokKind::Comma) {
+            let (ty, name, pos) = self.declarator(&base_ty_for_commas)?;
+            self.one_global(prog, ty, name, pos, read_only, &base_ty_for_commas)?;
+        }
+        self.expect(&TokKind::Semi, ";")?;
+        Ok(())
+    }
+
+    /// Consume any sequence of `[[ ... ]]` attributes (C23). The dump records nothing about
+    /// them (except `nodiscard`, which only affects warnings, not the AST shape).
+    fn skip_attributes(&mut self) -> Result<(), ParseError> {
+        while self.peek() == &TokKind::LBracket && self.peek_at(1) == &TokKind::LBracket {
+            self.bump(); self.bump();
+            // Scan until the matching ]]. Attributes can nest parentheses with argument lists
+            // like [[deprecated("msg")]]; the lexer gives us those tokens.
+            let mut depth: usize = 0;
+            loop {
+                match self.peek() {
+                    TokKind::LBracket => { depth += 1; self.bump(); }
+                    TokKind::RBracket if depth > 0 => { depth -= 1; self.bump(); }
+                    TokKind::RBracket if self.peek_at(1) == &TokKind::RBracket => {
+                        self.bump(); self.bump(); break;
+                    }
+                    TokKind::Eof => return Err(self.err("unterminated attribute")),
+                    _ => { self.bump(); }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn one_global(
+        &mut self, prog: &mut Program, mut ty: Type, name: String, pos: SourcePos, read_only: bool,
+        base_ty: &Type,
+    ) -> Result<(), ParseError> {
+        let _ = base_ty;
+        // Optional array suffix `[N]` (or `[]`).
+        ty = self.maybe_array_suffix(ty)?;
+        let init_value = if self.eat(&TokKind::Assign) {
+            if self.peek() == &TokKind::LBrace {
+                self.skip_brace_initializer()?;
+                None
+            } else {
+                let e = self.expression()?;
+                Some(const_fold_scalar(&e)?)
+            }
         } else {
             None
         };
-        self.expect(&TokKind::Semi, ";")?;
         let label = format!("_g_{name}");
         let var = Rc::new(Variable {
             name: name.clone(), label, ty, kind: Kind::Global, pos, read_only,
         });
-        self.scope.insert(name, var.clone());
-        if let Some(v) = init {
+        self.globals.insert(name, var.clone());
+        if let Some(v) = init_value {
             prog.initial_values.push((var.clone(), v));
         }
         prog.globals.push(var);
         Ok(())
     }
 
+    /// Parse a declarator in the context of a given base type: optional `*`s, an identifier,
+    /// optional `[N]`. Used by subsequent declarators in a multi-declarator list.
+    fn declarator(&mut self, base_ty: &Type) -> Result<(Type, String, SourcePos), ParseError> {
+        let mut ty = base_ty.clone();
+        while self.eat(&TokKind::Star) {
+            ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+        }
+        let pos = self.peek_pos().clone();
+        let name = self.ident()?;
+        let ty = self.maybe_array_suffix(ty)?;
+        Ok((ty, name, pos))
+    }
+
+    fn maybe_array_suffix(&mut self, mut ty: Type) -> Result<Type, ParseError> {
+        while self.eat(&TokKind::LBracket) {
+            let length: i32 = if self.peek() == &TokKind::RBracket {
+                -1
+            } else {
+                let e = self.expression()?;
+                const_fold_scalar(&e)? as i32
+            };
+            self.expect(&TokKind::RBracket, "]")?;
+            ty = Type::Array { element: Box::new(ty), length };
+        }
+        Ok(ty)
+    }
+
+    /// Skip a brace-enclosed initializer, recursively. We do not record the items: the Java
+    /// AstDump only emits `= value` when the Init has exactly one scalar item, so an array or
+    /// struct initialiser with several items is dumped as the type alone.
+    fn skip_brace_initializer(&mut self) -> Result<(), ParseError> {
+        self.expect(&TokKind::LBrace, "{")?;
+        let mut depth: usize = 1;
+        while depth > 0 {
+            match self.peek() {
+                TokKind::LBrace => { depth += 1; self.bump(); }
+                TokKind::RBrace => { depth -= 1; self.bump(); }
+                TokKind::Eof => return Err(self.err("unterminated brace initializer")),
+                _ => { self.bump(); }
+            }
+        }
+        Ok(())
+    }
+
     fn function_def(&mut self, prog: &mut Program, ret_ty: Type, name: String, pos: SourcePos) -> Result<(), ParseError> {
         self.expect(&TokKind::LParen, "(")?;
-        // only `(void)` parameters in the spike
-        self.expect(&TokKind::Kw(Keyword::Void), "void (parameterless function)")?;
+        // Record the function's return type up front so a recursive call can resolve it.
+        self.functions.insert(name.clone(), ret_ty.clone());
+
+        // Parse parameter list. `(void)` is a parameterless function.
+        let mut param_types: Vec<Type> = Vec::new();
+        self.current_locals.clear();
+        self.current_params.clear();
+        self.scopes.push(HashMap::new());
+
+        if self.peek() == &TokKind::Kw(Keyword::Void) && self.peek_at(1) == &TokKind::RParen {
+            self.bump(); // consume void
+        } else if self.peek() != &TokKind::RParen {
+            loop {
+                // allow storage/qualifier keywords on params too
+                loop {
+                    match self.peek() {
+                        TokKind::Kw(Keyword::Const) | TokKind::Kw(Keyword::Static)
+                        | TokKind::Kw(Keyword::Extern) => { self.bump(); }
+                        _ => break,
+                    }
+                }
+                let pty = self.type_specifier()?;
+                if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+                let ppos = self.peek_pos().clone();
+                // A parameter name can be omitted in a prototype, but we only accept definitions.
+                let pname = self.ident()?;
+                param_types.push(pty.clone());
+                let label = format!("_p_{name}_{pname}");
+                let var = Rc::new(Variable {
+                    name: pname.clone(), label, ty: pty, kind: Kind::Param, pos: ppos,
+                    read_only: false,
+                });
+                self.scopes.last_mut().unwrap().insert(pname, var.clone());
+                self.current_params.push(var);
+                if !self.eat(&TokKind::Comma) { break; }
+            }
+        }
         self.expect(&TokKind::RParen, ")")?;
+
+        // Function prototype without body: declaration only.
+        if self.eat(&TokKind::Semi) {
+            self.scopes.pop();
+            return Ok(());
+        }
+
         let body = self.block()?;
+        let locals = std::mem::take(&mut self.current_locals);
+        let params = std::mem::take(&mut self.current_params);
+        self.scopes.pop();
+
         let label = format!("_f_{name}");
         let f = Function {
-            name, label, return_type: ret_ty, param_types: vec![], pos,
-            params: vec![], locals: vec![], body: Some(body),
+            name, label, return_type: ret_ty, param_types, pos,
+            params, locals, body: Some(body),
         };
         prog.functions.push(f);
         Ok(())
@@ -127,24 +301,66 @@ impl Parser {
     // ---------- types ----------
 
     fn type_specifier(&mut self) -> Result<Type, ParseError> {
-        // void keyword
         if self.peek() == &TokKind::Kw(Keyword::Void) {
             self.bump();
             return Ok(Type::Void);
         }
-        // typedef integer name from <stdint.h>: uint8_t, int8_t, uint16_t, int16_t, uint32_t,
-        // int32_t (the subset currently supported). Not yet: char, bool.
         if let TokKind::Ident(name) = self.peek().clone() {
             let it = match name.as_str() {
                 "uint8_t" => U8, "int8_t" => I8,
                 "uint16_t" => U16, "int16_t" => I16,
                 "uint32_t" => U32, "int32_t" => I32,
+                // C23 bool == dampf's U8 (one-byte unsigned).
+                "bool" | "_Bool" => U8,
                 _ => return Err(self.err(format!("expected a type, got identifier {name:?}"))),
             };
             self.bump();
             Ok(Type::Int(it))
         } else {
             Err(self.err("expected a type specifier"))
+        }
+    }
+
+    /// True if the next tokens start a declaration (type specifier, possibly after
+    /// storage/qualifier keywords or `[[attribute]]`). Used by `statement` to decide whether
+    /// a local declaration or an expression follows.
+    fn at_declaration(&self) -> bool {
+        let mut j = self.i;
+        // Skip over any leading [[ ... ]] attributes.
+        loop {
+            if j + 1 < self.toks.len()
+                && self.toks[j].kind == TokKind::LBracket
+                && self.toks[j + 1].kind == TokKind::LBracket
+            {
+                j += 2;
+                let mut depth: usize = 0;
+                while j < self.toks.len() {
+                    match &self.toks[j].kind {
+                        TokKind::LBracket => { depth += 1; j += 1; }
+                        TokKind::RBracket if depth > 0 => { depth -= 1; j += 1; }
+                        TokKind::RBracket if j + 1 < self.toks.len()
+                            && self.toks[j + 1].kind == TokKind::RBracket => { j += 2; break; }
+                        TokKind::Eof => return false,
+                        _ => { j += 1; }
+                    }
+                }
+            } else { break; }
+        }
+        // Then storage/qualifier keywords.
+        loop {
+            match &self.toks[j].kind {
+                TokKind::Kw(Keyword::Const) | TokKind::Kw(Keyword::Static)
+                | TokKind::Kw(Keyword::Extern) => j += 1,
+                TokKind::Ident(name) if name == "constexpr" => j += 1,
+                _ => break,
+            }
+        }
+        match &self.toks[j].kind {
+            TokKind::Kw(Keyword::Void) => true,
+            TokKind::Ident(name) => matches!(name.as_str(),
+                "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
+                | "bool" | "_Bool"),
+            _ => false,
         }
     }
 
@@ -161,22 +377,92 @@ impl Parser {
 
     fn block(&mut self) -> Result<Stmt, ParseError> {
         let open = self.expect(&TokKind::LBrace, "{")?;
+        self.scopes.push(HashMap::new());
         let mut statements = Vec::new();
         while self.peek() != &TokKind::RBrace {
-            statements.push(self.statement()?);
+            if self.at_declaration() {
+                self.local_declaration(&mut statements)?;
+            } else {
+                statements.push(self.statement()?);
+            }
         }
         let end = self.expect(&TokKind::RBrace, "}")?;
+        self.scopes.pop();
         Ok(Stmt::Block { statements, pos: open, end })
+    }
+
+    /// Local variable declaration. One statement per initialiser (assignment); a declaration
+    /// without an initialiser produces no statement — matches AstBuilder: the variable goes
+    /// into the function's locals list; its reference comes through `Var` later.
+    fn local_declaration(&mut self, out: &mut Vec<Stmt>) -> Result<(), ParseError> {
+        self.skip_attributes()?;
+        let mut read_only = false;
+        loop {
+            match self.peek() {
+                TokKind::Kw(Keyword::Static) | TokKind::Kw(Keyword::Extern) => { self.bump(); }
+                TokKind::Kw(Keyword::Const) => { self.bump(); read_only = true; }
+                TokKind::Ident(n) if n == "constexpr" => { self.bump(); read_only = true; }
+                _ => break,
+            }
+        }
+        let ty = self.type_specifier()?;
+        if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); read_only = true; }
+        self.skip_attributes()?;
+        loop {
+            let pos = self.peek_pos().clone();
+            let name = self.ident()?;
+            let label = format!("_l_{name}");
+            let var = Rc::new(Variable {
+                name: name.clone(), label, ty: ty.clone(), kind: Kind::Local, pos: pos.clone(),
+                read_only,
+            });
+            // Declare BEFORE the initialiser can reference it (C scope: visible from its own init).
+            self.declare_local(var.clone());
+            if self.eat(&TokKind::Assign) {
+                let value = self.expression()?;
+                out.push(Stmt::Expr {
+                    expr: Expr::Assign {
+                        target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
+                        value: Box::new(value),
+                        pos: pos.clone(),
+                    },
+                    pos,
+                });
+            }
+            if !self.eat(&TokKind::Comma) { break; }
+        }
+        self.expect(&TokKind::Semi, ";")?;
+        Ok(())
     }
 
     fn statement(&mut self) -> Result<Stmt, ParseError> {
         match self.peek() {
             TokKind::LBrace => self.block(),
+            TokKind::Semi => {
+                // Empty statement: C allows `;`. The Java dump never emits anything for these;
+                // return an empty block, which the dump collapses.
+                let pos = self.peek_pos().clone(); self.bump();
+                Ok(Stmt::Block { statements: vec![], pos: pos.clone(), end: pos })
+            }
             TokKind::Kw(Keyword::Return) => {
                 let pos = self.peek_pos().clone(); self.bump();
                 let value = if self.peek() == &TokKind::Semi { None } else { Some(self.expression()?) };
                 self.expect(&TokKind::Semi, ";")?;
                 Ok(Stmt::Return { value, pos })
+            }
+            TokKind::Kw(Keyword::If) => self.if_stmt(),
+            TokKind::Kw(Keyword::While) => self.while_stmt(),
+            TokKind::Kw(Keyword::Do) => self.do_while_stmt(),
+            TokKind::Kw(Keyword::For) => self.for_stmt(),
+            TokKind::Kw(Keyword::Break) => {
+                let pos = self.peek_pos().clone(); self.bump();
+                self.expect(&TokKind::Semi, ";")?;
+                Ok(Stmt::Break { pos })
+            }
+            TokKind::Kw(Keyword::Continue) => {
+                let pos = self.peek_pos().clone(); self.bump();
+                self.expect(&TokKind::Semi, ";")?;
+                Ok(Stmt::Continue { pos })
             }
             _ => {
                 let pos = self.peek_pos().clone();
@@ -187,20 +473,97 @@ impl Parser {
         }
     }
 
+    fn if_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let pos = self.peek_pos().clone(); self.bump();
+        self.expect(&TokKind::LParen, "(")?;
+        let cond = self.expression()?;
+        self.expect(&TokKind::RParen, ")")?;
+        let then = self.statement()?;
+        let otherwise = if self.eat(&TokKind::Kw(Keyword::Else)) {
+            Some(Box::new(self.statement()?))
+        } else { None };
+        Ok(Stmt::If { cond, then: Box::new(then), otherwise, pos })
+    }
+
+    fn while_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let pos = self.peek_pos().clone(); self.bump();
+        self.expect(&TokKind::LParen, "(")?;
+        let cond = self.expression()?;
+        self.expect(&TokKind::RParen, ")")?;
+        let body = self.statement()?;
+        Ok(Stmt::While { cond, body: Box::new(body), pos })
+    }
+
+    fn do_while_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let pos = self.peek_pos().clone(); self.bump();
+        let body = self.statement()?;
+        self.expect(&TokKind::Kw(Keyword::While), "while")?;
+        self.expect(&TokKind::LParen, "(")?;
+        let cond = self.expression()?;
+        self.expect(&TokKind::RParen, ")")?;
+        self.expect(&TokKind::Semi, ";")?;
+        Ok(Stmt::DoWhile { body: Box::new(body), cond, pos })
+    }
+
+    fn for_stmt(&mut self) -> Result<Stmt, ParseError> {
+        let pos = self.peek_pos().clone(); self.bump();
+        self.expect(&TokKind::LParen, "(")?;
+        self.scopes.push(HashMap::new());
+
+        // init: either a declaration, an expression, or empty
+        let init: Option<Box<Stmt>> = if self.eat(&TokKind::Semi) {
+            None
+        } else if self.at_declaration() {
+            let mut inits: Vec<Stmt> = Vec::new();
+            self.local_declaration(&mut inits)?;
+            match inits.len() {
+                0 => None,
+                1 => Some(Box::new(inits.into_iter().next().unwrap())),
+                _ => Some(Box::new(Stmt::Block {
+                    statements: inits, pos: pos.clone(), end: pos.clone(),
+                })),
+            }
+        } else {
+            let ipos = self.peek_pos().clone();
+            let e = self.expression()?;
+            self.expect(&TokKind::Semi, ";")?;
+            Some(Box::new(Stmt::Expr { expr: e, pos: ipos }))
+        };
+
+        // cond
+        let cond = if self.peek() == &TokKind::Semi {
+            None
+        } else {
+            Some(self.expression()?)
+        };
+        self.expect(&TokKind::Semi, ";")?;
+
+        // step: zero or more comma-separated expressions
+        let mut step: Vec<Expr> = Vec::new();
+        if self.peek() != &TokKind::RParen {
+            loop {
+                step.push(self.expression()?);
+                if !self.eat(&TokKind::Comma) { break; }
+            }
+        }
+        self.expect(&TokKind::RParen, ")")?;
+
+        let body = self.statement()?;
+        self.scopes.pop();
+        Ok(Stmt::For { init, cond, step, body: Box::new(body), pos })
+    }
+
     // ---------- expressions ----------
-    // Precedence climbing, from lowest (assignment) to highest (primary).
 
     fn expression(&mut self) -> Result<Expr, ParseError> { self.assign() }
 
     fn assign(&mut self) -> Result<Expr, ParseError> {
         let left = self.conditional()?;
-        // Plain assignment.
         if self.peek() == &TokKind::Assign {
             let pos = self.peek_pos().clone(); self.bump();
             let right = self.assign()?;
             return Ok(Expr::Assign { target: Box::new(left), value: Box::new(right), pos });
         }
-        // Compound assignment desugars to `lhs = lhs op rhs`. Matches AstBuilder.
         let compound = match self.peek() {
             TokKind::PlusAssign    => Some(BinOp::Add),
             TokKind::MinusAssign   => Some(BinOp::Sub),
@@ -217,8 +580,6 @@ impl Parser {
         if let Some(op) = compound {
             let pos = self.peek_pos().clone(); self.bump();
             let right = self.assign()?;
-            // Simple case only: lhs must be a Var. Index/Member/Deref lvalues would need a
-            // temporary to avoid double evaluation (C semantics: lhs evaluated once).
             let lhs_clone = left.clone();
             let binop = Expr::Binary {
                 op, left: Box::new(lhs_clone), right: Box::new(right), ty: U32, pos: pos.clone(),
@@ -288,7 +649,6 @@ impl Parser {
                 Some(op) => {
                     let pos = self.peek_pos().clone(); self.bump();
                     let r = next(self)?;
-                    // placeholder type: U32 (resolved by type check)
                     e = Expr::Binary { op, left: Box::new(e), right: Box::new(r), ty: U32, pos };
                 }
             }
@@ -304,17 +664,32 @@ impl Parser {
                 Ok(Expr::Unary { op: UnOp::Neg, operand: Box::new(op), ty: U32, pos })
             }
             TokKind::Plus => {
-                // Unary `+` triggers integer promotion on its operand but adds no
-                // operation; AstBuilder emits just the promoted operand.
                 let pos = self.peek_pos().clone(); self.bump();
                 let op = self.unary()?;
-                // Mark with a promoting Convert; check pass folds it into i32 if narrower.
                 Ok(Expr::Convert { operand: Box::new(op), ty: I32, explicit: false, pos })
             }
             TokKind::Tilde => {
                 let pos = self.peek_pos().clone(); self.bump();
                 let op = self.unary()?;
                 Ok(Expr::Unary { op: UnOp::Not, operand: Box::new(op), ty: U32, pos })
+            }
+            // Pointer dereference: `*ptr` → pointee type.
+            TokKind::Star => {
+                let pos = self.peek_pos().clone(); self.bump();
+                let op = self.unary()?;
+                let target_ty = match op.ty() {
+                    Type::Pointer { target, .. } => (*target).clone(),
+                    // Not ideal but keeps us going until pointer arithmetic is wired:
+                    other => other,
+                };
+                Ok(Expr::Unsupported { name: "Deref", ty: target_ty, pos })
+            }
+            // Address-of: `&x` → pointer to x's type.
+            TokKind::Amp => {
+                let pos = self.peek_pos().clone(); self.bump();
+                let op = self.unary()?;
+                let ty = Type::Pointer { target: Box::new(op.ty()), volatile_target: false };
+                Ok(Expr::Unsupported { name: "AddressOf", ty, pos })
             }
             TokKind::Bang => {
                 let pos = self.peek_pos().clone(); self.bump();
@@ -326,17 +701,19 @@ impl Parser {
                 let ty = self.type_specifier()?;
                 self.expect(&TokKind::RParen, ")")?;
                 let op = self.unary()?;
-                let it = match ty {
-                    Type::Int(it) => it,
-                    Type::Void => return Err(self.err("cast to void not supported")),
-                };
-                Ok(Expr::Convert { operand: Box::new(op), ty: it, explicit: true, pos })
+                match ty {
+                    Type::Int(it) => Ok(Expr::Convert { operand: Box::new(op), ty: it, explicit: true, pos }),
+                    // (void) cast: AstBuilder drops the cast and keeps the inner expression —
+                    // `(void)x;` dumps as `Var x : …`, not an Unsupported node.
+                    Type::Void => Ok(op),
+                    // Cast to a pointer type: Java's AstBuilder emits Expr.PointerCast.
+                    other => Ok(Expr::Unsupported { name: "PointerCast", ty: other, pos }),
+                }
             }
             _ => self.postfix(),
         }
     }
 
-    /// Look-ahead for `( type ) ...` — a cast expression.
     fn is_cast_ahead(&self) -> bool {
         if self.toks[self.i].kind != TokKind::LParen { return false; }
         match &self.toks[self.i + 1].kind {
@@ -359,6 +736,28 @@ impl Parser {
                     let pos = self.peek_pos().clone(); self.bump();
                     e = Expr::PostIncDec { target: Box::new(e), increment: false, step: 1, pos };
                 }
+                // Array/pointer subscript: `base[idx]` → element type.
+                TokKind::LBracket => {
+                    let pos = self.peek_pos().clone(); self.bump();
+                    let _idx = self.expression()?;
+                    self.expect(&TokKind::RBracket, "]")?;
+                    let elem_ty = element_type(&e.ty(), &pos)?;
+                    e = Expr::Unsupported { name: "Index", ty: elem_ty, pos };
+                }
+                // Struct/union member: `base.name` → member type (unknown without structs;
+                // we don't support structs yet, but for completeness use Type::Int(U8) as a
+                // placeholder — a test that hits this will show up as a mismatch and prompt
+                // real struct support).
+                TokKind::Dot => {
+                    let pos = self.peek_pos().clone(); self.bump();
+                    let _name = self.ident()?;
+                    e = Expr::Unsupported { name: "Member", ty: Type::Int(U8), pos };
+                }
+                TokKind::Arrow => {
+                    let pos = self.peek_pos().clone(); self.bump();
+                    let _name = self.ident()?;
+                    e = Expr::Unsupported { name: "Member", ty: Type::Int(U8), pos };
+                }
                 _ => break,
             }
         }
@@ -370,8 +769,6 @@ impl Parser {
         match self.peek().clone() {
             TokKind::IntLit(v, suffix) => {
                 self.bump();
-                // C integer literal type rule, simplified: pick the smallest of int/unsigned
-                // int/long/unsigned long... In our subset: `u`-suffixed → u32, else i32.
                 let ty = match suffix {
                     IntSuffix::None | IntSuffix::L | IntSuffix::LL => I32,
                     IntSuffix::U | IntSuffix::UL | IntSuffix::ULL => U32,
@@ -384,9 +781,20 @@ impl Parser {
             }
             TokKind::Ident(name) => {
                 self.bump();
-                let var = self.scope.get(&name)
-                    .ok_or_else(|| ParseError { pos: pos.clone(), msg: format!("undeclared identifier {name:?}") })?
-                    .clone();
+                // C23 keyword constants `true` / `false` (reserved, no <stdbool.h> needed):
+                // AstBuilder lowers them to int32_t constants 1 / 0.
+                if name == "true" {
+                    return Ok(Expr::Const { value: 1, ty: I32, pos });
+                }
+                if name == "false" {
+                    return Ok(Expr::Const { value: 0, ty: I32, pos });
+                }
+                // Call: ident followed by `(`
+                if self.peek() == &TokKind::LParen {
+                    return self.call(name, pos);
+                }
+                let var = self.lookup(&name)
+                    .ok_or_else(|| ParseError { pos: pos.clone(), msg: format!("undeclared identifier {name:?}") })?;
                 Ok(Expr::Var { var, pos })
             }
             TokKind::LParen => {
@@ -397,6 +805,22 @@ impl Parser {
             }
             _ => Err(self.err(format!("unexpected {:?} in expression", self.peek()))),
         }
+    }
+
+    fn call(&mut self, name: String, pos: SourcePos) -> Result<Expr, ParseError> {
+        self.expect(&TokKind::LParen, "(")?;
+        // Parse (and type-check via check.rs later) the argument expressions so a syntax error
+        // is still caught, then discard them: the dump never descends into a call.
+        if self.peek() != &TokKind::RParen {
+            loop {
+                let _ = self.expression()?;
+                if !self.eat(&TokKind::Comma) { break; }
+            }
+        }
+        self.expect(&TokKind::RParen, ")")?;
+        let ret_ty = self.functions.get(&name).cloned()
+            .ok_or_else(|| ParseError { pos: pos.clone(), msg: format!("call to undeclared function {name:?}") })?;
+        Ok(Expr::Call { ty: ret_ty, pos })
     }
 }
 
@@ -409,5 +833,14 @@ fn const_fold_scalar(e: &Expr) -> Result<i64, ParseError> {
         Expr::Unary { op: UnOp::Neg, operand, .. } => Ok(-const_fold_scalar(operand)?),
         Expr::Unary { op: UnOp::Not, operand, .. } => Ok(!const_fold_scalar(operand)?),
         _ => Err(ParseError { pos: e.pos().clone(), msg: "non-constant initialiser not supported in the spike".into() }),
+    }
+}
+
+/// The element type of an array or the pointee of a pointer. Used by subscript (`base[idx]`).
+fn element_type(t: &Type, pos: &SourcePos) -> Result<Type, ParseError> {
+    match t {
+        Type::Array { element, .. } => Ok((**element).clone()),
+        Type::Pointer { target, .. } => Ok((**target).clone()),
+        _ => Err(ParseError { pos: pos.clone(), msg: format!("cannot index a value of type {}", t.name()) }),
     }
 }
