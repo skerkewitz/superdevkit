@@ -39,6 +39,9 @@ pub fn parse_with_header_typedefs(
         enumerators: HashMap::new(),
         pending_anon_enum: None,
         last_string_bytes: None,
+        string_globals: HashMap::new(),
+        pending_string_globals: Vec::new(),
+        suppress_next_string: false,
         current_locals: Vec::new(),
         current_params: Vec::new(),
         pending_statics: Vec::new(),
@@ -74,6 +77,18 @@ struct Parser {
     /// Byte-length of the last string literal parsed (content bytes + NUL), so
     /// `char name[] = "..."` can retype the incomplete-array into a complete one.
     last_string_bytes: Option<i32>,
+    /// Hidden globals materialised for free-standing string literals, keyed by content with
+    /// quotes (`"VERSION 1.4.0"`). Shared across the whole file so repeated literals share
+    /// one hidden global, matching AstBuilder's deduplication.
+    string_globals: HashMap<String, Rc<Variable>>,
+    /// String globals waiting to be pushed to the Program's globals list; drained after the
+    /// enclosing declaration (for file-scope) or function (for a function body) completes,
+    /// so the hidden globals appear in a deterministic order next to their user.
+    pending_string_globals: Vec<Rc<Variable>>,
+    /// Suppresses materialisation of the next string literal into a hidden global. Set when
+    /// the parser is about to consume a `char[] = "..."` initialiser, where the literal's
+    /// bytes become the array's data directly (AstBuilder makes no hidden copy).
+    suppress_next_string: bool,
     /// Locals of the function currently being parsed (accumulated for Function.locals).
     current_locals: Vec<Rc<Variable>>,
     /// Params of the function currently being parsed.
@@ -399,9 +414,25 @@ impl Parser {
         ty = self.maybe_array_suffix(ty)?;
         let init_value = if self.eat(&TokKind::Assign) {
             if self.peek() == &TokKind::LBrace {
-                self.skip_brace_initializer()?;
+                let chars_only = is_char_array(&ty);
+                let top_items = self.skip_brace_initializer_with_strings(!chars_only)?;
+                // Infer a missing array length from the number of top-level initialiser
+                // items (`uint8_t cells[] = { 1, 2, 3 }` → `uint8_t[3]`).
+                if let Type::Array { element, length } = &ty {
+                    if *length < 0 {
+                        ty = Type::Array { element: element.clone(), length: top_items };
+                    }
+                }
                 None
             } else {
+                // Suppress the hidden-global materialisation of a string literal that is
+                // the direct initialiser of a char array (`char s[] = "abc";`): the bytes
+                // become the array's own data, so Java emits no hidden global.
+                if matches!(&ty, Type::Array { element, .. }
+                    if matches!(**element, Type::Int(ref it) if it.bits == 8))
+                {
+                    self.suppress_next_string = true;
+                }
                 let e = self.expression()?;
                 match const_fold_scalar(&e) {
                     Ok(v) => Some(v),
@@ -438,6 +469,12 @@ impl Parser {
             prog.initial_values.push((var.clone(), v));
         }
         prog.globals.push(var);
+        // Drain string-literal globals discovered in the initialiser so they land right
+        // after the user — matches Java's `version: char * = 0` immediately followed by
+        // `"VERSION 1.4.0": int8_t[14]`.
+        for sv in std::mem::take(&mut self.pending_string_globals) {
+            prog.globals.push(sv);
+        }
         Ok(())
     }
 
@@ -480,17 +517,47 @@ impl Parser {
     /// AstDump only emits `= value` when the Init has exactly one scalar item, so an array or
     /// struct initialiser with several items is dumped as the type alone.
     fn skip_brace_initializer(&mut self) -> Result<(), ParseError> {
+        self.skip_brace_initializer_with_strings(true).map(|_| ())
+    }
+
+    /// `materialise_strings` controls whether a StringLit inside the braces becomes a
+    /// hidden global. False for a `char[]` or `char[][M]` target, where the bytes fill the
+    /// array directly; true for `char *[]`-of-strings style initialisers. Returns the
+    /// number of items at the top level (used to infer an incomplete array's length).
+    fn skip_brace_initializer_with_strings(&mut self, materialise_strings: bool) -> Result<i32, ParseError> {
         self.expect(&TokKind::LBrace, "{")?;
         let mut depth: usize = 1;
+        let mut top_items: i32 = 0;
+        let mut has_content = false;
         while depth > 0 {
-            match self.peek() {
-                TokKind::LBrace => { depth += 1; self.bump(); }
+            match self.peek().clone() {
+                TokKind::LBrace => {
+                    if depth == 1 { if !has_content { top_items += 1; has_content = true; } }
+                    depth += 1; self.bump();
+                }
                 TokKind::RBrace => { depth -= 1; self.bump(); }
+                TokKind::Comma if depth == 1 => { has_content = false; self.bump(); }
                 TokKind::Eof => return Err(self.err("unterminated brace initializer")),
-                _ => { self.bump(); }
+                TokKind::StringLit(s) => {
+                    if depth == 1 && !has_content { top_items += 1; has_content = true; }
+                    let pos = self.peek_pos().clone();
+                    self.bump();
+                    let mut content = s.clone();
+                    while let TokKind::StringLit(extra) = self.peek().clone() {
+                        self.bump();
+                        content.push_str(&extra);
+                    }
+                    if materialise_strings {
+                        self.materialize_string(&content, pos);
+                    }
+                }
+                _ => {
+                    if depth == 1 && !has_content { top_items += 1; has_content = true; }
+                    self.bump();
+                }
             }
         }
-        Ok(())
+        Ok(top_items)
     }
 
     fn function_def(&mut self, prog: &mut Program, ret_ty: Type, name: String, pos: SourcePos) -> Result<(), ParseError> {
@@ -569,6 +636,12 @@ impl Parser {
             params, locals, body: Some(body),
         };
         prog.functions.push(f);
+        // String literals materialised inside the function body are pushed after the
+        // function, so the hidden globals land near the function that uses them in the
+        // dump.
+        for sv in std::mem::take(&mut self.pending_string_globals) {
+            prog.globals.push(sv);
+        }
         Ok(())
     }
 
@@ -1350,17 +1423,18 @@ impl Parser {
             }
             TokKind::StringLit(s) => {
                 self.bump();
-                let mut total = s.len() as i32;
-                // Consume adjacent string literals (`"a" "b"` → one string).
+                let mut content = s.clone();
                 while let TokKind::StringLit(extra) = self.peek().clone() {
                     self.bump();
-                    total += extra.len() as i32;
+                    content.push_str(&extra);
                 }
-                self.last_string_bytes = Some(total + 1); // +1 for the NUL terminator
-                let ty = Type::Pointer {
-                    target: Box::new(Type::Int(CHAR)),
-                    volatile_target: false,
-                };
+                let total = content.len() as i32;
+                let n = total + 1; // +1 for the NUL terminator
+                self.last_string_bytes = Some(n);
+                self.materialize_string(&content, pos.clone());
+                // A string literal has type `int8_t[N]` in Java; when used where a `char *`
+                // is expected, it decays to pointer via the existing Array → Pointer rule.
+                let ty = Type::Array { element: Box::new(Type::Int(I8)), length: n };
                 Ok(Expr::Unsupported { name: "String", ty, pos })
             }
             TokKind::Ident(name) => {
@@ -1494,6 +1568,29 @@ impl Parser {
     /// Look up the type of struct field `name` on `t`. Falls back to `uint8_t` when the
     /// struct body is unknown or the field is missing; keeps the port moving — the dump
     /// renders `UNSUPPORTED Expr: Member` with no children, so children never diverge.
+    /// Create (or reuse) the hidden global that backs a free-standing string literal and
+    /// queue it to be pushed to `prog.globals` after the enclosing declaration or function
+    /// closes. The name is the literal with its surrounding quotes
+    /// (`"VERSION 1.4.0"`), matching AstBuilder.
+    fn materialize_string(&mut self, content: &str, pos: SourcePos) {
+        if self.suppress_next_string { self.suppress_next_string = false; return; }
+        let quoted = format!("\"{}\"", content);
+        if self.string_globals.contains_key(&quoted) { return; }
+        let len = content.len() as i32 + 1;
+        let ty = Type::Array { element: Box::new(Type::Int(I8)), length: len };
+        let var = Rc::new(Variable {
+            name: quoted.clone(),
+            label: format!("_s_{}", self.string_globals.len()),
+            ty,
+            kind: Kind::Global,
+            pos,
+            read_only: true,
+            const_value: None,
+        });
+        self.string_globals.insert(quoted, var.clone());
+        self.pending_string_globals.push(var);
+    }
+
     fn field_type(&self, t: &Type, name: &str, _pos: &SourcePos) -> Result<Type, ParseError> {
         let struct_name = match t {
             Type::Struct { name } => name.clone(),
@@ -1528,6 +1625,20 @@ fn size_of(t: &Type, struct_defs: &HashMap<String, Vec<(String, Type)>>) -> i64 
         // fallback here since dampf picks the narrowest signed/unsigned type that holds all
         // enumerators. 4 is a safe over-estimate (matches gcc's default enum size on PC).
         Type::Enum { .. } => 4,
+    }
+}
+
+/// True when `t` is an array whose innermost element is `char` / `int8_t` / `uint8_t`.
+/// Used to decide whether string literals inside a brace initialiser fill the array bytes
+/// directly (no hidden global) or materialise as hidden `char[]` globals.
+fn is_char_array(t: &Type) -> bool {
+    match t {
+        Type::Array { element, .. } => match element.as_ref() {
+            Type::Int(it) => it.bits == 8,
+            Type::Array { .. } => is_char_array(element),
+            _ => false,
+        },
+        _ => false,
     }
 }
 
