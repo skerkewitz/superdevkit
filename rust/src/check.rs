@@ -267,7 +267,22 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             let then_is_ptr = matches!(then.ty(), Type::Pointer { .. } | Type::Array { .. });
             let other_is_ptr = matches!(otherwise.ty(), Type::Pointer { .. } | Type::Array { .. });
             if then_is_ptr || other_is_ptr {
-                let ty = if then_is_ptr { then.ty() } else { otherwise.ty() };
+                // Array branches decay to pointer-to-element so the Conditional has a plain
+                // pointer type — matches AstBuilder's handling where `x ? arr_a : arr_b`
+                // dumps each branch wrapped in `Decay`.
+                fn decay_if_array(e: Expr) -> Expr {
+                    match e.ty() {
+                        Type::Array { element, .. } => {
+                            let p = Type::Pointer { target: element.clone(), volatile_target: false };
+                            let pos = e.pos().clone();
+                            Expr::Unsupported { name: "Decay", ty: p, pos }
+                        }
+                        _ => e,
+                    }
+                }
+                let then = decay_if_array(then);
+                let otherwise = decay_if_array(otherwise);
+                let ty = then.ty();
                 return Ok(Expr::Conditional {
                     cond: Box::new(cond), then: Box::new(then), otherwise: Box::new(otherwise),
                     ty, pos,
