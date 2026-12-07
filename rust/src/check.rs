@@ -52,7 +52,7 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
                         Type::Pointer { .. } => {
                             if matches!(v.ty(), Type::Int(_)) {
                                 let vpos = v.pos().clone();
-                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos }
+                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos, side_effects: false }
                             } else { v }
                         }
                         Type::Enum { display, signed_values } => {
@@ -182,7 +182,7 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                         ("PointerAdd", ptr_ty)
                     }
                 };
-                return Ok(Expr::Unsupported { name, ty, pos });
+                return Ok(Expr::Unsupported { name, ty, pos, side_effects: false });
             }
             let (left, right, ty) = if op.is_shift() {
                 let lt = int_ty_of(&left, &pos)?;
@@ -275,7 +275,7 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                         Type::Array { element, .. } => {
                             let p = Type::Pointer { target: element.clone(), volatile_target: false };
                             let pos = e.pos().clone();
-                            Expr::Unsupported { name: "Decay", ty: p, pos }
+                            Expr::Unsupported { name: "Decay", ty: p, pos, side_effects: false }
                         }
                         _ => e,
                     }
@@ -320,7 +320,7 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             // and then applies the explicit Convert to the target int type if it's narrower.
             if matches!(operand.ty(), Type::Pointer { .. } | Type::Array { .. }) {
                 let opos = operand.pos().clone();
-                let p2i = Expr::Unsupported { name: "PointerToInt", ty: Type::Int(U32), pos: opos };
+                let p2i = Expr::Unsupported { name: "PointerToInt", ty: Type::Int(U32), pos: opos, side_effects: false };
                 if ty == U32 {
                     return Ok(p2i);
                 }
@@ -358,9 +358,9 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                     let vpos = value.pos().clone();
                     match value.ty() {
                         // Array-to-pointer decay: `UNSUPPORTED Expr: Decay`.
-                        Type::Array { .. } => Expr::Unsupported { name: "Decay", ty: target.ty(), pos: vpos },
+                        Type::Array { .. } => Expr::Unsupported { name: "Decay", ty: target.ty(), pos: vpos, side_effects: false },
                         // nullptr (or any integer) → pointer: wrap in PointerCast.
-                        Type::Int(_) => Expr::Unsupported { name: "PointerCast", ty: target.ty(), pos: vpos },
+                        Type::Int(_) => Expr::Unsupported { name: "PointerCast", ty: target.ty(), pos: vpos, side_effects: false },
                         _ => value,
                     }
                 }
@@ -378,7 +378,11 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         // never descends into a call, so there is nothing more to check here.
         Expr::Call { ty, pos } => Ok(Expr::Call { ty, pos }),
         // Likewise for Unsupported: the dump never descends, the type is already resolved.
-        Expr::Unsupported { name, ty, pos } => Ok(Expr::Unsupported { name, ty, pos }),
+        Expr::Unsupported { name, ty, pos, side_effects } =>
+            Ok(Expr::Unsupported { name, ty, pos, side_effects }),
+        // Handled by the parser's statement wrapper, so we shouldn't normally see this
+        // during check. Pass through unchanged for safety.
+        Expr::LvalueCompoundAssign { .. } => Ok(e),
     }
 }
 
@@ -411,7 +415,7 @@ fn discarded(e: Expr) -> Expr {
             // with an Unsupported RHS of the target's pointer type.
             if matches!(target.ty(), Type::Pointer { .. } | Type::Array { .. }) {
                 let ty = target.ty();
-                let rhs = Expr::Unsupported { name: "PointerAdd", ty, pos: pos.clone() };
+                let rhs = Expr::Unsupported { name: "PointerAdd", ty, pos: pos.clone(), side_effects: false };
                 return Expr::Assign { target, value: Box::new(rhs), pos };
             }
             // Integer target: build `target = target + 1` (or `- 1`). The `target + 1` must
@@ -453,11 +457,11 @@ fn pointer_cmp_pair(left: Expr, right: Expr) -> (Expr, Expr) {
     match (&lt, &rt) {
         (Type::Pointer { .. }, Type::Int(_)) => {
             let pos = right.pos().clone();
-            (left, Expr::Unsupported { name: "PointerCast", ty: lt, pos })
+            (left, Expr::Unsupported { name: "PointerCast", ty: lt, pos, side_effects: false })
         }
         (Type::Int(_), Type::Pointer { .. }) => {
             let pos = left.pos().clone();
-            (Expr::Unsupported { name: "PointerCast", ty: rt, pos }, right)
+            (Expr::Unsupported { name: "PointerCast", ty: rt, pos, side_effects: false }, right)
         }
         _ => (left, right),
     }

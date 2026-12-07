@@ -169,7 +169,20 @@ pub enum Expr {
     /// `UNSUPPORTED Expr: <name>`: Index, Member, Deref, AddressOf, Decay, PointerAdd,
     /// PointerDiff, PointerCast, PointerToInt, BranchHint. Keeps the type for surrounding
     /// Convert nodes; children are dropped since the dump never descends into them.
-    Unsupported { name: &'static str, ty: Type, pos: SourcePos },
+    /// `side_effects` propagates whether any dropped child has a side effect — the
+    /// compound-assign expansion needs that to pick between the simple `lhs = lhs op rhs`
+    /// form and the hidden-temp Block.
+    Unsupported { name: &'static str, ty: Type, pos: SourcePos, side_effects: bool },
+    /// A compound assignment (`arr[i] |= x`, `member += y`) whose lvalue is not a plain
+    /// variable. AstBuilder expands this to a two-statement Block with a hidden address
+    /// temporary; the parser emits this marker, and the statement wrapper performs the
+    /// expansion so the dump lines up with Java.
+    LvalueCompoundAssign {
+        target: Box<Expr>,
+        op: BinOp,
+        rhs: Box<Expr>,
+        pos: SourcePos,
+    },
 }
 
 impl Expr {
@@ -188,6 +201,7 @@ impl Expr {
             Expr::PostIncDec { target, .. } => target.ty(),
             Expr::Call { ty, .. } => ty.clone(),
             Expr::Unsupported { ty, .. } => ty.clone(),
+            Expr::LvalueCompoundAssign { target, .. } => target.ty(),
         }
     }
 
@@ -199,7 +213,8 @@ impl Expr {
             | Expr::Conditional { pos, .. } | Expr::Convert { pos, .. }
             | Expr::ToEnum { pos, .. } | Expr::Assign { pos, .. }
             | Expr::PostIncDec { pos, .. } | Expr::Call { pos, .. }
-            | Expr::Unsupported { pos, .. } => pos,
+            | Expr::Unsupported { pos, .. }
+            | Expr::LvalueCompoundAssign { pos, .. } => pos,
         }
     }
 }
