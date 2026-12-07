@@ -169,12 +169,17 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
 
 fn collect_macros_with_includes(src: &str, source_file: &str) -> HashMap<String, Macro> {
     let mut out: HashMap<String, Macro> = HashMap::new();
+    // Predefined: compiling with dampf, not the host; no MSVC; no <assert.h>; no NDEBUG.
+    // These are the flags dampf's `ifdef` chains in `dampf.h` use to pick the SNES branch.
+    out.insert("__DAMPF__".into(), Macro {
+        is_function_like: false, params: Vec::new(), body: "1".into(),
+    });
     gather(&mut out, src, source_file, 0);
     return out;
 
     fn gather(out: &mut HashMap<String, Macro>, src: &str, source_file: &str, depth: u32) {
         if depth > 16 { return; }
-        for (k, v) in collect_macros(src) { out.entry(k).or_insert(v); }
+        collect_macros_into(src, out);
         for line in src.lines() {
             let t = line.trim_start();
             let rest = match t.strip_prefix('#') { Some(r) => r.trim_start(), None => continue };
@@ -310,6 +315,11 @@ pub struct Macro {
 
 fn collect_macros(src: &str) -> HashMap<String, Macro> {
     let mut map: HashMap<String, Macro> = HashMap::new();
+    collect_macros_into(src, &mut map);
+    map
+}
+
+fn collect_macros_into(src: &str, map: &mut HashMap<String, Macro>) {
     // Join lines spliced with `\<newline>` so a multi-line #define reads as one.
     let joined: String = {
         let mut out = String::with_capacity(src.len());
@@ -328,10 +338,62 @@ fn collect_macros(src: &str) -> HashMap<String, Macro> {
         }
         out
     };
+    // Lightweight #if/#ifdef/#ifndef/#else/#elif/#endif tracker. `skip_stack` records, for
+    // each nested conditional, whether we are currently inside a branch whose condition was
+    // false (and so lines inside it should be skipped). Conditions we cannot evaluate
+    // without a real preprocessor (`#if <expr>`) are treated as unknown — we still process
+    // the first branch only, matching the first-definition-wins behaviour.
+    let mut skip_stack: Vec<bool> = Vec::new();
+    let mut taken_stack: Vec<bool> = Vec::new();
     for line in joined.lines() {
         let s = line.trim_start();
         if !s.starts_with("#") { continue; }
         let rest = s[1..].trim_start();
+        // Conditional directives that change `skip_stack`.
+        if let Some(name) = rest.strip_prefix("ifdef").map(str::trim_start) {
+            let cond = map.contains_key(name.trim());
+            let outer_skipping = *skip_stack.last().unwrap_or(&false);
+            skip_stack.push(outer_skipping || !cond);
+            taken_stack.push(!outer_skipping && cond);
+            continue;
+        }
+        if let Some(name) = rest.strip_prefix("ifndef").map(str::trim_start) {
+            let cond = !map.contains_key(name.trim());
+            let outer_skipping = *skip_stack.last().unwrap_or(&false);
+            skip_stack.push(outer_skipping || !cond);
+            taken_stack.push(!outer_skipping && cond);
+            continue;
+        }
+        if rest.starts_with("if ") || rest == "if" {
+            // Unknown condition: assume false for the if-branch (prefer unguarded forms).
+            let outer_skipping = *skip_stack.last().unwrap_or(&false);
+            skip_stack.push(outer_skipping || true);
+            taken_stack.push(false);
+            continue;
+        }
+        if rest.starts_with("else") {
+            let outer_skipping = if skip_stack.len() >= 2 { skip_stack[skip_stack.len() - 2] } else { false };
+            if let Some(&taken_prev) = taken_stack.last() {
+                let new_skip = outer_skipping || taken_prev;
+                if let Some(skip) = skip_stack.last_mut() { *skip = new_skip; }
+                if let Some(taken) = taken_stack.last_mut() { *taken = *taken || !new_skip; }
+            }
+            continue;
+        }
+        if rest.starts_with("elif") {
+            // We do not evaluate the elif's condition — just mark its branch as not taken
+            // (matches first-definition-wins).
+            if let Some(skip) = skip_stack.last_mut() {
+                *skip = true;
+            }
+            continue;
+        }
+        if rest.starts_with("endif") {
+            skip_stack.pop();
+            taken_stack.pop();
+            continue;
+        }
+        if *skip_stack.last().unwrap_or(&false) { continue; }
         if let Some(body) = rest.strip_prefix("define") {
             let body = body.trim_start();
             let name_end = body.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -369,7 +431,6 @@ fn collect_macros(src: &str) -> HashMap<String, Macro> {
             }
         }
     }
-    map
 }
 
 fn lex_with_macros(
