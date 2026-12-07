@@ -1,6 +1,8 @@
 arith32
+asm_functions
 bank_7f
 bank_7f_pointers
+banks
 bit_select
 bitops
 byte_loops
@@ -13,6 +15,8 @@ c23_fallthrough
 c23_maybe_unused
 c23_nodiscard
 c23_nullptr
+c23_static_assert
+c23_typeof
 c23_unreachable
 calls
 compare
@@ -62,6 +66,7 @@ signed_compare
 sizeof_types
 split_words
 switch_narrow
+switch_table
 tables
 typedef_struct_tag
 unstored

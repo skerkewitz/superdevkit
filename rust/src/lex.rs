@@ -244,6 +244,24 @@ pub fn collect_header_typedefs(src: &str, source_file: &str) -> HashMap<String, 
     }
 }
 
+/// Apply preprocessor `##` token pasting: wherever `##` appears (with optional whitespace
+/// on either side), the two surrounding tokens are joined. Text-level approximation —
+/// good enough for `f##n` style identifier construction.
+fn apply_paste(s: &str) -> String {
+    // Find every `##` and remove the surrounding whitespace, repeatedly.
+    let mut out = s.to_string();
+    while let Some(pos) = out.find("##") {
+        // Trim whitespace to the left of `pos`.
+        let mut l = pos;
+        while l > 0 && out.as_bytes()[l - 1].is_ascii_whitespace() { l -= 1; }
+        // Trim whitespace to the right of `pos + 2`.
+        let mut r = pos + 2;
+        while r < out.len() && out.as_bytes()[r].is_ascii_whitespace() { r += 1; }
+        out.replace_range(l..r, "");
+    }
+    out
+}
+
 /// Replace every whole-word occurrence of `needle` in `s` with `replacement`. A whole word
 /// is one bounded by non-identifier characters (or string edges). Simpler than full tokenisation
 /// but good enough for the `#define F(a, b) body` substitutions in dampf's headers.
@@ -500,10 +518,19 @@ fn lex_with_macros(
             }
             continue;
         }
-        // preprocessor line marker from `cpp`-style output (ignored at this stage; the real
-        // preprocessor will carry positions in a SourceMap)
+        // Preprocessor directive line: skip to the newline, following `\<newline>` splices
+        // so multi-line #defines are consumed whole (collect_macros reads them first).
         if c == b'#' && col == 1 {
             while i < bytes.len() && bytes[i] != b'\n' {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() && (bytes[i + 1] == b'\n' || bytes[i + 1] == b'\r') {
+                    // Skip the backslash, the optional CR, and the newline. Keep going.
+                    step(&mut i, &mut line, &mut col);
+                    if i < bytes.len() && bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+                        step(&mut i, &mut line, &mut col);
+                    }
+                    if i < bytes.len() { step(&mut i, &mut line, &mut col); }
+                    continue;
+                }
                 step(&mut i, &mut line, &mut col);
             }
             continue;
@@ -562,11 +589,14 @@ fn lex_with_macros(
                                     args.push(cur.trim().to_string());
                                 }
                                 // Substitute params with args in body (naive token-level
-                                // substitution: replace whole-word matches).
+                                // substitution: replace whole-word matches). Afterwards,
+                                // apply `##` token pasting: strip the `##` and the
+                                // surrounding whitespace so the two tokens form one.
                                 let mut body = m.body.clone();
                                 for (p, a) in m.params.iter().zip(args.iter()) {
                                     body = replace_whole_word(&body, p, a);
                                 }
+                                body = apply_paste(&body);
                                 let expanded = lex_with_macros(&body, file.clone(), macros, depth + 1)?;
                                 for t in expanded.into_iter() {
                                     if !matches!(t.kind, TokKind::Eof) {

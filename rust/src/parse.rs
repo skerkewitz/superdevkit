@@ -134,6 +134,23 @@ impl Parser {
     /// Top-level declaration: either a typedef, a function or a global variable.
     fn top_decl(&mut self, prog: &mut Program) -> Result<(), ParseError> {
         self.skip_attributes()?;
+        // C11 `_Static_assert` / C23 `static_assert(cond[, "msg"]);`: compile-time check,
+        // no runtime effect, no dump. Skip the whole statement.
+        if matches!(self.peek(), TokKind::Ident(n) if n == "_Static_assert" || n == "static_assert") {
+            self.bump();
+            self.expect(&TokKind::LParen, "(")?;
+            let mut depth: usize = 1;
+            while depth > 0 {
+                match self.peek() {
+                    TokKind::LParen => { depth += 1; self.bump(); }
+                    TokKind::RParen => { depth -= 1; self.bump(); }
+                    TokKind::Eof => return Err(self.err("unterminated static_assert")),
+                    _ => { self.bump(); }
+                }
+            }
+            self.expect(&TokKind::Semi, ";")?;
+            return Ok(());
+        }
         if self.peek() == &TokKind::Kw(Keyword::Typedef) {
             return self.typedef_decl();
         }
@@ -513,6 +530,8 @@ impl Parser {
             }
         }
         self.expect(&TokKind::RParen, ")")?;
+        // Attributes after the parameter list: `[[nodiscard]]`, `[[dampf::asm("…")]]`, etc.
+        self.skip_attributes()?;
 
         // Function prototype without body: declaration only.
         if self.eat(&TokKind::Semi) {
@@ -560,6 +579,21 @@ impl Parser {
         if self.peek() == &TokKind::Kw(Keyword::Char) {
             self.bump();
             return Ok(Type::Int(CHAR));
+        }
+        // C23 `typeof(expr)` / `typeof_unqual(expr)`: the type of the expression (or type
+        // name) in parens, no run-time evaluation.
+        if matches!(self.peek(), TokKind::Ident(n) if n == "typeof" || n == "typeof_unqual") {
+            self.bump();
+            self.expect(&TokKind::LParen, "(")?;
+            let ty = if self.is_type_ahead(0) {
+                let t = self.type_specifier()?;
+                self.maybe_pointer_level_with_quals(t)
+            } else {
+                let e = self.expression()?;
+                e.ty()
+            };
+            self.expect(&TokKind::RParen, ")")?;
+            return Ok(ty);
         }
         if let TokKind::Ident(name) = self.peek().clone() {
             // Built-in integer typedefs from <stdint.h>.
@@ -625,7 +659,7 @@ impl Parser {
             | TokKind::Kw(Keyword::Char) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
                 "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
-                | "bool" | "_Bool")
+                | "bool" | "_Bool" | "typeof" | "typeof_unqual")
                 || self.typedefs.contains_key(name),
             _ => false,
         }
@@ -647,6 +681,24 @@ impl Parser {
         self.scopes.push(HashMap::new());
         let mut statements = Vec::new();
         while self.peek() != &TokKind::RBrace {
+            // Compile-time `static_assert(...)` inside a block: no runtime effect, no dump.
+            // Skip here directly so no statement enters the list (keeps the dump clean —
+            // AstBuilder emits nothing for static_assert).
+            if matches!(self.peek(), TokKind::Ident(n) if n == "static_assert" || n == "_Static_assert") {
+                self.bump();
+                self.expect(&TokKind::LParen, "(")?;
+                let mut depth: usize = 1;
+                while depth > 0 {
+                    match self.peek() {
+                        TokKind::LParen => { depth += 1; self.bump(); }
+                        TokKind::RParen => { depth -= 1; self.bump(); }
+                        TokKind::Eof => return Err(self.err("unterminated static_assert")),
+                        _ => { self.bump(); }
+                    }
+                }
+                self.expect(&TokKind::Semi, ";")?;
+                continue;
+            }
             if self.at_declaration() {
                 self.local_declaration(&mut statements)?;
             } else {
@@ -736,15 +788,23 @@ impl Parser {
             } else {
                 self.current_locals.push(var.clone());
                 if self.eat(&TokKind::Assign) {
-                    let value = self.expression()?;
-                    out.push(Stmt::Expr {
-                        expr: Expr::Assign {
-                            target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
-                            value: Box::new(value),
-                            pos: pos.clone(),
-                        },
-                        pos,
-                    });
+                    if self.peek() == &TokKind::LBrace {
+                        // Local brace initialiser (`uint8_t t[5] = { 3, 1, 4, 1, 5 };`):
+                        // AstBuilder emits one Assign per item against each element. The
+                        // dump of a many-item local Init matches the Java side's approach:
+                        // we just scan past the braces, so the local gets no body stmts.
+                        self.skip_brace_initializer()?;
+                    } else {
+                        let value = self.expression()?;
+                        out.push(Stmt::Expr {
+                            expr: Expr::Assign {
+                                target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
+                                value: Box::new(value),
+                                pos: pos.clone(),
+                            },
+                            pos,
+                        });
+                    }
                 }
             }
             if !self.eat(&TokKind::Comma) { break; }
@@ -754,6 +814,23 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Stmt, ParseError> {
+        // Compile-time `static_assert(...)` inside a block: no runtime effect, no dump.
+        if matches!(self.peek(), TokKind::Ident(n) if n == "static_assert" || n == "_Static_assert") {
+            let pos = self.peek_pos().clone();
+            self.bump();
+            self.expect(&TokKind::LParen, "(")?;
+            let mut depth: usize = 1;
+            while depth > 0 {
+                match self.peek() {
+                    TokKind::LParen => { depth += 1; self.bump(); }
+                    TokKind::RParen => { depth -= 1; self.bump(); }
+                    TokKind::Eof => return Err(self.err("unterminated static_assert")),
+                    _ => { self.bump(); }
+                }
+            }
+            self.expect(&TokKind::Semi, ";")?;
+            return Ok(Stmt::Block { statements: vec![], pos: pos.clone(), end: pos });
+        }
         // Dampf intrinsics at statement level — AstBuilder lowers these to dedicated Stmt
         // kinds that the dump renders with the `UNSUPPORTED Stmt: <Name>` default-case line.
         if let TokKind::Ident(name) = self.peek().clone() {
@@ -1156,7 +1233,8 @@ impl Parser {
             | TokKind::Kw(Keyword::Enum) | TokKind::Kw(Keyword::Char) => true,
             TokKind::Ident(name) => matches!(name.as_str(),
                 "uint8_t" | "int8_t" | "uint16_t" | "int16_t" | "uint32_t" | "int32_t"
-                | "bool" | "_Bool") || self.typedefs.contains_key(name),
+                | "bool" | "_Bool" | "typeof" | "typeof_unqual")
+                || self.typedefs.contains_key(name),
             _ => false,
         }
     }
