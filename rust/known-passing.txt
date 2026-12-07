@@ -10,6 +10,7 @@ c23_anon_struct
 c23_binary_literals
 c23_bool
 c23_digit_separators
+c23_embed
 c23_empty_parens
 c23_enum_underlying
 c23_fallthrough
