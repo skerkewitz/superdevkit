@@ -1,0 +1,17 @@
+# rust-codegen/known-passing.txt: names of entries that must match byte-for-byte on every CI run.
+#
+# rustLirTextDiff reads this file and gates its hand-crafted samples: the entries below name
+# `.s` files in `samples/` whose parse+print round-trip matches dampf.lir.LParser/LPrinter
+# byte-for-byte. A sample listed here that fails is a regression and fails the build; a sample
+# not yet listed is reported informationally. So coverage grows without breaking CI.
+#
+# rustRomDiff also reads this file but iterates over the exec corpus
+# (compiler/src/test/resources/exec/*.c). Slice-1 has no entries for exec tests here, because
+# rust-codegen does not yet produce `.sfc` bytes: the names listed below are LIR samples, not
+# exec-test base names. Slice-2+ adds exec test names once the Rust backend lands.
+branches
+data
+equates_and_imports
+source_lines
+tiny_return
+widths

@@ -1,0 +1,22 @@
+[package]
+name = "rust-codegen"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Track D of the dampf→Rust port)"
+
+[dependencies]
+
+[[bin]]
+name = "rust-codegen"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[profile.dev]
+opt-level = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"
