@@ -164,7 +164,9 @@ pub enum Expr {
     /// standing in for the function; for `_Generic(...)(x)` the callee is whatever expression
     /// `_Generic` resolves to. The dump still renders this as a one-line
     /// `UNSUPPORTED Expr: Call` with no descent, matching `AstDump.java`'s default case.
-    Call { callee: Box<Expr>, args: Vec<Expr>, ty: Type, pos: SourcePos },
+    /// For a direct call to a named function `label` is `Some("_f_<name>")` so MIR lowering
+    /// can resolve the callee; indirect calls have `None`.
+    Call { callee: Box<Expr>, args: Vec<Expr>, label: Option<String>, ty: Type, pos: SourcePos },
     /// `base[index]`. `base` is an array or a pointer; `ty` is the element type. Dumps as
     /// one-line `UNSUPPORTED Expr: Index` to match `AstDump.java`'s default case.
     Index { base: Box<Expr>, index: Box<Expr>, ty: Type, pos: SourcePos },

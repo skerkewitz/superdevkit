@@ -381,10 +381,10 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         // Call: recurse into the callee and the arguments, then rebuild. The dump never
         // descends into a call, so nothing of this checked shape shows up — the recursion
         // only matters for downstream passes (rust-mir) that walk the real tree.
-        Expr::Call { callee, args, ty, pos } => {
+        Expr::Call { callee, args, label, ty, pos } => {
             let callee = check_expr(*callee)?;
             let args = args.into_iter().map(check_expr).collect::<Result<_, _>>()?;
-            Ok(Expr::Call { callee: Box::new(callee), args, ty, pos })
+            Ok(Expr::Call { callee: Box::new(callee), args, label, ty, pos })
         }
         // Index / Member / Deref / AddressOf / Decay / PointerAdd all have children that
         // might contain foldable sub-expressions. The dump never descends into these one-

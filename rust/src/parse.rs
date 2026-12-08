@@ -45,6 +45,8 @@ pub fn parse_with_header_typedefs(
         current_locals: Vec::new(),
         current_params: Vec::new(),
         pending_statics: Vec::new(),
+        current_return_type: None,
+        current_function_name: None,
     };
     p.program()
 }
@@ -57,7 +59,10 @@ struct Parser {
     /// Stack of local scopes within the current function; empty at file scope.
     scopes: Vec<HashMap<String, Rc<Variable>>>,
     /// Functions seen so far: name → return type (for call type resolution).
-    functions: HashMap<String, Type>,
+    /// Function name → (return type, parameter types). Parameter types let a direct Call
+    /// convert its arguments to the function's declared parameter type, so Lower sees a tree
+    /// shape (and thus MIR) that matches Java dampf byte-for-byte.
+    functions: HashMap<String, (Type, Vec<Type>)>,
     /// Typedefs: aliases introduced by `typedef <type> <name>;`, resolved in `type_specifier`.
     typedefs: HashMap<String, Type>,
     /// Struct definitions: name → field list (name, type). Looked up by member access.
@@ -97,6 +102,12 @@ struct Parser {
     /// initial value in `Program.initialValues`, not as regular locals. The dump puts them in
     /// its Globals section. Drained into `prog` when the function definition completes.
     pending_statics: Vec<(Rc<Variable>, Option<i64>)>,
+    /// Return type of the function currently being parsed. A `return <expr>;` converts its
+    /// expression to this type, matching the implicit conversion Java's AstBuilder inserts.
+    current_return_type: Option<Type>,
+    /// Name of the function currently being parsed. Prefixes local-variable labels so MIR's
+    /// slot names match Java's (`_funcname__localname`).
+    current_function_name: Option<String>,
 }
 
 impl Parser {
@@ -614,8 +625,13 @@ impl Parser {
 
     fn function_def(&mut self, prog: &mut Program, ret_ty: Type, name: String, pos: SourcePos) -> Result<(), ParseError> {
         self.expect(&TokKind::LParen, "(")?;
-        // Record the function's return type up front so a recursive call can resolve it.
-        self.functions.insert(name.clone(), ret_ty.clone());
+        // Record the function's return type up front so a recursive call can resolve it; the
+        // parameter type list is patched in once the params have been parsed.
+        self.functions.insert(name.clone(), (ret_ty.clone(), Vec::new()));
+        // Remember the return type so `return <expr>;` can convert to it; and the function
+        // name so local-variable labels can include it.
+        let prev_return_type = std::mem::replace(&mut self.current_return_type, Some(ret_ty.clone()));
+        let prev_function_name = std::mem::replace(&mut self.current_function_name, Some(name.clone()));
 
         // Parse parameter list. `(void)` is a parameterless function.
         let mut param_types: Vec<Type> = Vec::new();
@@ -681,6 +697,8 @@ impl Parser {
                 }
                 prog.globals.push(var);
             }
+            // Patch the recorded signature with the parameter types now that we have them.
+            self.functions.insert(name.clone(), (ret_ty.clone(), param_types.clone()));
             (Some(body), locals, params)
         };
 
@@ -692,6 +710,8 @@ impl Parser {
                 existing.params = params;
                 existing.locals = locals;
             }
+            self.current_return_type = prev_return_type;
+            self.current_function_name = prev_function_name;
             return Ok(());
         }
         let label = format!("_f_{name}");
@@ -706,6 +726,8 @@ impl Parser {
         for sv in std::mem::take(&mut self.pending_string_globals) {
             prog.globals.push(sv);
         }
+        self.current_return_type = prev_return_type;
+        self.current_function_name = prev_function_name;
         Ok(())
     }
 
@@ -900,7 +922,16 @@ impl Parser {
             let pos = self.peek_pos().clone();
             let (ty, name) = self.declarator_tail(ty)?;
             let kind = if is_static { Kind::StaticLocal } else { Kind::Local };
-            let label = if is_static { format!("_sl_{name}") } else { format!("_l_{name}") };
+            // Local labels match Java AstBuilder's `<funcname>__<localname>` form so MIR slot
+            // names line up byte-for-byte on both sides.
+            let label = if is_static {
+                format!("_sl_{name}")
+            } else {
+                match &self.current_function_name {
+                    Some(fname) => format!("_l_{fname}__{name}"),
+                    None => format!("_l_{name}"),
+                }
+            };
             let const_value = if is_constexpr && matches!(ty, Type::Int(_)) {
                 // Peek ahead to fold the initialiser before building the Variable (Rc is
                 // immutable, so we can't patch const_value later).
@@ -986,6 +1017,42 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Stmt, ParseError> {
+        // C23 attributes in statement position: `[[fallthrough]];`, `[[unreachable]];`, and
+        // other `[[...]];` (ignored). Only make a Stmt node for the two that have one.
+        if self.peek() == &TokKind::LBracket && self.peek_at(1) == &TokKind::LBracket {
+            let pos = self.peek_pos().clone();
+            self.bump();
+            self.bump();
+            // Capture the first identifier (the attribute's name).
+            let mut attr_name: Option<String> = None;
+            let mut depth: usize = 1;
+            while depth > 0 {
+                match self.peek().clone() {
+                    TokKind::LBracket => { depth += 1; self.bump(); }
+                    TokKind::RBracket => { depth -= 1; self.bump();
+                        if depth == 1 && self.peek() == &TokKind::RBracket {
+                            depth = 0; self.bump();
+                        }
+                    }
+                    TokKind::Ident(n) => {
+                        if attr_name.is_none() { attr_name = Some(n); }
+                        self.bump();
+                    }
+                    TokKind::Eof => return Err(self.err("unterminated attribute")),
+                    _ => { self.bump(); }
+                }
+            }
+            // Attributes stand alone as a statement if followed by `;`.
+            if self.peek() == &TokKind::Semi {
+                self.bump();
+                return Ok(match attr_name.as_deref() {
+                    Some("fallthrough") => Stmt::Fallthrough { pos },
+                    Some("unreachable") => Stmt::Unreachable { pos },
+                    _ => Stmt::Block { statements: vec![], pos: pos.clone(), end: pos },
+                });
+            }
+            // Otherwise the attribute attaches to a following statement; fall through.
+        }
         // Compile-time `static_assert(...)` inside a block: no runtime effect, no dump.
         if matches!(self.peek(), TokKind::Ident(n) if n == "static_assert" || n == "_Static_assert") {
             let pos = self.peek_pos().clone();
@@ -1047,6 +1114,12 @@ impl Parser {
                 let pos = self.peek_pos().clone(); self.bump();
                 let value = if self.peek() == &TokKind::Semi { None } else { Some(self.expression()?) };
                 self.expect(&TokKind::Semi, ";")?;
+                // Convert the value to the enclosing function's return type, mirroring the
+                // implicit Convert that Java's AstBuilder inserts.
+                let value = match (value, &self.current_return_type) {
+                    (Some(v), Some(target)) => Some(convert_call_arg(v, target)),
+                    (v, _) => v,
+                };
                 Ok(Stmt::Return { value, pos })
             }
             TokKind::Kw(Keyword::If) => self.if_stmt(),
@@ -1175,46 +1248,60 @@ impl Parser {
         Ok(Stmt::DoWhile { body: Box::new(body), cond, pos })
     }
 
-    /// Switch: the Java dump renders Switch / Case / Default / Fallthrough / Unreachable as
-    /// `UNSUPPORTED Stmt: <Name>` default-case lines. We emit the same and skip the body as
-    /// a balanced-brace block — the dump never descends into unsupported statements, so
-    /// nothing inside the body shows up. The value and body-skeleton are kept so a
-    /// downstream pass can lower the switch later.
+    /// Switch: parses `switch (value) { body }` where `body` is a flat list of statements
+    /// interleaved with `case <int>:` and `default:` labels. The dump renders the whole thing
+    /// as one-line `UNSUPPORTED Stmt: Switch`, so field contents don't affect the dump — but
+    /// MIR lowering needs the real tree.
     fn switch_stmt(&mut self) -> Result<Stmt, ParseError> {
         let pos = self.peek_pos().clone();
-        self.bump();
+        self.bump(); // `switch`
         self.expect(&TokKind::LParen, "(")?;
-        // Scan to the matching ')': the dump never descends, and we do not have a
-        // reliable path from this parser into the switch expression's full typing, so we
-        // stand in with a placeholder Const. The brief wants the shape carried; a Const
-        // placeholder is honest about that without blocking later work.
-        let mut depth: usize = 1;
-        while depth > 0 {
-            match self.peek() {
-                TokKind::LParen => { depth += 1; self.bump(); }
-                TokKind::RParen => { depth -= 1; self.bump(); }
-                TokKind::Eof => return Err(self.err("unterminated switch expression")),
-                _ => { self.bump(); }
-            }
-        }
-        // Body: `{ ... }` with balanced braces.
+        let value = self.expression()?;
+        self.expect(&TokKind::RParen, ")")?;
         if self.peek() != &TokKind::LBrace {
             return Err(self.err("expected `{` after switch(...)"));
         }
         self.bump();
-        let mut depth: usize = 1;
-        while depth > 0 {
+        let mut body: Vec<Stmt> = Vec::new();
+        while self.peek() != &TokKind::RBrace {
             match self.peek() {
-                TokKind::LBrace => { depth += 1; self.bump(); }
-                TokKind::RBrace => { depth -= 1; self.bump(); }
                 TokKind::Eof => return Err(self.err("unterminated switch body")),
-                _ => { self.bump(); }
+                TokKind::Kw(Keyword::Case) => {
+                    let p = self.peek_pos().clone();
+                    self.bump();
+                    let v = self.expression()?;
+                    let folded = const_fold_scalar(&v)?;
+                    self.expect(&TokKind::Colon, ":")?;
+                    body.push(Stmt::Case { value: Some(folded), pos: p });
+                }
+                TokKind::Kw(Keyword::Default) => {
+                    let p = self.peek_pos().clone();
+                    self.bump();
+                    self.expect(&TokKind::Colon, ":")?;
+                    body.push(Stmt::Case { value: None, pos: p });
+                }
+                _ => body.push(self.statement()?),
             }
         }
-        // Placeholder scrutinee and empty body — the dump never descends, so these do not
-        // show in the output. A later pass that parses switch bodies will fill both.
-        let value = Expr::Const { value: 0, ty: I32, pos: pos.clone() };
-        Ok(Stmt::Switch { value, body: Vec::new(), pos })
+        self.bump(); // `}`
+        // C integer promotion: a switch's scrutinee is always promoted to int, so Java's MIR
+        // switches on i32. Wrap any narrower integer (and any enum) in a Convert.
+        let value = match value.ty() {
+            Type::Int(ref it) if it.bits < 32 => Expr::Convert {
+                operand: Box::new(value),
+                ty: IntType::new(32, it.signed),
+                explicit: false,
+                pos: pos.clone(),
+            },
+            Type::Enum { signed_values, .. } => Expr::Convert {
+                operand: Box::new(value),
+                ty: IntType::new(32, signed_values),
+                explicit: false,
+                pos: pos.clone(),
+            },
+            _ => value,
+        };
+        Ok(Stmt::Switch { value, body, pos })
     }
 
     fn for_stmt(&mut self) -> Result<Stmt, ParseError> {
@@ -1685,7 +1772,7 @@ impl Parser {
                     }
                     self.expect(&TokKind::RParen, ")")?;
                     let ty = e.ty();
-                    e = Expr::Call { callee: Box::new(e), args, ty, pos };
+                    e = Expr::Call { callee: Box::new(e), args, label: None, ty, pos };
                 }
                 _ => break,
             }
@@ -1760,7 +1847,7 @@ impl Parser {
                 // Bare function name used as a value (`_Generic(...) → abs_i16`): stand in
                 // with an UNSUPPORTED node whose type records the return type. Lets the
                 // outer `(args)` find it as callable in `postfix`.
-                if let Some(ret_ty) = self.functions.get(&name).cloned() {
+                if let Some((ret_ty, _)) = self.functions.get(&name).cloned() {
                     return Ok(Expr::Unsupported { name: "FunctionName", ty: ret_ty, pos, side_effects: false });
                 }
                 let var = self.lookup(&name)
@@ -1864,7 +1951,18 @@ impl Parser {
             });
         }
         // Unknown function: assume void return. Other intrinsics fall through here.
-        let ret_ty = self.functions.get(&name).cloned().unwrap_or(Type::Void);
+        let (ret_ty, param_types) = self.functions.get(&name).cloned()
+            .unwrap_or_else(|| (Type::Void, Vec::new()));
+        // Convert each argument to its declared parameter type. C's call semantics: each
+        // argument is implicitly converted to the matching parameter's type (ADR-6F0R64GD —
+        // gcc x86-64). Java's AstBuilder inserts these Convert nodes on the AST, and `Lower`
+        // reads the resulting types from the tree. Match that so the MIR text matches too.
+        let args: Vec<Expr> = args.into_iter().enumerate().map(|(i, a)| {
+            match param_types.get(i) {
+                Some(target) => convert_call_arg(a, target),
+                None => a,
+            }
+        }).collect();
         // A direct call records the function's name as its callee through the existing
         // `FunctionName` Unsupported node (still a plain wrapper — the task scopes the real
         // function-reference model out of this change).
@@ -1874,7 +1972,22 @@ impl Parser {
             pos: pos.clone(),
             side_effects: false,
         };
-        Ok(Expr::Call { callee: Box::new(callee), args, ty: ret_ty, pos })
+        Ok(Expr::Call { callee: Box::new(callee), args, label: Some(format!("_f_{name}")), ty: ret_ty, pos })
+    }
+}
+
+/// Wraps a call argument in a Convert if the argument's type differs from the parameter's,
+/// mirroring what Java's AstBuilder inserts. Only converts between integer types today;
+/// pointer / array-decay arguments are passed through unchanged.
+fn convert_call_arg(arg: Expr, target: &Type) -> Expr {
+    let have = arg.ty();
+    match (&have, target) {
+        (Type::Int(h), Type::Int(t)) if h.bits == t.bits && h.signed == t.signed => arg,
+        (Type::Int(_), Type::Int(t)) => {
+            let pos = arg.pos().clone();
+            Expr::Convert { operand: Box::new(arg), ty: t.clone(), explicit: false, pos }
+        }
+        _ => arg,
     }
 }
 
