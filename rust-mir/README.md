@@ -44,16 +44,20 @@ failed. Both tasks are wired into `check`, so `./gradlew build` catches drift.
 From `compiler/src/main/java/dampf/mir/`:
 
 - `MType`, `Value`, `Instr`, `Block`, `MFunction`, `MModule` → `src/mir.rs`
-- `Lower` → `src/lower.rs` (for the slice-1 shape: integer globals, scalar locals, control
-  flow, no pointers/arrays/structs/calls)
-- `Printer` → `src/printer.rs` (matches the Java text byte-for-byte on every file both sides
-  can lower)
-- `Interpreter` → `src/interpret.rs` (slice-1: host-side only, no port writes, no block-count
-  map variant)
+- `Lower` → `src/lower.rs` (slice-2 shape: integer globals, scalar locals, control flow)
+- `Printer` → `src/printer.rs` (byte-for-byte on every file both sides can lower)
+- `MirParser` → `src/parser.rs` (text → module; round-trips through the printer)
+- `Verifier` → `src/verifier.rs` (block structure + dominance + per-instruction type rules)
+- `Interpreter` → `src/interpret.rs` (slice-1 host-side subset)
+- Pass helpers → `src/cfg.rs`, `src/dead_code.rs`, `src/loops.rs`, `src/snes_target.rs`
+- Passes → `src/passes/`: `sink_compares`, `returns`, `strength_reduce`, `split_words`,
+  `licm` (no-load variant), `schedule`, `simplify`. See `JOURNAL.md` for the slice-3 scope
+  and the frontend-blocked exec-coverage gap.
 
-Deferred to slice-3: the eight MIR passes (`Verifier`, `Simplify`, `SplitWords`,
-`StrengthReduce`, `Schedule`, `SinkCompares`, `Returns`, `Licm`), `MirParser`, interpreter
-growth, and Lower coverage of pointers/arrays/structs/calls. See `JOURNAL.md`.
+Deferred to later slices: Rust frontend growth (the current AST is intentionally lossy —
+`Expr::Call` carries no arguments, `Expr::Unsupported` collapses Index/Member/Deref/etc.),
+`Gvn` (and so Licm's load-hoisting variant), interpreter growth, and the exec-test coverage
+growth that depends on the frontend.
 
 ## Build
 

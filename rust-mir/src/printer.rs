@@ -173,6 +173,14 @@ fn value_ty(f: &Function, v: &Value) -> MType {
     v.ty(f)
 }
 
+/// One instruction rendered as text, without a trailing source-position comment. Numbers the
+/// function on the fly so callers (verifier, assertion messages) don't need to carry a map.
+/// Matches `dampf.mir.Printer.instr(Instr)`.
+pub fn instr_text_bare(f: &Function, iid: InstrId) -> String {
+    let ids = number(f);
+    instr_text(f, &ids, iid)
+}
+
 fn instr_text(f: &Function, ids: &HashMap<usize, i32>, iid: InstrId) -> String {
     let instr = &f.nodes[iid.0];
     let lhs = if instr.ty == MType::Void {

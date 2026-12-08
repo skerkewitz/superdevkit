@@ -113,6 +113,20 @@ impl Value {
             Value::Instr(i) => f.nodes[i.0].ty,
         }
     }
+
+    /// Structural equality of two values. Two `Instr` values are equal iff they point at the
+    /// same `InstrId` — matches Java's object-identity comparison between `Value.Instr` nodes.
+    pub fn same(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Const { ty: t1, bits: b1 }, Value::Const { ty: t2, bits: b2 }) => t1 == t2 && b1 == b2,
+            (Value::Param(x), Value::Param(y)) => x == y,
+            (Value::GlobalAddr(x), Value::GlobalAddr(y)) => x == y,
+            (Value::SlotAddr(x), Value::SlotAddr(y)) => x == y,
+            (Value::Undef(t1), Value::Undef(t2)) => t1 == t2,
+            (Value::Instr(x), Value::Instr(y)) => x == y,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -266,6 +280,65 @@ impl Function {
 
     pub fn is_terminated(&self, block: BlockId) -> bool {
         self.terminator(block).is_some()
+    }
+
+    /// Position of `iid` inside its block's `instrs` list. Panics if `iid` is not in a block.
+    pub fn position(&self, iid: InstrId) -> (BlockId, usize) {
+        let b = self.nodes[iid.0].block.expect("instruction has no block");
+        let k = self.blocks[b.0].instrs.iter().position(|i| *i == iid)
+            .expect("instruction not in its block's list");
+        (b, k)
+    }
+
+    /// Inserts `instr` into `block` directly before `at`. Returns the new instruction's id.
+    /// Panics if `at` is not in `block`. Does not update predecessor edges (caller's job if
+    /// the new instr is a terminator — but typically `insert_before` is used for non-terminator
+    /// setup before a terminator).
+    pub fn insert_before(&mut self, at: InstrId, mut instr: Instr) -> InstrId {
+        let (block, k) = self.position(at);
+        instr.block = Some(block);
+        let id = InstrId(self.nodes.len());
+        self.nodes.push(instr);
+        self.blocks[block.0].instrs.insert(k, id);
+        let succs = self.successors_of(id);
+        for s in succs { self.blocks[s.0].preds.push(block); }
+        id
+    }
+
+    /// Removes `iid` from its block's `instrs` list and clears `nodes[iid].block`. The node
+    /// itself stays in `nodes` (for stable InstrIds); any remaining uses will still resolve to
+    /// its `Value::Instr(iid)` but the verifier flags it as not in the function.
+    pub fn remove_from_block(&mut self, iid: InstrId) {
+        if let Some(b) = self.nodes[iid.0].block {
+            self.blocks[b.0].instrs.retain(|i| *i != iid);
+            self.nodes[iid.0].block = None;
+        }
+    }
+
+    /// Replaces the terminator of `block` by `new_term`. Removes the pred-edges from the old
+    /// terminator and adds the ones from the new terminator. Panics if `block` has no
+    /// terminator yet or `new_term` is not a terminator.
+    pub fn replace_terminator(&mut self, block: BlockId, new_term: Instr) {
+        assert!(new_term.op.is_terminator(), "new terminator is not a terminator");
+        let old_tid = self.terminator(block).expect("no terminator to replace");
+        // Detach old pred edges.
+        let old_succs = self.successors_of(old_tid);
+        for s in &old_succs {
+            if let Some(k) = self.blocks[s.0].preds.iter().position(|p| *p == block) {
+                self.blocks[s.0].preds.remove(k);
+            }
+        }
+        // Remove the old terminator's instr from the block list.
+        self.blocks[block.0].instrs.pop();
+        self.nodes[old_tid.0].block = None;
+        // Add the new one at the end.
+        let mut new_term = new_term;
+        new_term.block = Some(block);
+        let new_id = InstrId(self.nodes.len());
+        self.nodes.push(new_term);
+        self.blocks[block.0].instrs.push(new_id);
+        let succs = self.successors_of(new_id);
+        for s in succs { self.blocks[s.0].preds.push(block); }
     }
 
     pub fn successors_of(&self, id: InstrId) -> Vec<BlockId> {
