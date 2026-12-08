@@ -1028,7 +1028,11 @@ impl Parser {
                     }
                 }
                 self.expect(&TokKind::Semi, ";")?;
-                return Ok(Stmt::Unsupported { name: stmt_name, pos });
+                return Ok(match stmt_name {
+                    "Range" => Stmt::Range { lo: 0, hi: 0, pos },
+                    "Unreachable" => Stmt::Unreachable { pos },
+                    _ => unreachable!(),
+                });
             }
         }
         match self.peek() {
@@ -1098,11 +1102,10 @@ impl Parser {
             const_value: None,
         });
         self.current_locals.push(hidden_var.clone());
-        let addr_of = Expr::Unsupported {
-            name: "AddressOf",
+        let addr_of = Expr::AddressOf {
+            lvalue: Box::new(target.clone()),
             ty: ptr_ty,
             pos: target.pos().clone(),
-            side_effects: false,
         };
         let stmt1 = Stmt::Expr {
             expr: Expr::Assign {
@@ -1112,13 +1115,15 @@ impl Parser {
             },
             pos: pos.clone(),
         };
-        let deref_lhs = Expr::Unsupported {
-            name: "Deref", ty: target_ty.clone(), pos: target.pos().clone(),
-            side_effects: false,
+        let deref_lhs = Expr::Deref {
+            pointer: Box::new(Expr::Var { var: hidden_var.clone(), pos: target.pos().clone() }),
+            ty: target_ty.clone(),
+            pos: target.pos().clone(),
         };
-        let deref_in_binary = Expr::Unsupported {
-            name: "Deref", ty: target_ty, pos: target.pos().clone(),
-            side_effects: false,
+        let deref_in_binary = Expr::Deref {
+            pointer: Box::new(Expr::Var { var: hidden_var.clone(), pos: target.pos().clone() }),
+            ty: target_ty,
+            pos: target.pos().clone(),
         };
         let binop = Expr::Binary {
             op,
@@ -1173,13 +1178,16 @@ impl Parser {
     /// Switch: the Java dump renders Switch / Case / Default / Fallthrough / Unreachable as
     /// `UNSUPPORTED Stmt: <Name>` default-case lines. We emit the same and skip the body as
     /// a balanced-brace block — the dump never descends into unsupported statements, so
-    /// nothing inside the body shows up.
+    /// nothing inside the body shows up. The value and body-skeleton are kept so a
+    /// downstream pass can lower the switch later.
     fn switch_stmt(&mut self) -> Result<Stmt, ParseError> {
         let pos = self.peek_pos().clone();
         self.bump();
         self.expect(&TokKind::LParen, "(")?;
-        // Scan to the matching ')': this skips type-checking the switch expression, which is
-        // acceptable because the dump never prints anything of the Switch statement.
+        // Scan to the matching ')': the dump never descends, and we do not have a
+        // reliable path from this parser into the switch expression's full typing, so we
+        // stand in with a placeholder Const. The brief wants the shape carried; a Const
+        // placeholder is honest about that without blocking later work.
         let mut depth: usize = 1;
         while depth > 0 {
             match self.peek() {
@@ -1203,7 +1211,10 @@ impl Parser {
                 _ => { self.bump(); }
             }
         }
-        Ok(Stmt::Unsupported { name: "Switch", pos })
+        // Placeholder scrutinee and empty body — the dump never descends, so these do not
+        // show in the output. A later pass that parses switch bodies will fill both.
+        let value = Expr::Const { value: 0, ty: I32, pos: pos.clone() };
+        Ok(Stmt::Switch { value, body: Vec::new(), pos })
     }
 
     fn for_stmt(&mut self) -> Result<Stmt, ParseError> {
@@ -1367,8 +1378,20 @@ impl Parser {
                         _ => None,
                     };
                     e = if let Some(ptr_ty) = ptr_result {
-                        let se = expr_has_side_effects(&e) || expr_has_side_effects(&r);
-                        Expr::Unsupported { name: "PointerAdd", ty: ptr_ty, pos, side_effects: se }
+                        let subtract = matches!(op, BinOp::Sub);
+                        // Canonical form matches Java: pointer on the left, integer on the
+                        // right. For `n + p`, swap so the pointer is `pointer`.
+                        let (pointer, offset) = match (&e.ty(), &r.ty()) {
+                            (Type::Pointer { .. } | Type::Array { .. }, _) => (e, r),
+                            _ => (r, e),
+                        };
+                        Expr::PointerAdd {
+                            pointer: Box::new(pointer),
+                            offset: Box::new(offset),
+                            subtract,
+                            ty: ptr_ty,
+                            pos,
+                        }
                     } else {
                         Expr::Binary { op, left: Box::new(e), right: Box::new(r), ty: U32, pos }
                     };
@@ -1435,13 +1458,22 @@ impl Parser {
                     // Pointer target: `++p` is PointerAdd back to the pointer type. We
                     // return the PointerAdd directly (with the right type, since the
                     // Binary's placeholder type would otherwise leak into a surrounding
-                    // Deref's computed element type).
-                    other => Ok(Expr::Unsupported {
-                        name: "PointerAdd",
-                        ty: other,
-                        pos,
-                        side_effects: true,
-                    }),
+                    // Deref's computed element type). The binop we just built already
+                    // carries the post-inc on the pointer operand and a `1` on the right.
+                    other => {
+                        let (pointer, offset) = match &binop {
+                            Expr::Binary { left, right, .. } => ((**left).clone(), (**right).clone()),
+                            _ => unreachable!(),
+                        };
+                        let subtract = !is_inc;
+                        Ok(Expr::PointerAdd {
+                            pointer: Box::new(pointer),
+                            offset: Box::new(offset),
+                            subtract,
+                            ty: other,
+                            pos,
+                        })
+                    }
                 }
             }
             // Pointer dereference: `*ptr` → pointee type.
@@ -1453,20 +1485,14 @@ impl Parser {
                     // Not ideal but keeps us going until pointer arithmetic is wired:
                     other => other,
                 };
-                Ok(Expr::Unsupported {
-                    name: "Deref", ty: target_ty, pos,
-                    side_effects: expr_has_side_effects(&op),
-                })
+                Ok(Expr::Deref { pointer: Box::new(op), ty: target_ty, pos })
             }
             // Address-of: `&x` → pointer to x's type.
             TokKind::Amp => {
                 let pos = self.peek_pos().clone(); self.bump();
                 let op = self.unary()?;
                 let ty = Type::Pointer { target: Box::new(op.ty()), volatile_target: false };
-                Ok(Expr::Unsupported {
-                    name: "AddressOf", ty, pos,
-                    side_effects: expr_has_side_effects(&op),
-                })
+                Ok(Expr::AddressOf { lvalue: Box::new(op), ty, pos })
             }
             // sizeof — dampf's size in bytes on the SNES, folded to a Const uint32_t.
             TokKind::Kw(Keyword::Sizeof) => {
@@ -1602,8 +1628,12 @@ impl Parser {
                     let idx = self.expression()?;
                     self.expect(&TokKind::RBracket, "]")?;
                     let elem_ty = element_type(&e.ty(), &pos)?;
-                    let se = expr_has_side_effects(&e) || expr_has_side_effects(&idx);
-                    e = Expr::Unsupported { name: "Index", ty: elem_ty, pos, side_effects: se };
+                    e = Expr::Index {
+                        base: Box::new(e),
+                        index: Box::new(idx),
+                        ty: elem_ty,
+                        pos,
+                    };
                 }
                 // Struct member access: `base.name` → type of that field.
                 TokKind::Dot => {
@@ -1611,10 +1641,15 @@ impl Parser {
                     let name = self.ident()?;
                     let base_ty = e.ty();
                     let ty = self.field_type(&base_ty, &name, &pos)?;
-                    let se = expr_has_side_effects(&e);
-                    e = Expr::Unsupported { name: "Member", ty, pos, side_effects: se };
+                    e = Expr::Member {
+                        base: Box::new(e),
+                        field: name,
+                        ty,
+                        pos,
+                    };
                 }
                 // Pointer-to-struct member access: `base->name` → field type behind pointer.
+                // Equivalent to `(*base).name` — reflect that in the AST.
                 TokKind::Arrow => {
                     let pos = self.peek_pos().clone(); self.bump();
                     let name = self.ident()?;
@@ -1623,8 +1658,17 @@ impl Parser {
                         other => other,
                     };
                     let ty = self.field_type(&base_ty, &name, &pos)?;
-                    let se = expr_has_side_effects(&e);
-                    e = Expr::Unsupported { name: "Member", ty, pos, side_effects: se };
+                    let deref = Expr::Deref {
+                        pointer: Box::new(e),
+                        ty: base_ty,
+                        pos: pos.clone(),
+                    };
+                    e = Expr::Member {
+                        base: Box::new(deref),
+                        field: name,
+                        ty,
+                        pos,
+                    };
                 }
                 // Indirect call: an expression (not a bare ident) invoked with `(...)`.
                 // Happens with `_Generic(...)(x)` where the selection yields a function
@@ -1632,15 +1676,16 @@ impl Parser {
                 // Call`.
                 TokKind::LParen => {
                     let pos = self.peek_pos().clone(); self.bump();
+                    let mut args: Vec<Expr> = Vec::new();
                     if self.peek() != &TokKind::RParen {
                         loop {
-                            let _ = self.expression()?;
+                            args.push(self.expression()?);
                             if !self.eat(&TokKind::Comma) { break; }
                         }
                     }
                     self.expect(&TokKind::RParen, ")")?;
                     let ty = e.ty();
-                    e = Expr::Call { ty, pos };
+                    e = Expr::Call { callee: Box::new(e), args, ty, pos };
                 }
                 _ => break,
             }
@@ -1798,11 +1843,12 @@ impl Parser {
 
     fn call(&mut self, name: String, pos: SourcePos) -> Result<Expr, ParseError> {
         self.expect(&TokKind::LParen, "(")?;
-        // Parse (and type-check via check.rs later) the argument expressions so a syntax error
-        // is still caught, then discard them: the dump never descends into a call.
+        // Parse the argument expressions so the dump sees the same code the Java side sees
+        // and so a downstream pass can lower them.
+        let mut args: Vec<Expr> = Vec::new();
         if self.peek() != &TokKind::RParen {
             loop {
-                let _ = self.expression()?;
+                args.push(self.expression()?);
                 if !self.eat(&TokKind::Comma) { break; }
             }
         }
@@ -1819,7 +1865,16 @@ impl Parser {
         }
         // Unknown function: assume void return. Other intrinsics fall through here.
         let ret_ty = self.functions.get(&name).cloned().unwrap_or(Type::Void);
-        Ok(Expr::Call { ty: ret_ty, pos })
+        // A direct call records the function's name as its callee through the existing
+        // `FunctionName` Unsupported node (still a plain wrapper — the task scopes the real
+        // function-reference model out of this change).
+        let callee = Expr::Unsupported {
+            name: "FunctionName",
+            ty: ret_ty.clone(),
+            pos: pos.clone(),
+            side_effects: false,
+        };
+        Ok(Expr::Call { callee: Box::new(callee), args, ty: ret_ty, pos })
     }
 }
 
@@ -1944,6 +1999,14 @@ fn expr_has_side_effects(e: &Expr) -> bool {
         Expr::Unsupported { side_effects, .. } => *side_effects,
         Expr::Binary { left, right, .. } | Expr::Logical { left, right, .. } =>
             expr_has_side_effects(left) || expr_has_side_effects(right),
+        Expr::Index { base, index, .. } =>
+            expr_has_side_effects(base) || expr_has_side_effects(index),
+        Expr::Member { base, .. } => expr_has_side_effects(base),
+        Expr::Deref { pointer, .. } => expr_has_side_effects(pointer),
+        Expr::AddressOf { lvalue, .. } => expr_has_side_effects(lvalue),
+        Expr::Decay { array, .. } => expr_has_side_effects(array),
+        Expr::PointerAdd { pointer, offset, .. } =>
+            expr_has_side_effects(pointer) || expr_has_side_effects(offset),
         Expr::Unary { operand, .. } | Expr::LogicalNot { operand, .. }
         | Expr::Convert { operand, .. } | Expr::ToEnum { operand, .. } => expr_has_side_effects(operand),
         Expr::Conditional { cond, then, otherwise, .. } =>

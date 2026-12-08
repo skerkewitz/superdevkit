@@ -160,18 +160,34 @@ pub enum Expr {
     ToEnum { operand: Box<Expr>, display: String, signed_values: bool, pos: SourcePos },
     Assign { target: Box<Expr>, value: Box<Expr>, pos: SourcePos },
     PostIncDec { target: Box<Expr>, increment: bool, step: i32, pos: SourcePos },
-    /// A function call. The Java-side AstDump never descends into call arguments — it emits
-    /// just `UNSUPPORTED Expr: Call` with no children. We match that by carrying only the
-    /// return type and the position; argument expressions are still parsed and checked, then
-    /// discarded, so the Rust side sees the same code the Java side sees.
-    Call { ty: Type, pos: SourcePos },
+    /// A function call: `callee(args...)`. For a direct call the callee is a FunctionRef
+    /// standing in for the function; for `_Generic(...)(x)` the callee is whatever expression
+    /// `_Generic` resolves to. The dump still renders this as a one-line
+    /// `UNSUPPORTED Expr: Call` with no descent, matching `AstDump.java`'s default case.
+    Call { callee: Box<Expr>, args: Vec<Expr>, ty: Type, pos: SourcePos },
+    /// `base[index]`. `base` is an array or a pointer; `ty` is the element type. Dumps as
+    /// one-line `UNSUPPORTED Expr: Index` to match `AstDump.java`'s default case.
+    Index { base: Box<Expr>, index: Box<Expr>, ty: Type, pos: SourcePos },
+    /// `base.field` or `p->field` (the parser inserts a `Deref` for the arrow form). `ty` is
+    /// the field's type. Dumps as one-line `UNSUPPORTED Expr: Member`.
+    Member { base: Box<Expr>, field: String, ty: Type, pos: SourcePos },
+    /// `*pointer`. `ty` is the pointee type. Dumps as one-line `UNSUPPORTED Expr: Deref`.
+    Deref { pointer: Box<Expr>, ty: Type, pos: SourcePos },
+    /// `&lvalue`. `ty` is a pointer to the lvalue's type. Dumps as one-line
+    /// `UNSUPPORTED Expr: AddressOf`.
+    AddressOf { lvalue: Box<Expr>, ty: Type, pos: SourcePos },
+    /// Array-to-pointer decay: an array used as a value becomes a pointer to its first
+    /// element. `ty` is that pointer type. Dumps as one-line `UNSUPPORTED Expr: Decay`.
+    Decay { array: Box<Expr>, ty: Type, pos: SourcePos },
+    /// `pointer + offset` or `pointer - offset` (`subtract` true for the latter). `ty` is the
+    /// pointer's type. Dumps as one-line `UNSUPPORTED Expr: PointerAdd`.
+    PointerAdd { pointer: Box<Expr>, offset: Box<Expr>, subtract: bool, ty: Type, pos: SourcePos },
     /// Catch-all for expressions AstDump.java's `default` case renders as a one-line
-    /// `UNSUPPORTED Expr: <name>`: Index, Member, Deref, AddressOf, Decay, PointerAdd,
-    /// PointerDiff, PointerCast, PointerToInt, BranchHint. Keeps the type for surrounding
-    /// Convert nodes; children are dropped since the dump never descends into them.
-    /// `side_effects` propagates whether any dropped child has a side effect — the
-    /// compound-assign expansion needs that to pick between the simple `lhs = lhs op rhs`
-    /// form and the hidden-temp Block.
+    /// `UNSUPPORTED Expr: <name>`: PointerDiff, PointerCast, PointerToInt, BranchHint,
+    /// FunctionName, String. Keeps the type for surrounding Convert nodes; children are
+    /// dropped since the dump never descends into them. `side_effects` propagates whether
+    /// any dropped child has a side effect — the compound-assign expansion needs that to
+    /// pick between the simple `lhs = lhs op rhs` form and the hidden-temp Block.
     Unsupported { name: &'static str, ty: Type, pos: SourcePos, side_effects: bool },
     /// A compound assignment (`arr[i] |= x`, `member += y`) whose lvalue is not a plain
     /// variable. AstBuilder expands this to a two-statement Block with a hidden address
@@ -200,6 +216,9 @@ impl Expr {
             Expr::Assign { target, .. } => target.ty(),
             Expr::PostIncDec { target, .. } => target.ty(),
             Expr::Call { ty, .. } => ty.clone(),
+            Expr::Index { ty, .. } | Expr::Member { ty, .. } | Expr::Deref { ty, .. }
+            | Expr::AddressOf { ty, .. } | Expr::Decay { ty, .. }
+            | Expr::PointerAdd { ty, .. } => ty.clone(),
             Expr::Unsupported { ty, .. } => ty.clone(),
             Expr::LvalueCompoundAssign { target, .. } => target.ty(),
         }
@@ -213,6 +232,9 @@ impl Expr {
             | Expr::Conditional { pos, .. } | Expr::Convert { pos, .. }
             | Expr::ToEnum { pos, .. } | Expr::Assign { pos, .. }
             | Expr::PostIncDec { pos, .. } | Expr::Call { pos, .. }
+            | Expr::Index { pos, .. } | Expr::Member { pos, .. } | Expr::Deref { pos, .. }
+            | Expr::AddressOf { pos, .. } | Expr::Decay { pos, .. }
+            | Expr::PointerAdd { pos, .. }
             | Expr::Unsupported { pos, .. }
             | Expr::LvalueCompoundAssign { pos, .. } => pos,
         }
@@ -232,10 +254,24 @@ pub enum Stmt {
     For { init: Option<Box<Stmt>>, cond: Option<Expr>, step: Vec<Expr>, body: Box<Stmt>, pos: SourcePos },
     Break { pos: SourcePos },
     Continue { pos: SourcePos },
-    /// Catch-all for statements AstDump.java's `default` case renders as a one-line
-    /// `UNSUPPORTED Stmt: <name>`: Switch, Case, Range, Fallthrough, Unreachable. Children
-    /// are not recorded since the dump never descends.
-    Unsupported { name: &'static str, pos: SourcePos },
+    /// `switch (value) { body }`. `body` is a flat list of statements with `Case` labels in
+    /// it. The dump renders this as one-line `UNSUPPORTED Stmt: Switch` with no descent,
+    /// matching `AstDump.java`'s default case.
+    Switch { value: Expr, body: Vec<Stmt>, pos: SourcePos },
+    /// A case label inside a switch body; `value` is `None` for `default`. Dumps as one-line
+    /// `UNSUPPORTED Stmt: Case` (or `Default`).
+    Case { value: Option<i64>, pos: SourcePos },
+    /// `DAMPF_RANGE(v, lo, hi)`: a dampf intrinsic marking `v`'s bounds for the optimiser.
+    /// Carries only the literal range so the dump renders as one-line
+    /// `UNSUPPORTED Stmt: Range`; the variable reference is not stored since the parser
+    /// skips the intrinsic's body (keeps us going without a full lvalue path).
+    Range { lo: i64, hi: i64, pos: SourcePos },
+    /// C23 `unreachable()`: a promise this point is never reached. Dumps as one-line
+    /// `UNSUPPORTED Stmt: Unreachable`.
+    Unreachable { pos: SourcePos },
+    /// C23 `[[fallthrough]];` inside a switch body. Dumps as one-line
+    /// `UNSUPPORTED Stmt: Fallthrough`.
+    Fallthrough { pos: SourcePos },
 }
 
 // ---------- function and program ----------

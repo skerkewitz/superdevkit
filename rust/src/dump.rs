@@ -76,9 +76,17 @@ fn dump_stmt(s: &mut String, stmt: &Stmt, lvl: usize) {
         }
         Stmt::Break { .. } => { indent(s, lvl); s.push_str("Break\n"); }
         Stmt::Continue { .. } => { indent(s, lvl); s.push_str("Continue\n"); }
-        Stmt::Unsupported { name, .. } => {
-            indent(s, lvl); s.push_str("UNSUPPORTED Stmt: "); s.push_str(name); s.push('\n');
+        Stmt::Switch { .. } => { indent(s, lvl); s.push_str("UNSUPPORTED Stmt: Switch\n"); }
+        Stmt::Case { value, .. } => {
+            indent(s, lvl);
+            // Java's `getClass().getSimpleName()` is just "Case" for both the labelled and
+            // default cases — matches the existing Rust behaviour before this grew.
+            s.push_str("UNSUPPORTED Stmt: Case\n");
+            let _ = value;
         }
+        Stmt::Range { .. } => { indent(s, lvl); s.push_str("UNSUPPORTED Stmt: Range\n"); }
+        Stmt::Unreachable { .. } => { indent(s, lvl); s.push_str("UNSUPPORTED Stmt: Unreachable\n"); }
+        Stmt::Fallthrough { .. } => { indent(s, lvl); s.push_str("UNSUPPORTED Stmt: Fallthrough\n"); }
     }
 }
 
@@ -139,6 +147,12 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
             // Matches AstDump.java's default case: just the line, no indented children.
             s.push_str("UNSUPPORTED Expr: Call\n");
         }
+        Expr::Index { .. } => { s.push_str("UNSUPPORTED Expr: Index\n"); }
+        Expr::Member { .. } => { s.push_str("UNSUPPORTED Expr: Member\n"); }
+        Expr::Deref { .. } => { s.push_str("UNSUPPORTED Expr: Deref\n"); }
+        Expr::AddressOf { .. } => { s.push_str("UNSUPPORTED Expr: AddressOf\n"); }
+        Expr::Decay { .. } => { s.push_str("UNSUPPORTED Expr: Decay\n"); }
+        Expr::PointerAdd { .. } => { s.push_str("UNSUPPORTED Expr: PointerAdd\n"); }
         Expr::Unsupported { name, .. } => {
             s.push_str("UNSUPPORTED Expr: ");
             s.push_str(name);

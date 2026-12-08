@@ -542,7 +542,11 @@ impl Lowerer {
                 self.jump(t, pos.clone());
                 self.dead_block();
             }
-            Stmt::Unsupported { name, .. } => panic!("Stmt::{} (slice-2 scope)", name),
+            Stmt::Switch { .. } => panic!("Stmt::Switch (slice-2 scope)"),
+            Stmt::Case { .. } => panic!("Stmt::Case (slice-2 scope)"),
+            Stmt::Range { .. } => panic!("Stmt::Range (slice-2 scope)"),
+            Stmt::Unreachable { .. } => panic!("Stmt::Unreachable (slice-2 scope)"),
+            Stmt::Fallthrough { .. } => panic!("Stmt::Fallthrough (slice-2 scope)"),
         }
     }
 
@@ -694,6 +698,12 @@ impl Lowerer {
             Expr::EnumConst { .. }
             | Expr::ToEnum { .. }
             | Expr::Call { .. }
+            | Expr::Index { .. }
+            | Expr::Member { .. }
+            | Expr::Deref { .. }
+            | Expr::AddressOf { .. }
+            | Expr::Decay { .. }
+            | Expr::PointerAdd { .. }
             | Expr::Unsupported { .. }
             | Expr::LvalueCompoundAssign { .. } => panic!("Expr not in slice-2 scope: {:?}", e),
         })
