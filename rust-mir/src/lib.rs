@@ -3,7 +3,14 @@
 //! Pipeline: C source → (dampf-rs frontend) → typed AST → (lower) → MIR →
 //! (printer | interpret) → MIR text or final globals.
 
+pub mod cfg;
+pub mod dead_code;
 pub mod interpret;
+pub mod loops;
 pub mod lower;
 pub mod mir;
+pub mod parser;
+pub mod passes;
 pub mod printer;
+pub mod snes_target;
+pub mod verifier;

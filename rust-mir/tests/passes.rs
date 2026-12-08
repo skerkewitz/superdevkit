@@ -1,0 +1,773 @@
+//! Pass unit tests. Each pass is exercised on hand-authored MIR text: parse the input, run
+//! the pass, verify the result, and check structural properties. Pass idempotency (running
+//! the pass twice yields the same text) is also asserted where the pass should reach a fixed
+//! point.
+
+use rust_mir::mir::*;
+use rust_mir::{parser, verifier};
+
+fn parse(text: &str) -> Module {
+    parser::parse(text)
+}
+
+fn verify(m: &Module) {
+    let errors = verifier::check(m);
+    assert!(errors.is_empty(), "verifier errors: {:#?}", errors);
+}
+
+/// Count instructions matching `pred` across every block of every function.
+fn count_instrs(m: &Module, pred: impl Fn(&Instr) -> bool) -> usize {
+    m.functions
+        .iter()
+        .flat_map(|f| f.blocks.iter().flat_map(|b| b.instrs.iter().map(|iid| &f.nodes[iid.0])))
+        .filter(|i| pred(i))
+        .count()
+}
+
+// =================================================================================
+// SinkCompares
+// =================================================================================
+
+#[test]
+fn sink_compares_copies_cmp_before_branch() {
+    // A compare in `entry` whose branch sits in `mid`. SinkCompares emits a copy of the
+    // compare just before the br in `mid`; the original dies in DCE.
+    let input = "\
+func @f(i16 %x) -> void {
+entry:
+    %0 = cmp slt i16 %x, 0
+    jump mid
+mid:
+    br %0, yes, no
+yes:
+    ret
+no:
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::sink_compares::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    // There is still exactly one cmp instruction, now inside `mid`.
+    let f = &m.functions[0];
+    let mid = f.blocks.iter().position(|b| b.name == "mid").unwrap();
+    let cmps_in_mid = f.blocks[mid].instrs.iter().filter(|iid|
+        matches!(f.nodes[iid.0].op, Op::Cmp(_))).count();
+    assert_eq!(cmps_in_mid, 1);
+    // The branch's condition is the cmp in `mid`, not one from another block.
+    let tid = f.terminator(BlockId(mid)).unwrap();
+    let cond = match &f.nodes[tid.0].ops[0] {
+        Value::Instr(i) => *i,
+        _ => panic!("branch condition should be an instr value"),
+    };
+    assert_eq!(f.nodes[cond.0].block, Some(BlockId(mid)));
+    // Idempotency.
+    let twice = rust_mir::passes::sink_compares::run(&mut m.functions[0]);
+    assert!(!twice);
+}
+
+#[test]
+fn sink_compares_noop_when_cmp_already_local() {
+    let input = "\
+func @g(i16 %x) -> void {
+entry:
+    %0 = cmp slt i16 %x, 0
+    br %0, yes, no
+yes:
+    ret
+no:
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::sink_compares::run(&mut m.functions[0]);
+    assert!(!changed);
+    verify(&m);
+}
+
+#[test]
+fn sink_compares_handles_multiple_branches() {
+    let input = "\
+func @m(i16 %x) -> void {
+entry:
+    %0 = cmp slt i16 %x, 0
+    %1 = cmp eq i16 %x, 0
+    jump a
+a:
+    br %0, b, c
+b:
+    br %1, c, d
+c:
+    ret
+d:
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::sink_compares::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    // Each branching block should now hold its own compare.
+    let f = &m.functions[0];
+    for name in ["a", "b"] {
+        let bi = f.blocks.iter().position(|b| b.name == name).unwrap();
+        let cmps = f.blocks[bi].instrs.iter().filter(|iid|
+            matches!(f.nodes[iid.0].op, Op::Cmp(_))).count();
+        assert_eq!(cmps, 1, "block {name} should carry its own cmp");
+    }
+}
+
+// =================================================================================
+// Returns
+// =================================================================================
+
+#[test]
+fn returns_duplicates_return_phi_block() {
+    // Two predecessors jump to a shared "retblock" that phis the return value. After
+    // Returns::duplicate, each pred returns its own value and the shared block goes.
+    let input = "\
+func @h(i1 %cond) -> i16 {
+entry:
+    br %cond, left, right
+left:
+    jump retblock
+right:
+    jump retblock
+retblock:
+    %0 = phi i16 [left, 1], [right, 2]
+    ret i16 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::returns::duplicate(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    // `retblock` is gone; each former predecessor returns its constant.
+    let f = &m.functions[0];
+    assert!(f.blocks.iter().all(|b| b.name != "retblock"));
+    let rets = count_instrs(&m, |i| matches!(i.op, Op::Ret));
+    assert_eq!(rets, 2);
+    // The two retained Ret constants are 1 and 2 (any order).
+    let mut consts: Vec<i64> = Vec::new();
+    for b in &f.blocks {
+        for iid in &b.instrs {
+            if matches!(f.nodes[iid.0].op, Op::Ret) {
+                if let Some(Value::Const { bits, .. }) = f.nodes[iid.0].ops.first() {
+                    consts.push(*bits);
+                }
+            }
+        }
+    }
+    consts.sort();
+    assert_eq!(consts, vec![1, 2]);
+    // Idempotent.
+    let again = rust_mir::passes::returns::duplicate(&mut m.functions[0]);
+    assert!(!again);
+}
+
+#[test]
+fn returns_noop_when_block_has_more_than_phi_ret() {
+    let input = "\
+func @k(i16 %x) -> i16 {
+entry:
+    jump tail
+tail:
+    %0 = phi i16 [entry, %x]
+    %1 = add i16 %0, 1
+    ret i16 %1
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::returns::duplicate(&mut m.functions[0]);
+    assert!(!changed);
+    verify(&m);
+}
+
+// =================================================================================
+// StrengthReduce
+// =================================================================================
+
+#[test]
+fn strength_reduce_udiv_by_power_of_two_to_lshr() {
+    let input = "\
+func @d(i16 %x) -> i16 {
+entry:
+    %0 = udiv i16 %x, 8
+    ret i16 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    assert!(changed);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    verify(&m);
+    // Any udiv has gone.
+    let udivs = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Udiv)));
+    assert_eq!(udivs, 0);
+    let lshrs = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Lshr)));
+    assert_eq!(lshrs, 1);
+}
+
+#[test]
+fn strength_reduce_urem_by_power_of_two_to_and() {
+    let input = "\
+func @r(i16 %x) -> i16 {
+entry:
+    %0 = urem i16 %x, 8
+    ret i16 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    assert!(changed);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    verify(&m);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Urem))), 0);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::And))), 1);
+}
+
+#[test]
+fn strength_reduce_sdiv_adds_rounding_bias() {
+    let input = "\
+func @sd(i32 %x) -> i32 {
+entry:
+    %0 = sdiv i32 %x, 4
+    ret i32 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    assert!(changed);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    verify(&m);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Sdiv))), 0);
+    // Expect one ashr + one bias composition (ashr+lshr+add) → ashr count >= 2.
+    let ashrs = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Ashr)));
+    assert!(ashrs >= 2, "got {ashrs} ashrs");
+}
+
+#[test]
+fn strength_reduce_mul_by_small_constant() {
+    // 10 = 8 + 2 → two SHLs + one ADD (two NAF digits).
+    let input = "\
+func @mul(i32 %x) -> i32 {
+entry:
+    %0 = mul i32 %x, 10
+    ret i32 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    assert!(changed);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    verify(&m);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Mul))), 0);
+    let shls = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Shl)));
+    assert_eq!(shls, 2);
+}
+
+#[test]
+fn strength_reduce_mul_by_too_many_digits_untouched() {
+    // 0b10101011 = 171 has 5 NAF digits (>4) → leave as runtime mul.
+    let input = "\
+func @mul(i32 %x) -> i32 {
+entry:
+    %0 = mul i32 %x, 171
+    ret i32 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    assert!(!changed);
+    verify(&m);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Mul))), 1);
+}
+
+#[test]
+fn strength_reduce_mul_i16_untouched() {
+    // Only 32-bit mul is reduced — 8/16-bit stay (generator handles those in A).
+    let input = "\
+func @mul(i16 %x) -> i16 {
+entry:
+    %0 = mul i16 %x, 4
+    ret i16 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    assert!(!changed);
+    verify(&m);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Mul))), 1);
+}
+
+#[test]
+fn naf_digit_count_matches_java() {
+    // Spot-check a few constants against the hand-counted NAF digit count.
+    assert_eq!(rust_mir::passes::strength_reduce::naf(10, 32).len(), 2);   // 8 + 2
+    assert_eq!(rust_mir::passes::strength_reduce::naf(7, 32).len(), 2);    // 8 - 1
+    assert_eq!(rust_mir::passes::strength_reduce::naf(15, 32).len(), 2);   // 16 - 1
+    assert_eq!(rust_mir::passes::strength_reduce::naf(5, 32).len(), 2);    // 4 + 1
+    assert_eq!(rust_mir::passes::strength_reduce::naf(1, 32).len(), 1);
+    assert_eq!(rust_mir::passes::strength_reduce::naf(0, 32).len(), 0);
+}
+
+// =================================================================================
+// SplitWords
+// =================================================================================
+
+#[test]
+fn split_words_splits_load_xor_store() {
+    // Load two i32 globals, XOR them, store the result. Candidate web is {load_a, load_b,
+    // xor}; store and the xor's users force the shape.
+    let input = "\
+global @a : 4
+global @b : 4
+global @r : 4
+
+func @f() -> void {
+entry:
+    %0 = load i32 @a
+    %1 = load i32 @b
+    %2 = xor i32 %0, %1
+    store i32 @r, %2
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::split_words::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    // No 32-bit load, xor or store remains.
+    let i32_loads = count_instrs(&m, |i| matches!(i.op, Op::Load { .. }) && i.ty == MType::I32);
+    assert_eq!(i32_loads, 0);
+    let i32_xors = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Xor)) && i.ty == MType::I32);
+    assert_eq!(i32_xors, 0);
+    // Four 16-bit loads: lo(a), hi(a), lo(b), hi(b).
+    let i16_loads = count_instrs(&m, |i| matches!(i.op, Op::Load { .. }) && i.ty == MType::I16);
+    assert_eq!(i16_loads, 4);
+    // Two 16-bit XORs and two 16-bit stores.
+    let i16_xors = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Xor)) && i.ty == MType::I16);
+    assert_eq!(i16_xors, 2);
+    let stores = count_instrs(&m, |i| matches!(i.op, Op::Store { .. }));
+    assert_eq!(stores, 2);
+}
+
+#[test]
+fn split_words_leaves_add_alone() {
+    // ADD carries between halves — SplitWords must NOT touch it.
+    let input = "\
+global @a : 4
+global @b : 4
+global @r : 4
+
+func @f() -> void {
+entry:
+    %0 = load i32 @a
+    %1 = load i32 @b
+    %2 = add i32 %0, %1
+    store i32 @r, %2
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::split_words::run(&mut m.functions[0]);
+    assert!(!changed);
+    verify(&m);
+    // All 32-bit ops are intact.
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Add)) && i.ty == MType::I32), 1);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Load { .. }) && i.ty == MType::I32), 2);
+}
+
+#[test]
+fn split_words_lshr_16_extracts_high_half() {
+    // The web is {load, xor}; a `lshr 16` reader is OK for SplitWords (it asks for the high
+    // half). After the pass, the lshr is replaced by a zext of the hi half.
+    let input = "\
+global @a : 4
+global @b : 4
+global @r : 4
+
+func @f() -> void {
+entry:
+    %0 = load i32 @a
+    %1 = load i32 @b
+    %2 = xor i32 %0, %1
+    %3 = lshr i32 %2, 16
+    store i32 @r, %3
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::split_words::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    // No i32 xor or lshr remains.
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Xor)) && i.ty == MType::I32), 0);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Lshr)) && i.ty == MType::I32), 0);
+    // A zext of i16 to i32 for the high-half extraction.
+    assert!(count_instrs(&m, |i| matches!(i.op, Op::Cast(CastKind::Zext)) && i.ty == MType::I32) >= 1);
+}
+
+// =================================================================================
+// Simplify
+// =================================================================================
+
+#[test]
+fn simplify_folds_constants() {
+    let input = "\
+global @r : 2
+func @f() -> void {
+entry:
+    %0 = add i16 1, 2
+    store i16 @r, %0
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    // No add remains; store writes constant 3.
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Add))), 0);
+    let f = &m.functions[0];
+    // Find the store and check its stored value.
+    for b in &f.blocks {
+        for iid in &b.instrs {
+            if matches!(f.nodes[iid.0].op, Op::Store { .. }) {
+                if let Value::Const { bits, .. } = &f.nodes[iid.0].ops[1] {
+                    assert_eq!(*bits, 3);
+                    return;
+                }
+            }
+        }
+    }
+    panic!("store not found");
+}
+
+#[test]
+fn simplify_identity_add_zero() {
+    let input = "\
+func @f(i16 %x) -> i16 {
+entry:
+    %0 = add i16 %x, 0
+    ret i16 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Add))), 0);
+    // ret's operand is now %x (a Param).
+    let f = &m.functions[0];
+    let last = *f.blocks[0].instrs.last().unwrap();
+    assert!(matches!(&f.nodes[last.0].ops[0], Value::Param(_)));
+}
+
+#[test]
+fn simplify_sub_becomes_add_negative() {
+    // C1: x - c is x + (-c).
+    let input = "\
+func @f(i16 %x) -> i16 {
+entry:
+    %0 = sub i16 %x, 5
+    ret i16 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Sub))), 0);
+    // There is now an add with %x and a constant.
+    let adds = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Add)));
+    assert_eq!(adds, 1);
+}
+
+#[test]
+fn simplify_commutes_constant_to_right() {
+    // C2: 3 + %x → %x + 3.
+    let input = "\
+func @f(i16 %x) -> i16 {
+entry:
+    %0 = add i16 3, %x
+    ret i16 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    // The surviving add should have %x on the left and the constant on the right.
+    let f = &m.functions[0];
+    for b in &f.blocks {
+        for iid in &b.instrs {
+            if matches!(f.nodes[iid.0].op, Op::Bin(BinOp::Add)) {
+                assert!(matches!(&f.nodes[iid.0].ops[0], Value::Param(_)));
+                assert!(matches!(&f.nodes[iid.0].ops[1], Value::Const { .. }));
+                return;
+            }
+        }
+    }
+    panic!("no add found after simplify");
+}
+
+#[test]
+fn simplify_folds_constant_branch() {
+    // A branch on `true` becomes an unconditional jump to the true side.
+    let input = "\
+func @f() -> void {
+entry:
+    br true, yes, no
+yes:
+    ret
+no:
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    // `no` has become unreachable and been removed; merge folded `entry` + `yes` into one
+    // block whose single terminator is the `ret` of the former `yes`.
+    let f = &m.functions[0];
+    assert!(f.blocks.iter().all(|b| b.name != "no"));
+    assert_eq!(f.blocks.len(), 1);
+    let tid = f.terminator(BlockId(0)).unwrap();
+    assert!(matches!(f.nodes[tid.0].op, Op::Ret));
+}
+
+#[test]
+fn simplify_cmp_eq_to_itself_true() {
+    // `%x == %x` folds to true.
+    let input = "\
+func @f(i16 %x) -> i1 {
+entry:
+    %0 = cmp eq i16 %x, %x
+    ret i1 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    let f = &m.functions[0];
+    let last = *f.blocks[0].instrs.last().unwrap();
+    assert!(matches!(&f.nodes[last.0].ops[0], Value::Const { ty: MType::I1, bits: 1 }));
+}
+
+#[test]
+fn simplify_canonical_gt_becomes_ge() {
+    // C3: x > c is x >= c + 1.
+    let input = "\
+func @f(i16 %x) -> i1 {
+entry:
+    %0 = cmp sgt i16 %x, 4
+    ret i1 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    rust_mir::dead_code::run(&mut m.functions[0]);
+    // The remaining cmp is sge with 5 on the right.
+    let f = &m.functions[0];
+    let mut found = false;
+    for b in &f.blocks {
+        for iid in &b.instrs {
+            if let Op::Cmp(Pred::Sge) = &f.nodes[iid.0].op {
+                if let Value::Const { bits: 5, .. } = &f.nodes[iid.0].ops[1] {
+                    found = true;
+                }
+            }
+        }
+    }
+    assert!(found, "expected sge with 5");
+}
+
+// =================================================================================
+// Schedule
+// =================================================================================
+
+#[test]
+fn schedule_moves_single_use_value_next_to_its_user() {
+    // %0 = add; its user is `ret` at the end. After Schedule, add moves to just before ret.
+    // Also exercises that a cmp before the branch keeps its slot.
+    let input = "\
+func @f(i16 %x) -> i16 {
+entry:
+    %0 = add i16 %x, 1
+    %1 = add i16 %x, 2
+    %2 = add i16 %0, %1
+    ret i16 %2
+}
+";
+    let mut m = parse(input);
+    let _changed = rust_mir::passes::schedule::run(&mut m.functions[0]);
+    verify(&m);
+    // The ret's operand (%2) must be immediately above it.
+    let f = &m.functions[0];
+    let entry = &f.blocks[0];
+    let last = *entry.instrs.last().unwrap();
+    let prev = entry.instrs[entry.instrs.len() - 2];
+    let Value::Instr(ret_operand) = &f.nodes[last.0].ops[0] else {
+        panic!("ret operand should be an instr");
+    };
+    assert_eq!(*ret_operand, prev, "ret's operand must sit directly above it");
+}
+
+#[test]
+fn schedule_moves_phi_only_value_to_end() {
+    // %step is read only by the loop phi — it goes to the end of the head block, before the
+    // cmp+br.
+    let input = "\
+func @loop(i16 %n) -> void {
+pre:
+    jump head
+head:
+    %0 = phi i16 [pre, 0], [head, %step]
+    %step = add i16 %0, 1
+    %1 = cmp ult i16 %0, %n
+    br %1, head, exit
+exit:
+    ret
+}
+";
+    let mut m = parse(input);
+    let _changed = rust_mir::passes::schedule::run(&mut m.functions[0]);
+    verify(&m);
+    // The %step add sits right before the cmp (which is right before the br).
+    let f = &m.functions[0];
+    let head = f.blocks.iter().position(|b| b.name == "head").unwrap();
+    let instrs = &f.blocks[head].instrs;
+    let br_idx = instrs.len() - 1;
+    let cmp_idx = br_idx - 1;
+    let step_idx = cmp_idx - 1;
+    assert!(matches!(f.nodes[instrs[br_idx].0].op, Op::Branch { .. }));
+    assert!(matches!(f.nodes[instrs[cmp_idx].0].op, Op::Cmp(_)));
+    assert!(matches!(f.nodes[instrs[step_idx].0].op, Op::Bin(BinOp::Add)));
+}
+
+// =================================================================================
+// Licm
+// =================================================================================
+
+#[test]
+fn licm_hoists_invariant_add() {
+    // A loop reads a parameter %c and adds %c + 1 inside the loop; LICM should move the add
+    // to the pre-header. `pre` is the only way into the head and jumps straight to it.
+    let input = "\
+func @f(i16 %c) -> void {
+pre:
+    jump head
+head:
+    %0 = phi i16 [pre, 0], [body, %3]
+    %1 = cmp ult i16 %0, 10
+    br %1, body, exit
+body:
+    %2 = add i16 %c, 1
+    %3 = add i16 %0, %2
+    jump head
+exit:
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::licm::run(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    // `%c + 1` moved to `pre`.
+    let f = &m.functions[0];
+    let pre = f.blocks.iter().position(|b| b.name == "pre").unwrap();
+    let body = f.blocks.iter().position(|b| b.name == "body").unwrap();
+    let adds_in_pre = f.blocks[pre].instrs.iter().filter(|iid|
+        matches!(f.nodes[iid.0].op, Op::Bin(BinOp::Add))).count();
+    let adds_in_body = f.blocks[body].instrs.iter().filter(|iid|
+        matches!(f.nodes[iid.0].op, Op::Bin(BinOp::Add))).count();
+    assert_eq!(adds_in_pre, 1, "expected invariant add in pre");
+    assert_eq!(adds_in_body, 1, "expected 1 add still in body (the %0+%2)");
+}
+
+#[test]
+fn licm_leaves_loop_dependent_work_alone() {
+    // No instruction is invariant.
+    let input = "\
+func @f() -> void {
+pre:
+    jump head
+head:
+    %0 = phi i16 [pre, 0], [head, %1]
+    %1 = add i16 %0, 1
+    %2 = cmp ult i16 %1, 10
+    br %2, head, exit
+exit:
+    ret
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::licm::run(&mut m.functions[0]);
+    assert!(!changed);
+    verify(&m);
+}
+
+#[test]
+fn licm_does_not_hoist_load() {
+    // The no-load variant must leave a load in the loop even if its address is invariant.
+    let input = "\
+global @g : 2
+
+func @f() -> void {
+pre:
+    jump head
+head:
+    %0 = phi i16 [pre, 0], [head, %2]
+    %1 = load i16 @g
+    %2 = add i16 %0, %1
+    %3 = cmp ult i16 %2, 100
+    br %3, head, exit
+exit:
+    ret
+}
+";
+    let mut m = parse(input);
+    let _changed = rust_mir::passes::licm::run(&mut m.functions[0]);
+    // Whether something moved or not isn't the point; the load must still be in the loop.
+    let f = &m.functions[0];
+    let head = f.blocks.iter().position(|b| b.name == "head").unwrap();
+    let loads_in_head = f.blocks[head].instrs.iter().filter(|iid|
+        matches!(f.nodes[iid.0].op, Op::Load { .. })).count();
+    assert_eq!(loads_in_head, 1, "load stays in the loop (no-load variant)");
+}
+
+#[test]
+fn returns_duplicates_with_branch_predecessor() {
+    // A predecessor that branches must get a shim `ret` block, not take its branch over.
+    let input = "\
+func @r(i1 %c, i16 %x) -> i16 {
+entry:
+    br %c, viaL, retblock
+viaL:
+    jump retblock
+retblock:
+    %0 = phi i16 [entry, %x], [viaL, 42]
+    ret i16 %0
+}
+";
+    let mut m = parse(input);
+    let changed = rust_mir::passes::returns::duplicate(&mut m.functions[0]);
+    assert!(changed);
+    verify(&m);
+    let f = &m.functions[0];
+    // `retblock` is gone. A new "ret" block replaces entry's direct edge to it.
+    assert!(f.blocks.iter().all(|b| b.name != "retblock"));
+    let rets = count_instrs(&m, |i| matches!(i.op, Op::Ret));
+    assert_eq!(rets, 2);
+}
