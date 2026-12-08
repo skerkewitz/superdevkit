@@ -223,6 +223,51 @@ Picks up `licm_likely`, `pointer_to_int`.
 
 Session total: 63 of 92 byte-for-byte.
 
+### 2026-12-08 — AST grows real Call / Index / Member / Deref / AddressOf / Decay / PointerAdd and Switch / Case / Range / Unreachable / Fallthrough
+
+Previous AST deliberately dropped structure: `Expr::Call { ty, pos }` had no callee or
+args, and Index / Member / Deref / AddressOf / Decay / PointerAdd folded into
+`Expr::Unsupported { name, .. }` with children dropped — chosen so the dump stayed
+identical to the Java side's one-line default case. That blocked `rust-mir`'s `Lower`
+from reaching anything that reads an array, calls a function, or walks a pointer: 83 of
+92 exec tests sit on it.
+
+The AST now carries the operands directly:
+
+- `Expr::Call { callee: Box<Expr>, args: Vec<Expr>, ty, pos }`.
+- `Expr::Index { base, index, ty, pos }`, `Expr::Member { base, field, ty, pos }`,
+  `Expr::Deref { pointer, ty, pos }`, `Expr::AddressOf { lvalue, ty, pos }`,
+  `Expr::Decay { array, ty, pos }`, `Expr::PointerAdd { pointer, offset, subtract, ty, pos }`.
+- `Stmt::Switch { value, body, pos }`, `Stmt::Case { value, pos }`, `Stmt::Range { lo, hi, pos }`,
+  `Stmt::Unreachable { pos }`, `Stmt::Fallthrough { pos }`.
+- `p->f` parses as `Member(Deref(p), f)` (matches Java).
+- `Expr::Unsupported` and `Stmt::Unsupported` go away as names: `Expr::Unsupported` is
+  the catch-all only for String / PointerCast / PointerToInt / BranchHint / FunctionName /
+  PointerDiff; `Stmt::Unsupported` has no callers.
+
+`dump.rs` still writes the same `UNSUPPORTED Expr: <Name>` / `UNSUPPORTED Stmt: <Name>` lines
+for the new variants — the dump never descends, matching `AstDump.java`'s default case — so
+the byte-for-byte diff against Java stays 92 of 92.
+
+`check.rs` recurses through the new variants but does not re-type them: the shape the
+parser produced already matches what Java would emit for the surrounding Convert / Assign
+decisions. Pointer ± int now lowers to `Expr::PointerAdd` (canonical pointer-on-the-left,
+`subtract: bool`), and pointer − pointer stays `Unsupported("PointerDiff")`.
+
+Switch bodies are still scanned as balanced braces (parser does not yet type-check the
+switch expression); the dump never descends, so the Switch stands in with a `Const 0`
+scrutinee and an empty `body`. Grown here only as far as the task's own list required —
+proper switch typing waits for the downstream work that uses it.
+
+rust-mir pattern-matches on the renamed variants in one place (lower.rs's panic
+fallthrough); updated with the same "slice-2 scope" panic the Unsupported path had, so
+nothing of slice-2 changes.
+
+- cargo test: 7 pass.
+- ./gradlew build: green.
+- ./gradlew rustFrontendDiff: 92 of 92 byte-for-byte.
+- rustMir{Text,Run}Diff: still gated on rust-mir's own known-passing list; no regression.
+
 ### Stopping point
 
 Each remaining C feature needs its own chunk and some of them are large:

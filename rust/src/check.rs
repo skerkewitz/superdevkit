@@ -94,7 +94,9 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
             step: step.into_iter().map(|e| check_expr(e).map(discarded)).collect::<Result<_, _>>()?,
             body: Box::new(check_stmt(*body, ret)?), pos,
         }),
-        s @ (Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Unsupported { .. }) => Ok(s),
+        s @ (Stmt::Break { .. } | Stmt::Continue { .. }
+            | Stmt::Switch { .. } | Stmt::Case { .. } | Stmt::Range { .. }
+            | Stmt::Unreachable { .. } | Stmt::Fallthrough { .. }) => Ok(s),
     }
 }
 
@@ -171,18 +173,18 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                         _ => t.clone(),
                     }
                 }
-                let (name, ty) = match op {
-                    BinOp::Sub if !left_is_int && !right_is_int => ("PointerDiff", Type::Int(I32)),
-                    BinOp::Add | BinOp::Sub => {
-                        let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
-                        ("PointerAdd", ptr_ty)
-                    }
-                    _ => {
-                        let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
-                        ("PointerAdd", ptr_ty)
-                    }
-                };
-                return Ok(Expr::Unsupported { name, ty, pos, side_effects: false });
+                if matches!(op, BinOp::Sub) && !left_is_int && !right_is_int {
+                    return Ok(Expr::Unsupported {
+                        name: "PointerDiff", ty: Type::Int(I32), pos, side_effects: false,
+                    });
+                }
+                let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
+                let subtract = matches!(op, BinOp::Sub);
+                // Canonicalise to pointer-on-the-left.
+                let (pointer, offset) = if left_is_int { (right, left) } else { (left, right) };
+                return Ok(Expr::PointerAdd {
+                    pointer: Box::new(pointer), offset: Box::new(offset), subtract, ty: ptr_ty, pos,
+                });
             }
             let (left, right, ty) = if op.is_shift() {
                 let lt = int_ty_of(&left, &pos)?;
@@ -275,7 +277,7 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                         Type::Array { element, .. } => {
                             let p = Type::Pointer { target: element.clone(), volatile_target: false };
                             let pos = e.pos().clone();
-                            Expr::Unsupported { name: "Decay", ty: p, pos, side_effects: false }
+                            Expr::Decay { array: Box::new(e), ty: p, pos }
                         }
                         _ => e,
                     }
@@ -358,7 +360,9 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                     let vpos = value.pos().clone();
                     match value.ty() {
                         // Array-to-pointer decay: `UNSUPPORTED Expr: Decay`.
-                        Type::Array { .. } => Expr::Unsupported { name: "Decay", ty: target.ty(), pos: vpos, side_effects: false },
+                        Type::Array { .. } => Expr::Decay {
+                            array: Box::new(value), ty: target.ty(), pos: vpos,
+                        },
                         // nullptr (or any integer) → pointer: wrap in PointerCast.
                         Type::Int(_) => Expr::Unsupported { name: "PointerCast", ty: target.ty(), pos: vpos, side_effects: false },
                         _ => value,
@@ -374,9 +378,39 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             Ok(Expr::PostIncDec { target: Box::new(target), increment, step, pos })
         }
 
-        // Call carries only the return type (arguments were parsed and discarded). The dump
-        // never descends into a call, so there is nothing more to check here.
-        Expr::Call { ty, pos } => Ok(Expr::Call { ty, pos }),
+        // Call: recurse into the callee and the arguments, then rebuild. The dump never
+        // descends into a call, so nothing of this checked shape shows up — the recursion
+        // only matters for downstream passes (rust-mir) that walk the real tree.
+        Expr::Call { callee, args, ty, pos } => {
+            let callee = check_expr(*callee)?;
+            let args = args.into_iter().map(check_expr).collect::<Result<_, _>>()?;
+            Ok(Expr::Call { callee: Box::new(callee), args, ty, pos })
+        }
+        // Index / Member / Deref / AddressOf / Decay / PointerAdd all have children that
+        // might contain foldable sub-expressions. The dump never descends into these one-
+        // line `UNSUPPORTED Expr: X` nodes, so the recursion is again for downstream use.
+        Expr::Index { base, index, ty, pos } => Ok(Expr::Index {
+            base: Box::new(check_expr(*base)?),
+            index: Box::new(check_expr(*index)?),
+            ty, pos,
+        }),
+        Expr::Member { base, field, ty, pos } => Ok(Expr::Member {
+            base: Box::new(check_expr(*base)?), field, ty, pos,
+        }),
+        Expr::Deref { pointer, ty, pos } => Ok(Expr::Deref {
+            pointer: Box::new(check_expr(*pointer)?), ty, pos,
+        }),
+        Expr::AddressOf { lvalue, ty, pos } => Ok(Expr::AddressOf {
+            lvalue: Box::new(check_expr(*lvalue)?), ty, pos,
+        }),
+        Expr::Decay { array, ty, pos } => Ok(Expr::Decay {
+            array: Box::new(check_expr(*array)?), ty, pos,
+        }),
+        Expr::PointerAdd { pointer, offset, subtract, ty, pos } => Ok(Expr::PointerAdd {
+            pointer: Box::new(check_expr(*pointer)?),
+            offset: Box::new(check_expr(*offset)?),
+            subtract, ty, pos,
+        }),
         // Likewise for Unsupported: the dump never descends, the type is already resolved.
         Expr::Unsupported { name, ty, pos, side_effects } =>
             Ok(Expr::Unsupported { name, ty, pos, side_effects }),
@@ -411,11 +445,18 @@ fn discarded(e: Expr) -> Expr {
     match e {
         Expr::PostIncDec { target, increment, step: _, pos } if !has_side_effects(&target) => {
             // For a pointer target, `p++` → `p = p + 1` becomes Expr.PointerAdd in Java,
-            // dumped as `UNSUPPORTED Expr: PointerAdd`. We match that by building the Assign
-            // with an Unsupported RHS of the target's pointer type.
+            // dumped as `UNSUPPORTED Expr: PointerAdd`. The constructed node carries the
+            // pointer and a `1` offset.
             if matches!(target.ty(), Type::Pointer { .. } | Type::Array { .. }) {
                 let ty = target.ty();
-                let rhs = Expr::Unsupported { name: "PointerAdd", ty, pos: pos.clone(), side_effects: false };
+                let one = Expr::Const { value: 1, ty: I32, pos: pos.clone() };
+                let rhs = Expr::PointerAdd {
+                    pointer: Box::new((*target).clone()),
+                    offset: Box::new(one),
+                    subtract: !increment,
+                    ty,
+                    pos: pos.clone(),
+                };
                 return Expr::Assign { target, value: Box::new(rhs), pos };
             }
             // Integer target: build `target = target + 1` (or `- 1`). The `target + 1` must
