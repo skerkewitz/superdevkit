@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 description = "Rust port of dampf's MIR interpreter (Track C of the dampf→Rust port)"
 
+[dependencies]
+dampf-rs = { path = "../rust" }
+
 [[bin]]
 name = "rust-mir"
 path = "src/main.rs"

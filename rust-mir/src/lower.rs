@@ -6,9 +6,9 @@
 //! port uses `*const Variable` pointers (every variable is in an `Rc<Variable>` so the address
 //! is stable) as the identity key.
 
-use crate::frontend::ast::{self as a, Expr, Stmt, Type};
-use crate::frontend::source::SourcePos;
 use crate::mir::*;
+use dampf_rs::ast::{self as a, Expr, Stmt, Type};
+use dampf_rs::source::SourcePos;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -21,6 +21,12 @@ pub fn lower(program: &a::Program) -> Module {
 
     // Globals: translate the AST's initial scalar values to a Datum list.
     for v in &program.globals {
+        // Slice-2 covers scalar integer globals only. Pointer/array/struct/enum globals fall
+        // outside what Lower can produce yet; panic here so prepare() in main.rs turns the
+        // whole file into a skip (exit 2), matching what Java's MirGlobals does on entry.
+        if !matches!(&v.ty, Type::Int(_) | Type::Void) {
+            panic!("global {} has non-scalar type {} (slice-2 scope)", v.label, v.ty.name());
+        }
         let size = type_size(&v.ty) as i32;
         let mut init = Vec::new();
         for (var, value) in &program.initial_values {
@@ -28,13 +34,14 @@ pub fn lower(program: &a::Program) -> Module {
                 let ty = match &v.ty {
                     Type::Int(it) => it.clone(),
                     Type::Void => continue,
+                    _ => unreachable!(),
                 };
                 let bits = mtype_of_int(&ty).size();
                 init.push(Datum { offset: 0, size: bits, value: *value, symbol: None });
             }
         }
         module.globals.push(Global {
-            symbol: v.label.clone(),
+            symbol: mir_label(&v.label),
             size,
             init,
             read_only: v.read_only,
@@ -50,10 +57,25 @@ pub fn lower(program: &a::Program) -> Module {
     module
 }
 
+/// Translates a dampf-rs AST label (`_g_name`, `_f_name`, …) to the label Java dampf prints in
+/// MIR (`_name`). Java's AstBuilder does `uniqueLabel("_" + name)` for every kind of definition;
+/// dampf-rs uses different prefixes per kind because its AST dump keys off kind, not label.
+/// Slice-2 only encounters `_g_` and `_f_`; other prefixes stay as-is until later slices port
+/// the AST shapes that produce them.
+pub fn mir_label(l: &str) -> String {
+    for p in ["_g_", "_f_", "_l_", "_sl_"] {
+        if let Some(rest) = l.strip_prefix(p) {
+            return format!("_{rest}");
+        }
+    }
+    l.to_string()
+}
+
 fn type_size(t: &Type) -> u32 {
     match t {
         Type::Void => 0,
         Type::Int(it) => (it.bits as u32) / 8,
+        _ => panic!("type_size: {} (slice-2 scope)", t.name()),
     }
 }
 
@@ -61,6 +83,7 @@ fn mtype_of(t: &Type) -> MType {
     match t {
         Type::Void => MType::Void,
         Type::Int(it) => mtype_of_int(it),
+        _ => panic!("mtype_of: {} (slice-2 scope)", t.name()),
     }
 }
 
@@ -92,7 +115,7 @@ struct Lowerer {
 }
 
 fn lower_function(f: &a::Function) -> Function {
-    let mut mf = Function::new(f.label.clone(), mtype_of(&f.return_type), Some(f.pos.clone()));
+    let mut mf = Function::new(mir_label(&f.label), mtype_of(&f.return_type), Some(f.pos.clone()));
     let entry = mf.new_block(Some("entry"));
     assert_eq!(entry, BlockId(0));
 
@@ -117,7 +140,7 @@ fn lower_function(f: &a::Function) -> Function {
         if is_scalar(&p.ty) {
             l.ssa.insert(key(p));
         } else {
-            let s = l.mf.add_slot(p.label.clone(), type_size(&p.ty) as i32);
+            let s = l.mf.add_slot(mir_label(&p.label), type_size(&p.ty) as i32);
             l.slot_of.insert(key(p), s);
         }
         let param_id = l.mf.add_param(p.name.clone(), mtype_of(&p.ty));
@@ -141,7 +164,7 @@ fn lower_function(f: &a::Function) -> Function {
         if is_scalar(&v.ty) {
             l.ssa.insert(key(v));
         } else {
-            let s = l.mf.add_slot(v.label.clone(), type_size(&v.ty) as i32);
+            let s = l.mf.add_slot(mir_label(&v.label), type_size(&v.ty) as i32);
             l.slot_of.insert(key(v), s);
         }
     }
@@ -519,6 +542,7 @@ impl Lowerer {
                 self.jump(t, pos.clone());
                 self.dead_block();
             }
+            Stmt::Unsupported { name, .. } => panic!("Stmt::{} (slice-2 scope)", name),
         }
     }
 
@@ -657,7 +681,7 @@ impl Lowerer {
                 let x = self.value(operand).expect("convert operand");
                 let from = match operand.ty() {
                     Type::Int(it) => it,
-                    Type::Void => panic!("convert from void"),
+                    other => panic!("convert from {} (slice-2 scope)", other.name()),
                 };
                 self.convert(x, &from, ty, pos)
             }
@@ -667,6 +691,11 @@ impl Lowerer {
             Expr::PostIncDec { target, increment, step, pos } => {
                 self.post_inc_dec(target, *increment, *step, pos.clone())
             }
+            Expr::EnumConst { .. }
+            | Expr::ToEnum { .. }
+            | Expr::Call { .. }
+            | Expr::Unsupported { .. }
+            | Expr::LvalueCompoundAssign { .. } => panic!("Expr not in slice-2 scope: {:?}", e),
         })
     }
 
@@ -829,7 +858,7 @@ impl Lowerer {
         if let Some(s) = self.slot_of.get(&key(var)) {
             Value::SlotAddr(*s)
         } else {
-            Value::GlobalAddr(var.label.clone())
+            Value::GlobalAddr(mir_label(&var.label))
         }
     }
 }

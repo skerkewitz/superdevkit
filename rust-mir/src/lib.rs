@@ -1,10 +1,9 @@
-//! rust-mir: Rust port of dampf's MIR interpreter.
+//! rust-mir: Rust port of dampf's MIR interpreter and (slice-2) text printer.
 //!
-//! Pipeline: C source → (frontend) → typed AST → (lower) → MIR → (interpret) → final globals.
-//! The frontend is currently vendored from the throwaway `rust-spike` crate and lives under
-//! `crate::frontend::*`; it will be replaced by Track A's real frontend crate when that lands.
+//! Pipeline: C source → (dampf-rs frontend) → typed AST → (lower) → MIR →
+//! (printer | interpret) → MIR text or final globals.
 
-pub mod frontend;
 pub mod interpret;
 pub mod lower;
 pub mod mir;
+pub mod printer;

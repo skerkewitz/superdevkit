@@ -1,10 +1,10 @@
 //! Integration tests. Build a small typed AST in Rust, lower it, interpret it, and check the
 //! final global values. These tests exercise `lower` and `interpret` without going through the
-//! vendored frontend; they fail loudly if a change breaks a specific MIR semantic (integer
+//! real frontend; they fail loudly if a change breaks a specific MIR semantic (integer
 //! wrap, signed vs unsigned shift, SSA for a local, phi after an if-else).
 
-use rust_mir::frontend::ast::{self as a, I32, U8, U16};
-use rust_mir::frontend::source::SourcePos;
+use dampf_rs::ast::{self as a, I16, I32, U8};
+use dampf_rs::source::SourcePos;
 use rust_mir::interpret::Interpreter;
 use rust_mir::lower::lower;
 use std::rc::Rc;
@@ -21,6 +21,7 @@ fn global(name: &str, ty: a::Type) -> Rc<a::Variable> {
         kind: a::Kind::Global,
         pos: pos(),
         read_only: false,
+        const_value: None,
     })
 }
 
@@ -76,7 +77,7 @@ fn stores_truncated_value() {
 fn signed_right_shift_sign_extends() {
     // int16_t y; void test_main(void) { y = (int16_t)(-100 >> 3); }
     // In C, -100 >> 3 is evaluated in int (promoted), which is signed; so -100 >> 3 = -13.
-    let y = global("y", a::Type::Int(rust_mir::frontend::ast::I16));
+    let y = global("y", a::Type::Int(I16));
     let shifted = a::Expr::Binary {
         op: a::BinOp::Shr,
         left: Box::new(c(-100, I32)),
