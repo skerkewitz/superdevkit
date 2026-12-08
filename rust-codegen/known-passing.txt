@@ -1,17 +1,23 @@
 # rust-codegen/known-passing.txt: names of entries that must match byte-for-byte on every CI run.
 #
-# rustLirTextDiff reads this file and gates its hand-crafted samples: the entries below name
-# `.s` files in `samples/` whose parse+print round-trip matches dampf.lir.LParser/LPrinter
-# byte-for-byte. A sample listed here that fails is a regression and fails the build; a sample
-# not yet listed is reported informationally. So coverage grows without breaking CI.
+# This file is shared by two Gradle tasks with disjoint name spaces:
 #
-# rustRomDiff also reads this file but iterates over the exec corpus
-# (compiler/src/test/resources/exec/*.c). Slice-1 has no entries for exec tests here, because
-# rust-codegen does not yet produce `.sfc` bytes: the names listed below are LIR samples, not
-# exec-test base names. Slice-2+ adds exec test names once the Rust backend lands.
+#   rustLirTextDiff — matches entries against `.s` files in rust-codegen/samples/. Round-trip
+#     parse+print of hand-crafted LIR text, byte-identical to dampf.lir.LParser/LPrinter.
+#
+#   rustRomDiff — matches entries against `.c` files in rust-codegen/fixtures/ and in
+#     compiler/src/test/resources/exec/. Builds the file with rust-codegen (full pipeline:
+#     parse → check → MIR → tiny MirCodeGen → Assembler → Linker → RomBuilder) and with
+#     Java dampf, and diffs the `.sfc` bytes. Slice-2 lands the first byte-identical entry:
+#     `tiny` (the fixture at rust-codegen/fixtures/tiny.c). Slice-3+ grows the exec-corpus
+#     coverage once the real selector lands.
+#
+# A listed name that fails is a regression and fails the build; a sample not yet listed is
+# reported informationally. Coverage grows without breaking CI.
 branches
 data
 equates_and_imports
 source_lines
+tiny
 tiny_return
 widths
