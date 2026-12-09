@@ -208,3 +208,115 @@ Log:
 - Fixed `rustLirTextDiff` to filter the known-passing set by sample-name membership, matching
   the "disjoint namespace" pattern `rustRomDiff` already had. Otherwise adding `tiny` (a C
   fixture) would make the LIR task chase a non-existent `.s` sample.
+
+### 2026-12-09 — slice-3a
+
+Coordinator dispatched this slice as "port the real backend + selection + register choice so
+byte-identical `.sfc` for exec tests." Pre-work audit changed the brief twice:
+
+- First pass: measured the Java backend at ~16 KLOC across `dampf.backend`, `dampf.target`,
+  `dampf.lir`, for ~4-5 KLOC of Rust just to hit `wrap8.c` on its own. Too big for one PR —
+  asked coordinator about splitting; coordinator approved option C: allocation-only PR
+  (FrameLayout + PlaceColouring + Weights + Timing + Cycles65816 + MasterCycles).
+- Second pass: FrameLayout needs `dampf.mir.Ranges` (742 LOC, not in rust-mir — the MIR
+  passes `Simplify`, `Narrow`, `RangeNarrow`, `ByteLoads`, `ConstLoads`, `DeadCode`,
+  `Collapse` are also missing). PlaceColouring runs on **post-selection** LIR, which no
+  Rust pipeline produces yet. `Timing.of()` needs `Ranges` + `CountedLoops`. So the only
+  pieces of the Java backend that stand alone are the cycle tables, the `LInstr.master` cost,
+  and `Weights`. Reported to the coordinator; coordinator approved the tighter scope and
+  scheduled the MIR optimizer-pipeline slice (incl. Ranges + Narrow) as a separate worker.
+
+What slice-3a ships
+
+- **`target::cycles65816`**, port of `dampf.target.Cycles65816`: 256-opcode table with cycles,
+  flags (M/RMW/X/IDX/BR), name, length, mode. Nine unit tests exercise the flag combinations,
+  immediate-width, length rules, mode recognition and the conditional-branch set. Folds the
+  slice-2 `asm::opcodes` into a thin forwarder on top (one source of truth).
+- **`target::master_cycles`**, port of `dampf.target.MasterCycles`: speed/speeds, accesses,
+  cost, of, `Range`, `Accesses`, `Code` (fast/slow ROM + bank-$7F variables). Ten unit tests
+  cover the memory map, edge-crossing ranges, the accesses-add-up-to-cycles invariant,
+  FastROM vs SlowROM on `rts`, bne taken/not-taken, and long-operand symbol/ RAM behaviour.
+- **`target::snes_target`**, the four constants the cost model needs (DATA_BANK, WRMPYA,
+  WRMPYB, RDMPY). The rest of `SnesTarget` (Reach, inDirectPage, variableBytes, …) lands
+  with the selector.
+- **`LInstr` extensions**: `opcode()`, `mode()`, `known()`, `is_conditional_branch()`,
+  `master(code)`, `master_taken(code)`. Mirrors `dampf.lir.LInstr`. The `x16` flag defaults to
+  `true` (dampf's code runs with 16-bit index regs; the LParser does not flip it either).
+- **`LPrinter` extensions**: `print_with(unit, code)` and `instr_line_with(ins, code)` for
+  SlowROM / bank-$7F cases; the one-arg entry points default to `Code::fast()` and match
+  Java's one-arg `LPrinter.print(unit)`. The cycle column is **computed from the opcode**,
+  not passed through — the slice-1 `cycles_text` opaque pass-through is gone. A conditional
+  branch prints `not-taken/taken`; an unknown mnemonic prints `?`.
+- **`weights`**, port of `dampf.backend.Weights`: `of`, `estimated`, `estimate`. Seven unit
+  tests cover the single-block case, a simple loop, profile-count override, straight-line
+  estimate, a branch sharing entry weight equally, a loop head running TRIPS times, and
+  nested regions. The LIR-block side of Weights (`for_lir_blocks`, `lir_loops`) is deferred
+  until the selector lands and actually produces LIR to weigh.
+- **`rust-codegen weights <file.c>`** CLI subcommand: lowers to MIR (no passes) and prints
+  `func <name>` + `  <block-name> <weight>` per block. Weights formatted as `%.6f` so Java's
+  `Double.toString` quirks (1.0 vs 1) don't matter.
+- **`java-side/WeightsDump.java`**: same output shape, in `dampf.backend` package so it can
+  call `Weights.of` (package-private).
+- **`rustWeightsDiff`** Gradle task: for every exec test, dumps both sides and diffs. Gated
+  on `rust-codegen/weights-known-passing.txt` (separate from the existing `known-passing.txt`
+  to keep the gate namespaces clean). 22 tests pass byte-identical as of this slice — the
+  same 22 rust-mir's `Lower` can handle (the rest skip on both sides).
+
+What slice-3a did **not** port (deferred to later slices)
+
+- **`FrameLayout`** (`dampf.backend.FrameLayout`, 653 LOC). Needs `dampf.mir.Ranges` for its
+  fold/fused decisions. The coordinator is scoping `Ranges` into the rust-mir optimizer-
+  pipeline slice, so FrameLayout lands after that.
+- **`PlaceColouring`** (`dampf.backend.PlaceColouring`, 546 LOC). Operates on **post-selection
+  LIR** — there is nothing to feed it until the selector lands.
+- **`Timing.of()`** whole-function bounds (`dampf.backend.Timing`, the top-level entry at
+  line ~140). Needs `Ranges` + `CountedLoops`. The per-instruction cost (`LInstr.master`) is
+  what slice-3a ships; the whole-function path lands with the rest of `Timing` after Ranges.
+- **The real selector**: `MirCodeGen`, `ArithSelection`, `BranchSelection`, `CallSelection`,
+  `MemorySelection`, `SwitchSelection`, `RegisterChoice`, `Selection`, `SelectionPlan`.
+  ~6 KLOC of Java that consumes post-optimizer MIR. Blocked on the rust-mir optimizer-
+  pipeline slice.
+- **LIR passes**: `Peephole`, `LLayout`, `BranchRelax`, `Widths`, `LocalLabels`,
+  `ByteStretches`, `ByteLoops`, `HighByteZero`, `RedundantLoads`, `DeadStores`, `KnownCarry`,
+  `PlaceCheck`, `RegContents`. Each lands only when the selector needs it to byte-identify.
+
+Verification numbers
+
+- `cargo test` in rust-codegen: 61 passed, 0 failed.
+- `./gradlew rustLirTextDiff`: 6/6 samples byte-identical. The cycles column is now computed
+  in Rust (instead of passed through as opaque text), yet every byte still matches Java.
+- `./gradlew rustWeightsDiff`: 22/22 byte-identical on `weights-known-passing.txt`, 70
+  skipped (rust-mir `Lower` can't handle those tests yet — matches rust-mir's own
+  known-passing coverage 1:1).
+
+Log
+
+- 2026-12-09 morning: orientation. Branch was pointing at the release-0.12.0 commit of `main`,
+  reset to `origin/develop`. Symlinked `.mesen` from the main checkout. Confirmed rust-mir
+  slice-5 had not pushed anything. Ran `./apmw install`.
+- Audited the backend, measured LOC, produced Java's `wrap8.s` for the scope check, read
+  rust-mir's MIR for the same test. Noticed rust-mir's MIR is pre-pass (raw i32) but the
+  Java selector consumes post-pass (narrowed i8/i16). Asked the coordinator; option C
+  approved.
+- Second audit of the "allocation-only" option revealed Ranges + post-selection-LIR
+  dependencies for FrameLayout + PlaceColouring + Timing.of. Asked the coordinator again;
+  tighter scope approved (ship cycle tables + Weights + LPrinter cycle recomputation; defer
+  the Ranges-dependent allocator pieces to the MIR optimizer slice).
+- Ported Cycles65816. Group1 helpers use nested `macro_rules!` to intern the name strings
+  (the Java version uses string concatenation; Rust needs static strings for the opcode
+  table).
+- Ported MasterCycles. The `number()`/`decode()` helpers accept both `$`-hex and Java's
+  decode-style notation (though dampf only writes `$`-hex).
+- Extended LInstr with x16 + methods. Dropped `cycles_text` — the printer now computes
+  cycles from scratch, matching Java's LPrinter. The parser still strips the trailing cycle
+  column from the input (same comment-extraction logic), just discards it. All 6 slice-1
+  samples still parse-print byte-identical.
+- Ported Weights. The region dataflow is the trickiest part — Java uses `IdentityHashMap<Object,
+  Map<Block, Double>>` with `root = new Object()` as a sentinel for "the function's region";
+  the Rust port uses `Vec<Option<HashMap<BlockId, f64>>>` indexed by `loop_idx` with `loops.len()`
+  as the sentinel for root. Seven unit tests confirm the shape.
+- Wrote `rust-codegen weights` CLI + WeightsDump.java. Formatted floats with `%.6f` on both
+  sides so Java's "1.0" vs "1" quirk doesn't matter. First diff on `control.c` matched
+  byte-for-byte; sweep of the exec corpus: 22 matches, 0 mismatches.
+- Wired `rustWeightsDiff` into Gradle on the same shape as rustRomDiff. Separate gate file
+  (`weights-known-passing.txt`) to keep namespaces clean. `./gradlew rustWeightsDiff` green.

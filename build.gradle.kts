@@ -664,12 +664,152 @@ val rustRomDiff = tasks.register("rustRomDiff") {
     }
 }
 
-// Wire both into `check` so a regression on a known-passing LIR sample fails the build.
+// rustWeightsDiff: for every .c in the exec corpus, dump the block weights from both sides
+// (dampf.backend.Weights.of via the WeightsDump driver, and rust-codegen weights <file.c>) and
+// diff them byte-for-byte. Gated by rust-codegen/weights-known-passing.txt (separate from
+// rustLirTextDiff / rustRomDiff gates to keep disjoint namespaces). A listed test that
+// mismatches fails the build; a newly-matching test is reported informationally.
+val rustCodegenWeightsKnownPassing = rustCodegenDir.file("weights-known-passing.txt").asFile
+val rustWeightsDiff = tasks.register("rustWeightsDiff") {
+    group = "verification"
+    description = "Diffs rust-codegen's Weights dump against dampf.backend.Weights on every exec test"
+    inputs.dir(rustCodegenDir.dir("src"))
+    inputs.file(rustCodegenDir.file("Cargo.toml"))
+    inputs.file(rustCodegenDir.file("java-side/WeightsDump.java"))
+    inputs.file(rustCodegenWeightsKnownPassing)
+    inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
+    outputs.dir(layout.buildDirectory.dir("rustWeightsDiff"))
+    dependsOn(":compiler:compileJava", ":compiler:processResources")
+    onlyIf { cargoAvailable() }
+    doLast {
+        val rustCodegenDirFile = rustCodegenDir.asFile
+        val cargoStatus = ProcessBuilder("cargo", "build", "--release")
+            .directory(rustCodegenDirFile).inheritIO().start().waitFor()
+        if (cargoStatus != 0) {
+            throw GradleException("cargo build --release failed (exit $cargoStatus)")
+        }
+        val rustBin = rustCodegenDirFile.resolve("target/release/rust-codegen")
+        if (!rustBin.canExecute()) {
+            throw GradleException("rust binary not found at $rustBin")
+        }
+
+        val classpathRoots = listOf(
+            rootProject.file("compiler/build/classes/java/main"),
+            rootProject.file("compiler/build/resources/main"),
+        )
+        val gradleCaches = file(System.getProperty("user.home")).resolve(".gradle/caches")
+        val antlr = fileTree(gradleCaches) { include("**/antlr4-runtime-*.jar") }.files.firstOrNull()
+            ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        val cp = (classpathRoots + antlr).joinToString(File.pathSeparator) { it.absolutePath }
+
+        val javaSideDir = rustCodegenDirFile.resolve("java-side")
+        val javaSideSrc = javaSideDir.resolve("WeightsDump.java")
+        val javaSideClass = javaSideDir.resolve("dampf/backend/WeightsDump.class")
+        if (!javaSideClass.exists() || javaSideClass.lastModified() < javaSideSrc.lastModified()) {
+            val javacStatus = ProcessBuilder("javac", "-cp", cp, "-d", javaSideDir.absolutePath, javaSideSrc.absolutePath)
+                .inheritIO().start().waitFor()
+            if (javacStatus != 0) {
+                throw GradleException("javac on WeightsDump.java failed (exit $javacStatus)")
+            }
+        }
+        val runCp = "${javaSideDir.absolutePath}${File.pathSeparator}$cp"
+
+        val known = rustCodegenWeightsKnownPassing.readLines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .toSet()
+        val execTests = (execDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList().sortedBy { it.name }
+        val outDir = layout.buildDirectory.dir("rustWeightsDiff").get().asFile
+        outDir.mkdirs()
+
+        val passed = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
+        val failedKnown = mutableListOf<Pair<String, String>>()
+        val failedOther = mutableListOf<Pair<String, String>>()
+        val newlyPassing = mutableListOf<String>()
+
+        for (c in execTests) {
+            val name = c.nameWithoutExtension
+            val rustOut = outDir.resolve("$name.rust.txt")
+            val javaOut = outDir.resolve("$name.java.txt")
+
+            fun run(cmd: List<String>, out: java.io.File): Pair<Int, String> {
+                val err = ByteArrayOutputStream()
+                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(out).start()
+                p.errorStream.copyTo(err)
+                return p.waitFor() to err.toString(Charsets.UTF_8)
+            }
+
+            val (rc, rerr) = run(listOf(rustBin.absolutePath, "weights", c.absolutePath), rustOut)
+            val (jc, jerr) = run(
+                listOf("java", "-cp", runCp, "dampf.backend.WeightsDump", c.absolutePath),
+                javaOut,
+            )
+
+            // Either side skipping counts as skipped; a known-passing test cannot skip.
+            if (rc == 2 || jc == 2) {
+                skipped += name
+                if (name in known) {
+                    val err = if (rc == 2) "rust-codegen skipped (${rerr.lines().firstOrNull()?.take(200) ?: ""})"
+                        else "dampf WeightsDump skipped (${jerr.lines().firstOrNull()?.take(200) ?: ""})"
+                    failedKnown += name to err
+                }
+                continue
+            }
+            if (rc != 0) {
+                val msg = "rust-codegen exit $rc: ${rerr.lines().firstOrNull()?.take(200) ?: ""}"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+            if (jc != 0) {
+                val msg = "dampf WeightsDump exit $jc: ${jerr.lines().firstOrNull()?.take(200) ?: ""}"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+            if (rustOut.readBytes().contentEquals(javaOut.readBytes())) {
+                passed += name
+                if (name !in known) newlyPassing += name
+            } else {
+                val diff = ProcessBuilder("diff", "-u", javaOut.absolutePath, rustOut.absolutePath)
+                    .redirectOutput(outDir.resolve("$name.diff.txt")).redirectErrorStream(true).start()
+                diff.waitFor()
+                val msg = "mismatch (see build/rustWeightsDiff/$name.diff.txt)"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+            }
+        }
+
+        println()
+        println("rustWeightsDiff: ${execTests.size} C tests scanned, ${passed.size} byte-identical, ${skipped.size} skipped.")
+        println("  known-passing (must stay green): ${passed.count { it in known }} of ${known.size}")
+        if (newlyPassing.isNotEmpty()) {
+            println("  newly passing (add to weights-known-passing.txt): ${newlyPassing.size}")
+            newlyPassing.sorted().forEach { println("    + $it") }
+        }
+        if (failedOther.isNotEmpty()) {
+            println("  not yet passing (${failedOther.size}):")
+            failedOther.sortedBy { it.first }.take(20).forEach { (n, m) -> println("    - $n  $m") }
+            if (failedOther.size > 20) println("    ... (${failedOther.size - 20} more)")
+        }
+        if (failedKnown.isNotEmpty()) {
+            println()
+            println("REGRESSED known-passing tests (${failedKnown.size}):")
+            failedKnown.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
+            throw GradleException("rustWeightsDiff: ${failedKnown.size} regression(s) in known-passing tests")
+        }
+        val missing = known - passed.toSet()
+        if (missing.isNotEmpty()) {
+            throw GradleException("rustWeightsDiff: known-passing tests not found or passed: ${missing.sorted()}")
+        }
+    }
+}
+
+// Wire all three into `check` so a regression on a known-passing sample fails the build.
 subprojects {
     plugins.withId("java") {
         tasks.named("check") {
             dependsOn(rustLirTextDiff)
             dependsOn(rustRomDiff)
+            dependsOn(rustWeightsDiff)
         }
     }
 }

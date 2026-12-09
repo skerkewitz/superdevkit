@@ -1,9 +1,10 @@
 //! Rust port of `dampf.lir.LParser`: reads LIR text into an [`LUnit`].
 //!
-//! Slice-1 difference from Java: the parser preserves the trailing cycle-column text of each
-//! instruction verbatim (so the printer can reproduce it byte-for-byte without a cost model),
-//! and does not run the Widths/follow-edges post-pass on parsed functions (that pass only
-//! adjusts an instruction's `m16` flag, which the slice-1 printer does not consult).
+//! Slice-3a: the parser strips and discards the trailing cycle column (the printer recomputes
+//! it from the opcode via `target::cycles65816` + `target::master_cycles`, matching Java's
+//! `LPrinter` byte-for-byte). The Widths/follow-edges post-pass is still not run on parsed
+//! functions (that pass only adjusts an instruction's `m16` flag along blocks that no text
+//! order reaches, which the printer does not consult).
 
 use crate::lir::{
     Builder, Cycles, DirectiveKind, LDirective, LInstr, LItem, LLabel, LSourceLine, LUnit,
@@ -184,17 +185,18 @@ fn parse_directive(label: Option<String>, body: &str, text: &str) -> Result<LDir
 fn parse_instr(body: &str, m16: bool) -> Result<LInstr, String> {
     let (code_text, comment_and_cycles) = split_comment(body);
     let code = code_text.trim();
-    let (comment, cycles_text) = match comment_and_cycles {
+    let comment = match comment_and_cycles {
         Some(rest) => {
-            // Mirror Java's ` ` + rest trick: anchor on a leading space, extract trailing
-            // cycle token (`\d+(?:-\d+)?(?:/\d+)?|?`), what's left of the comment is the real
-            // comment (empty → None).
+            // Mirror Java's ` ` + rest trick: anchor on a leading space, strip trailing cycle
+            // token (`\d+(?:-\d+)?(?:/\d+)?|?`); what's left of the comment is the real
+            // comment (empty → None). The cycle text itself is discarded: the printer
+            // recomputes it from the opcode via `target::master_cycles`.
             let with_space = format!(" {rest}");
-            let (comment_part, cycles) = extract_cycles(&with_space);
+            let (comment_part, _) = extract_cycles(&with_space);
             let c = comment_part.trim().to_string();
-            (if c.is_empty() { None } else { Some(c) }, cycles)
+            if c.is_empty() { None } else { Some(c) }
         }
-        None => (None, None),
+        None => None,
     };
     let (mnemonic, operand) = match code.find(' ') {
         None => (code.to_string(), None),
@@ -207,8 +209,10 @@ fn parse_instr(body: &str, m16: bool) -> Result<LInstr, String> {
         mnemonic,
         operand,
         comment,
-        cycles_text,
         m16,
+        // Java LInstr defaults x16 to true via the 4-arg constructor (dampf's code runs with
+        // 16-bit index registers). The LParser never flips it either.
+        x16: true,
     })
 }
 
@@ -431,21 +435,22 @@ mod tests {
     }
 
     #[test]
-    fn instruction_with_cycles_extracts_cycles() {
+    fn instruction_with_cycles_drops_the_cycle_column() {
         let item = line("        rts                             ;                                                                            22", true).unwrap();
         match item {
             LItem::Instr(ins) => {
                 assert_eq!(ins.mnemonic, "rts");
                 assert_eq!(ins.operand, None);
                 assert_eq!(ins.comment, None);
-                assert_eq!(ins.cycles_text.as_deref(), Some("22"));
+                assert!(ins.m16);
+                assert!(ins.x16);
             }
             other => panic!("expected instr, got {other:?}"),
         }
     }
 
     #[test]
-    fn instruction_with_operand_and_comment_and_cycles() {
+    fn instruction_with_operand_and_comment_preserves_comment() {
         let input = "        lda             z:dampf_frame+2     ; u8 x                                                                        16";
         let item = line(input, true).unwrap();
         match item {
@@ -453,32 +458,33 @@ mod tests {
                 assert_eq!(ins.mnemonic, "lda");
                 assert_eq!(ins.operand.as_deref(), Some("z:dampf_frame+2"));
                 assert_eq!(ins.comment.as_deref(), Some("u8 x"));
-                assert_eq!(ins.cycles_text.as_deref(), Some("16"));
             }
             other => panic!("expected instr, got {other:?}"),
         }
     }
 
     #[test]
-    fn conditional_branch_cycles_use_slash() {
-        // Java prints "6/8" for taken/not-taken when it's a conditional branch.
+    fn conditional_branch_strips_slash_cycles() {
         let input = "        bne             loop                ;                                                                           6/8";
         let item = line(input, true).unwrap();
         match item {
             LItem::Instr(ins) => {
-                assert_eq!(ins.cycles_text.as_deref(), Some("6/8"));
+                assert_eq!(ins.mnemonic, "bne");
+                assert_eq!(ins.operand.as_deref(), Some("loop"));
+                assert_eq!(ins.comment, None);
             }
             other => panic!("expected instr, got {other:?}"),
         }
     }
 
     #[test]
-    fn unknown_instruction_cycles_marked_question() {
+    fn unknown_instruction_cycles_still_strips_question() {
         let input = "        xyz                                 ;                                                                             ?";
         let item = line(input, true).unwrap();
         match item {
             LItem::Instr(ins) => {
-                assert_eq!(ins.cycles_text.as_deref(), Some("?"));
+                assert_eq!(ins.mnemonic, "xyz");
+                assert_eq!(ins.comment, None);
             }
             other => panic!("expected instr, got {other:?}"),
         }
