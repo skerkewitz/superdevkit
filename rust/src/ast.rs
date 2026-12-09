@@ -196,7 +196,11 @@ pub enum Expr {
     /// dropped since the dump never descends into them. `side_effects` propagates whether
     /// any dropped child has a side effect — the compound-assign expansion needs that to
     /// pick between the simple `lhs = lhs op rhs` form and the hidden-temp Block.
-    Unsupported { name: &'static str, ty: Type, pos: SourcePos, side_effects: bool },
+    /// `const_value` carries the dropped child's folded integer when it is a const (e.g.
+    /// `(T*)0`, `(T*)nullptr`). The dump never prints children of Unsupported, so adding
+    /// this doesn't change AstDump output. Consumers that need the value (MIR lowering)
+    /// read it; everything else ignores it.
+    Unsupported { name: &'static str, ty: Type, pos: SourcePos, side_effects: bool, const_value: Option<i64> },
     /// A compound assignment (`arr[i] |= x`, `member += y`) whose lvalue is not a plain
     /// variable. AstBuilder expands this to a two-statement Block with a hidden address
     /// temporary; the parser emits this marker, and the statement wrapper performs the
@@ -270,10 +274,9 @@ pub enum Stmt {
     /// `UNSUPPORTED Stmt: Case` (or `Default`).
     Case { value: Option<i64>, pos: SourcePos },
     /// `DAMPF_RANGE(v, lo, hi)`: a dampf intrinsic marking `v`'s bounds for the optimiser.
-    /// Carries only the literal range so the dump renders as one-line
-    /// `UNSUPPORTED Stmt: Range`; the variable reference is not stored since the parser
-    /// skips the intrinsic's body (keeps us going without a full lvalue path).
-    Range { lo: i64, hi: i64, pos: SourcePos },
+    /// Carries the variable reference and the literal range so MIR lowering can emit the
+    /// cmp + unreachable hint Java emits. Dumped as one-line `UNSUPPORTED Stmt: Range`.
+    Range { var: Option<Rc<Variable>>, lo: i64, hi: i64, pos: SourcePos },
     /// C23 `unreachable()`: a promise this point is never reached. Dumps as one-line
     /// `UNSUPPORTED Stmt: Unreachable`.
     Unreachable { pos: SourcePos },

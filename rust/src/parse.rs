@@ -380,9 +380,13 @@ impl Parser {
             Some(t) => format!("enum {}", t),
             None => "<anon-enum>".to_string(),
         };
-        // Parse enumerators, assigning values; track whether any is negative.
+        // Parse enumerators, assigning values; track whether any is negative + the min/max
+        // seen, so an auto-sized enum (no C23 `: T`) can pick the narrowest integer that fits
+        // every value (matches Java's `EnumDef.valueType()` and ADR-6FKZFDJ3).
         let mut cur: i64 = 0;
         let mut any_negative = false;
+        let mut min_value: i64 = 0;
+        let mut max_value: i64 = 0;
         let mut added: Vec<String> = Vec::new();
         while self.peek() != &TokKind::RBrace {
             self.skip_attributes()?;
@@ -392,6 +396,8 @@ impl Parser {
                 cur = const_fold_scalar(&e)?;
             }
             if cur < 0 { any_negative = true; }
+            if cur < min_value { min_value = cur; }
+            if cur > max_value { max_value = cur; }
             self.enumerators.insert(name.clone(), (cur, display.clone()));
             added.push(name);
             cur = cur.wrapping_add(1);
@@ -401,9 +407,11 @@ impl Parser {
         if let Some(t) = &tag {
             self.enum_tags.insert(t.clone(), (format!("enum {}", t), any_negative));
         }
-        if let Some(sz) = explicit_size {
-            self.enum_sizes.insert(display.clone(), sz);
-        }
+        let size = match explicit_size {
+            Some(sz) => sz,
+            None => auto_enum_size(min_value, max_value, any_negative),
+        };
+        self.enum_sizes.insert(display.clone(), size);
         // Stash the list of names under the display so typedef_decl can patch them when it
         // renames the anonymous enum.
         if display == "<anon-enum>" {
@@ -437,6 +445,11 @@ impl Parser {
                             *d = name.clone();
                         }
                     }
+                }
+                // Move the size entry from `<anon-enum>` to the typedef alias so MIR
+                // consumers reading `Type::Enum { display = Alias, .. }` find it.
+                if let Some(sz) = self.enum_sizes.remove("<anon-enum>") {
+                    self.enum_sizes.insert(name.clone(), sz);
                 }
                 ty = Type::Enum { display: name.clone(), signed_values: *signed_values };
             }
@@ -1263,15 +1276,27 @@ impl Parser {
         // Dampf intrinsics at statement level — AstBuilder lowers these to dedicated Stmt
         // kinds that the dump renders with the `UNSUPPORTED Stmt: <Name>` default-case line.
         if let TokKind::Ident(name) = self.peek().clone() {
-            let stmt_name = match name.as_str() {
-                "__dampf_range"      => Some("Range"),
-                "__dampf_unreachable" | "unreachable" => Some("Unreachable"),
-                _ => None,
-            };
-            if let Some(stmt_name) = stmt_name {
+            // DAMPF_RANGE: parse the full form (var, lo, hi) so MIR lowering can emit the
+            // bound-check hint Java emits. Dumped as one-line `UNSUPPORTED Stmt: Range`.
+            if name == "__dampf_range" {
                 let pos = self.peek_pos().clone();
                 self.bump();
-                // Skip `(` ... `)` balanced.
+                self.expect(&TokKind::LParen, "(")?;
+                let var_expr = self.expression()?;
+                self.expect(&TokKind::Comma, ",")?;
+                let lo_expr = self.expression()?;
+                self.expect(&TokKind::Comma, ",")?;
+                let hi_expr = self.expression()?;
+                self.expect(&TokKind::RParen, ")")?;
+                self.expect(&TokKind::Semi, ";")?;
+                let var = if let Expr::Var { var, .. } = &var_expr { Some(var.clone()) } else { None };
+                let lo = const_fold_scalar(&lo_expr).unwrap_or(0);
+                let hi = const_fold_scalar(&hi_expr).unwrap_or(0);
+                return Ok(Stmt::Range { var, lo, hi, pos });
+            }
+            if name == "__dampf_unreachable" || name == "unreachable" {
+                let pos = self.peek_pos().clone();
+                self.bump();
                 if self.peek() == &TokKind::LParen {
                     self.bump();
                     let mut d: usize = 1;
@@ -1285,11 +1310,7 @@ impl Parser {
                     }
                 }
                 self.expect(&TokKind::Semi, ";")?;
-                return Ok(match stmt_name {
-                    "Range" => Stmt::Range { lo: 0, hi: 0, pos },
-                    "Unreachable" => Stmt::Unreachable { pos },
-                    _ => unreachable!(),
-                });
+                return Ok(Stmt::Unreachable { pos });
             }
         }
         match self.peek() {
@@ -1816,10 +1837,13 @@ impl Parser {
                         }
                         Ok(Expr::ToEnum { operand: Box::new(op), display, signed_values, pos })
                     }
-                    // Cast to a pointer/array type: `UNSUPPORTED Expr: PointerCast`.
+                    // Cast to a pointer/array type: `UNSUPPORTED Expr: PointerCast`. Preserve
+                    // the operand's folded value (when the cast operand is a constant), so
+                    // MIR lowering can emit the resulting pointer constant.
                     other => Ok(Expr::Unsupported {
                         name: "PointerCast", ty: other, pos,
                         side_effects: expr_has_side_effects(&op),
+                        const_value: const_fold_scalar(&op).ok(),
                     }),
                 }
             }
@@ -1996,7 +2020,7 @@ impl Parser {
                 // A string literal has type `int8_t[N]` in Java; when used where a `char *`
                 // is expected, it decays to pointer via the existing Array → Pointer rule.
                 let ty = Type::Array { element: Box::new(Type::Int(I8)), length: n };
-                Ok(Expr::Unsupported { name: "String", ty, pos, side_effects: false })
+                Ok(Expr::Unsupported { name: "String", ty, pos, side_effects: false, const_value: None })
             }
             TokKind::Ident(name) => {
                 self.bump();
@@ -2035,7 +2059,7 @@ impl Parser {
                 // with an UNSUPPORTED node whose type records the return type. Lets the
                 // outer `(args)` find it as callable in `postfix`.
                 if let Some((ret_ty, _)) = self.functions.get(&name).cloned() {
-                    return Ok(Expr::Unsupported { name: "FunctionName", ty: ret_ty, pos, side_effects: false });
+                    return Ok(Expr::Unsupported { name: "FunctionName", ty: ret_ty, pos, side_effects: false, const_value: None });
                 }
                 let var = self.lookup(&name)
                     .ok_or_else(|| ParseError { pos: pos.clone(), msg: format!("undeclared identifier {name:?}") })?;
@@ -2135,6 +2159,7 @@ impl Parser {
                 // BranchHint wraps a condition; the condition's side effects do not
                 // affect compound-assign expansion (BranchHint can't be an lvalue).
                 side_effects: false,
+                const_value: None,
             });
         }
         // Unknown function: assume void return. Other intrinsics fall through here.
@@ -2150,6 +2175,7 @@ impl Parser {
             ty: ret_ty.clone(),
             pos: pos.clone(),
             side_effects: false,
+            const_value: None,
         };
         Ok(Expr::Call {
             callee: Box::new(callee), args,
@@ -2294,6 +2320,20 @@ fn expr_has_side_effects(e: &Expr) -> bool {
         Expr::Conditional { cond, then, otherwise, .. } =>
             expr_has_side_effects(cond) || expr_has_side_effects(then) || expr_has_side_effects(otherwise),
     }
+}
+
+/// Width (in bytes) of the auto-sized enum whose enumerators range over `[min, max]`.
+/// Mirrors Java's `EnumDef.valueType()` (ADR-6FKZFDJ3): pick the narrowest signed or
+/// unsigned integer that fits the full range. `any_negative` is true if at least one
+/// enumerator is negative — then the narrowest signed type wins.
+fn auto_enum_size(min: i64, max: i64, any_negative: bool) -> i64 {
+    if any_negative {
+        if min >= -128 && max <= 127 { 1 }
+        else if min >= -32768 && max <= 32767 { 2 }
+        else { 4 }
+    } else if max <= 255 { 1 }
+    else if max <= 65535 { 2 }
+    else { 4 }
 }
 
 /// Size in bytes on the SNES — matches dampf's `Type.size()`: char/bool 1, 16-bit types 2,

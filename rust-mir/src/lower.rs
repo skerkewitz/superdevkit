@@ -524,8 +524,15 @@ impl<'a> Lowerer<'a> {
             for p in &mut b.preds { *p = new_index[p]; }
         }
         for n in &mut self.mf.nodes {
+            // Instructions that belong to a block that is no longer reachable are kept in
+            // `mf.nodes` (nodes is an append-only arena), but their jump targets may also
+            // point to removed blocks. Skip the op remap for them — they are unreferenced,
+            // and `new_index[dead]` would panic.
             if let Some(b) = &mut n.block {
-                if let Some(nb) = new_index.get(b) { *b = *nb; }
+                match new_index.get(b).copied() {
+                    Some(nb) => *b = nb,
+                    None => continue,
+                }
             }
             match &mut n.op {
                 Op::Jump { target } => *target = new_index[target],
@@ -686,12 +693,9 @@ impl<'a> Lowerer<'a> {
             }
             Stmt::Switch { value, body, pos } => self.switch_statement(value, body, pos.clone()),
             Stmt::Case { .. } => panic!("case label outside a switch body"),
-            Stmt::Range { .. } => {
-                // DAMPF_RANGE: the Rust frontend's AST loses the range target variable (it
-                // stores only lo/hi). Java's Lower emits range-check hints; without the
-                // variable reference we can't match that exactly. The range hint affects
-                // only the range analysis pass, not program semantics; skipping it keeps
-                // both the MIR text diff and the interpreter run diff honest.
+            Stmt::Range { var, lo, hi, pos } => {
+                if let Some(v) = var { self.range_hint(v, *lo, *hi, pos.clone()); }
+                // No variable → skip (frontend didn't recover a reference to a scalar var).
             }
             Stmt::Unreachable { pos } => {
                 let u = Instr { op: Op::Unreachable, ty: MType::Void, ops: vec![],
@@ -934,7 +938,11 @@ impl<'a> Lowerer<'a> {
                 self.convert(x, &from, &to, pos)
             }
             Expr::Assign { target, value, pos } => {
-                self.assign(target, value, pos.clone()).expect("assign has value in this subset")
+                // Struct-to-struct assignment returns None (the Copy instruction has no
+                // scalar value). Statement-level Expr handles that fine; a nested use would
+                // be a C error (struct assignment isn't an rvalue in C89, and dampf only
+                // sees it at statement level), so a None here propagates out as Option.
+                return self.assign(target, value, pos.clone());
             }
             Expr::PostIncDec { target, increment, step, pos } => {
                 self.post_inc_dec(target, *increment, *step, pos.clone())
@@ -986,26 +994,41 @@ impl<'a> Lowerer<'a> {
             Expr::LvalueCompoundAssign { .. } => {
                 panic!("LvalueCompoundAssign should have been expanded to a Block by the parser")
             }
-            Expr::Unsupported { name, .. } => {
-                // These are the Rust frontend's catch-all for shapes AstDump drops: PointerDiff,
-                // PointerCast, PointerToInt, BranchHint, FunctionName, String. Lower cannot
-                // produce byte-matching MIR without the dropped children, so panic → skip.
+            Expr::Unsupported { name, ty, const_value, pos, .. } => {
+                // Rust frontend's catch-all for shapes AstDump drops (PointerDiff,
+                // PointerCast, PointerToInt, BranchHint, FunctionName, String). Most of
+                // these drop the inner expression entirely, so Lower cannot emit the matching
+                // MIR; a `PointerCast` of a constant (nullptr, `(T*)0x4300`) carries the
+                // folded value on `const_value` and emits a Cast(IntToPtr) just like Java.
+                if *name == "PointerCast" {
+                    if let Some(v) = const_value {
+                        let src = Value::Const { ty: MType::I32, bits: *v };
+                        let cast = Instr {
+                            op: Op::Cast(CastKind::IntToPtr), ty: MType::Ptr,
+                            ops: vec![src], pos: pos.clone(), block: None,
+                        };
+                        return Some(Value::Instr(self.emit(cast)));
+                    }
+                }
+                let _ = ty;
                 panic!("Unsupported Expr: {name}")
             }
         })
     }
 
     /// Extends a narrow integer value to i32. Matches C's integer-promotion rule used
-    /// implicitly for index expressions and pointer offsets.
+    /// implicitly for index expressions and pointer offsets. Also widens an enum whose
+    /// underlying integer is narrower than i32.
     fn promote_to_i32(&mut self, v: Value, ty: &Type, pos: SourcePos) -> Value {
-        match ty {
-            Type::Int(it) if it.bits < 32 => {
-                let kind = if it.signed { CastKind::Sext } else { CastKind::Zext };
-                let i = Instr { op: Op::Cast(kind), ty: MType::I32, ops: vec![v], pos, block: None };
-                Value::Instr(self.emit(i))
-            }
-            _ => v,
-        }
+        let (bits, signed) = match ty {
+            Type::Int(it) => (it.bits, it.signed),
+            Type::Enum { signed_values, .. } => ((self.sizes.of(ty) * 8) as u8, *signed_values),
+            _ => return v,
+        };
+        if bits >= 32 { return v; }
+        let kind = if signed { CastKind::Sext } else { CastKind::Zext };
+        let i = Instr { op: Op::Cast(kind), ty: MType::I32, ops: vec![v], pos, block: None };
+        Value::Instr(self.emit(i))
     }
 
     fn scaled(&mut self, v: Value, size: u32, pos: SourcePos) -> Value {
@@ -1216,7 +1239,8 @@ impl<'a> Lowerer<'a> {
 
     fn stepped(&mut self, old: Value, ty: &Type, increment: bool, step: i32, pos: SourcePos) -> Value {
         if matches!(ty, Type::Pointer { .. }) {
-            let delta = if increment { step } else { -step };
+            // Scale by the pointee's byte size (`p++` on `int16_t *` steps 2 bytes).
+            let delta = (if increment { step } else { -step }) * pointee_size(ty, self.sizes) as i32;
             let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
                 ops: vec![old, Value::Const { ty: MType::I32, bits: delta as i64 }],
                 pos, block: None };
@@ -1230,6 +1254,83 @@ impl<'a> Lowerer<'a> {
                 pos, block: None,
             };
             Value::Instr(self.emit(i))
+        }
+    }
+
+    /// DAMPF_RANGE(v, lo, hi): emit `cmp + Branch` pairs that lead to an `unreachable` block
+    /// when `v` is outside `lo..hi`. Matches `dampf.mir.Lower.rangeHint`.
+    fn range_hint(&mut self, var: &Rc<a::Variable>, lo: i64, hi: i64, pos: SourcePos) {
+        let (bits, signed) = match &var.ty {
+            Type::Int(it) => (it.bits, it.signed),
+            Type::Enum { signed_values, .. } => ((self.sizes.of(&var.ty) * 8) as u8, *signed_values),
+            _ => return,
+        };
+        let (tmin, tmax): (i64, i64) = match (bits, signed) {
+            (8, true) => (-128, 127),
+            (8, false) => (0, 255),
+            (16, true) => (-32768, 32767),
+            (16, false) => (0, 65535),
+            (32, true) => (-2147483648, 2147483647),
+            (32, false) => (0, 4294967295),
+            _ => return,
+        };
+        let do_low = lo > tmin;
+        let do_high = hi < tmax;
+        if !do_low && !do_high { return; }
+        let mt = mtype_of(&var.ty, self.sizes);
+        let bad = self.mf.new_block(Some("hint"));
+        if do_low {
+            let read = self.read_var_value(var, pos.clone());
+            let cmp = Instr {
+                op: Op::Cmp(if signed { Pred::Sge } else { Pred::Uge }),
+                ty: MType::I1,
+                ops: vec![read, Value::Const { ty: mt, bits: lo }],
+                pos: pos.clone(), block: None,
+            };
+            let c = Value::Instr(self.emit(cmp));
+            let ok = self.mf.new_block(Some("range"));
+            let br = Instr { op: Op::Branch { if_true: ok, if_false: bad, hint: BranchHint::None },
+                ty: MType::Void, ops: vec![c], pos: pos.clone(), block: None };
+            self.emit(br);
+            self.seal(ok);
+            self.cur = ok;
+        }
+        if do_high {
+            let read = self.read_var_value(var, pos.clone());
+            let cmp = Instr {
+                op: Op::Cmp(if signed { Pred::Sle } else { Pred::Ule }),
+                ty: MType::I1,
+                ops: vec![read, Value::Const { ty: mt, bits: hi }],
+                pos: pos.clone(), block: None,
+            };
+            let c = Value::Instr(self.emit(cmp));
+            let ok = self.mf.new_block(Some("range"));
+            let br = Instr { op: Op::Branch { if_true: ok, if_false: bad, hint: BranchHint::None },
+                ty: MType::Void, ops: vec![c], pos: pos.clone(), block: None };
+            self.emit(br);
+            self.seal(ok);
+            self.cur = ok;
+        }
+        let back = self.cur;
+        self.cur = bad;
+        let u = Instr { op: Op::Unreachable, ty: MType::Void, ops: vec![], pos: pos.clone(), block: None };
+        self.emit(u);
+        self.seal(bad);
+        self.cur = back;
+    }
+
+    /// Load `var`'s current value (SSA read for an SSA variable, Load for an addressed one).
+    fn read_var_value(&mut self, var: &Rc<a::Variable>, pos: SourcePos) -> Value {
+        if self.ssa.contains(&key(var)) {
+            self.read(key(var), self.cur)
+        } else {
+            let addr = self.address_of_var(var);
+            let instr = Instr {
+                op: Op::Load { is_volatile: false },
+                ty: mtype_of(&var.ty, self.sizes),
+                ops: vec![addr], pos, block: None,
+            };
+            Value::Instr(self.emit(instr))
         }
     }
 
@@ -1259,14 +1360,12 @@ impl<'a> Lowerer<'a> {
 }
 
 /// Byte size of a pointer's pointee — the factor used to scale `+1` on a pointer.
-/// `ty` is the Pointer expression's type.
+/// `ty` is the Pointer expression's type. Pointer-to-array keeps the full array size (so
+/// `t++` on `uint8_t (*t)[4]` advances by 4 bytes, matching C's pointer arithmetic rules).
 fn pointee_size(ty: &Type, sizes: &TypeSizes) -> u32 {
     match ty {
         Type::Pointer { target, .. } => match target.as_ref() {
             Type::Void => 1,
-            // The Rust AST sometimes stores a pointer-to-array type for a decay result that
-            // keeps the element type; use the element size.
-            Type::Array { element, .. } => sizes.of(element) as u32,
             t => sizes.of(t) as u32,
         },
         _ => 1,
