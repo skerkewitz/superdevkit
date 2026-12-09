@@ -99,3 +99,112 @@ simplest exec tests, and flips the first entry in `known-passing.txt` for `rustR
   known-passing file with disjoint namespaces.
 - `./gradlew build` passes; `cargo test` in `rust-codegen/` passes; both harnesses run and
   report the expected counts.
+
+### 2026-12-08 — slice-2
+
+Coordinator picked **Option X** after I sent the audit numbers: port the asm/linker/rombuilder
+side and a hand-crafted tiny MirCodeGen that only handles `store const to global` + `ret`,
+deliver one byte-identical `.sfc` for a tiny C fixture, leave the real selector for slice-3.
+Rationale: the asm/link/rom pipeline is the longest pole and every slice-3 test needs it;
+getting it byte-identical in isolation makes the selector-only slice-3 PR a focused review.
+
+What shipped:
+
+- **`asm::expr`** — Expr tree + parser + eval, ported from `dampf.asm.Expr`. Supports hex/binary/
+  decimal/char numbers, `::` scopes, cheap-local `@x`, unnamed `:+`/`:-`, binary `+ - * / & | ^
+  << >>`, unary `- < > ^ ~`, and the functions `.loword .hiword .bankbyte .lobyte .hibyte`.
+- **`asm::obj`** — `ObjectFile` with sections, fixups, symbols, imports/exports and `.proc`
+  entries. Order-preserving maps are `Vec<T>` + `HashMap<String, usize>` lookup (matches how
+  `rust-mir::mir::Module` tracks functions), no new dep.
+- **`asm::opcodes`** — the 256-entry `(mnemonic, mode) → opcode` table from
+  `dampf.target.Cycles65816`. Cycle counts are skipped (bytes don't need them). A unit test
+  verifies all 256 opcodes are present and unique.
+- **`asm::assembler`** — ca65-subset one-pass assembler. Handles `.p816 .smart off`,
+  `.a8/.a16/.i8/.i16`, segments, `.proc`/`.endproc` with scopes, `.import/.export/.importzp/
+  .exportzp/.global`, `.byte/.word/.res`, `.if/.else/.endif` on `-D` symbols, `.dbg` (consumed,
+  doesn't affect bytes), and the full 65816 addressing-mode selection logic with `z:/a:/f:`
+  prefixes. Smoke test: assembles the full `runtime.s` (603 LOC of ca65) without errors.
+- **`asm::linker`** — LoROM linker. Bank $80 holds STARTUP/DAMPF_CODE/DATA(/DATA7F), banked
+  segments fill the rest; ZEROPAGE at $0000, BSS at $2000; ld65-compatible symbols
+  `__BSS_RUN__/__BSS_SIZE__/__DATA_LOAD__/...` defined as Java does. Padded to power-of-two
+  banks.
+- **`rom`** — `build_native` drives Assembler + Linker + fixHeader. Runtime bundled via
+  `include_str!` so no filesystem lookup at runtime. Pack() uses largest-first first-fit as
+  Java does, bank 0 pre-reserves the fixed segments and HEADER+VECTORS space.
+- **`codegen`** — the tiny MirCodeGen. Emits the ca65 text directly (no LIR structure dance);
+  handles globals of size 1 or 2 (BSS for zero-init, DATA for byte/word init) and a
+  single-block function whose only instructions are `store i8/i16 const to global` + `ret`.
+  Anything else: error. Output text is not byte-identical to Java's `.s` (no cycle columns,
+  no `.dbg line`, no MIR source comments — none of those affect ROM bytes), but the ROM
+  `.sfc` built from it matches Java's.
+- **CLI `rust-codegen compile <file.c> -o <sfc>`** — wires the full pipeline (dampf-rs lex →
+  parse → check → rust-mir lower → tiny codegen → asm → link → rombuilder). Exit 0 success,
+  2 skip (outside the tiny-codegen scope), 1 hard failure.
+- **`rust-codegen/fixtures/tiny.c`** — the first byte-identical test case:
+  `uint8_t g; void test_main(void) { g = 42; }`. Added to `known-passing.txt`.
+- **`rustRomDiff` rewrite** — now runs both pipelines (Rust + Java) and diffs the `.sfc` bytes.
+  Iterates over the exec corpus *and* `rust-codegen/fixtures/`. As of slice-2: `tiny` passes
+  (1 of 1 known-passing green), 91 exec tests skipped by the tiny codegen (as expected), 1
+  informational mismatch (`c23_static_assert`: the tiny codegen happens to accept its MIR shape
+  but Java's real MirCodeGen is smarter about keeping A8 state across stores). The build
+  passes.
+
+What slice-2 did **not** port (deferred to slice-3):
+
+- **The real `dampf.backend` selector** — `MirCodeGen` (1599), `ArithSelection` (587),
+  `BranchSelection` (341), `CallSelection` (44), `MemorySelection` (249), `FrameLayout` (653),
+  `RegisterChoice` (1673), `Selection` (609), `SelectionPlan` (592), `PlaceColouring` (546),
+  `Weights` (231), `Timing` (536), `SwitchSelection` (299) — ~8.9 KLOC on the critical path.
+- **`dampf.target`** — `Cycles65816` cycle counts, `MasterCycles` cost model, `ContextAreas`.
+  Only the opcode table was ported (`asm::opcodes`).
+- **`dampf.lir` passes** — Peephole, LLayout, BranchRelax, ByteStretches, KnownCarry,
+  DeadStores, RedundantLoads, HighByteZero, ByteLoops, PlaceCheck, Widths. For the tiny test
+  the selector's first emission is already its final emission, so no pass is needed.
+- **`dampf.asm.AsmFunction`** — DAMPF_ASM hand-written functions. Not needed for the tiny
+  test; needed for slice-3+ when exec tests use inline asm.
+- **`dampf.asm.DbgWriter`** — the `.dbg` file. Not needed for `.sfc` byte-identity.
+
+Measurements (Java LOC → Rust LOC):
+
+- `Expr.java` (296) → `asm/expr.rs` (~290)
+- `ObjectFile.java` (101) → `asm/obj.rs` (~130)
+- `Assembler.java` (584) → `asm/assembler.rs` (~550)
+- `Linker.java` (265) → `asm/linker.rs` (~280)
+- `RomBuilder.java` (422, buildNative path) → `rom/mod.rs` (~160, excluding config-file
+  generation for the ca65 path which stays in Java)
+- `Cycles65816.java` (352, opcode table only) → `asm/opcodes.rs` (~140)
+- tiny codegen (not in Java) → `codegen/mod.rs` (~170)
+
+Total: ~1.7 KLOC of Rust for the asm/link/rom pipeline + the tiny codegen. The pipeline is
+surprisingly clean once Expr and ObjectFile are in place; the Assembler's instruction-mode
+selection is the only non-trivial machinery.
+
+Log:
+
+- Audited the critical path again with fresh numbers; sent a three-option report to the
+  coordinator (A: go for wrap8 across multiple PRs, X: brief's own fallback, Y: feed Java's `.s`
+  through a Rust assembler). Coordinator picked X.
+- Ported Expr and ObjectFile. Unit tests covered the expression operators and the symbol-table
+  shape.
+- Ported the opcode table from `Cycles65816`. The table-is-complete test caught two typos.
+- Ported the Assembler. The scope-prefix order (Vec-push appends to back vs Java's
+  ArrayDeque.push at the front, iterated reversed) tripped me up once; otherwise the port is
+  line-by-line.
+- Smoke-tested against `runtime.s` (603 LOC, 50 distinct mnemonics, `.if`-conditional
+  sections): assembles clean.
+- Ported the Linker. Equate-value resolution is lazy-on-demand through `value()`; labels get
+  their addresses up front after placing.
+- Ported RomBuilder. The runtime.s is bundled via `include_str!`. `pack()` and `fix_header()`
+  are line-for-line ports.
+- Wrote `examples/build_tiny.rs` — a standalone helper that reads Java's `tiny.s` and runs
+  only the asm/link/rom pipeline. First run matched Java's `.sfc` byte-for-byte on the first
+  try. That's the longest pole done.
+- Added rust-mir and dampf-rs as `path` deps. Wrote the tiny codegen. First end-to-end run
+  through the CLI matched Java byte-for-byte after fixing the Store-type lookup (the MIR puts
+  the stored value's type on `ops[1]`, not on `ins.ty`, which is void for stores).
+- Added `rust-codegen/fixtures/tiny.c` and the `tiny` entry to `known-passing.txt`.
+- Rewrote `rustRomDiff` to actually diff `.sfc` bytes. Iterates both the exec corpus and
+  `fixtures/`. First run: `tiny` passes as known-passing, exec tests skip, build green.
+- Fixed `rustLirTextDiff` to filter the known-passing set by sample-name membership, matching
+  the "disjoint namespace" pattern `rustRomDiff` already had. Otherwise adding `tiny` (a C
+  fixture) would make the LIR task chase a non-existent `.s` sample.

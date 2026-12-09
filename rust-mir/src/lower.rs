@@ -31,15 +31,16 @@ pub fn lower(program: &a::Program) -> Module {
         }
         let size = type_size(&v.ty) as i32;
         let mut init = Vec::new();
-        for (var, value) in &program.initial_values {
-            if Rc::ptr_eq(var, v) {
-                let ty = match &v.ty {
-                    Type::Int(it) => it.clone(),
-                    Type::Void => continue,
-                    _ => unreachable!(),
-                };
-                let bits = mtype_of_int(&ty).size();
-                init.push(Datum { offset: 0, size: bits, value: *value, symbol: None });
+        for (var, init_data) in &program.initial_values {
+            if !Rc::ptr_eq(var, v) { continue; }
+            // Slice-2 lowering reads scalar-integer globals only. The frontend now carries
+            // a full `Init` tree (array / struct / string / address), but the type panic
+            // above keeps this loop on the scalar path: at most one number item.
+            for item in &init_data.items {
+                if item.address.is_some() { continue; }
+                init.push(Datum {
+                    offset: item.offset, size: item.size, value: item.value, symbol: None,
+                });
             }
         }
         module.globals.push(Global {

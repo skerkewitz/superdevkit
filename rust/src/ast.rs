@@ -298,7 +298,40 @@ pub struct Function {
 #[derive(Debug, Default)]
 pub struct Program {
     pub globals: Vec<Rc<Variable>>,
-    /// Initial scalar value for a global (none when it defaults to 0).
-    pub initial_values: Vec<(Rc<Variable>, i64)>,
+    /// Initial contents of a global, mirroring `dampf.ast.Init`: a list of scalar items at
+    /// byte offsets; bytes not covered by any item are zero. A global without an entry here
+    /// defaults to zero-filled.
+    pub initial_values: Vec<(Rc<Variable>, Init)>,
     pub functions: Vec<Function>,
+}
+
+// ---------- initialisers ----------
+
+/// The initial contents of a global object as a list of scalar items at byte offsets. A
+/// direct mirror of `dampf.ast.Init`. Bytes not covered by any item are zero.
+#[derive(Clone, Debug, Default)]
+pub struct Init {
+    pub items: Vec<InitItem>,
+}
+
+/// One scalar of static data: either a number (`address == None`) or the address of an object
+/// plus a byte offset (a pointer constant: `&x`, an array name, a string literal). Mirrors
+/// `dampf.ast.Init.Item`.
+#[derive(Clone, Debug)]
+pub struct InitItem {
+    pub offset: i32,
+    pub size: i32,
+    pub value: i64,
+    pub address: Option<Rc<Variable>>,
+    pub address_offset: i64,
+}
+
+impl InitItem {
+    pub fn number(offset: i32, size: i32, value: i64) -> Self {
+        Self { offset, size, value, address: None, address_offset: 0 }
+    }
+
+    pub fn address(offset: i32, target: Rc<Variable>, target_offset: i64) -> Self {
+        Self { offset, size: 4, value: 0, address: Some(target), address_offset: target_offset }
+    }
 }

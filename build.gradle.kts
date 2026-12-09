@@ -441,8 +441,12 @@ val rustLirTextDiff = tasks.register("rustLirTextDiff") {
             }
         }
 
-        val known = rustCodegenKnownPassing.readLines().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
+        val allKnown = rustCodegenKnownPassing.readLines().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
         val samples = (rustCodegenSamplesDir.listFiles { f -> f.name.endsWith(".s") } ?: emptyArray()).sortedBy { it.name }
+        // Disjoint namespace: rustLirTextDiff only gates on known-passing entries whose names
+        // correspond to a `.s` sample in `samples/`. The rest are for rustRomDiff (.c tests).
+        val sampleNames = samples.map { it.nameWithoutExtension }.toSet()
+        val known = allKnown.filter { it in sampleNames }.toSet()
         val outDir = layout.buildDirectory.dir("rustLirTextDiff").get().asFile
         outDir.mkdirs()
 
@@ -516,17 +520,23 @@ val rustLirTextDiff = tasks.register("rustLirTextDiff") {
     }
 }
 
-// rustRomDiff: slice-1 placeholder. Iterates over the exec corpus and calls `rust-codegen rom
-// <file.c>` which exits 2 in slice-1 (no MIR→LIR selection, no RomBuilder). known-passing has
-// no entries that match an exec test, so the task passes on every slice-1 run; slice-2+ ports
-// the backend and starts adding entries.
+// rustRomDiff: build each test with both pipelines and diff the .sfc. Scans two directories —
+// the exec corpus (compiler/src/test/resources/exec, shared with Java tests; slice-2's tiny
+// MirCodeGen exits 2 on all of them) and rust-codegen/fixtures (Rust-specific hand-crafted C
+// files; slice-2 lands `tiny.c` here as the first byte-identical entry). A sample listed in
+// known-passing.txt must match or the task fails; a sample not yet listed is reported
+// informationally. Slice-3+ grows the exec-corpus coverage.
+val rustCodegenFixturesDir = rustCodegenDir.dir("fixtures").asFile
 val rustRomDiff = tasks.register("rustRomDiff") {
     group = "verification"
-    description = "Diffs rust-codegen's .sfc against dampf's on every exec test (slice-1 placeholder: both sides skip)"
+    description = "Diffs rust-codegen's .sfc against dampf's for every C fixture and exec test"
     inputs.dir(rustCodegenDir.dir("src"))
     inputs.file(rustCodegenDir.file("Cargo.toml"))
     inputs.file(rustCodegenKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
+    if (rustCodegenFixturesDir.exists()) {
+        inputs.files(rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") })
+    }
     outputs.dir(layout.buildDirectory.dir("rustRomDiff"))
     dependsOn(":compiler:compileJava", ":compiler:processResources")
     onlyIf { cargoAvailable() }
@@ -542,51 +552,114 @@ val rustRomDiff = tasks.register("rustRomDiff") {
             throw GradleException("rust binary not found at $rustBin")
         }
 
+        // Classpath to call dampf.Main build in-process (same shape as rustLirTextDiff).
+        val classpathRoots = listOf(
+            rootProject.file("compiler/build/classes/java/main"),
+            rootProject.file("compiler/build/resources/main"),
+        )
+        val gradleCaches = file(System.getProperty("user.home")).resolve(".gradle/caches")
+        val antlr = fileTree(gradleCaches) { include("**/antlr4-runtime-*.jar") }.files.firstOrNull()
+            ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        val cp = (classpathRoots + antlr).joinToString(File.pathSeparator) { it.absolutePath }
+
         val allKnown = rustCodegenKnownPassing.readLines().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
-        val tests = execDir.listFiles { f -> f.name.endsWith(".c") }!!.sortedBy { it.name }
-        // Only entries whose names correspond to an exec test name are the rustRomDiff gate;
-        // the rest of the file is for rustLirTextDiff (hand-crafted LIR samples), which has a
-        // disjoint name space.
-        val testNames = tests.map { it.nameWithoutExtension }.toSet()
+        val execTests: List<File> = (execDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
+        val fixtureTests: List<File> = if (rustCodegenFixturesDir.exists()) {
+            (rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
+        } else {
+            emptyList()
+        }
+        // All C-file test names (exec + fixtures) that the task gates on. Names in known-passing.txt
+        // that match sample names from rustLirTextDiff are filtered out here (disjoint namespace).
+        val testFiles: List<File> = (execTests + fixtureTests).sortedBy { it.name }
+        val testNames = testFiles.map { it.nameWithoutExtension }.toSet()
         val known = allKnown.filter { it in testNames }.toSet()
         val outDir = layout.buildDirectory.dir("rustRomDiff").get().asFile
         outDir.mkdirs()
 
+        val passed = mutableListOf<String>()
         val skipped = mutableListOf<String>()
         val failedKnown = mutableListOf<Pair<String, String>>()
+        val failedOther = mutableListOf<Pair<String, String>>()
+        val newlyPassing = mutableListOf<String>()
 
-        for (c in tests) {
+        for (c in testFiles) {
             val name = c.nameWithoutExtension
             val rustOut = outDir.resolve("$name.rust.sfc")
-            val err = ByteArrayOutputStream()
-            val p = ProcessBuilder(rustBin.absolutePath, "rom", c.absolutePath)
-                .redirectErrorStream(false).redirectOutput(rustOut).start()
-            p.errorStream.copyTo(err)
-            val rc = p.waitFor()
-            when {
-                rc == 2 -> skipped += name
-                rc != 0 -> {
-                    val msg = "rust-codegen exit $rc: ${err.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
-                    if (name in known) failedKnown += name to msg
+            val javaDir = outDir.resolve("java-$name")
+            javaDir.mkdirs()
+            val javaOut = javaDir.resolve("$name.sfc")
+
+            // Call rust-codegen compile.
+            val rerr = ByteArrayOutputStream()
+            val rp = ProcessBuilder(rustBin.absolutePath, "compile", c.absolutePath, "-o", rustOut.absolutePath, "--entry", "test_main")
+                .redirectErrorStream(false).start()
+            rp.errorStream.copyTo(rerr)
+            val rc = rp.waitFor()
+            if (rc == 2) {
+                skipped += name
+                if (name in known) {
+                    failedKnown += name to "rust-codegen skipped (${rerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""})"
                 }
-                else -> {
-                    // rust-codegen produced a ROM. The Java-side .sfc comparison lands in slice-2+;
-                    // for now, report it so a listed test in known-passing.txt is expected to pass.
-                    if (name in known) {
-                        failedKnown += name to "slice-1 rustRomDiff does not compare .sfc bytes yet; remove from known-passing.txt"
-                    }
+                continue
+            }
+            if (rc != 0) {
+                val msg = "rust-codegen exit $rc: ${rerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+
+            // Call Java dampf. Same entry name (test_main).
+            val jerr = ByteArrayOutputStream()
+            val jp = ProcessBuilder("java", "-cp", cp, "dampf.Main", "build", "-o", javaOut.absolutePath,
+                    "--entry", "test_main", c.absolutePath)
+                .redirectErrorStream(false).start()
+            jp.errorStream.copyTo(jerr)
+            val jc = jp.waitFor()
+            if (jc != 0) {
+                val msg = "dampf build exit $jc: ${jerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+
+            // Compare bytes.
+            val rbytes = rustOut.readBytes()
+            val jbytes = javaOut.readBytes()
+            if (rbytes.contentEquals(jbytes)) {
+                passed += name
+                if (name !in known) newlyPassing += name
+            } else {
+                val firstDiff = (0 until minOf(rbytes.size, jbytes.size)).firstOrNull { rbytes[it] != jbytes[it] }
+                val msg = if (rbytes.size != jbytes.size) {
+                    "size mismatch rust=${rbytes.size} java=${jbytes.size}"
+                } else {
+                    "byte mismatch at offset 0x${firstDiff?.toString(16) ?: "?"} rust=0x${"%02X".format(rbytes[firstDiff ?: 0].toInt() and 0xFF)} java=0x${"%02X".format(jbytes[firstDiff ?: 0].toInt() and 0xFF)}"
                 }
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
             }
         }
 
         println()
-        println("rustRomDiff: ${tests.size} exec tests scanned, ${skipped.size} skipped (slice-1: rust-codegen rom is unimplemented).")
-        println("  known-passing (must stay green): 0 of ${known.size}")
+        println("rustRomDiff: ${testFiles.size} C tests scanned, ${passed.size} byte-identical, ${skipped.size} skipped by rust-codegen.")
+        println("  known-passing (must stay green): ${passed.count { it in known }} of ${known.size}")
+        if (newlyPassing.isNotEmpty()) {
+            println("  newly passing (add to known-passing.txt): ${newlyPassing.size}")
+            newlyPassing.sorted().forEach { println("    + $it") }
+        }
+        if (failedOther.isNotEmpty()) {
+            println("  not yet passing (${failedOther.size}):")
+            failedOther.sortedBy { it.first }.take(20).forEach { (n, m) -> println("    - $n  $m") }
+            if (failedOther.size > 20) println("    ... (${failedOther.size - 20} more)")
+        }
         if (failedKnown.isNotEmpty()) {
             println()
             println("REGRESSED known-passing tests (${failedKnown.size}):")
             failedKnown.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
             throw GradleException("rustRomDiff: ${failedKnown.size} regression(s) in known-passing tests")
+        }
+        val missing = known - passed.toSet()
+        if (missing.isNotEmpty()) {
+            throw GradleException("rustRomDiff: known-passing tests not found or passed: ${missing.sorted()}")
         }
     }
 }
