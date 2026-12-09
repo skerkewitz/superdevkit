@@ -4,6 +4,7 @@
 //! with static storage, functions, programs. No pointers/arrays/structs/enums yet.
 
 use crate::source::SourcePos;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 // ---------- types ----------
@@ -191,11 +192,29 @@ pub enum Expr {
     PointerAdd { pointer: Box<Expr>, offset: Box<Expr>, subtract: bool, ty: Type, pos: SourcePos },
     /// Catch-all for expressions AstDump.java's `default` case renders as a one-line
     /// `UNSUPPORTED Expr: <name>`: PointerDiff, PointerCast, PointerToInt, BranchHint,
-    /// FunctionName, String. Keeps the type for surrounding Convert nodes; children are
-    /// dropped since the dump never descends into them. `side_effects` propagates whether
-    /// any dropped child has a side effect — the compound-assign expansion needs that to
-    /// pick between the simple `lhs = lhs op rhs` form and the hidden-temp Block.
-    Unsupported { name: &'static str, ty: Type, pos: SourcePos, side_effects: bool },
+    /// FunctionName, String. Keeps the type for surrounding Convert nodes.
+    ///
+    /// `operands` preserves the children so MIR lowering can produce the matching
+    /// instruction (Java's Lower never needs this because its AST keeps the children
+    /// directly). The dump never descends into Unsupported, so preserving the operands
+    /// does not change AstDump output.
+    ///
+    /// `const_value` carries the operand's folded integer when it is a const (e.g.
+    /// `(T*)0`, `(T*)nullptr`), kept as a fast path for null-pointer-style casts.
+    /// `side_effects` propagates whether any operand has a side effect — the
+    /// compound-assign expansion needs that to pick between the simple `lhs = lhs op rhs`
+    /// form and the hidden-temp Block.
+    Unsupported {
+        name: &'static str,
+        ty: Type,
+        pos: SourcePos,
+        side_effects: bool,
+        const_value: Option<i64>,
+        operands: Vec<Expr>,
+        /// Optional symbol-name hint used by MIR lowering. For `FunctionName` carries the
+        /// function's `_f_<name>` label so `_Generic(...)(args)` resolves to a direct call.
+        label: Option<String>,
+    },
     /// A compound assignment (`arr[i] |= x`, `member += y`) whose lvalue is not a plain
     /// variable. AstBuilder expands this to a two-statement Block with a hidden address
     /// temporary; the parser emits this marker, and the statement wrapper performs the
@@ -269,10 +288,9 @@ pub enum Stmt {
     /// `UNSUPPORTED Stmt: Case` (or `Default`).
     Case { value: Option<i64>, pos: SourcePos },
     /// `DAMPF_RANGE(v, lo, hi)`: a dampf intrinsic marking `v`'s bounds for the optimiser.
-    /// Carries only the literal range so the dump renders as one-line
-    /// `UNSUPPORTED Stmt: Range`; the variable reference is not stored since the parser
-    /// skips the intrinsic's body (keeps us going without a full lvalue path).
-    Range { lo: i64, hi: i64, pos: SourcePos },
+    /// Carries the variable reference and the literal range so MIR lowering can emit the
+    /// cmp + unreachable hint Java emits. Dumped as one-line `UNSUPPORTED Stmt: Range`.
+    Range { var: Option<Rc<Variable>>, lo: i64, hi: i64, pos: SourcePos },
     /// C23 `unreachable()`: a promise this point is never reached. Dumps as one-line
     /// `UNSUPPORTED Stmt: Unreachable`.
     Unreachable { pos: SourcePos },
@@ -303,6 +321,20 @@ pub struct Program {
     /// defaults to zero-filled.
     pub initial_values: Vec<(Rc<Variable>, Init)>,
     pub functions: Vec<Function>,
+    /// Byte size of every struct the parser saw, keyed by its (anonymous or tagged) name.
+    /// Needed by consumers that lower `Type::Struct` to a concrete layout (MIR globals, slot
+    /// sizes, member offsets). Mirrors Java `Type.StructDef.size()`.
+    pub struct_sizes: HashMap<String, i32>,
+    /// Field layout of every struct the parser saw: `(field name, field type, byte offset)`
+    /// in declaration order. Needed by MIR's member lowering. Mirrors Java `Type.StructDef`.
+    pub struct_fields: HashMap<String, Vec<(String, Type, i32)>>,
+    /// Byte size of every enum the parser saw, keyed by display name (`enum Tag` or the
+    /// typedef alias). Mirrors Java `EnumDef.valueType().size()`. Not every enum has an
+    /// entry; look up with `.get(..).copied().unwrap_or(4)`.
+    pub enum_sizes: HashMap<String, i32>,
+    /// `true` if the source has a `[[dampf::interrupt]]` function. MIR lowering mirrors
+    /// Java's skip rule: files with interrupt handlers exit 2 (skip).
+    pub has_interrupt_handler: bool,
 }
 
 // ---------- initialisers ----------

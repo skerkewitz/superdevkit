@@ -35,6 +35,105 @@ captured in PR #177; this file starts with slice-2.
 `bitops`, `c23_binary_literals`, `c23_digit_separators`, `c23_static_assert`, `c23_typeof`,
 `compare`, `regress_phi_overlap`, `regress_phi_through_cast`, `wrap8`.
 
+## What slice-5 ships
+
+Slice-5 grows rust-mir's Lower + the Rust frontend's AST to consume the full Init tree and
+the remaining expression shapes needed to lower every exec test that Java itself does not
+skip. Both `rustMirTextDiff` and `rustMirRunDiff` match byte-for-byte on 88 of 92 exec
+tests (up from 22).
+
+Frontend growth (rust/src/):
+
+- **`Program` exposes struct_sizes, struct_fields, enum_sizes.** Populated at the end of
+  `program()` from the parser's internal tables. MIR lowering consults these for byte-size
+  and member-offset computations.
+- **Auto-sizing enums.** The parser picks the narrowest signed/unsigned integer that fits
+  every enumerator (matches Java `EnumDef.valueType()`, ADR-6FKZFDJ3). Typedef renaming
+  of `<anon-enum>` moves the size entry to the alias.
+- **`Stmt::Range` carries the variable + bounds.** DAMPF_RANGE(v, lo, hi) now lowers to
+  the same `cmp + unreachable` hint Java emits (`range_hint` in Lower).
+- **`Expr::Unsupported` keeps its children.** Adds `operands: Vec<Expr>`, `const_value:
+  Option<i64>` and `label: Option<String>`. The AstDump output does not descend into
+  Unsupported, so adding fields doesn't change AST dumps. MIR lowering now reproduces:
+  `PointerCast` (int-to-ptr + ptr-to-ptr no-op), `PointerToInt`, `PointerDiff`,
+  `BranchHint`, `String`, `FunctionName` (via `label` for `_Generic(...)(x)` static
+  dispatch).
+- **Local brace-init hidden globals.** `uint8_t table[] = { ... };` inside a function
+  materialises a `_<func>__<var>__init` hidden global in ROM with the full Init tree,
+  matching Java's `AstBuilder.initialize`.
+- **String literals** get a `_g__str<n>` label whose MIR-side rendering is `__str<n>`
+  (matches Java). Each string's hidden global carries an Init tree with the bytes.
+- **Pointer const.** `T *const p` now marks `p` read-only (previously consumed silently).
+- **Address init** also handles `Expr::Var` of array type (implicit array-to-pointer
+  decay in a global initialiser), `&arr[i]` with constant index, and a string literal's
+  hidden-global reference.
+- **`[[dampf::interrupt(...)]]`** sets `Program.has_interrupt_handler`; the CLI skips
+  these files with exit 2, matching Java's MirGlobals/MirText skip rule.
+
+Lower growth (rust-mir/src/lower.rs):
+
+- `Lowerer` holds a `TypeSizes` reference for size + field-offset lookups. `mtype_of`,
+  `pointee_size`, `promote_to_i32`, and the globals pass all pick their widths from the
+  per-program tables.
+- Non-scalar globals lower to the matching MIR Datum list byte-for-byte: address items
+  become `ptr @sym+off` with `mir_label` applied to the target.
+- `Expr::Member` lowers to `&base + field_offset`.
+- `Expr::EnumConst` / `ToEnum` / `Convert` pick MIR type + source int width from
+  `enum_sizes`.
+- A bare `Var` / `Index` / `Member` / `Deref` of array or struct type in a value context
+  returns its address (implicit decay).
+- `pointee_size(Pointer<T>)` is `sizeof(T)` for every T; `stepped(ptr, step)` scales by
+  pointee size.
+- `range_hint` ports `dampf.mir.Lower.rangeHint`.
+- `remove_unreachable` skips op remaps on instructions in dead blocks (used to panic when
+  a switch case was dropped as unreachable).
+- `assign()` of a struct `Copy` returns `None`; the enclosing `value()` propagates that
+  `None` rather than `expect`-ing a value.
+
+Coverage: 88 of 92 exec tests match byte-for-byte on both diffs.
+The 4 remaining:
+
+- `context_copies`, `interrupts`, `published` — all skipped (interrupt handler, per Java
+  MirRunner's rule — see MirText.java / MirGlobals.java).
+- `compound_side_effects` — blocked on frontend-level const handling for
+  `static const int16_t *walk[2] = { WORDS, WORDS + 3 };`: the `const` qualifies the
+  pointee not the array, and the address-of-array initialiser with an inner `+3` is still
+  not fully recovered.
+
+### Log
+
+#### 2026-12-09 — slice-5
+
+- First probe showed 22/92 passing; the globals pass panicked on every non-scalar type.
+  Added `struct_sizes` + `struct_fields` + `enum_sizes` to `Program`, rewrote the globals
+  pass to iterate the Init tree directly.
+- First build after the rewrite: 60 of 92 on text diff, 61 on run diff. Decided to grow
+  Lower feature-by-feature from there.
+- Enum underlying types: MType was hardcoded to I32 for Enum. Walked through the
+  EnumConst/ToEnum/Convert paths and made each pick the width from `enum_sizes`.
+- `remove_unreachable` panic in `enums`: a switch case block that became unreachable from
+  an earlier simplification was being remapped unconditionally. Skip the op remap when
+  the enclosing block is dead.
+- `Stmt::Range` grew real arguments + variable reference; `range_hint` ports Java's rule
+  of only emitting a side when the range narrows the type's full range.
+- Enum auto-sizing: the Rust parser was always picking 4 bytes for an untagged enum. Walk
+  min/max across enumerators + any-negative flag to pick int8/int16/int32.
+- `Unsupported` lossless: realised that making every `Unsupported` carry its real
+  operands (and the `label` for `FunctionName`) buys us PointerDiff, PointerCast,
+  PointerToInt, BranchHint, String and `_Generic(...)(x)`. Added the field, moved every
+  caller.
+- `pointee_size` had an "element size for pointer-to-array" workaround that was always
+  wrong; removed it. `t++` on `uint8_t (*)[4]` now steps by 4 bytes.
+- `stepped(ptr, 1)` used raw 1 instead of 1 * sizeof(*p); fixed to scale by pointee.
+- String literals needed three fixes: label format (`__str<n>`), the Init tree with the
+  bytes, and `address_init_item` for `Unsupported { name: "String" }` to reach the hidden
+  global. Also `address_of` for lvalue use in local declarations.
+- `[[dampf::interrupt(...)]]` wasn't tracked anywhere. `skip_attributes` now flags it on
+  the parser, exposed via `Program.has_interrupt_handler`; the CLI's prepared check now
+  mirrors MirText.java's skip rule exactly.
+- Final tail: 4 remaining — 3 interrupt skips (both sides) + 1 mismatch
+  (`compound_side_effects`, blocked on the frontend's const-pointer-array handling).
+
 ## What slice-4 ships
 
 Slice-4 grows the Lower / interpreter / passes to the next practical boundary: everything that

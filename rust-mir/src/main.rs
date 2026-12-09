@@ -78,9 +78,12 @@ fn cmd_mir(path: &str) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // Mirror Java-side's MirText skips: the program must define test_main. Programs with a
-    // DAMPF_INTERRUPT handler can't parse through the rust/ frontend yet, so they're skipped
-    // one layer above already.
+    // Mirror MirText.java's skip rules: files with an interrupt handler
+    // (`[[dampf::interrupt(...)]]`) exit 2, and files without a defined test_main exit 2.
+    if prog.has_interrupt_handler {
+        eprintln!("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
+        return ExitCode::from(2);
+    }
     if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
         eprintln!("skip: no test_main defined");
         return ExitCode::from(2);
@@ -104,6 +107,10 @@ fn cmd_run(path: &str) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if prog.has_interrupt_handler {
+        eprintln!("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
+        return ExitCode::from(2);
+    }
     let module = match lower_or_skip(&prog) {
         Ok(m) => m,
         Err(m) => {
@@ -125,10 +132,15 @@ fn cmd_run(path: &str) -> ExitCode {
 
     for g in &prog.globals {
         if g.read_only { continue; }
-        let size = match &g.ty {
+        // Only print scalar-size globals, matching MirGlobals.java (prints `Type.Int`). The
+        // Java side models an enum variable as `Type.Int` carrying an `EnumDef`, so enum
+        // globals get printed on the Java side; the Rust AST represents them as
+        // `Type::Enum`, so include those here with their underlying integer size.
+        let size: usize = match &g.ty {
             Type::Int(it) => (it.bits as usize) / 8,
+            Type::Enum { display, .. } => prog.enum_sizes.get(display).copied().unwrap_or(4) as usize,
             Type::Void => 0,
-            _ => continue, // slice-2: skip non-scalar globals
+            _ => continue,
         };
         // Use the same label translation Lower uses: Rust frontend labels globals `_g_<n>`,
         // MIR (and so the interpreter's table) stores them as `_<n>`.

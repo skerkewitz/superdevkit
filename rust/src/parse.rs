@@ -46,6 +46,7 @@ pub fn parse_with_header_typedefs(
         current_params: Vec::new(),
         pending_statics: Vec::new(),
         current_function_name: None,
+        saw_interrupt: false,
     };
     p.program()
 }
@@ -88,7 +89,7 @@ struct Parser {
     /// String globals waiting to be pushed to the Program's globals list; drained after the
     /// enclosing declaration (for file-scope) or function (for a function body) completes,
     /// so the hidden globals appear in a deterministic order next to their user.
-    pending_string_globals: Vec<Rc<Variable>>,
+    pending_string_globals: Vec<(Rc<Variable>, Option<Init>)>,
     /// Suppresses materialisation of the next string literal into a hidden global. Set when
     /// the parser is about to consume a `char[] = "..."` initialiser, where the literal's
     /// bytes become the array's data directly (AstBuilder makes no hidden copy).
@@ -104,6 +105,10 @@ struct Parser {
     /// Name of the function currently being parsed. Prefixes local-variable labels so MIR's
     /// slot names match Java's (`_funcname__localname`).
     current_function_name: Option<String>,
+    /// `true` after the parser saw a `[[dampf::interrupt(...)]]` attribute on any decl.
+    /// Exposed through `Program.has_interrupt_handler`; MIR lowering reads it to match
+    /// Java's "skip interrupt handlers" rule.
+    saw_interrupt: bool,
 }
 
 impl Parser {
@@ -150,6 +155,23 @@ impl Parser {
         while self.peek() != &TokKind::Eof {
             self.top_decl(&mut prog)?;
         }
+        // Expose the structural tables the MIR lowering needs. Byte size = sum of field
+        // sizes (no padding, matches Java `Type.StructDef.size()`); field layout = (name,
+        // type, byte offset) in declaration order.
+        for (name, fields) in &self.struct_defs {
+            let mut layout: Vec<(String, Type, i32)> = Vec::with_capacity(fields.len());
+            let mut off: i32 = 0;
+            for (fname, fty) in fields {
+                layout.push((fname.clone(), fty.clone(), off));
+                off += self.size_of_resolved(fty) as i32;
+            }
+            prog.struct_sizes.insert(name.clone(), off);
+            prog.struct_fields.insert(name.clone(), layout);
+        }
+        for (display, size) in &self.enum_sizes {
+            prog.enum_sizes.insert(display.clone(), *size as i32);
+        }
+        prog.has_interrupt_handler = self.saw_interrupt;
         Ok(prog)
     }
 
@@ -201,13 +223,17 @@ impl Parser {
         }
         if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); read_only = true; }
         self.skip_attributes()?;
-        // Leading `*`s turn the base type into a pointer. We treat `const` after a `*` as a
-        // qualifier on the inner type (not on the pointer itself; we do not dump this).
+        // Leading `*`s turn the base type into a pointer. `const` after the final `*`
+        // qualifies the pointer itself (`T *const p` — `p` cannot be reassigned); when the
+        // whole declaration reads as const (`static T *const arr[] = ...;`), the storage
+        // goes to ROM, so set `read_only`.
         let base_ty_for_commas = ty.clone();
         while self.eat(&TokKind::Star) {
             ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
-            // allow `const` after * (pointer to const)
-            if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+            if let TokKind::Kw(Keyword::Const) = self.peek() {
+                self.bump();
+                read_only = true;
+            }
         }
         let name_pos = self.peek_pos().clone();
         let name = self.ident()?;
@@ -364,9 +390,13 @@ impl Parser {
             Some(t) => format!("enum {}", t),
             None => "<anon-enum>".to_string(),
         };
-        // Parse enumerators, assigning values; track whether any is negative.
+        // Parse enumerators, assigning values; track whether any is negative + the min/max
+        // seen, so an auto-sized enum (no C23 `: T`) can pick the narrowest integer that fits
+        // every value (matches Java's `EnumDef.valueType()` and ADR-6FKZFDJ3).
         let mut cur: i64 = 0;
         let mut any_negative = false;
+        let mut min_value: i64 = 0;
+        let mut max_value: i64 = 0;
         let mut added: Vec<String> = Vec::new();
         while self.peek() != &TokKind::RBrace {
             self.skip_attributes()?;
@@ -376,6 +406,8 @@ impl Parser {
                 cur = const_fold_scalar(&e)?;
             }
             if cur < 0 { any_negative = true; }
+            if cur < min_value { min_value = cur; }
+            if cur > max_value { max_value = cur; }
             self.enumerators.insert(name.clone(), (cur, display.clone()));
             added.push(name);
             cur = cur.wrapping_add(1);
@@ -385,9 +417,11 @@ impl Parser {
         if let Some(t) = &tag {
             self.enum_tags.insert(t.clone(), (format!("enum {}", t), any_negative));
         }
-        if let Some(sz) = explicit_size {
-            self.enum_sizes.insert(display.clone(), sz);
-        }
+        let size = match explicit_size {
+            Some(sz) => sz,
+            None => auto_enum_size(min_value, max_value, any_negative),
+        };
+        self.enum_sizes.insert(display.clone(), size);
         // Stash the list of names under the display so typedef_decl can patch them when it
         // renames the anonymous enum.
         if display == "<anon-enum>" {
@@ -422,6 +456,11 @@ impl Parser {
                         }
                     }
                 }
+                // Move the size entry from `<anon-enum>` to the typedef alias so MIR
+                // consumers reading `Type::Enum { display = Alias, .. }` find it.
+                if let Some(sz) = self.enum_sizes.remove("<anon-enum>") {
+                    self.enum_sizes.insert(name.clone(), sz);
+                }
                 ty = Type::Enum { display: name.clone(), signed_values: *signed_values };
             }
         }
@@ -435,8 +474,12 @@ impl Parser {
         while self.peek() == &TokKind::LBracket && self.peek_at(1) == &TokKind::LBracket {
             self.bump(); self.bump();
             // Scan until the matching ]]. Attributes can nest parentheses with argument lists
-            // like [[deprecated("msg")]]; the lexer gives us those tokens.
+            // like [[deprecated("msg")]]; the lexer gives us those tokens. On the way, record
+            // `dampf::interrupt(kind)` as a file-level flag (the only attribute MIR lowering
+            // acts on today).
             let mut depth: usize = 0;
+            let mut seen_dampf = false;
+            let mut seen_interrupt = false;
             loop {
                 match self.peek() {
                     TokKind::LBracket => { depth += 1; self.bump(); }
@@ -445,9 +488,15 @@ impl Parser {
                         self.bump(); self.bump(); break;
                     }
                     TokKind::Eof => return Err(self.err("unterminated attribute")),
+                    TokKind::Ident(n) => {
+                        if n == "dampf" { seen_dampf = true; }
+                        if n == "interrupt" && seen_dampf { seen_interrupt = true; }
+                        self.bump();
+                    }
                     _ => { self.bump(); }
                 }
             }
+            if seen_interrupt { self.saw_interrupt = true; }
         }
         Ok(())
     }
@@ -496,8 +545,9 @@ impl Parser {
         }
         // Drain string-literal globals discovered in the initialiser so they land right
         // after the user — matches Java's `version: char * = 0` immediately followed by
-        // `"VERSION 1.4.0": int8_t[14]`.
-        for sv in std::mem::take(&mut self.pending_string_globals) {
+        // `"VERSION 1.4.0": int8_t[14]`. Each string carries an Init tree with its bytes.
+        for (sv, init) in std::mem::take(&mut self.pending_string_globals) {
+            if let Some(init) = init { prog.initial_values.push((sv.clone(), init)); }
             prog.globals.push(sv);
         }
         Ok(())
@@ -907,8 +957,9 @@ impl Parser {
         prog.functions.push(f);
         // String literals materialised inside the function body are pushed after the
         // function, so the hidden globals land near the function that uses them in the
-        // dump.
-        for sv in std::mem::take(&mut self.pending_string_globals) {
+        // dump. Each string carries an Init tree with its bytes.
+        for (sv, init) in std::mem::take(&mut self.pending_string_globals) {
+            if let Some(init) = init { prog.initial_values.push((sv.clone(), init)); }
             prog.globals.push(sv);
         }
         self.current_function_name = prev_function_name;
@@ -1099,10 +1150,15 @@ impl Parser {
         loop {
             // Each declarator can add its own pointer levels and array suffix.
             let mut ty = base_ty.clone();
+            let mut decl_read_only = read_only;
             while self.eat(&TokKind::Star) {
                 ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
-                if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); }
+                if let TokKind::Kw(Keyword::Const) = self.peek() {
+                    self.bump();
+                    decl_read_only = true;
+                }
             }
+            let read_only = decl_read_only;
             let pos = self.peek_pos().clone();
             let (ty, name) = self.declarator_tail(ty)?;
             let kind = if is_static { Kind::StaticLocal } else { Kind::Local };
@@ -1149,22 +1205,28 @@ impl Parser {
                 if self.eat(&TokKind::Assign) {
                     if self.peek() == &TokKind::LBrace {
                         // Local brace initialiser for an array or struct: Java's
-                        // AstBuilder materialises a hidden `<name> (initial value)` global
-                        // in ROM and emits `Assign { Var <local>, Var <template> }` at the
-                        // top of the block. For scalar brace init (`int x = {5};`) there
-                        // is nothing to copy from, so we just skip the braces.
-                        self.skip_brace_initializer()?;
+                        // AstBuilder materialises a hidden `_<func>__<var>__init` global in
+                        // ROM holding the initial bytes, and emits `Assign { Var <local>,
+                        // Var <template> }` at the top of the block (which Lower turns into
+                        // a `copy` instruction). Scalar brace init (`int x = {5};`) has
+                        // nothing to copy from, so we just skip the braces.
                         if matches!(var.ty, Type::Array { .. } | Type::Struct { .. }) {
+                            let mut template_ty = var.ty.clone();
+                            let init = self.read_initializer(&mut template_ty)?;
+                            let template_label = match &self.current_function_name {
+                                Some(fname) => format!("_sl_{fname}__{}__init", var.name),
+                                None => format!("_sl_{}__init", var.name),
+                            };
                             let template = Rc::new(Variable {
                                 name: format!("{} (initial value)", var.name),
-                                label: format!("_lv_{}", var.name),
-                                ty: var.ty.clone(),
+                                label: template_label,
+                                ty: template_ty,
                                 kind: Kind::StaticLocal,
                                 pos: var.pos.clone(),
                                 read_only: true,
                                 const_value: None,
                             });
-                            self.pending_string_globals.push(template.clone());
+                            self.pending_statics.push((template.clone(), Some(init)));
                             out.push(Stmt::Expr {
                                 expr: Expr::Assign {
                                     target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
@@ -1173,6 +1235,8 @@ impl Parser {
                                 },
                                 pos: pos.clone(),
                             });
+                        } else {
+                            self.skip_brace_initializer()?;
                         }
                     } else {
                         let value = self.expression()?;
@@ -1247,15 +1311,27 @@ impl Parser {
         // Dampf intrinsics at statement level — AstBuilder lowers these to dedicated Stmt
         // kinds that the dump renders with the `UNSUPPORTED Stmt: <Name>` default-case line.
         if let TokKind::Ident(name) = self.peek().clone() {
-            let stmt_name = match name.as_str() {
-                "__dampf_range"      => Some("Range"),
-                "__dampf_unreachable" | "unreachable" => Some("Unreachable"),
-                _ => None,
-            };
-            if let Some(stmt_name) = stmt_name {
+            // DAMPF_RANGE: parse the full form (var, lo, hi) so MIR lowering can emit the
+            // bound-check hint Java emits. Dumped as one-line `UNSUPPORTED Stmt: Range`.
+            if name == "__dampf_range" {
                 let pos = self.peek_pos().clone();
                 self.bump();
-                // Skip `(` ... `)` balanced.
+                self.expect(&TokKind::LParen, "(")?;
+                let var_expr = self.expression()?;
+                self.expect(&TokKind::Comma, ",")?;
+                let lo_expr = self.expression()?;
+                self.expect(&TokKind::Comma, ",")?;
+                let hi_expr = self.expression()?;
+                self.expect(&TokKind::RParen, ")")?;
+                self.expect(&TokKind::Semi, ";")?;
+                let var = if let Expr::Var { var, .. } = &var_expr { Some(var.clone()) } else { None };
+                let lo = const_fold_scalar(&lo_expr).unwrap_or(0);
+                let hi = const_fold_scalar(&hi_expr).unwrap_or(0);
+                return Ok(Stmt::Range { var, lo, hi, pos });
+            }
+            if name == "__dampf_unreachable" || name == "unreachable" {
+                let pos = self.peek_pos().clone();
+                self.bump();
                 if self.peek() == &TokKind::LParen {
                     self.bump();
                     let mut d: usize = 1;
@@ -1269,11 +1345,7 @@ impl Parser {
                     }
                 }
                 self.expect(&TokKind::Semi, ";")?;
-                return Ok(match stmt_name {
-                    "Range" => Stmt::Range { lo: 0, hi: 0, pos },
-                    "Unreachable" => Stmt::Unreachable { pos },
-                    _ => unreachable!(),
-                });
+                return Ok(Stmt::Unreachable { pos });
             }
         }
         match self.peek() {
@@ -1800,11 +1872,19 @@ impl Parser {
                         }
                         Ok(Expr::ToEnum { operand: Box::new(op), display, signed_values, pos })
                     }
-                    // Cast to a pointer/array type: `UNSUPPORTED Expr: PointerCast`.
-                    other => Ok(Expr::Unsupported {
-                        name: "PointerCast", ty: other, pos,
-                        side_effects: expr_has_side_effects(&op),
-                    }),
+                    // Cast to a pointer/array type: `UNSUPPORTED Expr: PointerCast`. Preserve
+                    // the operand's folded value (when the cast operand is a constant), so
+                    // MIR lowering can emit the resulting pointer constant.
+                    other => {
+                        let cv = const_fold_scalar(&op).ok();
+                        let se = expr_has_side_effects(&op);
+                        Ok(Expr::Unsupported {
+                            name: "PointerCast", ty: other, pos,
+                            side_effects: se, const_value: cv,
+                            operands: vec![op],
+                            label: None,
+                        })
+                    }
                 }
             }
             _ => self.postfix(),
@@ -1943,7 +2023,20 @@ impl Parser {
                     }
                     self.expect(&TokKind::RParen, ")")?;
                     let ty = e.ty();
-                    e = Expr::Call { callee: Box::new(e), args, label: None, param_types: None, ty, pos };
+                    // `_Generic(...)(x)` resolves to a static `FunctionName` whose `label`
+                    // carries the chosen function's `_f_<name>`; promote the call to a
+                    // direct call so MIR lowering can emit the right callee.
+                    let (label, param_types) = match &e {
+                        Expr::Unsupported { name: "FunctionName", label: Some(l), .. } => {
+                            // Strip `_f_` to recover the function name and look its
+                            // parameter types up from `functions`.
+                            let fname = l.strip_prefix("_f_").unwrap_or(l);
+                            let pts = self.functions.get(fname).map(|(_, p)| p.clone());
+                            (Some(l.clone()), pts)
+                        }
+                        _ => (None, None),
+                    };
+                    e = Expr::Call { callee: Box::new(e), args, label, param_types, ty, pos };
                 }
                 _ => break,
             }
@@ -1977,10 +2070,20 @@ impl Parser {
                 let n = total + 1; // +1 for the NUL terminator
                 self.last_string_bytes = Some(n);
                 self.materialize_string(&content, pos.clone());
-                // A string literal has type `int8_t[N]` in Java; when used where a `char *`
-                // is expected, it decays to pointer via the existing Array → Pointer rule.
                 let ty = Type::Array { element: Box::new(Type::Int(I8)), length: n };
-                Ok(Expr::Unsupported { name: "String", ty, pos, side_effects: false })
+                // If a hidden global was created for this literal, carry a `Var` reference
+                // to it on the Unsupported node so initialisers + MIR lowering can resolve
+                // the string's address. (The dump never descends into Unsupported, so this
+                // doesn't change AstDump output.)
+                let quoted = format!("\"{}\"", content);
+                let operands: Vec<Expr> = match self.string_globals.get(&quoted) {
+                    Some(gv) => vec![Expr::Var { var: gv.clone(), pos: pos.clone() }],
+                    None => Vec::new(),
+                };
+                Ok(Expr::Unsupported {
+                    name: "String", ty, pos, side_effects: false,
+                    const_value: None, operands, label: None,
+                })
             }
             TokKind::Ident(name) => {
                 self.bump();
@@ -2019,7 +2122,11 @@ impl Parser {
                 // with an UNSUPPORTED node whose type records the return type. Lets the
                 // outer `(args)` find it as callable in `postfix`.
                 if let Some((ret_ty, _)) = self.functions.get(&name).cloned() {
-                    return Ok(Expr::Unsupported { name: "FunctionName", ty: ret_ty, pos, side_effects: false });
+                    return Ok(Expr::Unsupported {
+                        name: "FunctionName", ty: ret_ty, pos,
+                        side_effects: false, const_value: None, operands: Vec::new(),
+                        label: Some(format!("_f_{name}")),
+                    });
                 }
                 let var = self.lookup(&name)
                     .ok_or_else(|| ParseError { pos: pos.clone(), msg: format!("undeclared identifier {name:?}") })?;
@@ -2114,11 +2221,16 @@ impl Parser {
         // Dampf intrinsics at expression level — AstBuilder has a dedicated Expr kind that
         // the dump prints through its default case.
         if name == "__dampf_likely" || name == "__dampf_unlikely" {
+            // BranchHint wraps a condition. Keep the operand so MIR lowering can read the
+            // condition's value (Java drops the hint in the end, but it still has to lower
+            // the condition because the branch result depends on it).
+            let se = args.iter().any(expr_has_side_effects);
             return Ok(Expr::Unsupported {
                 name: "BranchHint", ty: Type::Int(I32), pos,
-                // BranchHint wraps a condition; the condition's side effects do not
-                // affect compound-assign expansion (BranchHint can't be an lvalue).
-                side_effects: false,
+                side_effects: se,
+                const_value: None,
+                operands: args,
+                label: None,
             });
         }
         // Unknown function: assume void return. Other intrinsics fall through here.
@@ -2134,6 +2246,9 @@ impl Parser {
             ty: ret_ty.clone(),
             pos: pos.clone(),
             side_effects: false,
+            const_value: None,
+            operands: Vec::new(),
+            label: Some(format!("_f_{name}")),
         };
         Ok(Expr::Call {
             callee: Box::new(callee), args,
@@ -2223,17 +2338,28 @@ impl Parser {
         if self.string_globals.contains_key(&quoted) { return; }
         let len = content.len() as i32 + 1;
         let ty = Type::Array { element: Box::new(Type::Int(I8)), length: len };
+        // Label matches Java's `__str<n>` naming. `mir_label` strips `_g_` and prepends
+        // one `_`, so the raw label `_g__str<n>` becomes `__str<n>` on the MIR side.
+        let label = format!("_g__str{}", self.string_globals.len());
         let var = Rc::new(Variable {
             name: quoted.clone(),
-            label: format!("_s_{}", self.string_globals.len()),
+            label,
             ty,
             kind: Kind::Global,
-            pos,
+            pos: pos.clone(),
             read_only: true,
             const_value: None,
         });
+        // Fill the init tree with the string's bytes (null-terminator at the end).
+        let mut items = Vec::with_capacity(content.len() + 1);
+        for (i, b) in content.bytes().enumerate() {
+            items.push(InitItem::number(i as i32, 1, b as i8 as i64));
+        }
+        // Trailing NUL is implied (bytes not covered are zero), matching Java's output
+        // which includes every non-zero byte explicitly; omit the zero NUL item.
+        let init = Init { items };
         self.string_globals.insert(quoted, var.clone());
-        self.pending_string_globals.push(var);
+        self.pending_string_globals.push((var, Some(init)));
     }
 
     fn field_type(&self, t: &Type, name: &str, _pos: &SourcePos) -> Result<Type, ParseError> {
@@ -2278,6 +2404,20 @@ fn expr_has_side_effects(e: &Expr) -> bool {
         Expr::Conditional { cond, then, otherwise, .. } =>
             expr_has_side_effects(cond) || expr_has_side_effects(then) || expr_has_side_effects(otherwise),
     }
+}
+
+/// Width (in bytes) of the auto-sized enum whose enumerators range over `[min, max]`.
+/// Mirrors Java's `EnumDef.valueType()` (ADR-6FKZFDJ3): pick the narrowest signed or
+/// unsigned integer that fits the full range. `any_negative` is true if at least one
+/// enumerator is negative — then the narrowest signed type wins.
+fn auto_enum_size(min: i64, max: i64, any_negative: bool) -> i64 {
+    if any_negative {
+        if min >= -128 && max <= 127 { 1 }
+        else if min >= -32768 && max <= 32767 { 2 }
+        else { 4 }
+    } else if max <= 255 { 1 }
+    else if max <= 65535 { 2 }
+    else { 4 }
 }
 
 /// Size in bytes on the SNES — matches dampf's `Type.size()`: char/bool 1, 16-bit types 2,
@@ -2333,6 +2473,19 @@ fn address_init_item(e: &Expr, offset: i32) -> Option<InitItem> {
         Expr::Decay { array, .. } => lvalue_address(array, offset, 0),
         // &x → address of x.
         Expr::AddressOf { lvalue, .. } => lvalue_address(lvalue, offset, 0),
+        // A bare variable reference whose type is an array also decays to a pointer to its
+        // first element (the implicit array-to-pointer conversion normally inserted by the
+        // checker — init expressions do not go through check(), so match it here).
+        Expr::Var { var, .. } if matches!(var.ty, Type::Array { .. }) => {
+            Some(InitItem::address(offset, var.clone(), 0))
+        }
+        // A string literal used as a pointer initialiser decays to its hidden global's
+        // address. The parser attached the hidden global as the first operand.
+        Expr::Unsupported { name, operands, .. } if *name == "String" => {
+            if let Some(Expr::Var { var, .. }) = operands.first() {
+                Some(InitItem::address(offset, var.clone(), 0))
+            } else { None }
+        }
         // (T*)integer or (T*)nullptr → number through the inner constant.
         Expr::Unsupported { name, .. } if *name == "PointerCast" => None,
         // pointer arithmetic over a known base.
@@ -2344,7 +2497,6 @@ fn address_init_item(e: &Expr, offset: i32) -> Option<InitItem> {
                 Some(InitItem::address(offset, target, base.address_offset + d))
             })
         }
-        // A string-literal usage — handled upstream where the hidden global is known.
         _ => None,
     }
 }
@@ -2352,7 +2504,29 @@ fn address_init_item(e: &Expr, offset: i32) -> Option<InitItem> {
 fn lvalue_address(e: &Expr, offset: i32, extra_offset: i64) -> Option<InitItem> {
     match e {
         Expr::Var { var, .. } => Some(InitItem::address(offset, var.clone(), extra_offset)),
+        // &arr[i] where i is a constant → address of arr + i * sizeof(element).
+        Expr::Index { base, index, ty, .. } => {
+            let i = const_fold_scalar(index).ok()?;
+            let elem = type_size_value(ty);
+            lvalue_address(base, offset, extra_offset + i * elem as i64)
+        }
+        // &p->field / &base.field with known layout: not reachable from the simple
+        // initializers the tests use today; leave as None so the outer code falls back to
+        // the zero placeholder.
         _ => None,
+    }
+}
+
+/// Byte size of `t`, for the subset of types that `lvalue_address` sees in an init
+/// expression (scalar, pointer, array, enum). Structs would need `size_of_resolved`;
+/// return 0 (will produce a 0 offset, caller falls back to zero-init).
+fn type_size_value(t: &Type) -> i32 {
+    match t {
+        Type::Int(it) => (it.bits as i32) / 8,
+        Type::Pointer { .. } => 4,
+        Type::Enum { .. } => 4,
+        Type::Array { element, length } => type_size_value(element) * (*length).max(0),
+        _ => 0,
     }
 }
 

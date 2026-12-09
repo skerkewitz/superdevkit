@@ -49,7 +49,8 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
                         Type::Pointer { .. } => {
                             if matches!(v.ty(), Type::Int(_)) {
                                 let vpos = v.pos().clone();
-                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos, side_effects: false }
+                                let cv = fold_int(&v);
+                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos, side_effects: false, const_value: cv, operands: Vec::new(), label: None }
                             } else { v }
                         }
                         Type::Enum { display, signed_values } => {
@@ -176,8 +177,12 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                     }
                 }
                 if matches!(op, BinOp::Sub) && !left_is_int && !right_is_int {
+                    let se = has_side_effects(&left) || has_side_effects(&right);
                     return Ok(Expr::Unsupported {
-                        name: "PointerDiff", ty: Type::Int(I32), pos, side_effects: false,
+                        name: "PointerDiff", ty: Type::Int(I32), pos, side_effects: se,
+                        const_value: None,
+                        operands: vec![left, right],
+                        label: None,
                     });
                 }
                 let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
@@ -324,7 +329,8 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             // and then applies the explicit Convert to the target int type if it's narrower.
             if matches!(operand.ty(), Type::Pointer { .. } | Type::Array { .. }) {
                 let opos = operand.pos().clone();
-                let p2i = Expr::Unsupported { name: "PointerToInt", ty: Type::Int(U32), pos: opos, side_effects: false };
+                let se = has_side_effects(&operand);
+                let p2i = Expr::Unsupported { name: "PointerToInt", ty: Type::Int(U32), pos: opos, side_effects: se, const_value: None, operands: vec![operand], label: None };
                 if ty == U32 {
                     return Ok(p2i);
                 }
@@ -365,8 +371,19 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                         Type::Array { .. } => Expr::Decay {
                             array: Box::new(value), ty: target.ty(), pos: vpos,
                         },
-                        // nullptr (or any integer) → pointer: wrap in PointerCast.
-                        Type::Int(_) => Expr::Unsupported { name: "PointerCast", ty: target.ty(), pos: vpos, side_effects: false },
+                        // nullptr (or any integer) → pointer: wrap in PointerCast. Carry
+                        // the folded value if the operand is a constant, so MIR lowering
+                        // emits the right pointer constant (null pointer, I/O register, …).
+                        Type::Int(_) => {
+                            let v = fold_int(&value);
+                            let se = has_side_effects(&value);
+                            Expr::Unsupported {
+                                name: "PointerCast", ty: target.ty(), pos: vpos,
+                                side_effects: se, const_value: v,
+                                operands: vec![value],
+                                label: None,
+                            }
+                        }
                         _ => value,
                     }
                 }
@@ -424,8 +441,13 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             subtract, ty, pos,
         }),
         // Likewise for Unsupported: the dump never descends, the type is already resolved.
-        Expr::Unsupported { name, ty, pos, side_effects } =>
-            Ok(Expr::Unsupported { name, ty, pos, side_effects }),
+        // Recurse into preserved operands though, so Convert/ToEnum/etc. inside them get
+        // their checked form (needed when MIR lowering reaches into those operands).
+        Expr::Unsupported { name, ty, pos, side_effects, const_value, operands, label } => {
+            let mut checked_ops = Vec::with_capacity(operands.len());
+            for o in operands { checked_ops.push(check_expr(o)?); }
+            Ok(Expr::Unsupported { name, ty, pos, side_effects, const_value, operands: checked_ops, label })
+        }
         // Handled by the parser's statement wrapper, so we shouldn't normally see this
         // during check. Pass through unchanged for safety.
         Expr::LvalueCompoundAssign { .. } => Ok(e),
@@ -510,11 +532,13 @@ fn pointer_cmp_pair(left: Expr, right: Expr) -> (Expr, Expr) {
     match (&lt, &rt) {
         (Type::Pointer { .. }, Type::Int(_)) => {
             let pos = right.pos().clone();
-            (left, Expr::Unsupported { name: "PointerCast", ty: lt, pos, side_effects: false })
+            let v = fold_int(&right);
+            (left, Expr::Unsupported { name: "PointerCast", ty: lt, pos, side_effects: false, const_value: v, operands: Vec::new(), label: None })
         }
         (Type::Int(_), Type::Pointer { .. }) => {
             let pos = left.pos().clone();
-            (Expr::Unsupported { name: "PointerCast", ty: rt, pos, side_effects: false }, right)
+            let v = fold_int(&left);
+            (Expr::Unsupported { name: "PointerCast", ty: rt, pos, side_effects: false, const_value: v, operands: Vec::new(), label: None }, right)
         }
         _ => (left, right),
     }
@@ -528,6 +552,19 @@ fn promote_int(t: &IntType) -> IntType {
 
 /// Insert a Convert-to-int on an expression whose promoted type differs. Used only where
 /// AstBuilder does one (currently nowhere outside of shift/unary operand prep).
+/// Fold `e` to an integer constant if the shapes AstBuilder already folds in front of
+/// Convert nodes are enough to see one. Shared by call-site and assignment conversions
+/// that need to carry the folded value into a `const_value: Option<i64>` field.
+fn fold_int(e: &Expr) -> Option<i64> {
+    match e {
+        Expr::Const { value, .. } => Some(*value),
+        Expr::EnumConst { value, .. } => Some(*value),
+        Expr::Var { var, .. } => var.const_value,
+        Expr::Convert { operand, .. } => fold_int(operand),
+        _ => None,
+    }
+}
+
 fn promote(e: Expr) -> Expr {
     let it = match e.ty() { Type::Int(it) => it, _ => return e };
     if it.bits >= 32 { e } else { convert_to(e, I32, false) }
