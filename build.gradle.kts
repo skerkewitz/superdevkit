@@ -57,10 +57,11 @@ fun registerRustMirDiff(
     javaDriver: String,
     outputDirName: String,
     descriptionText: String,
+    knownPassingFileName: String = "known-passing.txt",
 ) = tasks.register(taskName) {
     group = "verification"
     description = descriptionText
-    val knownPassingFile = rustMirDir.file("known-passing.txt").asFile
+    val knownPassingFile = rustMirDir.file(knownPassingFileName).asFile
     val classpathRoots = listOf(
         rootProject.file("compiler/build/classes/java/main"),
         rootProject.file("compiler/build/resources/main"),
@@ -214,6 +215,21 @@ val rustMirRunDiff = registerRustMirDiff(
     descriptionText = "Diffs rust-mir's final globals against dampf's MIR interpreter on every exec test",
 )
 
+// Post-optimizer MIR text. Compares `dampf.tools.Mir -O` (via MirOptText) against
+// `rust-mir mir-opt`. Gated on rust-mir/opt-known-passing.txt, which grows one follow-up slice
+// at a time as passes are ported. The Rust side of the pipeline is a scaffold today: it calls
+// only the already-ported passes (Simplify, Licm, StrengthReduce, Gvn, DeadCode, SplitWords,
+// SinkCompares, Schedule) in Java's call order, with the missing passes marked in place in
+// rust-mir/src/optimizer.rs.
+val rustMirOptDiff = registerRustMirDiff(
+    taskName = "rustMirOptDiff",
+    rustSubcommand = "mir-opt",
+    javaDriver = "MirOptText",
+    outputDirName = "rustMirOptDiff",
+    descriptionText = "Diffs rust-mir's post-optimizer MIR text against dampf's on every exec test",
+    knownPassingFileName = "opt-known-passing.txt",
+)
+
 // Both launchers find the installation's folder, the jars in java/ (lib/ is the kit's library in a
 // release, ADR-6F60Z9QJ), and the release's own Java in jre/ before any Java of the machine.
 subprojects {
@@ -243,6 +259,7 @@ subprojects {
         tasks.named("check") {
             dependsOn(rustMirTextDiff)
             dependsOn(rustMirRunDiff)
+            dependsOn(rustMirOptDiff)
         }
     }
 }

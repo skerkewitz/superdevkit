@@ -4,9 +4,10 @@
 //! Dependencies: [`crate::cfg`] (edge/dominator helpers), [`crate::dead_code`] (DCE +
 //! `replace_uses`), [`crate::loops`] (natural loops for Licm).
 //!
-//! The passes are not wired into a run-everything pipeline here — the slice-2 `rust-mir mir`
-//! CLI prints lowered MIR without passes, and the exec-test diff harness runs on that. These
-//! modules are exercised by the unit tests in `tests/passes.rs` on hand-written MIR text.
+//! The pipeline that calls these in `dampf.mir.Optimizer`'s order lives in
+//! [`crate::optimizer`] and is reachable via `rust-mir mir-opt <file.c>`; the pre-pass
+//! `rust-mir mir` path remains for `rustMirTextDiff`. Each pass is also exercised in
+//! isolation by the unit tests in `tests/passes.rs`.
 
 pub mod gvn;
 pub mod licm;

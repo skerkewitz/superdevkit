@@ -35,6 +35,102 @@ captured in PR #177; this file starts with slice-2.
 `bitops`, `c23_binary_literals`, `c23_digit_separators`, `c23_static_assert`, `c23_typeof`,
 `compare`, `regress_phi_overlap`, `regress_phi_through_cast`, `wrap8`.
 
+## What the optimizer scaffold ships
+
+A scaffold that lets a Rust `Optimizer` run on a lowered module, a Java-side driver that dumps
+post-optimizer MIR, a third diff harness (`rustMirOptDiff`) wired into `check`, and a plan for
+growing coverage one pass at a time. Byte-for-byte parity on **4 of 92 exec tests** today; the
+other 85 need passes still to be ported.
+
+### Changes
+
+- `rust-mir/src/optimizer.rs` — direct port of `dampf.mir.Optimizer.run`'s control flow. The
+  per-function round loop, the module-level block, the outside-the-loop `SplitWords`→rounds
+  cycle, and the final `SinkCompares`+`Schedule`+`Verifier` all call the Rust ports where they
+  exist and carry a `// MISSING: <PassName>` marker where they don't. A missing pass is a
+  trivial diff for a future slice; it does not rearrange the surrounding code. The
+  split-borrow trick (`std::mem::replace` with a placeholder Function) lets Gvn and Licm hold
+  `&Module` and `&mut Function` at the same time without cloning the module.
+- `rust-mir/src/main.rs` — new `rust-mir mir-opt <file.c>` subcommand. Same input shape as
+  `mir`, runs `optimizer::run` on the lowered module before printing. An optimizer panic
+  becomes an exit-2 skip.
+- `rust-mir/java-side/MirOptText.java` — Java-side driver mirroring `MirText` but calling
+  `Optimizer.run(m)` between `Lower.lower` and `Printer.print`. Separate file so `MirText`
+  stays unchanged and can still produce pre-opt output for `rustMirTextDiff`.
+- `build.gradle.kts` — `registerRustMirDiff` gained a `knownPassingFileName` parameter; new
+  `rustMirOptDiff` task uses it to gate on `rust-mir/opt-known-passing.txt`. Wired into
+  `check`. `rustMirTextDiff` and `rustMirRunDiff` keep their existing `known-passing.txt` and
+  stay green on their 88 entries.
+- `rust-mir/opt-known-passing.txt` — four entries where post-opt Java matches post-opt Rust
+  byte-for-byte: `c23_enum_underlying`, `c23_generic`, `c23_static_assert`, `sizeof_types`.
+
+### What still needs porting
+
+The scaffold's `function_rounds` inner loop runs Simplify, Licm (with load hoisting), Gvn,
+StrengthReduce, DeadCode in Java's order, and `run` runs SplitWords, SinkCompares, Schedule,
+Verifier outside it. Everything else Java's Optimizer calls is still `// MISSING:` in
+`optimizer.rs`:
+
+| Call slot (where in Java's Optimizer)        | Pass             | Java LOC |
+|----------------------------------------------|------------------|----------|
+| Per-function round, slot 2                   | `ConstLoads`     | 97       |
+| Per-function round, slot 3                   | `RangeChecks`    | 182      |
+| Per-function round, slot 4                   | `BitSelect`      | 123      |
+| Per-function round, slot 5                   | `AbsDiff`        | 118      |
+| Per-function round, slot 6                   | `ByteLoads`      | 93       |
+| Per-function round, slot 7                   | `Narrow`         | 346      |
+| Per-function round, slot 8                   | `RangeNarrow`    | 243      |
+| Per-function round, slot 10                  | `Induction`      | 835      |
+| Per-function round, slot 11                  | `PointerOffsets` | 156      |
+| Per-function round, slot 15                  | `DeadLoops`      | 135      |
+| Per-function round, slot 16                  | `Collapse`       | 228      |
+| Module-level, after first round              | `ParamRanges`    | 101      |
+| Module-level, after ParamRanges              | `Inline`         | 271      |
+| Module-level, after Inline                   | `PointerParams`  | 121      |
+| Module-level, after PointerParams            | `IndexParams`    | 175      |
+| Module-level, after IndexParams              | `ConstLoads`     | (shared) |
+| Outside the loop, between SplitWords and SC  | `CompareSum`     | 150      |
+
+Analyses depended on by the above:
+
+| Analysis                                     | Java LOC | Used by                                 |
+|----------------------------------------------|----------|-----------------------------------------|
+| `Ranges`                                     | 742      | Narrow / RangeNarrow / FrameLayout / Timing |
+| `CountedLoops`                               | 602      | Induction / FrameLayout / Timing        |
+| `Reachable`                                  | 115      | Compiler driver (not Optimizer) + Inline |
+| `Hints`                                      | 46       | Narrow / RangeNarrow (branch probability) |
+| `PointerRemat`                               | 145      | PointerParams / IndexParams             |
+
+`Returns` is already ported and is not part of this pipeline — Java's `Selection` (codegen)
+calls it just before code generation, and the Rust codegen slice will do the same.
+
+### Suggested porting order for follow-up slices
+
+Each slice should pick one or two passes, port them with their dependencies, measure how many
+new tests land, and append them to `opt-known-passing.txt`. In rough dependency order:
+
+1. **Ranges + CountedLoops + Hints** — a single analysis-only slice (~1400 LOC). Nothing
+   passes extra tests yet, but it unblocks every narrowing pass below, and Timing/FrameLayout
+   in the Rust codegen track need the same analyses. Ship them together so FrameLayout and
+   Narrow don't fight over who owns the port.
+2. **Narrow + RangeNarrow + ByteLoads** — the trio that turns i32 arithmetic back into i8/i16
+   wherever `Ranges` proved the value fits. The `wrap8` LIR comments in the Java reference
+   output show where these fire. Needs Ranges + Hints from slice 1.
+3. **ConstLoads + DeadCode's cousin DeadLoops + Collapse** — the cleanup passes that run every
+   round. DeadCode is already ported; adding DeadLoops and Collapse closes the cleanup loop.
+4. **RangeChecks + BitSelect + AbsDiff + CompareSum** — the small "pattern-match a specific C
+   idiom" passes. Independent of each other; can ship together or individually.
+5. **Induction + PointerOffsets** — the loop-variable passes. Needs CountedLoops from slice 1.
+   `Induction` is the single biggest pass at 835 LOC, so it may want its own slice.
+6. **ParamRanges + Inline + PointerParams + IndexParams + PointerRemat** — the module-level
+   block. Inline is the hard one: it changes the function set, which affects writes_memory,
+   which affects Gvn/Licm. PointerParams + IndexParams change function signatures across
+   calls; PointerRemat is the helper that keeps callers consistent.
+
+After each follow-up slice, re-run `./gradlew rustMirOptDiff` and append whatever landed in
+`newly passing (add to known-passing.txt): ...` to `opt-known-passing.txt`. The harness is
+the measurement; each slice's PR description reports the before/after count.
+
 ## What slice-5 ships
 
 Slice-5 grows rust-mir's Lower + the Rust frontend's AST to consume the full Init tree and
