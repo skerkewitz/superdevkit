@@ -887,7 +887,7 @@ impl Lowerer {
             Expr::PostIncDec { target, increment, step, pos } => {
                 self.post_inc_dec(target, *increment, *step, pos.clone())
             }
-            Expr::Call { callee: _, label, args, ty, pos } => {
+            Expr::Call { callee: _, label, param_types: _, args, ty, pos } => {
                 let callee = match label {
                     Some(l) => mir_label(l),
                     None => panic!("indirect Call not supported in Lower"),

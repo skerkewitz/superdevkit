@@ -771,3 +771,158 @@ retblock:
     let rets = count_instrs(&m, |i| matches!(i.op, Op::Ret));
     assert_eq!(rets, 2);
 }
+
+// =================================================================================
+// Gvn
+// =================================================================================
+
+#[test]
+fn gvn_replaces_redundant_add() {
+    let input = "\
+func @f(i16 %x, i16 %y) -> i16 {
+entry:
+    %0 = add i16 %x, %y
+    %1 = add i16 %x, %y
+    %2 = add i16 %0, %1
+    ret i16 %2
+}
+";
+    let mut m = parse(input);
+    let writes = rust_mir::passes::gvn::writes_memory(&m);
+    let changed = rust_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
+    assert!(changed, "two identical adds should be numbered");
+    verify(&m);
+    // The two adds collapse: operand-replace sends %1's users to %0, so %2 = add %0, %0.
+    let f = &m.functions[0];
+    let ret = &f.nodes[f.blocks[0].instrs.last().unwrap().0];
+    assert!(matches!(ret.op, Op::Ret));
+}
+
+#[test]
+fn gvn_replaces_redundant_load() {
+    let input = "\
+global @g : 2
+
+func @f() -> i16 {
+entry:
+    %0 = load i16 @g
+    %1 = load i16 @g
+    %2 = add i16 %0, %1
+    ret i16 %2
+}
+";
+    let mut m = parse(input);
+    let writes = rust_mir::passes::gvn::writes_memory(&m);
+    let changed = rust_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
+    assert!(changed, "the second load should reuse the first");
+    verify(&m);
+}
+
+#[test]
+fn gvn_store_kills_overlapping_load() {
+    let input = "\
+global @g : 2
+
+func @f(i16 %x) -> i16 {
+entry:
+    %0 = load i16 @g
+    store i16 @g, %x
+    %1 = load i16 @g
+    ret i16 %1
+}
+";
+    let mut m = parse(input);
+    let writes = rust_mir::passes::gvn::writes_memory(&m);
+    let _ = rust_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
+    verify(&m);
+    let f = &m.functions[0];
+    // The second load becomes the stored value %x; the returned operand should be %x (Param).
+    let ret_tid = *f.blocks[0].instrs.last().unwrap();
+    let ret = &f.nodes[ret_tid.0];
+    assert!(matches!(ret.ops[0], Value::Param(_)));
+}
+
+#[test]
+fn gvn_commutative_canonicalisation() {
+    let input = "\
+func @f(i16 %x) -> i16 {
+entry:
+    %0 = add i16 %x, 3
+    %1 = add i16 3, %x
+    %2 = add i16 %0, %1
+    ret i16 %2
+}
+";
+    let mut m = parse(input);
+    let writes = rust_mir::passes::gvn::writes_memory(&m);
+    let changed = rust_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
+    assert!(changed, "add is commutative; the two forms should alias");
+    verify(&m);
+}
+
+#[test]
+fn licm_hoists_load_of_global() {
+    // A load of @g inside the loop body. Nothing in the loop writes memory, so it hoists to
+    // the pre-header (slice-4 Licm load variant, Gvn-cleared).
+    let input = "\
+global @g : 2
+
+func @f() -> void {
+pre:
+    jump head
+head:
+    %0 = phi i16 [pre, 0], [head, %2]
+    %1 = load i16 @g
+    %2 = add i16 %0, %1
+    %3 = cmp ult i16 %2, 100
+    br %3, head, exit
+exit:
+    ret
+}
+";
+    let mut m = parse(input);
+    let writes = rust_mir::passes::gvn::writes_memory(&m);
+    let changed = rust_mir::passes::licm::run_with_loads(&m.clone(), &mut m.functions[0], &writes);
+    assert!(changed, "the invariant load should hoist");
+    verify(&m);
+    let f = &m.functions[0];
+    let head = f.blocks.iter().position(|b| b.name == "head").unwrap();
+    let pre = f.blocks.iter().position(|b| b.name == "pre").unwrap();
+    let loads_in_head = f.blocks[head].instrs.iter().filter(|iid|
+        matches!(f.nodes[iid.0].op, Op::Load { .. })).count();
+    let loads_in_pre = f.blocks[pre].instrs.iter().filter(|iid|
+        matches!(f.nodes[iid.0].op, Op::Load { .. })).count();
+    assert_eq!(loads_in_head, 0);
+    assert_eq!(loads_in_pre, 1);
+}
+
+#[test]
+fn licm_keeps_load_when_store_in_loop() {
+    // A store to @g lives in the loop; the load must stay (Gvn/alias analysis: they overlap).
+    let input = "\
+global @g : 2
+
+func @f(i16 %x) -> void {
+pre:
+    jump head
+head:
+    %0 = phi i16 [pre, 0], [head, %3]
+    %1 = load i16 @g
+    store i16 @g, %x
+    %3 = add i16 %0, %1
+    %4 = cmp ult i16 %3, 100
+    br %4, head, exit
+exit:
+    ret
+}
+";
+    let mut m = parse(input);
+    let writes = rust_mir::passes::gvn::writes_memory(&m);
+    let _ = rust_mir::passes::licm::run_with_loads(&m.clone(), &mut m.functions[0], &writes);
+    verify(&m);
+    let f = &m.functions[0];
+    let head = f.blocks.iter().position(|b| b.name == "head").unwrap();
+    let loads_in_head = f.blocks[head].instrs.iter().filter(|iid|
+        matches!(f.nodes[iid.0].op, Op::Load { .. })).count();
+    assert_eq!(loads_in_head, 1, "a store in the loop blocks the hoist");
+}

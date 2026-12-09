@@ -94,8 +94,13 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
             step: step.into_iter().map(|e| check_expr(e).map(discarded)).collect::<Result<_, _>>()?,
             body: Box::new(check_stmt(*body, ret)?), pos,
         }),
+        Stmt::Switch { value, body, pos } => {
+            let value = check_expr(value)?;
+            let body = body.into_iter().map(|s| check_stmt(s, ret)).collect::<Result<_, _>>()?;
+            Ok(Stmt::Switch { value, body, pos })
+        }
         s @ (Stmt::Break { .. } | Stmt::Continue { .. }
-            | Stmt::Switch { .. } | Stmt::Case { .. } | Stmt::Range { .. }
+            | Stmt::Case { .. } | Stmt::Range { .. }
             | Stmt::Unreachable { .. } | Stmt::Fallthrough { .. }) => Ok(s),
     }
 }
@@ -381,10 +386,20 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         // Call: recurse into the callee and the arguments, then rebuild. The dump never
         // descends into a call, so nothing of this checked shape shows up — the recursion
         // only matters for downstream passes (rust-mir) that walk the real tree.
-        Expr::Call { callee, args, label, ty, pos } => {
+        Expr::Call { callee, args, label, param_types, ty, pos } => {
             let callee = check_expr(*callee)?;
-            let args = args.into_iter().map(check_expr).collect::<Result<_, _>>()?;
-            Ok(Expr::Call { callee: Box::new(callee), args, label, ty, pos })
+            let args: Vec<Expr> = args.into_iter().map(check_expr).collect::<Result<_, _>>()?;
+            // Implicit conversion to each parameter's declared type. Matches Java
+            // AstBuilder's insertion of a Convert on each actual argument.
+            let args = if let Some(ptypes) = &param_types {
+                args.into_iter().enumerate().map(|(i, a)| {
+                    match ptypes.get(i) {
+                        Some(Type::Int(t)) => convert_to(a, t.clone(), false),
+                        _ => a,
+                    }
+                }).collect()
+            } else { args };
+            Ok(Expr::Call { callee: Box::new(callee), args, label, param_types, ty, pos })
         }
         // Index / Member / Deref / AddressOf / Decay / PointerAdd all have children that
         // might contain foldable sub-expressions. The dump never descends into these one-

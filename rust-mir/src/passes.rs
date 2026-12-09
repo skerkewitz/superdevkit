@@ -8,6 +8,7 @@
 //! CLI prints lowered MIR without passes, and the exec-test diff harness runs on that. These
 //! modules are exercised by the unit tests in `tests/passes.rs` on hand-written MIR text.
 
+pub mod gvn;
 pub mod licm;
 pub mod returns;
 pub mod schedule;

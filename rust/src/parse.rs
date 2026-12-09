@@ -45,7 +45,6 @@ pub fn parse_with_header_typedefs(
         current_locals: Vec::new(),
         current_params: Vec::new(),
         pending_statics: Vec::new(),
-        current_return_type: None,
         current_function_name: None,
     };
     p.program()
@@ -102,9 +101,6 @@ struct Parser {
     /// initial value in `Program.initialValues`, not as regular locals. The dump puts them in
     /// its Globals section. Drained into `prog` when the function definition completes.
     pending_statics: Vec<(Rc<Variable>, Option<i64>)>,
-    /// Return type of the function currently being parsed. A `return <expr>;` converts its
-    /// expression to this type, matching the implicit conversion Java's AstBuilder inserts.
-    current_return_type: Option<Type>,
     /// Name of the function currently being parsed. Prefixes local-variable labels so MIR's
     /// slot names match Java's (`_funcname__localname`).
     current_function_name: Option<String>,
@@ -628,9 +624,7 @@ impl Parser {
         // Record the function's return type up front so a recursive call can resolve it; the
         // parameter type list is patched in once the params have been parsed.
         self.functions.insert(name.clone(), (ret_ty.clone(), Vec::new()));
-        // Remember the return type so `return <expr>;` can convert to it; and the function
-        // name so local-variable labels can include it.
-        let prev_return_type = std::mem::replace(&mut self.current_return_type, Some(ret_ty.clone()));
+        // Remember the function name so local-variable labels can include it.
         let prev_function_name = std::mem::replace(&mut self.current_function_name, Some(name.clone()));
 
         // Parse parameter list. `(void)` is a parameterless function.
@@ -710,7 +704,6 @@ impl Parser {
                 existing.params = params;
                 existing.locals = locals;
             }
-            self.current_return_type = prev_return_type;
             self.current_function_name = prev_function_name;
             return Ok(());
         }
@@ -726,7 +719,6 @@ impl Parser {
         for sv in std::mem::take(&mut self.pending_string_globals) {
             prog.globals.push(sv);
         }
-        self.current_return_type = prev_return_type;
         self.current_function_name = prev_function_name;
         Ok(())
     }
@@ -923,13 +915,15 @@ impl Parser {
             let (ty, name) = self.declarator_tail(ty)?;
             let kind = if is_static { Kind::StaticLocal } else { Kind::Local };
             // Local labels match Java AstBuilder's `<funcname>__<localname>` form so MIR slot
-            // names line up byte-for-byte on both sides.
-            let label = if is_static {
-                format!("_sl_{name}")
-            } else {
-                match &self.current_function_name {
-                    Some(fname) => format!("_l_{fname}__{name}"),
-                    None => format!("_l_{name}"),
+            // and global names line up byte-for-byte on both sides.
+            let label = match &self.current_function_name {
+                Some(fname) => {
+                    let prefix = if is_static { "_sl_" } else { "_l_" };
+                    format!("{prefix}{fname}__{name}")
+                }
+                None => {
+                    let prefix = if is_static { "_sl_" } else { "_l_" };
+                    format!("{prefix}{name}")
                 }
             };
             let const_value = if is_constexpr && matches!(ty, Type::Int(_)) {
@@ -1023,16 +1017,13 @@ impl Parser {
             let pos = self.peek_pos().clone();
             self.bump();
             self.bump();
-            // Capture the first identifier (the attribute's name).
+            // Capture the first identifier (the attribute's name), then scan up to `]]`.
             let mut attr_name: Option<String> = None;
-            let mut depth: usize = 1;
-            while depth > 0 {
+            loop {
                 match self.peek().clone() {
-                    TokKind::LBracket => { depth += 1; self.bump(); }
-                    TokKind::RBracket => { depth -= 1; self.bump();
-                        if depth == 1 && self.peek() == &TokKind::RBracket {
-                            depth = 0; self.bump();
-                        }
+                    TokKind::RBracket if self.peek_at(1) == &TokKind::RBracket => {
+                        self.bump(); self.bump();
+                        break;
                     }
                     TokKind::Ident(n) => {
                         if attr_name.is_none() { attr_name = Some(n); }
@@ -1114,12 +1105,9 @@ impl Parser {
                 let pos = self.peek_pos().clone(); self.bump();
                 let value = if self.peek() == &TokKind::Semi { None } else { Some(self.expression()?) };
                 self.expect(&TokKind::Semi, ";")?;
-                // Convert the value to the enclosing function's return type, mirroring the
-                // implicit Convert that Java's AstBuilder inserts.
-                let value = match (value, &self.current_return_type) {
-                    (Some(v), Some(target)) => Some(convert_call_arg(v, target)),
-                    (v, _) => v,
-                };
+                // Implicit conversion to the function's return type lives in the checker,
+                // where expression types have settled (Expr::Binary's parser type is wider
+                // than the final).
                 Ok(Stmt::Return { value, pos })
             }
             TokKind::Kw(Keyword::If) => self.if_stmt(),
@@ -1772,7 +1760,7 @@ impl Parser {
                     }
                     self.expect(&TokKind::RParen, ")")?;
                     let ty = e.ty();
-                    e = Expr::Call { callee: Box::new(e), args, label: None, ty, pos };
+                    e = Expr::Call { callee: Box::new(e), args, label: None, param_types: None, ty, pos };
                 }
                 _ => break,
             }
@@ -1953,41 +1941,23 @@ impl Parser {
         // Unknown function: assume void return. Other intrinsics fall through here.
         let (ret_ty, param_types) = self.functions.get(&name).cloned()
             .unwrap_or_else(|| (Type::Void, Vec::new()));
-        // Convert each argument to its declared parameter type. C's call semantics: each
-        // argument is implicitly converted to the matching parameter's type (ADR-6F0R64GD —
-        // gcc x86-64). Java's AstBuilder inserts these Convert nodes on the AST, and `Lower`
-        // reads the resulting types from the tree. Match that so the MIR text matches too.
-        let args: Vec<Expr> = args.into_iter().enumerate().map(|(i, a)| {
-            match param_types.get(i) {
-                Some(target) => convert_call_arg(a, target),
-                None => a,
-            }
-        }).collect();
         // A direct call records the function's name as its callee through the existing
         // `FunctionName` Unsupported node (still a plain wrapper — the task scopes the real
-        // function-reference model out of this change).
+        // function-reference model out of this change). The parameter types travel on the
+        // Call so the checker can insert implicit Convert nodes on the arguments after types
+        // have settled.
         let callee = Expr::Unsupported {
             name: "FunctionName",
             ty: ret_ty.clone(),
             pos: pos.clone(),
             side_effects: false,
         };
-        Ok(Expr::Call { callee: Box::new(callee), args, label: Some(format!("_f_{name}")), ty: ret_ty, pos })
-    }
-}
-
-/// Wraps a call argument in a Convert if the argument's type differs from the parameter's,
-/// mirroring what Java's AstBuilder inserts. Only converts between integer types today;
-/// pointer / array-decay arguments are passed through unchanged.
-fn convert_call_arg(arg: Expr, target: &Type) -> Expr {
-    let have = arg.ty();
-    match (&have, target) {
-        (Type::Int(h), Type::Int(t)) if h.bits == t.bits && h.signed == t.signed => arg,
-        (Type::Int(_), Type::Int(t)) => {
-            let pos = arg.pos().clone();
-            Expr::Convert { operand: Box::new(arg), ty: t.clone(), explicit: false, pos }
-        }
-        _ => arg,
+        Ok(Expr::Call {
+            callee: Box::new(callee), args,
+            label: Some(format!("_f_{name}")),
+            param_types: Some(param_types),
+            ty: ret_ty, pos,
+        })
     }
 }
 

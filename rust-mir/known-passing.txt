@@ -5,6 +5,7 @@ c23_binary_literals
 c23_bool
 c23_digit_separators
 c23_empty_parens
+c23_fallthrough
 c23_generic
 c23_maybe_unused
 c23_nodiscard
@@ -13,6 +14,7 @@ c23_typeof
 c23_unreachable
 calls
 compare
+control
 locals
 regress_local_array_index
 regress_phi_overlap
