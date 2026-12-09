@@ -230,6 +230,19 @@ val rustMirOptDiff = registerRustMirDiff(
     knownPassingFileName = "opt-known-passing.txt",
 )
 
+// Ranges + CountedLoops + Hints analyses. These analyses are read-only (except for
+// Hints.strip, which folds hint branches); the diff compares the dumped analysis result.
+// Gated on rust-mir/analysis-known-passing.txt; grows as follow-up slices wire the analyses
+// into narrowing passes.
+val rustMirAnalysisDiff = registerRustMirDiff(
+    taskName = "rustMirAnalysisDiff",
+    rustSubcommand = "ranges",
+    javaDriver = "RangesDump",
+    outputDirName = "rustMirAnalysisDiff",
+    descriptionText = "Diffs rust-mir's Ranges + CountedLoops + Hints dump against dampf's on every exec test",
+    knownPassingFileName = "analysis-known-passing.txt",
+)
+
 // Both launchers find the installation's folder, the jars in java/ (lib/ is the kit's library in a
 // release, ADR-6F60Z9QJ), and the release's own Java in jre/ before any Java of the machine.
 subprojects {
@@ -260,6 +273,7 @@ subprojects {
             dependsOn(rustMirTextDiff)
             dependsOn(rustMirRunDiff)
             dependsOn(rustMirOptDiff)
+            dependsOn(rustMirAnalysisDiff)
         }
     }
 }

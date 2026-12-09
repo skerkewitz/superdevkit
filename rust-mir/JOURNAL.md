@@ -35,6 +35,57 @@ captured in PR #177; this file starts with slice-2.
 `bitops`, `c23_binary_literals`, `c23_digit_separators`, `c23_static_assert`, `c23_typeof`,
 `compare`, `regress_phi_overlap`, `regress_phi_through_cast`, `wrap8`.
 
+## What opt-slice-1 ships
+
+Ports the three analyses the slice-plan called out as prerequisites for every narrowing pass
+and for the Rust codegen's FrameLayout/Timing — **Ranges + CountedLoops + Hints**, about 1400
+LOC of Java in `dampf.mir`. The analyses are read-only, so no pass has new behaviour yet and
+`rustMirOptDiff` is unchanged; they are available as `rust_mir::analysis::{Ranges, CountedLoops,
+Hints}` for the follow-up slices to call.
+
+### Changes
+
+- `rust-mir/src/analysis/ranges.rs` — direct port of `dampf.mir.Ranges`. Signed and unsigned
+  interval for every integer value; joined over φ, iterated to fixpoint with widening after
+  `WIDEN_AFTER` changes, then narrowed; conditions on branches tighten operands in the
+  dominated subtree; `counted` feeds `CountedLoops` back in as the counter bound. `Value.Param`
+  / `Instr.Phi` carrying a `known` interval are not modelled yet — the passes that set those
+  (`ParamRanges`, `PointerParams`, `Collapse`, `Inline`, `PointerOffsets`) are out of
+  opt-slice-1's scope and the Rust Lower never sets them.
+- `rust-mir/src/analysis/counted_loops.rs` — direct port of `dampf.mir.CountedLoops`. Each
+  loop of `loops::find` gets its counters (φs of the head whose way back is `add φ, c`), its
+  exits (branches on `cmp counter, bound` that every round passes through), and the `runs /
+  head_runs / exact_runs / interval` queries built from them. Oracle is a `trait` with a
+  `Constants` impl and a `FnOracle` wrapper; Ranges plugs itself in during φ evaluation.
+- `rust-mir/src/analysis/hints.rs` — direct port of `dampf.mir.Hints`. Runs Ranges first (so
+  the hint ranges land), then folds every `br cmp → unreachable` to a `jump` to the surviving
+  side; calls `cfg::remove_unreachable` + `dead_code::run` on the changed function.
+- `rust-mir/src/analysis/mod.rs` — public re-exports.
+- `rust-mir/src/main.rs` — new `rust-mir ranges <file.c>` subcommand. Lowers, runs
+  `Hints::strip`, prints each function's per-instruction `s=... u=...` ranges in block order
+  followed by each counted loop's head/counters/exits. Same skip rules as `mir` / `mir-opt`.
+- `rust-mir/java-side/RangesDump.java` — matching Java-side driver: runs `Lower.lower`,
+  `Hints.strip`, `CountedLoops.find` and prints the same text format. Separate from `MirText`
+  / `MirOptText` so those stay unchanged.
+- `build.gradle.kts` — `rustMirAnalysisDiff` task registered via the existing
+  `registerRustMirDiff` helper; gated on `rust-mir/analysis-known-passing.txt`. Wired into
+  `check`.
+- `rust-mir/analysis-known-passing.txt` — 88 of 92 exec tests where the two sides' dump
+  matches byte-for-byte (3 skip on both sides for interrupt handlers / missing `test_main`,
+  the same `compound_side_effects` as on the other three harnesses is blocked on the slice-5
+  frontend-const gap).
+
+### Follow-ups
+
+- Slice 2 (`Narrow + RangeNarrow + ByteLoads`) and slice 5 (`Induction`) can now call
+  `Ranges::analyze` / `CountedLoops::find` directly. Both will read Ranges at a specific block
+  via `at` / `at_unsigned`.
+- `Value.Param.known` and `Instr.Phi.known` are still unmodelled. When slice 6 ports
+  `ParamRanges`/`PointerParams`/`Inline`, those passes need a Rust-side `known` field on param
+  and phi plus matching reads in `Ranges::both` and `Ranges::prior_of`.
+- The analyses do not yet participate in the Rust `Optimizer.run`. Wiring them in happens
+  when the first narrowing pass that needs them lands.
+
 ## What the optimizer scaffold ships
 
 A scaffold that lets a Rust `Optimizer` run on a lowered module, a Java-side driver that dumps
@@ -95,10 +146,10 @@ Analyses depended on by the above:
 
 | Analysis                                     | Java LOC | Used by                                 |
 |----------------------------------------------|----------|-----------------------------------------|
-| `Ranges`                                     | 742      | Narrow / RangeNarrow / FrameLayout / Timing |
-| `CountedLoops`                               | 602      | Induction / FrameLayout / Timing        |
+| ~~`Ranges`~~ (opt-slice-1)                   | 742      | Narrow / RangeNarrow / FrameLayout / Timing |
+| ~~`CountedLoops`~~ (opt-slice-1)             | 602      | Induction / FrameLayout / Timing        |
 | `Reachable`                                  | 115      | Compiler driver (not Optimizer) + Inline |
-| `Hints`                                      | 46       | Narrow / RangeNarrow (branch probability) |
+| ~~`Hints`~~ (opt-slice-1)                    | 46       | Narrow / RangeNarrow (branch probability) |
 | `PointerRemat`                               | 145      | PointerParams / IndexParams             |
 
 `Returns` is already ported and is not part of this pipeline — Java's `Selection` (codegen)
@@ -109,10 +160,11 @@ calls it just before code generation, and the Rust codegen slice will do the sam
 Each slice should pick one or two passes, port them with their dependencies, measure how many
 new tests land, and append them to `opt-known-passing.txt`. In rough dependency order:
 
-1. **Ranges + CountedLoops + Hints** — a single analysis-only slice (~1400 LOC). Nothing
-   passes extra tests yet, but it unblocks every narrowing pass below, and Timing/FrameLayout
-   in the Rust codegen track need the same analyses. Ship them together so FrameLayout and
-   Narrow don't fight over who owns the port.
+1. ~~**Ranges + CountedLoops + Hints**~~ — landed as opt-slice-1. 88 of 92 exec tests in
+   `analysis-known-passing.txt` match byte-for-byte on the new `rustMirAnalysisDiff` harness
+   (3 skip, 1 blocked on the same frontend const-handling gap as `compound_side_effects` on
+   other harnesses). The analyses are not yet wired into any pass, so `rustMirOptDiff` is
+   unchanged.
 2. **Narrow + RangeNarrow + ByteLoads** — the trio that turns i32 arithmetic back into i8/i16
    wherever `Ranges` proved the value fits. The `wrap8` LIR comments in the Java reference
    output show where these fire. Needs Ranges + Hints from slice 1.
