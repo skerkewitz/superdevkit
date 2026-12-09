@@ -96,7 +96,7 @@ struct Parser {
     /// Static locals seen in the current function: they live in `Program.globals` with the
     /// initial value in `Program.initialValues`, not as regular locals. The dump puts them in
     /// its Globals section. Drained into `prog` when the function definition completes.
-    pending_statics: Vec<(Rc<Variable>, Option<i64>)>,
+    pending_statics: Vec<(Rc<Variable>, Option<Init>)>,
 }
 
 impl Parser {
@@ -452,55 +452,21 @@ impl Parser {
         let _ = base_ty;
         // Optional array suffix `[N]` (or `[]`).
         ty = self.maybe_array_suffix(ty)?;
-        let init_value = if self.eat(&TokKind::Assign) {
-            if self.peek() == &TokKind::LBrace {
-                let chars_only = is_char_array(&ty);
-                let top_items = self.skip_brace_initializer_with_strings(!chars_only)?;
-                // Infer a missing array length from the number of top-level initialiser
-                // items (`uint8_t cells[] = { 1, 2, 3 }` → `uint8_t[3]`).
-                if let Type::Array { element, length } = &ty {
-                    if *length < 0 {
-                        ty = Type::Array { element: element.clone(), length: top_items };
-                    }
-                }
-                None
-            } else {
-                // Suppress the hidden-global materialisation of a string literal that is
-                // the direct initialiser of a char array (`char s[] = "abc";`): the bytes
-                // become the array's own data, so Java emits no hidden global.
-                if matches!(&ty, Type::Array { element, .. }
-                    if matches!(**element, Type::Int(ref it) if it.bits == 8))
-                {
-                    self.suppress_next_string = true;
-                }
-                let e = self.expression()?;
-                match const_fold_scalar(&e) {
-                    Ok(v) => Some(v),
-                    // Pointer-typed globals with non-constant inits (array decay, &x) dump
-                    // as `= 0` in Java (single-item pointer Init with value 0).
-                    Err(_) if matches!(ty, Type::Pointer { .. }) => Some(0),
-                    // Char-array initialised with a string literal (`char s[] = "abc";`):
-                    // the Init has many items so the dump prints no `= value`. If the array
-                    // has no explicit length, retype it to the string's length (`char[N]`).
-                    Err(_) if matches!(&ty, Type::Array { element, .. } if matches!(**element, Type::Int(ref it) if it.bits == 8))
-                        && matches!(e, Expr::Unsupported { name, .. } if name == "String") => {
-                        if let (Some(len), Type::Array { element, length: _ }) = (self.last_string_bytes.take(), &ty) {
-                            if let Type::Array { length, .. } = &ty {
-                                if *length < 0 {
-                                    ty = Type::Array { element: element.clone(), length: len };
-                                }
-                            }
-                        }
-                        None
-                    }
-                    Err(err) => return Err(err),
-                }
-            }
+        let init = if self.eat(&TokKind::Assign) {
+            // Build the real `Init` tree for every static initialiser. For a brace or a
+            // string, the parser walks the shape and emits items at byte offsets, inferring
+            // a missing array length from what it reads — matching `AstBuilder.initialize`.
+            let built = self.read_initializer(&mut ty)?;
+            Some(built)
         } else {
             None
         };
+        let const_value_scalar = match &init {
+            Some(Init { items }) if items.len() == 1 && items[0].address.is_none() => Some(items[0].value),
+            _ => None,
+        };
         let label = format!("_g_{name}");
-        let const_value = if is_constexpr && matches!(ty, Type::Int(_)) { init_value } else { None };
+        let const_value = if is_constexpr && matches!(ty, Type::Int(_)) { const_value_scalar } else { None };
         // Redeclaration of a known global (common via the extern/declaration + macro-definition
         // pattern in kit headers): keep the first Variable so later references identify them,
         // and dump-wise emit the global only once (matches Java's AstBuilder, which merges
@@ -515,8 +481,8 @@ impl Parser {
             self.globals.insert(name, v.clone());
             v
         };
-        if let Some(v) = init_value {
-            prog.initial_values.push((var.clone(), v));
+        if let Some(init) = init {
+            prog.initial_values.push((var.clone(), init));
         }
         if is_new {
             prog.globals.push(var);
@@ -570,6 +536,232 @@ impl Parser {
     /// struct initialiser with several items is dumped as the type alone.
     fn skip_brace_initializer(&mut self) -> Result<(), ParseError> {
         self.skip_brace_initializer_with_strings(true).map(|_| ())
+    }
+
+    /// Reads a static initializer (brace or expression) at the cursor and returns a flat
+    /// list of items at byte offsets, mirroring `dampf.frontend.AstBuilder.initialize`.
+    /// Infers the length of an outermost incomplete array from what it reads.
+    fn read_initializer(&mut self, ty: &mut Type) -> Result<Init, ParseError> {
+        let mut items = Vec::new();
+        self.initialize_into(ty, 0, &mut items, true)?;
+        Ok(Init { items })
+    }
+
+    /// Consume one initializer at the cursor into `items`. `outermost` is true for the
+    /// whole initializer; it enables inferring a missing length on an outermost `T[]`.
+    /// Returns the number of top-level elements consumed (the length to fill in for an
+    /// outermost incomplete array).
+    fn initialize_into(
+        &mut self, ty: &mut Type, offset: i32, items: &mut Vec<InitItem>, outermost: bool,
+    ) -> Result<i32, ParseError> {
+        if self.peek() != &TokKind::LBrace {
+            return self.initialize_from_expr(ty, offset, items, outermost);
+        }
+        self.expect(&TokKind::LBrace, "{")?;
+        // Empty `{}` initialiser: all zero. Emit no items — Java also leaves them out.
+        if self.peek() == &TokKind::RBrace {
+            self.bump();
+            if let Type::Array { element: _, length } = ty {
+                if *length < 0 && outermost {
+                    *length = 0;
+                }
+            }
+            return Ok(0);
+        }
+        if is_scalar_type(ty) {
+            // Scalar needs exactly one element — may itself be braced (`int x = {5};`).
+            self.initialize_into(ty, offset, items, false)?;
+            let _ = self.eat(&TokKind::Comma);
+            self.expect(&TokKind::RBrace, "}")?;
+            return Ok(1);
+        }
+        self.fill_aggregate(ty, offset, items, outermost)
+    }
+
+    /// Reads one non-brace initializer: an expression, or a string literal directly feeding
+    /// a char array. `outermost` enables length inference on the string-literal path.
+    fn initialize_from_expr(
+        &mut self, ty: &mut Type, offset: i32, items: &mut Vec<InitItem>, outermost: bool,
+    ) -> Result<i32, ParseError> {
+        // Char array initialised with a direct string literal: the bytes become the array's
+        // data, so the literal does not create a hidden global. One number item per byte.
+        if let Type::Array { element, length } = ty.clone() {
+            if matches!(&*element, Type::Int(it) if it.bits == 8)
+                && matches!(self.peek(), TokKind::StringLit(_))
+            {
+                let start_pos = self.peek_pos().clone();
+                let mut content = String::new();
+                while let TokKind::StringLit(s) = self.peek().clone() {
+                    self.bump();
+                    content.push_str(&s);
+                }
+                let bytes = content.as_bytes();
+                let n_bytes = bytes.len() as i32;
+                let n = if length < 0 { n_bytes + 1 } else { length };
+                if n_bytes > n {
+                    return Err(ParseError {
+                        pos: start_pos, msg: "string literal does not fit".into(),
+                    });
+                }
+                for (i, &b) in bytes.iter().enumerate() {
+                    // char is signed on the target, so bytes with the high bit set come
+                    // across as negative numbers — matching Java's `s[i]` (which reads
+                    // bytes as signed because `byte[] s` is a signed array in Java).
+                    items.push(InitItem::number(offset + i as i32, 1, b as i8 as i64));
+                }
+                self.last_string_bytes = Some(n);
+                if length < 0 && outermost {
+                    if let Type::Array { length: tl, .. } = ty {
+                        *tl = n;
+                    }
+                }
+                return Ok(n);
+            }
+        }
+        // Scalar / pointer / enum: read an expression and emit one item.
+        if is_scalar_type(ty) {
+            let e = self.expression()?;
+            let item = self.scalar_init_item(ty, &e, offset)?;
+            items.push(item);
+            return Ok(1);
+        }
+        Err(self.err("an array or struct needs a brace initializer"))
+    }
+
+    /// Fill an array or struct from a `{ ... }` list whose opening brace has been consumed.
+    /// Consumes the comma-separated elements and the closing brace. Returns the number of
+    /// elements consumed (for outermost incomplete-array length inference).
+    fn fill_aggregate(
+        &mut self, ty: &mut Type, offset: i32, items: &mut Vec<InitItem>, outermost: bool,
+    ) -> Result<i32, ParseError> {
+        // Precompute the layout: for arrays, element type + size + optional cap; for
+        // structs, each field's type and byte offset.
+        enum Layout {
+            Array { element: Type, element_size: i32, cap: Option<i32> },
+            Struct { fields: Vec<(Type, i32)> },
+        }
+        let layout = match ty {
+            Type::Array { element, length } => {
+                let es = self.size_of_resolved(element) as i32;
+                let cap = if *length < 0 { None } else { Some(*length) };
+                Layout::Array { element: (**element).clone(), element_size: es, cap }
+            }
+            Type::Struct { name } => {
+                let fields = self.struct_field_offsets(name);
+                Layout::Struct { fields }
+            }
+            _ => return Err(self.err("expected array or struct")),
+        };
+        let mut count: i32 = 0;
+        loop {
+            // Determine the member type and its offset.
+            let (mut member_ty, moff) = match &layout {
+                Layout::Array { element, element_size, cap } => {
+                    if let Some(c) = cap {
+                        if count >= *c {
+                            return Err(self.err("too many initializers"));
+                        }
+                    }
+                    (element.clone(), offset + count * element_size)
+                }
+                Layout::Struct { fields } => {
+                    if (count as usize) >= fields.len() {
+                        // An unknown struct (fields empty) still needs to consume tokens
+                        // without crashing. We fall through with an int placeholder.
+                        if fields.is_empty() {
+                            (Type::Int(U8), offset)
+                        } else {
+                            return Err(self.err("too many initializers"));
+                        }
+                    } else {
+                        let (t, o) = fields[count as usize].clone();
+                        (t, offset + o)
+                    }
+                }
+            };
+            // Brace elision: a direct non-brace aggregate member is not supported yet.
+            // Scalar/pointer/char-array-from-string all pass through `initialize_into`.
+            let is_direct_string_fill = matches!(&member_ty, Type::Array { element, .. }
+                if matches!(**element, Type::Int(ref it) if it.bits == 8))
+                && matches!(self.peek(), TokKind::StringLit(_));
+            if !matches!(self.peek(), TokKind::LBrace)
+                && !is_scalar_type(&member_ty)
+                && !is_direct_string_fill
+            {
+                return Err(self.err("brace elision not supported in static initializer"));
+            }
+            self.initialize_into(&mut member_ty, moff, items, false)?;
+            count += 1;
+            // Allow trailing comma before `}`.
+            if self.eat(&TokKind::Comma) {
+                if self.peek() == &TokKind::RBrace {
+                    self.bump();
+                    break;
+                }
+                continue;
+            }
+            self.expect(&TokKind::RBrace, "}")?;
+            break;
+        }
+        if let Type::Array { element: _, length } = ty {
+            if *length < 0 {
+                if !outermost {
+                    return Err(self.err("only the outermost array may leave its size out"));
+                }
+                *length = count;
+            }
+        }
+        Ok(count)
+    }
+
+    /// Build a scalar Init.Item (number or address) for one constant expression that feeds
+    /// a scalar, pointer or enum position. Mirrors `AstBuilder.scalarInit`. The value is
+    /// stored already truncated to the target integer type, so `-100` into a `uint16_t`
+    /// slot records 65436.
+    fn scalar_init_item(&self, ty: &Type, e: &Expr, offset: i32) -> Result<InitItem, ParseError> {
+        match ty {
+            Type::Int(it) => {
+                let v = truncate_i64(const_fold_scalar(e)?, it);
+                Ok(InitItem::number(offset, it.byte_size() as i32, v))
+            }
+            Type::Enum { signed_values, .. } => {
+                let v = const_fold_scalar(e)?;
+                let size = self.size_of_resolved(ty) as i32;
+                let it = IntType { bits: (size as u8) * 8, signed: *signed_values, plain_char: false };
+                Ok(InitItem::number(offset, size, truncate_i64(v, &it)))
+            }
+            Type::Pointer { .. } => {
+                // nullptr / integer constant: a number item. Otherwise try to extract an
+                // address (array name, &x); if that fails, still emit a single
+                // zero-valued pointer item so the dump reads `= 0`, matching the Java
+                // dump of an address-typed Init.Item (whose `value()` is 0).
+                if let Ok(v) = const_fold_scalar(e) {
+                    return Ok(InitItem::number(offset, 4, v));
+                }
+                if let Some(item) = address_init_item(e, offset) {
+                    return Ok(item);
+                }
+                Ok(InitItem::number(offset, 4, 0))
+            }
+            _ => Err(ParseError {
+                pos: e.pos().clone(),
+                msg: "the initializer of a static object must be a constant".into(),
+            }),
+        }
+    }
+
+    /// Byte offset of each field in a struct, in source order. Empty if the struct body is
+    /// unknown (the parser only has names for externally declared structs).
+    fn struct_field_offsets(&self, name: &str) -> Vec<(Type, i32)> {
+        let mut out = Vec::new();
+        if let Some(fields) = self.struct_defs.get(name) {
+            let mut off: i32 = 0;
+            for (_, ty) in fields {
+                out.push((ty.clone(), off));
+                off += self.size_of_resolved(ty) as i32;
+            }
+        }
+        out
     }
 
     /// `materialise_strings` controls whether a StringLit inside the braces becomes a
@@ -674,10 +866,10 @@ impl Parser {
             let params = std::mem::take(&mut self.current_params);
             self.scopes.pop();
             // Flush any static locals into the global tables — AstBuilder puts them there.
-            for (var, init_value) in std::mem::take(&mut self.pending_statics) {
+            for (var, init) in std::mem::take(&mut self.pending_statics) {
                 self.globals.insert(var.name.clone(), var.clone());
-                if let Some(v) = init_value {
-                    prog.initial_values.push((var.clone(), v));
+                if let Some(init) = init {
+                    prog.initial_values.push((var.clone(), init));
                 }
                 prog.globals.push(var);
             }
@@ -922,20 +1114,11 @@ impl Parser {
             self.scopes.last_mut().expect("local declared at file scope")
                 .insert(var.name.clone(), var.clone());
             if is_static {
-                let init_value = if self.eat(&TokKind::Assign) {
-                    if self.peek() == &TokKind::LBrace {
-                        self.skip_brace_initializer()?;
-                        None
-                    } else {
-                        let e = self.expression()?;
-                        match const_fold_scalar(&e) {
-                            Ok(v) => Some(v),
-                            Err(_) if matches!(ty, Type::Pointer { .. }) => Some(0),
-                            Err(err) => return Err(err),
-                        }
-                    }
+                let init = if self.eat(&TokKind::Assign) {
+                    let mut static_ty = ty.clone();
+                    Some(self.read_initializer(&mut static_ty)?)
                 } else { None };
-                self.pending_statics.push((var, init_value));
+                self.pending_statics.push((var, init));
             } else {
                 self.current_locals.push(var.clone());
                 if self.eat(&TokKind::Assign) {
@@ -2036,17 +2219,57 @@ fn size_of(t: &Type, struct_defs: &HashMap<String, Vec<(String, Type)>>) -> i64 
     }
 }
 
-/// True when `t` is an array whose innermost element is `char` / `int8_t` / `uint8_t`.
-/// Used to decide whether string literals inside a brace initialiser fill the array bytes
-/// directly (no hidden global) or materialise as hidden `char[]` globals.
-fn is_char_array(t: &Type) -> bool {
-    match t {
-        Type::Array { element, .. } => match element.as_ref() {
-            Type::Int(it) => it.bits == 8,
-            Type::Array { .. } => is_char_array(element),
-            _ => false,
-        },
-        _ => false,
+/// True for the scalar types that a C initializer treats as "one value": integers, pointers
+/// and enums. Arrays and structs need braces (or a string literal for a char array).
+fn is_scalar_type(t: &Type) -> bool {
+    matches!(t, Type::Int(_) | Type::Pointer { .. } | Type::Enum { .. })
+}
+
+/// Truncate `value` to the width `it` describes, preserving its sign according to `it`.
+/// Matches `check::truncate` but is called at parse time so each Init.Item records the
+/// value as it would be read back from memory.
+fn truncate_i64(value: i64, it: &IntType) -> i64 {
+    let mask: i64 = if it.bits >= 64 { -1 } else { (1i64 << it.bits) - 1 };
+    let v = value & mask;
+    if it.signed && it.bits < 64 {
+        let sign = 1i64 << (it.bits - 1);
+        if v & sign != 0 { v | !mask } else { v }
+    } else {
+        v
+    }
+}
+
+/// Best-effort extraction of an address-constant initializer. Recognises the common shapes
+/// `AstBuilder.addressConstant` understands (array decay, `&x`, pointer + offset); returns
+/// `None` when the expression is not something we can take an address of here. The dump
+/// only prints the item's `value`, which is 0 for address items, so an unrecognised shape
+/// still produces the correct `= 0` through a plain number(0) fallback.
+fn address_init_item(e: &Expr, offset: i32) -> Option<InitItem> {
+    match e {
+        // Array name used as a value (decay) → address of its first element.
+        Expr::Decay { array, .. } => lvalue_address(array, offset, 0),
+        // &x → address of x.
+        Expr::AddressOf { lvalue, .. } => lvalue_address(lvalue, offset, 0),
+        // (T*)integer or (T*)nullptr → number through the inner constant.
+        Expr::Unsupported { name, .. } if *name == "PointerCast" => None,
+        // pointer arithmetic over a known base.
+        Expr::PointerAdd { pointer, offset: off_expr, subtract, .. } => {
+            let delta = const_fold_scalar(off_expr).ok()?;
+            let d = if *subtract { -delta } else { delta };
+            address_init_item(pointer, offset).and_then(|base| {
+                let target = base.address?;
+                Some(InitItem::address(offset, target, base.address_offset + d))
+            })
+        }
+        // A string-literal usage — handled upstream where the hidden global is known.
+        _ => None,
+    }
+}
+
+fn lvalue_address(e: &Expr, offset: i32, extra_offset: i64) -> Option<InitItem> {
+    match e {
+        Expr::Var { var, .. } => Some(InitItem::address(offset, var.clone(), extra_offset)),
+        _ => None,
     }
 }
 

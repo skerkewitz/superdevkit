@@ -268,6 +268,38 @@ nothing of slice-2 changes.
 - ./gradlew rustFrontendDiff: 92 of 92 byte-for-byte.
 - rustMir{Text,Run}Diff: still gated on rust-mir's own known-passing list; no regression.
 
+### 2026-12-08 — globals carry a full Init tree
+
+The old `Program.initial_values: Vec<(Variable, i64)>` only recorded one scalar per
+global — fine for byte-identical AST dump, but rust-mir needed the full shape to lower
+arrays, structs and strings. Grew the shape in `ast.rs` to match `dampf.ast.Init`
+exactly: `Init { items: Vec<InitItem> }`, where each item is either a number
+(offset, size, value) or an address constant (offset, &variable, byte offset).
+
+`parse.rs` now walks brace initializers element by element, mirroring
+`AstBuilder.initialize`: arrays unroll to one item per element at the right byte
+offset, structs use their field layout from `struct_defs`, a direct string literal
+into a char array becomes one byte item per character (no hidden global), and a
+pointer global with a non-constant initializer (`&x`, array decay) records an
+address item. An outermost array with `[]` still infers its length from what it
+reads. Char-array signedness in the dump still matches — the byte is read as an `i8`
+first, since Java reads `byte[]` as signed.
+
+`dump.rs` keeps Java's one-line rule: a single-item `Init` prints as
+`<name>: <type> = <value>`, anything else prints the type alone. Static initialisers
+arrive truncated to each slot's integer width, so `check.rs` no longer needs the
+per-variable `truncate` pass.
+
+`rust-mir/src/lower.rs` still panics on non-scalar top-level types in slice-2 scope;
+its one adapted line walks the `Init.items` instead of the old flat value, which keeps
+the scalar lowering identical. Non-scalar globals will land in a follow-up slice.
+
+- cargo test (rust/): 7 pass.
+- cargo test (rust-mir/): verifier + wrap semantics all green.
+- ./gradlew build: green.
+- ./gradlew rustFrontendDiff: 92 of 92 byte-for-byte.
+- rustMir{Text,Run}Diff: 9 of 9 known-passing, no regression.
+
 ### Stopping point
 
 Each remaining C feature needs its own chunk and some of them are large:

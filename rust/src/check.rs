@@ -24,11 +24,8 @@ pub fn check(prog: &mut Program) -> Result<(), CheckError> {
             f.body = Some(checked);
         }
     }
-    for (var, value) in prog.initial_values.iter_mut() {
-        if let Type::Int(it) = &var.ty {
-            *value = truncate(*value, it);
-        }
-    }
+    // Static initialisers already arrive truncated to each field's type (parse.rs calls
+    // `truncate_i64` when it builds each Init.Item), so nothing to do here.
     Ok(())
 }
 
