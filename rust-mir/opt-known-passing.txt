@@ -1,0 +1,11 @@
+# Tests whose post-optimizer MIR matches Java's `dampf.mir.Optimizer` byte-for-byte via the
+# `rustMirOptDiff` Gradle task. The entries here are a scaffold: only the tests whose
+# optimised MIR happens to be identical to the pre-optimized MIR (because Simplify et al have
+# nothing to fold) pass, until follow-up slices port Narrow, RangeNarrow, ByteLoads, ConstLoads,
+# Collapse and the rest listed in rust-mir/JOURNAL.md.
+#
+# Lines starting with `#` and blank lines are ignored.
+c23_enum_underlying
+c23_generic
+c23_static_assert
+sizeof_types

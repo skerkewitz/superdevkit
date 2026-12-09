@@ -1,10 +1,12 @@
 //! rust-mir CLI.
 //!
 //! ```text
-//! rust-mir run <file.c>    reads a C file, lowers to MIR, calls `_test_main`, prints the
-//!                          final value of every scalar global as `<label> <bytes-in-hex>`
-//! rust-mir mir <file.c>    reads a C file, lowers to MIR, prints the MIR as text (matches
-//!                          `dampf.mir.Printer.print` byte-for-byte on the slice subset)
+//! rust-mir run <file.c>       reads a C file, lowers to MIR, calls `_test_main`, prints the
+//!                             final value of every scalar global as `<label> <bytes-in-hex>`
+//! rust-mir mir <file.c>       reads a C file, lowers to MIR, prints the MIR as text (matches
+//!                             `dampf.mir.Printer.print` byte-for-byte on the slice subset)
+//! rust-mir mir-opt <file.c>   as `mir` but runs the MIR optimizer first (matches
+//!                             `dampf.tools.Mir -O` byte-for-byte on the opt-subset)
 //! ```
 //!
 //! Exit codes:
@@ -15,7 +17,7 @@
 
 use dampf_rs::ast::Type;
 use dampf_rs::{check, lex, parse};
-use rust_mir::{interpret::Interpreter, lower::lower, printer::print as print_mir};
+use rust_mir::{interpret::Interpreter, lower::lower, optimizer, printer::print as print_mir};
 use std::env;
 use std::fs;
 use std::process::ExitCode;
@@ -25,9 +27,10 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.as_slice() {
         [cmd, path] if cmd == "run" => cmd_run(path),
-        [cmd, path] if cmd == "mir" => cmd_mir(path),
+        [cmd, path] if cmd == "mir" => cmd_mir(path, false),
+        [cmd, path] if cmd == "mir-opt" => cmd_mir(path, true),
         _ => {
-            eprintln!("usage: rust-mir (run|mir) <file.c>");
+            eprintln!("usage: rust-mir (run|mir|mir-opt) <file.c>");
             ExitCode::from(2)
         }
     }
@@ -70,7 +73,7 @@ fn lower_or_skip(prog: &dampf_rs::ast::Program) -> Result<rust_mir::mir::Module,
     })
 }
 
-fn cmd_mir(path: &str) -> ExitCode {
+fn cmd_mir(path: &str, optimize: bool) -> ExitCode {
     let prog = match prepare(path) {
         Prepared::Ok(p) => p,
         Prepared::Skip(m) => {
@@ -88,13 +91,26 @@ fn cmd_mir(path: &str) -> ExitCode {
         eprintln!("skip: no test_main defined");
         return ExitCode::from(2);
     }
-    let module = match lower_or_skip(&prog) {
+    let mut module = match lower_or_skip(&prog) {
         Ok(m) => m,
         Err(m) => {
             eprintln!("skip: lower: {m}");
             return ExitCode::from(2);
         }
     };
+    if optimize {
+        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| optimizer::run(&mut module))) {
+            let msg = match e.downcast_ref::<String>() {
+                Some(s) => s.clone(),
+                None => match e.downcast_ref::<&str>() {
+                    Some(s) => (*s).to_string(),
+                    None => "<non-string panic>".to_string(),
+                },
+            };
+            eprintln!("skip: optimize: {msg}");
+            return ExitCode::from(2);
+        }
+    }
     print!("{}", print_mir(&module));
     ExitCode::SUCCESS
 }

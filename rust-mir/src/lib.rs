@@ -9,6 +9,7 @@ pub mod interpret;
 pub mod loops;
 pub mod lower;
 pub mod mir;
+pub mod optimizer;
 pub mod parser;
 pub mod passes;
 pub mod printer;
