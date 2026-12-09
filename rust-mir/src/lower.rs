@@ -794,6 +794,17 @@ impl<'a> Lowerer<'a> {
                 };
                 self.emit(instr);
             }
+            Expr::Unsupported { name: "BranchHint", operands, .. } => {
+                // `__dampf_likely(cond)` / `__dampf_unlikely(cond)`: Java folds the hint
+                // into a Branch's `hint` field; we don't yet record the hint on MIR, so just
+                // recurse into the condition. Matches Java's branch-hint behaviour on the
+                // text-diff output (Java prints the Branch with the hint, which our printer
+                // elides — tests that assert specific branch hints would need the field).
+                if let Some(cond) = operands.first() {
+                    self.branch(cond, if_true, if_false);
+                    return;
+                }
+            }
             _ => {
                 let v = self.value(e).expect("branch condition has no mir value");
                 let ty = v.ty(&self.mf);
@@ -994,21 +1005,91 @@ impl<'a> Lowerer<'a> {
             Expr::LvalueCompoundAssign { .. } => {
                 panic!("LvalueCompoundAssign should have been expanded to a Block by the parser")
             }
-            Expr::Unsupported { name, ty, const_value, pos, .. } => {
-                // Rust frontend's catch-all for shapes AstDump drops (PointerDiff,
-                // PointerCast, PointerToInt, BranchHint, FunctionName, String). Most of
-                // these drop the inner expression entirely, so Lower cannot emit the matching
-                // MIR; a `PointerCast` of a constant (nullptr, `(T*)0x4300`) carries the
-                // folded value on `const_value` and emits a Cast(IntToPtr) just like Java.
-                if *name == "PointerCast" {
-                    if let Some(v) = const_value {
-                        let src = Value::Const { ty: MType::I32, bits: *v };
+            Expr::Unsupported { name, ty, const_value, pos, operands, .. } => {
+                // Rust frontend's catch-all for shapes AstDump drops: PointerDiff,
+                // PointerCast, PointerToInt, BranchHint, FunctionName, String. Children are
+                // kept on `operands` so Lower can reproduce the matching MIR.
+                match *name {
+                    "PointerCast" => {
+                        // Pointer-to-pointer cast (e.g. `(uint8_t *)(void *)p`): no-op, Java
+                        // emits no instruction. Int-to-pointer gets a `Cast(IntToPtr)`
+                        // (the `inttoptr` the printer renders).
+                        if let Some(op) = operands.first() {
+                            if matches!(op.ty(), Type::Pointer { .. } | Type::Array { .. }) {
+                                return self.value(op);
+                            }
+                        }
+                        let src = if let Some(v) = const_value {
+                            Value::Const { ty: MType::I32, bits: *v }
+                        } else if let Some(op) = operands.first() {
+                            let v = self.value(op).expect("PointerCast operand");
+                            self.promote_to_i32(v, &op.ty(), pos.clone())
+                        } else {
+                            panic!("PointerCast without operand or const_value");
+                        };
                         let cast = Instr {
                             op: Op::Cast(CastKind::IntToPtr), ty: MType::Ptr,
                             ops: vec![src], pos: pos.clone(), block: None,
                         };
                         return Some(Value::Instr(self.emit(cast)));
                     }
+                    "PointerToInt" => {
+                        // Pointer → i32 (or u32). Emit a `Cast(PtrToInt)` to i32 — matches
+                        // Java's `Expr.PointerToInt` lowering.
+                        let op = operands.first().expect("PointerToInt operand");
+                        let v = self.value(op).expect("PointerToInt operand value");
+                        let cast = Instr {
+                            op: Op::Cast(CastKind::PtrToInt), ty: MType::I32,
+                            ops: vec![v], pos: pos.clone(), block: None,
+                        };
+                        return Some(Value::Instr(self.emit(cast)));
+                    }
+                    "PointerDiff" => {
+                        // `p - q` where both are pointers: lower both to i32 (PtrToInt),
+                        // subtract, then divide by the pointee's size. Matches Java's
+                        // `Expr.PointerDiff` which does `(l - r) / sizeof(*p)`.
+                        let l_expr = operands.get(0).expect("PointerDiff left");
+                        let r_expr = operands.get(1).expect("PointerDiff right");
+                        let l = self.value(l_expr).expect("PointerDiff left value");
+                        let r = self.value(r_expr).expect("PointerDiff right value");
+                        let l_i = Instr { op: Op::Cast(CastKind::PtrToInt), ty: MType::I32,
+                            ops: vec![l], pos: pos.clone(), block: None };
+                        let r_i = Instr { op: Op::Cast(CastKind::PtrToInt), ty: MType::I32,
+                            ops: vec![r], pos: pos.clone(), block: None };
+                        let li = Value::Instr(self.emit(l_i));
+                        let ri = Value::Instr(self.emit(r_i));
+                        let sub = Instr { op: Op::Bin(BinOp::Sub), ty: MType::I32,
+                            ops: vec![li, ri], pos: pos.clone(), block: None };
+                        let diff = Value::Instr(self.emit(sub));
+                        let scale = pointee_size(&l_expr.ty(), self.sizes);
+                        if scale <= 1 { return Some(diff); }
+                        let div = Instr { op: Op::Bin(BinOp::Sdiv), ty: MType::I32,
+                            ops: vec![diff, Value::Const { ty: MType::I32, bits: scale as i64 }],
+                            pos: pos.clone(), block: None };
+                        return Some(Value::Instr(self.emit(div)));
+                    }
+                    "BranchHint" => {
+                        // Java folds likely/unlikely into a Branch's hint, not a value.
+                        // In a value context, the hint is transparent — return the
+                        // underlying condition's value directly (zext to i32 for use as a
+                        // boolean, matching Java's zero/one promotion).
+                        let op = operands.first().expect("BranchHint operand");
+                        return self.value(op);
+                    }
+                    "String" => {
+                        // A string literal in a value context decays to a pointer to its
+                        // hidden global's first byte. The frontend attached the global as
+                        // the first operand.
+                        if let Some(Expr::Var { var, .. }) = operands.first() {
+                            return Some(self.address_of_var(var));
+                        }
+                    }
+                    "FunctionName" => {
+                        // The callee of a direct call is lowered via `Call.label`; a bare
+                        // FunctionName in a value context would mean an indirect reference,
+                        // which the lowering slice does not yet model.
+                    }
+                    _ => {}
                 }
                 let _ = ty;
                 panic!("Unsupported Expr: {name}")
@@ -1077,6 +1158,14 @@ impl<'a> Lowerer<'a> {
                         pos: pos.clone(), block: None };
                     Value::Instr(self.emit(add))
                 }
+            }
+            // A string literal used as an lvalue (via address-taking of the whole thing
+            // or array-to-pointer decay in an init) lowers to the hidden global's address.
+            Expr::Unsupported { name: "String", operands, .. } => {
+                if let Some(Expr::Var { var, .. }) = operands.first() {
+                    return self.address_of_var(var);
+                }
+                panic!("String Unsupported without its hidden-global operand");
             }
             _ => panic!("not an lvalue: {:?}", lv),
         }

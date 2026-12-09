@@ -50,7 +50,7 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
                             if matches!(v.ty(), Type::Int(_)) {
                                 let vpos = v.pos().clone();
                                 let cv = fold_int(&v);
-                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos, side_effects: false, const_value: cv }
+                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos, side_effects: false, const_value: cv, operands: Vec::new(), label: None }
                             } else { v }
                         }
                         Type::Enum { display, signed_values } => {
@@ -177,9 +177,12 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                     }
                 }
                 if matches!(op, BinOp::Sub) && !left_is_int && !right_is_int {
+                    let se = has_side_effects(&left) || has_side_effects(&right);
                     return Ok(Expr::Unsupported {
-                        name: "PointerDiff", ty: Type::Int(I32), pos, side_effects: false,
+                        name: "PointerDiff", ty: Type::Int(I32), pos, side_effects: se,
                         const_value: None,
+                        operands: vec![left, right],
+                        label: None,
                     });
                 }
                 let ptr_ty = if !left_is_int { decay(&lt) } else { decay(&rt) };
@@ -326,7 +329,8 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             // and then applies the explicit Convert to the target int type if it's narrower.
             if matches!(operand.ty(), Type::Pointer { .. } | Type::Array { .. }) {
                 let opos = operand.pos().clone();
-                let p2i = Expr::Unsupported { name: "PointerToInt", ty: Type::Int(U32), pos: opos, side_effects: false, const_value: None };
+                let se = has_side_effects(&operand);
+                let p2i = Expr::Unsupported { name: "PointerToInt", ty: Type::Int(U32), pos: opos, side_effects: se, const_value: None, operands: vec![operand], label: None };
                 if ty == U32 {
                     return Ok(p2i);
                 }
@@ -372,9 +376,12 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
                         // emits the right pointer constant (null pointer, I/O register, …).
                         Type::Int(_) => {
                             let v = fold_int(&value);
+                            let se = has_side_effects(&value);
                             Expr::Unsupported {
                                 name: "PointerCast", ty: target.ty(), pos: vpos,
-                                side_effects: false, const_value: v,
+                                side_effects: se, const_value: v,
+                                operands: vec![value],
+                                label: None,
                             }
                         }
                         _ => value,
@@ -434,8 +441,13 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             subtract, ty, pos,
         }),
         // Likewise for Unsupported: the dump never descends, the type is already resolved.
-        Expr::Unsupported { name, ty, pos, side_effects, const_value } =>
-            Ok(Expr::Unsupported { name, ty, pos, side_effects, const_value }),
+        // Recurse into preserved operands though, so Convert/ToEnum/etc. inside them get
+        // their checked form (needed when MIR lowering reaches into those operands).
+        Expr::Unsupported { name, ty, pos, side_effects, const_value, operands, label } => {
+            let mut checked_ops = Vec::with_capacity(operands.len());
+            for o in operands { checked_ops.push(check_expr(o)?); }
+            Ok(Expr::Unsupported { name, ty, pos, side_effects, const_value, operands: checked_ops, label })
+        }
         // Handled by the parser's statement wrapper, so we shouldn't normally see this
         // during check. Pass through unchanged for safety.
         Expr::LvalueCompoundAssign { .. } => Ok(e),
@@ -521,12 +533,12 @@ fn pointer_cmp_pair(left: Expr, right: Expr) -> (Expr, Expr) {
         (Type::Pointer { .. }, Type::Int(_)) => {
             let pos = right.pos().clone();
             let v = fold_int(&right);
-            (left, Expr::Unsupported { name: "PointerCast", ty: lt, pos, side_effects: false, const_value: v })
+            (left, Expr::Unsupported { name: "PointerCast", ty: lt, pos, side_effects: false, const_value: v, operands: Vec::new(), label: None })
         }
         (Type::Int(_), Type::Pointer { .. }) => {
             let pos = left.pos().clone();
             let v = fold_int(&left);
-            (Expr::Unsupported { name: "PointerCast", ty: rt, pos, side_effects: false, const_value: v }, right)
+            (Expr::Unsupported { name: "PointerCast", ty: rt, pos, side_effects: false, const_value: v, operands: Vec::new(), label: None }, right)
         }
         _ => (left, right),
     }

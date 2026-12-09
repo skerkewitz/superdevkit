@@ -78,9 +78,12 @@ fn cmd_mir(path: &str) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // Mirror Java-side's MirText skips: the program must define test_main. Programs with a
-    // DAMPF_INTERRUPT handler can't parse through the rust/ frontend yet, so they're skipped
-    // one layer above already.
+    // Mirror MirText.java's skip rules: files with an interrupt handler
+    // (`[[dampf::interrupt(...)]]`) exit 2, and files without a defined test_main exit 2.
+    if prog.has_interrupt_handler {
+        eprintln!("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
+        return ExitCode::from(2);
+    }
     if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
         eprintln!("skip: no test_main defined");
         return ExitCode::from(2);
@@ -104,6 +107,10 @@ fn cmd_run(path: &str) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if prog.has_interrupt_handler {
+        eprintln!("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
+        return ExitCode::from(2);
+    }
     let module = match lower_or_skip(&prog) {
         Ok(m) => m,
         Err(m) => {

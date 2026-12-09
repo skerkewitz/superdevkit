@@ -192,15 +192,29 @@ pub enum Expr {
     PointerAdd { pointer: Box<Expr>, offset: Box<Expr>, subtract: bool, ty: Type, pos: SourcePos },
     /// Catch-all for expressions AstDump.java's `default` case renders as a one-line
     /// `UNSUPPORTED Expr: <name>`: PointerDiff, PointerCast, PointerToInt, BranchHint,
-    /// FunctionName, String. Keeps the type for surrounding Convert nodes; children are
-    /// dropped since the dump never descends into them. `side_effects` propagates whether
-    /// any dropped child has a side effect — the compound-assign expansion needs that to
-    /// pick between the simple `lhs = lhs op rhs` form and the hidden-temp Block.
-    /// `const_value` carries the dropped child's folded integer when it is a const (e.g.
-    /// `(T*)0`, `(T*)nullptr`). The dump never prints children of Unsupported, so adding
-    /// this doesn't change AstDump output. Consumers that need the value (MIR lowering)
-    /// read it; everything else ignores it.
-    Unsupported { name: &'static str, ty: Type, pos: SourcePos, side_effects: bool, const_value: Option<i64> },
+    /// FunctionName, String. Keeps the type for surrounding Convert nodes.
+    ///
+    /// `operands` preserves the children so MIR lowering can produce the matching
+    /// instruction (Java's Lower never needs this because its AST keeps the children
+    /// directly). The dump never descends into Unsupported, so preserving the operands
+    /// does not change AstDump output.
+    ///
+    /// `const_value` carries the operand's folded integer when it is a const (e.g.
+    /// `(T*)0`, `(T*)nullptr`), kept as a fast path for null-pointer-style casts.
+    /// `side_effects` propagates whether any operand has a side effect — the
+    /// compound-assign expansion needs that to pick between the simple `lhs = lhs op rhs`
+    /// form and the hidden-temp Block.
+    Unsupported {
+        name: &'static str,
+        ty: Type,
+        pos: SourcePos,
+        side_effects: bool,
+        const_value: Option<i64>,
+        operands: Vec<Expr>,
+        /// Optional symbol-name hint used by MIR lowering. For `FunctionName` carries the
+        /// function's `_f_<name>` label so `_Generic(...)(args)` resolves to a direct call.
+        label: Option<String>,
+    },
     /// A compound assignment (`arr[i] |= x`, `member += y`) whose lvalue is not a plain
     /// variable. AstBuilder expands this to a two-statement Block with a hidden address
     /// temporary; the parser emits this marker, and the statement wrapper performs the
@@ -318,6 +332,9 @@ pub struct Program {
     /// typedef alias). Mirrors Java `EnumDef.valueType().size()`. Not every enum has an
     /// entry; look up with `.get(..).copied().unwrap_or(4)`.
     pub enum_sizes: HashMap<String, i32>,
+    /// `true` if the source has a `[[dampf::interrupt]]` function. MIR lowering mirrors
+    /// Java's skip rule: files with interrupt handlers exit 2 (skip).
+    pub has_interrupt_handler: bool,
 }
 
 // ---------- initialisers ----------

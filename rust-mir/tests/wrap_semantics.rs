@@ -68,6 +68,7 @@ fn stores_truncated_value() {
         struct_sizes: Default::default(),
         struct_fields: Default::default(),
         enum_sizes: Default::default(),
+        has_interrupt_handler: false,
     };
 
     let module = lower(&prog);
@@ -108,6 +109,7 @@ fn signed_right_shift_sign_extends() {
         struct_sizes: Default::default(),
         struct_fields: Default::default(),
         enum_sizes: Default::default(),
+        has_interrupt_handler: false,
     };
     let module = lower(&prog);
     let mut interp = Interpreter::new(&module, 1_000_000);

@@ -1,6 +1,7 @@
 arith32
 asm_functions
 bank_7f
+bank_7f_pointers
 banks
 bitops
 bit_select
@@ -14,6 +15,7 @@ c23_empty_parens
 c23_enum_underlying
 c23_fallthrough
 c23_generic
+c23_generic_dispatch
 c23_maybe_unused
 c23_nodiscard
 c23_nullptr
@@ -40,6 +42,7 @@ indexed_pointer
 induction_tests_moved
 inlined_everywhere
 inlined_outer_loop
+licm_likely
 locals
 loop_bounds
 loop_collapse
@@ -47,7 +50,11 @@ loop_test_moved
 mul_by_256
 multiply_runtime
 pair_loops
+pointer_index
+pointer_offsets
 pointer_to_array
+pointer_to_int
+pointers
 register_part_of_loop
 regress_branch_phis
 regress_branch_reads_phi
@@ -64,10 +71,13 @@ regress_x_step_address
 regress_x_two_entries
 regress_y_index_range
 returns
+romdata
 shift_constant
 signed_compare
 sizeof_types
 split_words
+string_h
+strings
 switch_narrow
 switch_table
 tables
