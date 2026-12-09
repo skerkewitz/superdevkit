@@ -6,6 +6,8 @@ publish = false
 description = "Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Track D of the dampf→Rust port)"
 
 [dependencies]
+rust-mir = { path = "../rust-mir" }
+dampf-rs = { path = "../rust" }
 
 [[bin]]
 name = "rust-codegen"
