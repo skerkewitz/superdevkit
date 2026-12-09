@@ -1,0 +1,33 @@
+# rust-codegen/weights-known-passing.txt: exec tests whose rust-codegen Weights dump must match
+# Java's dampf.backend.Weights byte-for-byte (via rustWeightsDiff).
+#
+# Each line names an exec test (file in compiler/src/test/resources/exec/<name>.c). A listed test
+# that mismatches or fails is a regression and fails the Gradle build; a test that passes but is
+# not listed is reported informationally. The list grows as the rust-mir slices add more Lower
+# coverage and so more tests reach the Weights dump at all (the rest exit 2 "skip" on both sides
+# and are counted separately).
+#
+# Slice-3a seed: every test in rust-mir/known-passing.txt (22). Weights consumes the pre-pass MIR
+# (no Narrow/Simplify etc. yet), so the structural match tracks rust-mir/known-passing.txt 1:1.
+arith32
+bitops
+bit_select
+c23_binary_literals
+c23_bool
+c23_digit_separators
+c23_empty_parens
+c23_fallthrough
+c23_generic
+c23_maybe_unused
+c23_nodiscard
+c23_static_assert
+c23_typeof
+c23_unreachable
+calls
+compare
+control
+locals
+regress_local_array_index
+regress_phi_overlap
+regress_phi_through_cast
+wrap8

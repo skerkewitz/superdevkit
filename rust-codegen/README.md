@@ -2,11 +2,14 @@
 
 Rust port of dampf's LIR, 65816 instruction selector and SNES ROM builder (Track D of the
 dampf → Rust port). Slice-1 shipped the LIR data model and a byte-identical LPrinter / LParser
-with a round-trip harness. Slice-2 adds dampf's own assembler, linker and the SNES ROM builder,
-plus a very small MirCodeGen that only handles `store const to global` + `ret` — just enough
-to drive the first byte-identical `.sfc` for `fixtures/tiny.c`. The real MirCodeGen + Selection
-+ RegisterChoice + PlaceColouring + Weights + BranchSelection + ArithSelection +
-MemorySelection + Timing (the ~9 KLOC of real instruction selection) lands in slice-3. See
+with a round-trip harness. Slice-2 added dampf's own assembler, linker and the SNES ROM builder,
+plus a very small MirCodeGen that only handles `store const to global` + `ret` — just enough to
+drive the first byte-identical `.sfc` for `fixtures/tiny.c`. Slice-3a ports the `target::cycles65816`
++ `target::master_cycles` cost tables (so the LPrinter computes its cycle column from scratch,
+matching Java) and the `Weights` block-weighting utility. The selector-side pieces of the Java
+backend (MirCodeGen + Selection + RegisterChoice + FrameLayout + PlaceColouring + BranchSelection
++ ArithSelection + MemorySelection + Timing.of()) wait for the rust-mir optimizer-pipeline slice
+that lands `Ranges` + `Narrow` + the other MIR passes the real selector consumes. See
 `JOURNAL.md` for the honest log.
 
 The dampf compiler has four tracks:
@@ -23,28 +26,34 @@ The dampf compiler has four tracks:
 rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 rust-codegen compile <file.c> -o <sfc>    full pipeline: C → MIR → asm → link → ROM
                                            (--entry <name>: defaults to test_main)
+rust-codegen weights <file.c>             lower to MIR and dump Weights.of() per function
 ```
 
 Exit codes mirror `rust-mir`: `0` success; `2` skip (outside this slice's scope — most
 inputs for `compile`); `1` hard failure.
 
-## Cross-check: `./gradlew rustLirTextDiff` and `rustRomDiff`
+## Cross-check: `./gradlew rustLirTextDiff`, `rustRomDiff` and `rustWeightsDiff`
 
-The repository's root `build.gradle.kts` registers two Gradle tasks:
+The repository's root `build.gradle.kts` registers three Gradle tasks:
 
 - `rustLirTextDiff` — for every `.s` sample in `rust-codegen/samples/`, runs
   `rust-codegen lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
   (which calls `dampf.lir.LParser` + `dampf.lir.LPrinter`), and diffs the output
-  byte-for-byte.
+  byte-for-byte. Covers the cycle-column recomputation ported in slice-3a.
 - `rustRomDiff` — for every `.c` file in `rust-codegen/fixtures/` and in
   `compiler/src/test/resources/exec/`, builds the file with both `rust-codegen compile`
-  and `java dampf.Main build` and diffs the `.sfc` bytes.
+  and `java dampf.Main build` and diffs the `.sfc` bytes. Slice-2's tiny MirCodeGen is
+  still the only driver; the exec corpus waits for the real selector.
+- `rustWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with
+  `rust-codegen weights <file>` and with `java-side/WeightsDump.java` (which calls
+  `dampf.backend.Weights.of`) and diffs them byte-for-byte. Covers the `Weights` port
+  landed in slice-3a.
 
-Both tasks are gated on `rust-codegen/known-passing.txt` with disjoint namespaces: entries
-that match `.s` sample names gate `rustLirTextDiff`, entries that match `.c` test names gate
-`rustRomDiff`. A listed entry that fails is a regression and fails the build; one not yet
-listed is reported informationally. Both tasks are wired into `check`, so `./gradlew build`
-catches drift.
+`rustLirTextDiff` and `rustRomDiff` are gated on `rust-codegen/known-passing.txt` (disjoint
+namespaces: `.s` sample names vs. `.c` test names). `rustWeightsDiff` uses its own gate at
+`rust-codegen/weights-known-passing.txt`. A listed entry that fails is a regression and
+fails the build; one not yet listed is reported informationally. All three tasks are wired
+into `check`, so `./gradlew build` catches drift.
 
 ## Scope that is ported
 
@@ -59,7 +68,8 @@ Slice-2:
 
 - `dampf.asm.Expr` → `src/asm/expr.rs`
 - `dampf.asm.ObjectFile` → `src/asm/obj.rs`
-- `dampf.target.Cycles65816` opcode table only → `src/asm/opcodes.rs`
+- `dampf.target.Cycles65816` opcode table only → `src/asm/opcodes.rs` (slice-3a folds this
+  into `src/target/cycles65816.rs`)
 - `dampf.asm.Assembler` → `src/asm/assembler.rs`
 - `dampf.asm.Linker` → `src/asm/linker.rs`
 - `dampf.snes.RomBuilder.buildNative` + `pack` + `fixHeader` → `src/rom/mod.rs`
@@ -67,14 +77,29 @@ Slice-2:
 - Tiny MirCodeGen (store i8/i16 const to global + ret) → `src/codegen/mod.rs`
 - CLI `compile` subcommand → `src/main.rs`
 
-## Scope deferred to slice-3+
+Slice-3a:
 
-- The real `dampf.backend` selector (~9 KLOC): `MirCodeGen`, `ArithSelection`,
-  `BranchSelection`, `CallSelection`, `MemorySelection`, `FrameLayout`, `RegisterChoice`,
-  `Selection`, `SelectionPlan`, `PlaceColouring`, `Weights`, `Timing`, `SwitchSelection`.
-- `dampf.target.Cycles65816` cycle counts, `MasterCycles`, `ContextAreas`.
-- `dampf.lir` passes (`Peephole`, `LLayout`, `BranchRelax`, `Widths`, …) — not needed for
-  the slice-2 tiny test.
+- `dampf.target.Cycles65816` (full table + cycles/length/mode/opcode/name/flags) →
+  `src/target/cycles65816.rs`
+- `dampf.target.MasterCycles` (speed, speeds, accesses, cost, of, Range, Accesses, Code) →
+  `src/target/master_cycles.rs`
+- The `SnesTarget` constants the cost model needs (DATA_BANK, WRMPYA, WRMPYB, RDMPY) →
+  `src/target/snes_target.rs`
+- `dampf.backend.Weights` (of/estimated/estimate) → `src/weights.rs`
+- `LPrinter` now recomputes the cycle column from the opcode via these tables (matches Java,
+  not the slice-1 pass-through)
+- CLI `weights` subcommand + `java-side/WeightsDump.java` driver + Gradle `rustWeightsDiff`
+
+## Scope deferred to later slices
+
+- `dampf.backend.MirCodeGen` + `Selection` + `SelectionPlan` + `RegisterChoice` +
+  `ArithSelection` + `BranchSelection` + `CallSelection` + `MemorySelection` +
+  `SwitchSelection` + `FrameLayout` + `PlaceColouring` + `Timing.of()` (whole-function bounds).
+  These consume a post-optimizer MIR (with `Ranges` + `Narrow` + the other MIR passes) that
+  rust-mir does not produce yet; the coordinator is scheduling a separate rust-mir
+  optimizer-pipeline slice to land that first.
+- `dampf.lir` passes (`Peephole`, `LLayout`, `BranchRelax`, `Widths`, …) — only land when
+  the selector needs them to byte-identify.
 - `dampf.asm.AsmFunction` for DAMPF_ASM hand-written functions and `dampf.asm.DbgWriter`
   for the `.dbg` debug file. Neither affects `.sfc` byte-identity.
 

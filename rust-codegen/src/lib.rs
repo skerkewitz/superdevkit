@@ -1,12 +1,16 @@
 //! Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Track D of the dampf→Rust port).
 //!
-//! Slice-2 scope: Assembler + Linker + RomBuilder + a tiny MirCodeGen (store-const-to-global +
-//! ret). Enough to produce a byte-identical `.sfc` for a hand-crafted tiny C file. The real
-//! MIR → LIR selector (MirCodeGen + Selection + RegisterChoice + PlaceColouring + Weights +
-//! BranchSelection + ArithSelection + MemorySelection + Timing) lands in slice-3.
+//! Slice-3a adds the 65816 cycle table and master-cycle cost model (`target::cycles65816`,
+//! `target::master_cycles`) plus `Weights` (block weighting from `dampf.backend.Weights`). The LIR
+//! printer now computes its cycles column from the table, matching Java's `LPrinter` byte-for-byte.
+//! The selector-side pieces (MirCodeGen + Selection + RegisterChoice + FrameLayout +
+//! PlaceColouring + BranchSelection + ArithSelection + MemorySelection + Timing.of()) wait for
+//! the rust-mir optimizer-pipeline slice that lands Ranges + Narrow; see JOURNAL.md.
 
 pub mod asm;
 pub mod codegen;
 pub mod lir;
 pub mod rom;
 pub mod snes;
+pub mod target;
+pub mod weights;

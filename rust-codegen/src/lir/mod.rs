@@ -1,17 +1,15 @@
 //! Rust port of `dampf.lir`: the LIR data model, its text parser (`parser`) and its text
-//! printer (`printer`). Matches `dampf.lir.LPrinter`'s output byte-for-byte on every text that
-//! is already in LPrinter form (so parse + print is idempotent on that form).
-//!
-//! Scope limited to what the slice-1 round-trip harness needs: the parser extracts the trailing
-//! cycle column of each instruction as opaque text and the printer emits it verbatim, so the
-//! Cycles65816 / MasterCycles cost tables stay in Java for slice-1. They move to Rust when the
-//! MIR → LIR selector lands.
+//! printer (`printer`). Matches `dampf.lir.LPrinter`'s output byte-for-byte: slice-3a plugs the
+//! `target::cycles65816` + `target::master_cycles` tables into the printer so the cycle column is
+//! computed from the opcode (as Java does, not passed through as opaque text).
 //!
 //! `LMark` and `LCopy` are not modelled: the Java pipeline removes both before any text is
 //! printed, so no printed LIR line maps to them.
 
 pub mod parser;
 pub mod printer;
+
+use crate::target::{cycles65816, master_cycles};
 
 /// One line of printed LIR: an instruction, a label, a directive/comment/blank line, or the
 /// header of a C source line; at the top level of a unit also a whole function.
@@ -24,16 +22,60 @@ pub enum LItem {
     Function(LFunction),
 }
 
-/// A 65816 instruction line. `cycles_text` is the trailing cycle column as read by the parser
-/// (or `None` for a freshly-constructed instruction whose cycles the printer will compute — not
-/// supported in slice-1); the printer reproduces it verbatim when set.
+/// A 65816 instruction line. `m16` and `x16` carry the processor state that holds at the
+/// instruction (set by the parser or the code generator); `master()` computes the cycles from
+/// the opcode, matching `dampf.lir.LInstr.master`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LInstr {
     pub mnemonic: String,
     pub operand: Option<String>,
     pub comment: Option<String>,
-    pub cycles_text: Option<String>,
     pub m16: bool,
+    pub x16: bool,
+}
+
+impl LInstr {
+    /// Opcode of this instruction, or `None` if the cycle table does not know it (name or mode
+    /// mismatch — matches Java's `LInstr.known() == false`).
+    pub fn opcode(&self) -> Option<u8> {
+        cycles65816::opcode(&self.mnemonic, &self.mode())
+    }
+
+    /// Addressing mode as the cycle table names it (`"abs"`, `"dp"`, `"#imm"`, `"[dp],y"`, `""`).
+    pub fn mode(&self) -> String {
+        cycles65816::mode(&self.mnemonic, self.operand.as_deref())
+    }
+
+    /// Whether the cycle table knows this instruction.
+    pub fn known(&self) -> bool {
+        self.opcode().is_some()
+    }
+
+    /// Whether this is a conditional branch (bpl, bne, …).
+    pub fn is_conditional_branch(&self) -> bool {
+        match self.opcode() {
+            Some(op) => cycles65816::is_conditional_branch(op),
+            None => false,
+        }
+    }
+
+    /// Master cycles (for a conditional branch: when it is not taken). Zero range if unknown.
+    pub fn master(&self, code: &master_cycles::Code) -> master_cycles::Range {
+        self.master_internal(code, false)
+    }
+
+    /// Master cycles of a conditional branch that is taken (same as [`master`](Self::master) for
+    /// any other instruction).
+    pub fn master_taken(&self, code: &master_cycles::Code) -> master_cycles::Range {
+        self.master_internal(code, self.is_conditional_branch())
+    }
+
+    fn master_internal(&self, code: &master_cycles::Code, taken: bool) -> master_cycles::Range {
+        match self.opcode() {
+            Some(op) => master_cycles::of(op, &self.mode(), self.operand.as_deref(), self.m16, self.x16, taken, code),
+            None => master_cycles::Range::of(0),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

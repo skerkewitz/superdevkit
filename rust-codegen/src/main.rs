@@ -3,6 +3,7 @@
 //! ```text
 //! rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 //! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM
+//! rust-codegen weights <file.c>             dump the Weights.of() map per function
 //! ```
 //!
 //! Exit codes mirror `rust-mir`:
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
             }
         },
         Some("compile") => cmd_compile(&args[2..]),
+        Some("weights") => cmd_weights(&args[2..]),
         Some(other) => {
             eprintln!("rust-codegen: unknown subcommand '{other}'");
             ExitCode::from(1)
@@ -41,9 +43,80 @@ fn main() -> ExitCode {
             eprintln!("usage: rust-codegen <subcommand> [args]");
             eprintln!("  lir-text <file.s>            parse LIR text, print it back");
             eprintln!("  compile <file.c> -o <sfc>    compile a C file to an SNES ROM");
+            eprintln!("  weights <file.c>             dump Weights.of() per function");
             ExitCode::from(1)
         }
     }
+}
+
+/// `rust-codegen weights <file.c>`: lower to MIR and print the block weights of every function,
+/// in the order the function and its blocks appear. Format:
+///
+/// ```text
+/// func <name>
+///   <block-name> <weight>
+///   ...
+/// ```
+///
+/// Weights are formatted as `%.6f` (Java and Rust produce the same text at this precision).
+fn cmd_weights(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("usage: rust-codegen weights <file.c>");
+        return ExitCode::from(1);
+    };
+
+    use dampf_rs::{check, lex, parse};
+    use rust_mir::lower::lower;
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("skip: cannot read {path}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let file = Rc::new(path.to_string());
+    let toks = match lex::lex(&src, file) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("skip: {}: lex: {}", e.pos, e.msg);
+            return ExitCode::from(2);
+        }
+    };
+    let mut prog = match parse::parse(toks) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("skip: {}: parse: {}", e.pos, e.msg);
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(e) = check::check(&mut prog) {
+        eprintln!("skip: {}: check: {}", e.pos, e.msg);
+        return ExitCode::from(2);
+    }
+    if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
+        eprintln!("skip: no test_main defined");
+        return ExitCode::from(2);
+    }
+    let module = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lower(&prog))) {
+        Ok(m) => m,
+        Err(_) => {
+            eprintln!("skip: lower panicked");
+            return ExitCode::from(2);
+        }
+    };
+
+    let mut out = String::new();
+    for f in &module.functions {
+        out.push_str(&format!("func {}\n", f.name));
+        let weights = rust_codegen::weights::of(f, |_| None);
+        for b in &f.blocks {
+            let w = weights.get(&b.name).copied().unwrap_or(0.0);
+            out.push_str(&format!("  {} {:.6}\n", b.name, w));
+        }
+    }
+    print!("{out}");
+    ExitCode::SUCCESS
 }
 
 fn run_lir_text(path: &str) -> Result<String, String> {
