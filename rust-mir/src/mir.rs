@@ -143,13 +143,13 @@ pub struct SlotId(pub usize);
 
 // ---------------------------------------------------------------------- params and slots
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Param {
     pub name: String,
     pub ty: MType,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Slot {
     pub name: String,
     pub size: i32,
@@ -195,7 +195,7 @@ pub struct Instr {
 
 // ---------------------------------------------------------------------- blocks
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Block {
     pub name: String,
     /// Instruction nodes in order. Phi instructions come first, then the body, then one terminator.
@@ -205,7 +205,7 @@ pub struct Block {
 
 // ---------------------------------------------------------------------- functions
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Function {
     pub name: String,
     pub result: MType,
@@ -375,7 +375,7 @@ pub struct Global {
     pub read_only: bool,
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Module {
     pub globals: Vec<Global>,
     pub functions: Vec<Function>,

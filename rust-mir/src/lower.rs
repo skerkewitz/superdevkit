@@ -1,5 +1,8 @@
 //! AST → MIR lowering. Direct port of `dampf.mir.Lower` for the subset the spike's frontend
-//! produces (integer arithmetic, control flow, scalar globals; no pointers/arrays/structs/calls).
+//! produces (integer arithmetic, control flow, scalar + pointer locals, direct function calls,
+//! switch, pointer arithmetic, array indexing). Non-scalar globals (arrays/structs/enums) stay
+//! a skip — the Rust frontend AST still represents globals as `Vec<(Variable, i64)>` and cannot
+//! express their layout yet; that lands in a separate frontend slice.
 //!
 //! SSA built on the fly with Braun et al.'s algorithm ("Simple and Efficient Construction of
 //! Static Single Assignment Form", CC 2013). The Java `Lower` uses object identity; the Rust
@@ -19,13 +22,12 @@ fn key(v: &Rc<a::Variable>) -> VarKey { Rc::as_ptr(v) }
 pub fn lower(program: &a::Program) -> Module {
     let mut module = Module::default();
 
-    // Globals: translate the AST's initial scalar values to a Datum list.
+    // Globals: translate the AST's initial scalar values to a Datum list. The Rust frontend
+    // still represents globals as `Vec<(Variable, i64)>` — a single scalar initialiser per
+    // variable — so arrays/structs/enums panic here, which the CLI turns into exit 2 (skip).
     for v in &program.globals {
-        // Slice-2 covers scalar integer globals only. Pointer/array/struct/enum globals fall
-        // outside what Lower can produce yet; panic here so prepare() in main.rs turns the
-        // whole file into a skip (exit 2), matching what Java's MirGlobals does on entry.
         if !matches!(&v.ty, Type::Int(_) | Type::Void) {
-            panic!("global {} has non-scalar type {} (slice-2 scope)", v.label, v.ty.name());
+            panic!("global {} has non-scalar type {} (slice-4 scope)", v.label, v.ty.name());
         }
         let size = type_size(&v.ty) as i32;
         let mut init = Vec::new();
@@ -76,7 +78,16 @@ fn type_size(t: &Type) -> u32 {
     match t {
         Type::Void => 0,
         Type::Int(it) => (it.bits as u32) / 8,
-        _ => panic!("type_size: {} (slice-2 scope)", t.name()),
+        Type::Pointer { .. } => 4,
+        Type::Enum { .. } => 4,
+        Type::Array { element, length } => {
+            if *length < 0 {
+                panic!("array with unknown length has no size");
+            }
+            type_size(element) * (*length as u32)
+        }
+        // Structs still need struct_defs from the parser; not supported here yet.
+        Type::Struct { .. } => panic!("type_size: struct (slice-4 scope)"),
     }
 }
 
@@ -84,7 +95,12 @@ fn mtype_of(t: &Type) -> MType {
     match t {
         Type::Void => MType::Void,
         Type::Int(it) => mtype_of_int(it),
-        _ => panic!("mtype_of: {} (slice-2 scope)", t.name()),
+        Type::Pointer { .. } => MType::Ptr,
+        Type::Enum { .. } => MType::I32,
+        // Lower never produces a value of array/struct type: they are always accessed through
+        // their address. mtype_of is called for the result type of value-producing expressions
+        // (loads, binary ops, …); an array or struct showing up there is a bug upstream.
+        Type::Array { .. } | Type::Struct { .. } => panic!("mtype_of: {} (slice-4 scope)", t.name()),
     }
 }
 
@@ -94,6 +110,16 @@ fn mtype_of_int(it: &a::IntType) -> MType {
         16 => MType::I16,
         32 => MType::I32,
         b => panic!("no MIR type for {}-bit int", b),
+    }
+}
+
+fn mtype_signed(t: &Type) -> bool {
+    match t {
+        Type::Int(it) => it.signed,
+        Type::Enum { signed_values, .. } => *signed_values,
+        // Pointers are unsigned addresses.
+        Type::Pointer { .. } => false,
+        _ => false,
     }
 }
 
@@ -135,10 +161,16 @@ fn lower_function(f: &a::Function) -> Function {
 
     l.seal(entry);
 
+    // An address-taken scalar must live in memory, not in an SSA value, so a &v in the body
+    // can resolve to a SlotAddr. Collect those once, before classifying.
+    let body = f.body.as_ref().expect("lower_function called on a declaration");
+    let mut address_taken: HashSet<VarKey> = HashSet::new();
+    collect_address_taken(body, &mut address_taken);
+
     // Classify params and locals.
     for p in &f.params {
         l.var_rc.insert(key(p), p.clone());
-        if is_scalar(&p.ty) {
+        if is_scalar(&p.ty) && !address_taken.contains(&key(p)) {
             l.ssa.insert(key(p));
         } else {
             let s = l.mf.add_slot(mir_label(&p.label), type_size(&p.ty) as i32);
@@ -162,7 +194,7 @@ fn lower_function(f: &a::Function) -> Function {
     }
     for v in &f.locals {
         l.var_rc.insert(key(v), v.clone());
-        if is_scalar(&v.ty) {
+        if is_scalar(&v.ty) && !address_taken.contains(&key(v)) {
             l.ssa.insert(key(v));
         } else {
             let s = l.mf.add_slot(mir_label(&v.label), type_size(&v.ty) as i32);
@@ -171,7 +203,6 @@ fn lower_function(f: &a::Function) -> Function {
     }
 
     // Walk the body.
-    let body = f.body.as_ref().expect("lower_function called on a declaration");
     l.statement(body);
 
     // If control falls off the end of the body, add an implicit return.
@@ -194,7 +225,83 @@ fn lower_function(f: &a::Function) -> Function {
 }
 
 fn is_scalar(t: &Type) -> bool {
-    matches!(t, Type::Int(_))
+    matches!(t, Type::Int(_) | Type::Pointer { .. } | Type::Enum { .. })
+}
+
+/// Walks the body collecting variables whose address is taken (via `&v`) — those can't be SSA.
+fn collect_address_taken(s: &Stmt, out: &mut HashSet<VarKey>) {
+    match s {
+        Stmt::Block { statements, .. } => for c in statements { collect_address_taken(c, out); },
+        Stmt::Expr { expr, .. } => collect_address_taken_expr(expr, out),
+        Stmt::Return { value: Some(e), .. } => collect_address_taken_expr(e, out),
+        Stmt::If { cond, then, otherwise, .. } => {
+            collect_address_taken_expr(cond, out);
+            collect_address_taken(then, out);
+            if let Some(o) = otherwise { collect_address_taken(o, out); }
+        }
+        Stmt::While { cond, body, .. } | Stmt::DoWhile { body, cond, .. } => {
+            collect_address_taken_expr(cond, out);
+            collect_address_taken(body, out);
+        }
+        Stmt::For { init, cond, step, body, .. } => {
+            if let Some(i) = init { collect_address_taken(i, out); }
+            if let Some(c) = cond { collect_address_taken_expr(c, out); }
+            for e in step { collect_address_taken_expr(e, out); }
+            collect_address_taken(body, out);
+        }
+        Stmt::Switch { value, body, .. } => {
+            collect_address_taken_expr(value, out);
+            for c in body { collect_address_taken(c, out); }
+        }
+        _ => {}
+    }
+}
+
+fn collect_address_taken_expr(e: &Expr, out: &mut HashSet<VarKey>) {
+    match e {
+        Expr::AddressOf { lvalue, .. } => {
+            if let Expr::Var { var, .. } = lvalue.as_ref() { out.insert(key(var)); }
+            collect_address_taken_expr(lvalue, out);
+        }
+        Expr::Binary { left, right, .. } | Expr::Logical { left, right, .. } => {
+            collect_address_taken_expr(left, out);
+            collect_address_taken_expr(right, out);
+        }
+        Expr::Unary { operand, .. } | Expr::LogicalNot { operand, .. }
+        | Expr::Convert { operand, .. } | Expr::ToEnum { operand, .. } => {
+            collect_address_taken_expr(operand, out);
+        }
+        Expr::Conditional { cond, then, otherwise, .. } => {
+            collect_address_taken_expr(cond, out);
+            collect_address_taken_expr(then, out);
+            collect_address_taken_expr(otherwise, out);
+        }
+        Expr::Assign { target, value, .. } => {
+            collect_address_taken_expr(target, out);
+            collect_address_taken_expr(value, out);
+        }
+        Expr::PostIncDec { target, .. } => collect_address_taken_expr(target, out),
+        Expr::Call { callee, args, .. } => {
+            collect_address_taken_expr(callee, out);
+            for a in args { collect_address_taken_expr(a, out); }
+        }
+        Expr::Index { base, index, .. } => {
+            collect_address_taken_expr(base, out);
+            collect_address_taken_expr(index, out);
+        }
+        Expr::Member { base, .. } => collect_address_taken_expr(base, out),
+        Expr::Deref { pointer, .. } => collect_address_taken_expr(pointer, out),
+        Expr::Decay { array, .. } => collect_address_taken_expr(array, out),
+        Expr::PointerAdd { pointer, offset, .. } => {
+            collect_address_taken_expr(pointer, out);
+            collect_address_taken_expr(offset, out);
+        }
+        Expr::LvalueCompoundAssign { target, rhs, .. } => {
+            collect_address_taken_expr(target, out);
+            collect_address_taken_expr(rhs, out);
+        }
+        _ => {}
+    }
 }
 
 impl Lowerer {
@@ -543,12 +650,75 @@ impl Lowerer {
                 self.jump(t, pos.clone());
                 self.dead_block();
             }
-            Stmt::Switch { .. } => panic!("Stmt::Switch (slice-2 scope)"),
-            Stmt::Case { .. } => panic!("Stmt::Case (slice-2 scope)"),
-            Stmt::Range { .. } => panic!("Stmt::Range (slice-2 scope)"),
-            Stmt::Unreachable { .. } => panic!("Stmt::Unreachable (slice-2 scope)"),
-            Stmt::Fallthrough { .. } => panic!("Stmt::Fallthrough (slice-2 scope)"),
+            Stmt::Switch { value, body, pos } => self.switch_statement(value, body, pos.clone()),
+            Stmt::Case { .. } => panic!("case label outside a switch body"),
+            Stmt::Range { .. } => {
+                // DAMPF_RANGE: the Rust frontend's AST loses the range target variable (it
+                // stores only lo/hi). Java's Lower emits range-check hints; without the
+                // variable reference we can't match that exactly. The range hint affects
+                // only the range analysis pass, not program semantics; skipping it keeps
+                // both the MIR text diff and the interpreter run diff honest.
+            }
+            Stmt::Unreachable { pos } => {
+                let u = Instr { op: Op::Unreachable, ty: MType::Void, ops: vec![],
+                    pos: pos.clone(), block: None };
+                self.emit(u);
+                self.dead_block();
+            }
+            Stmt::Fallthrough { .. } => {
+                // [[fallthrough]] is a marker inside a switch body; no code.
+            }
         }
+    }
+
+    fn switch_statement(&mut self, value: &Expr, body: &[Stmt], pos: SourcePos) {
+        let v = self.value(value).expect("switch value");
+        let exit = self.mf.new_block(Some("endswitch"));
+        // Pre-create a block for each case label in the body.
+        let mut case_blocks: Vec<(usize, BlockId, Option<i64>)> = Vec::new();
+        let mut otherwise = exit;
+        for (idx, s) in body.iter().enumerate() {
+            if let Stmt::Case { value: cv, .. } = s {
+                let b = self.mf.new_block(Some(if cv.is_none() { "default" } else { "case" }));
+                case_blocks.push((idx, b, *cv));
+                if cv.is_none() { otherwise = b; }
+            }
+        }
+        let mut cases: Vec<i64> = Vec::new();
+        let mut targets: Vec<BlockId> = Vec::new();
+        for (_, b, cv) in &case_blocks {
+            if let Some(c) = cv {
+                cases.push(*c);
+                targets.push(*b);
+            }
+        }
+        let sw = Instr {
+            op: Op::Switch { cases, targets, otherwise },
+            ty: MType::Void,
+            ops: vec![v],
+            pos: pos.clone(),
+            block: None,
+        };
+        self.emit(sw);
+        self.dead_block();
+        self.targets.push((exit, None));
+        let mut case_idx = 0usize;
+        for (idx, s) in body.iter().enumerate() {
+            if let Stmt::Case { pos: cpos, .. } = s {
+                let (_, b, _) = case_blocks[case_idx];
+                case_idx += 1;
+                self.jump(b, cpos.clone());
+                self.seal(b);
+                self.cur = b;
+            } else {
+                let _ = idx;
+                self.statement(s);
+            }
+        }
+        self.targets.pop();
+        self.jump(exit, pos);
+        self.seal(exit);
+        self.cur = exit;
     }
 
     fn loop_body(&mut self, body: &Stmt, break_to: BlockId, continue_to: BlockId) {
@@ -615,6 +785,10 @@ impl Lowerer {
             Expr::Const { value, ty, .. } => {
                 let mt = mtype_of_int(ty);
                 Value::Const { ty: mt, bits: *value }
+            }
+            Expr::EnumConst { value, .. } => {
+                // An enum value is represented as an i32 in MIR.
+                Value::Const { ty: MType::I32, bits: *value }
             }
             Expr::Var { var, .. } => {
                 if self.ssa.contains(&key(var)) {
@@ -686,9 +860,27 @@ impl Lowerer {
                 let x = self.value(operand).expect("convert operand");
                 let from = match operand.ty() {
                     Type::Int(it) => it,
-                    other => panic!("convert from {} (slice-2 scope)", other.name()),
+                    // Enum → Int acts like an i32 → target conversion.
+                    Type::Enum { signed_values, .. } => a::IntType::new(32, signed_values),
+                    other => panic!("convert from {}", other.name()),
                 };
                 self.convert(x, &from, ty, pos)
+            }
+            Expr::ToEnum { operand, .. } => {
+                // Enum target is i32 at MIR level; nothing to emit if the operand is already
+                // i32, otherwise convert via the operand's int type.
+                let x = self.value(operand).expect("to-enum operand");
+                let from = match operand.ty() {
+                    Type::Int(it) => it,
+                    Type::Enum { signed_values, .. } => a::IntType::new(32, signed_values),
+                    other => panic!("to-enum from {}", other.name()),
+                };
+                let to = a::IntType::new(32, matches!(operand.ty(),
+                    Type::Int(ref it) if it.signed));
+                let _ = to;
+                // Use the operand's signedness as the target for conversion purposes.
+                // Both paths produce an i32.
+                self.convert(x, &from, &a::IntType::new(32, from.signed), pos)
             }
             Expr::Assign { target, value, pos } => {
                 self.assign(target, value, pos.clone()).expect("assign has value in this subset")
@@ -696,18 +888,112 @@ impl Lowerer {
             Expr::PostIncDec { target, increment, step, pos } => {
                 self.post_inc_dec(target, *increment, *step, pos.clone())
             }
-            Expr::EnumConst { .. }
-            | Expr::ToEnum { .. }
-            | Expr::Call { .. }
-            | Expr::Index { .. }
-            | Expr::Member { .. }
-            | Expr::Deref { .. }
-            | Expr::AddressOf { .. }
-            | Expr::Decay { .. }
-            | Expr::PointerAdd { .. }
-            | Expr::Unsupported { .. }
-            | Expr::LvalueCompoundAssign { .. } => panic!("Expr not in slice-2 scope: {:?}", e),
+            Expr::Call { callee: _, label, param_types: _, args, ty, pos } => {
+                let callee = match label {
+                    Some(l) => mir_label(l),
+                    None => panic!("indirect Call not supported in Lower"),
+                };
+                let call_ty = mtype_of(ty);
+                let mut ops: Vec<Value> = Vec::with_capacity(args.len());
+                for a in args {
+                    ops.push(self.value(a).expect("call arg"));
+                }
+                let call = Instr { op: Op::Call { callee }, ty: call_ty, ops,
+                    pos: pos.clone(), block: None };
+                Value::Instr(self.emit(call))
+            }
+            Expr::AddressOf { lvalue, .. } => self.address_of(lvalue),
+            Expr::Decay { array, .. } => self.address_of(array),
+            Expr::Index { ty, .. } | Expr::Member { ty, .. } | Expr::Deref { ty, .. } => {
+                let addr = self.address_of(e);
+                let is_vol = is_volatile(e);
+                let load = Instr { op: Op::Load { is_volatile: is_vol }, ty: mtype_of(ty),
+                    ops: vec![addr], pos, block: None };
+                Value::Instr(self.emit(load))
+            }
+            Expr::PointerAdd { pointer, offset, subtract, ty, .. } => {
+                let ptr = self.value(pointer).expect("ptr add base");
+                let off = self.value(offset).expect("ptr add offset");
+                let off = self.promote_to_i32(off, &offset.ty(), pos.clone());
+                let scale = pointee_size(ty);
+                let bytes = self.scaled(off, scale, pos.clone());
+                let bytes = if *subtract {
+                    let neg = Instr { op: Op::Bin(BinOp::Sub), ty: MType::I32,
+                        ops: vec![Value::Const { ty: MType::I32, bits: 0 }, bytes],
+                        pos: pos.clone(), block: None };
+                    Value::Instr(self.emit(neg))
+                } else { bytes };
+                let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
+                    ops: vec![ptr, bytes], pos, block: None };
+                Value::Instr(self.emit(add))
+            }
+            Expr::LvalueCompoundAssign { .. } => {
+                panic!("LvalueCompoundAssign should have been expanded to a Block by the parser")
+            }
+            Expr::Unsupported { name, .. } => {
+                // These are the Rust frontend's catch-all for shapes AstDump drops: PointerDiff,
+                // PointerCast, PointerToInt, BranchHint, FunctionName, String. Lower cannot
+                // produce byte-matching MIR without the dropped children, so panic → skip.
+                panic!("Unsupported Expr: {name}")
+            }
         })
+    }
+
+    /// Extends a narrow integer value to i32. Matches C's integer-promotion rule used
+    /// implicitly for index expressions and pointer offsets.
+    fn promote_to_i32(&mut self, v: Value, ty: &Type, pos: SourcePos) -> Value {
+        match ty {
+            Type::Int(it) if it.bits < 32 => {
+                let kind = if it.signed { CastKind::Sext } else { CastKind::Zext };
+                let i = Instr { op: Op::Cast(kind), ty: MType::I32, ops: vec![v], pos, block: None };
+                Value::Instr(self.emit(i))
+            }
+            _ => v,
+        }
+    }
+
+    fn scaled(&mut self, v: Value, size: u32, pos: SourcePos) -> Value {
+        if size == 1 { return v; }
+        let mul = Instr { op: Op::Bin(BinOp::Mul), ty: MType::I32,
+            ops: vec![v, Value::Const { ty: MType::I32, bits: size as i64 }], pos, block: None };
+        Value::Instr(self.emit(mul))
+    }
+
+    /// Address of an lvalue (Var, Deref, Index, Member). Mirrors Java `Lower.address`.
+    fn address_of(&mut self, lv: &Expr) -> Value {
+        let pos = lv.pos().clone();
+        match lv {
+            Expr::Var { var, .. } => {
+                if self.ssa.contains(&key(var)) {
+                    panic!("the address of SSA variable {}", var.name);
+                }
+                self.address_of_var(var)
+            }
+            Expr::Deref { pointer, .. } => self.value(pointer).expect("deref ptr"),
+            Expr::Index { base, index, ty, .. } => {
+                // Arrays are "in place" — &a[i] computes from the array's address. A pointer
+                // value is itself a pointer; use its value directly.
+                let base_val = match base.ty() {
+                    Type::Array { .. } => self.address_of(base),
+                    _ => self.value(base).expect("index base"),
+                };
+                let idx = self.value(index).expect("index value");
+                let idx = self.promote_to_i32(idx, &index.ty(), pos.clone());
+                let size = type_size(ty);
+                let bytes = self.scaled(idx, size, pos.clone());
+                let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
+                    ops: vec![base_val, bytes], pos, block: None };
+                Value::Instr(self.emit(add))
+            }
+            Expr::Member { .. } => {
+                // The Rust frontend's AST does not carry struct field offsets (struct_defs
+                // live only in the parser). Without the offset we cannot lower struct member
+                // access. Panic → skip; growing the frontend to expose the offset is a
+                // separate change.
+                panic!("Member access without a field offset (slice-4 scope)")
+            }
+            _ => panic!("not an lvalue: {:?}", lv),
+        }
     }
 
     fn compare(&mut self, e: &Expr) -> Option<Value> {
@@ -717,7 +1003,7 @@ impl Lowerer {
         };
         let l = self.value(left).expect("cmp left");
         let r = self.value(right).expect("cmp right");
-        let signed = matches!(left.ty(), Type::Int(ref it) if it.signed);
+        let signed = mtype_signed(&left.ty());
         let pred = match op {
             a::BinOp::Eq => Pred::Eq,
             a::BinOp::Ne => Pred::Ne,
@@ -803,65 +1089,84 @@ impl Lowerer {
     }
 
     fn assign(&mut self, target: &Expr, value: &Expr, pos: SourcePos) -> Option<Value> {
-        match target {
-            Expr::Var { var, .. } if self.ssa.contains(&key(var)) => {
+        // Scalar SSA var: just rebind.
+        if let Expr::Var { var, .. } = target {
+            if self.ssa.contains(&key(var)) {
                 let x = self.value(value)?;
                 self.write(key(var), self.cur, x.clone());
-                Some(x)
+                return Some(x);
             }
-            Expr::Var { var, .. } => {
-                let addr = self.address_of_var(var);
-                let x = self.value(value)?;
-                let instr = Instr {
-                    op: Op::Store { is_volatile: false }, ty: MType::Void,
-                    ops: vec![addr, x.clone()], pos, block: None,
-                };
-                self.emit(instr);
-                Some(x)
-            }
-            _ => panic!("spike AST: assignment target must be a Var"),
         }
+        // Struct-to-struct copy: a MIR Copy of size(target.type()). The Rust frontend's AST
+        // cannot represent struct values today, so this branch is unreachable for now.
+        if !matches!(target.ty(), Type::Int(_) | Type::Pointer { .. } | Type::Enum { .. }) {
+            let to = self.address_of(target);
+            let from = self.address_of(value);
+            let sz = type_size(&target.ty()) as i32;
+            let cp = Instr { op: Op::Copy { size: sz }, ty: MType::Void,
+                ops: vec![to, from], pos, block: None };
+            self.emit(cp);
+            return None;
+        }
+        // Scalar lvalue (var-in-memory, index, deref, member): store through the address.
+        let addr = self.address_of(target);
+        let x = self.value(value)?;
+        let is_vol = is_volatile(target);
+        let instr = Instr {
+            op: Op::Store { is_volatile: is_vol }, ty: MType::Void,
+            ops: vec![addr, x.clone()], pos, block: None,
+        };
+        self.emit(instr);
+        Some(x)
     }
 
     fn post_inc_dec(&mut self, target: &Expr, increment: bool, step: i32, pos: SourcePos) -> Value {
-        let var = match target {
-            Expr::Var { var, .. } => var.clone(),
-            _ => panic!("spike AST: ++/-- target must be a Var"),
+        // Scalar SSA var: inc/dec the value binding.
+        if let Expr::Var { var, .. } = target {
+            if self.ssa.contains(&key(var)) {
+                let t = mtype_of(&var.ty);
+                let old = self.read(key(var), self.cur);
+                let new = self.stepped(old.clone(), &var.ty, increment, step, pos.clone());
+                let _ = t;
+                self.write(key(var), self.cur, new);
+                return old;
+            }
+        }
+        // Any addressable lvalue: load, inc/dec, store.
+        let addr = self.address_of(target);
+        let ty = target.ty();
+        let t = mtype_of(&ty);
+        let is_vol = is_volatile(target);
+        let old_instr = Instr {
+            op: Op::Load { is_volatile: is_vol }, ty: t,
+            ops: vec![addr.clone()], pos: pos.clone(), block: None,
         };
-        let t = mtype_of(&var.ty);
-        if self.ssa.contains(&key(&var)) {
-            let old = self.read(key(&var), self.cur);
-            let new = {
-                let i = Instr {
-                    op: Op::Bin(if increment { BinOp::Add } else { BinOp::Sub }),
-                    ty: t,
-                    ops: vec![old.clone(), Value::Const { ty: t, bits: step as i64 }],
-                    pos, block: None,
-                };
-                Value::Instr(self.emit(i))
-            };
-            self.write(key(&var), self.cur, new);
-            old
+        let old = Value::Instr(self.emit(old_instr));
+        let new = self.stepped(old.clone(), &ty, increment, step, pos.clone());
+        let store = Instr {
+            op: Op::Store { is_volatile: is_vol }, ty: MType::Void,
+            ops: vec![addr, new], pos, block: None,
+        };
+        self.emit(store);
+        old
+    }
+
+    fn stepped(&mut self, old: Value, ty: &Type, increment: bool, step: i32, pos: SourcePos) -> Value {
+        if matches!(ty, Type::Pointer { .. }) {
+            let delta = if increment { step } else { -step };
+            let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
+                ops: vec![old, Value::Const { ty: MType::I32, bits: delta as i64 }],
+                pos, block: None };
+            Value::Instr(self.emit(add))
         } else {
-            let addr = self.address_of_var(&var);
-            let old_instr = Instr {
-                op: Op::Load { is_volatile: false }, ty: t,
-                ops: vec![addr.clone()], pos: pos.clone(), block: None,
-            };
-            let old = Value::Instr(self.emit(old_instr));
-            let new_instr = Instr {
+            let t = mtype_of(ty);
+            let i = Instr {
                 op: Op::Bin(if increment { BinOp::Add } else { BinOp::Sub }),
                 ty: t,
-                ops: vec![old.clone(), Value::Const { ty: t, bits: step as i64 }],
-                pos: pos.clone(), block: None,
+                ops: vec![old, Value::Const { ty: t, bits: step as i64 }],
+                pos, block: None,
             };
-            let new = Value::Instr(self.emit(new_instr));
-            let store = Instr {
-                op: Op::Store { is_volatile: false }, ty: MType::Void,
-                ops: vec![addr, new], pos, block: None,
-            };
-            self.emit(store);
-            old
+            Value::Instr(self.emit(i))
         }
     }
 
@@ -871,6 +1176,33 @@ impl Lowerer {
         } else {
             Value::GlobalAddr(mir_label(&var.label))
         }
+    }
+}
+
+/// Byte size of a pointer's pointee — the factor used to scale `+1` on a pointer.
+/// `ty` is the Pointer expression's type.
+fn pointee_size(ty: &Type) -> u32 {
+    match ty {
+        Type::Pointer { target, .. } => match target.as_ref() {
+            Type::Void => 1,
+            // The Rust AST sometimes stores a pointer-to-array type for a decay result that
+            // keeps the element type; use the element size.
+            Type::Array { element, .. } => type_size(element),
+            t => type_size(t),
+        },
+        _ => 1,
+    }
+}
+
+/// Whether the lvalue accesses volatile memory. Mirrors Java `Lower.isVolatile`.
+fn is_volatile(lv: &Expr) -> bool {
+    match lv {
+        Expr::Deref { pointer, .. } => matches!(pointer.ty(),
+            Type::Pointer { volatile_target, .. } if volatile_target),
+        Expr::Index { base, .. } => matches!(base.ty(),
+            Type::Pointer { volatile_target, .. } if volatile_target),
+        Expr::Member { base, .. } => is_volatile(base),
+        _ => false,
     }
 }
 

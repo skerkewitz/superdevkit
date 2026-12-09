@@ -35,6 +35,119 @@ captured in PR #177; this file starts with slice-2.
 `bitops`, `c23_binary_literals`, `c23_digit_separators`, `c23_static_assert`, `c23_typeof`,
 `compare`, `regress_phi_overlap`, `regress_phi_through_cast`, `wrap8`.
 
+## What slice-4 ships
+
+Slice-4 grows the Lower / interpreter / passes to the next practical boundary: everything that
+exec tests with *scalar* globals need. Non-scalar globals (arrays, structs, enums) stay a
+skip — the Rust frontend AST still represents globals as `Vec<(Variable, i64)>` (one scalar
+initial value per variable), so Lower has no layout to work from. Growing that is a separate
+frontend slice; coordinator will dispatch it as its own worker.
+
+Lower growth (rust-mir/src/lower.rs):
+- Calls with arguments, direct only. Indirect calls (`_Generic(...)(x)` whose selection is a
+  function expression) panic — Java's Lower doesn't support them either.
+- Address-taken detection (`collect_address_taken`) so `&v` demotes a scalar from SSA to a
+  frame slot.
+- `Index`, `Deref`, `AddressOf`, `Decay`, `PointerAdd` (with scaling + subtract). An index
+  value is promoted to i32 before scaling so MIR matches Java's `zext i8/i16 to i32` form.
+- `Switch`/`Case`/`Fallthrough`/`Unreachable`. `Range` is parsed but skipped: the Rust
+  frontend's `Stmt::Range` drops the target variable, so the range-check hints Java emits
+  cannot be reproduced. Range hints are advisory and do not affect run-time semantics, so the
+  interpreter diff stays honest.
+- `EnumConst` and `ToEnum` collapse to i32 at MIR level.
+- `Member` with non-zero field offsets still panics (frontend's `struct_defs` are not
+  exposed on the AST).
+
+Frontend growth (rust/src/parse.rs, rust/src/check.rs, rust/src/ast.rs):
+- `Expr::Call` now carries `label: Option<String>` (the function's `_f_<name>` for a direct
+  call) and `param_types: Option<Vec<Type>>`. Added by the parser, consumed by the checker to
+  insert implicit Convert nodes on the actual arguments so each lands at its parameter type.
+  The dump never descends into Call, so this doesn't change AstDump output.
+- `check_stmt` now descends into `Stmt::Switch`'s body (so a `return <expr>` inside a case gets
+  its implicit Convert to the function's return type).
+- Switch parser was a stub returning an empty body; now it parses the scrutinee and the
+  flat body-with-case-labels. Scrutinee is wrapped in a Convert to i32 (C integer promotion).
+- C23 `[[fallthrough]];` and `[[unreachable]];` statements in statement position now parse to
+  `Stmt::Fallthrough` / `Stmt::Unreachable`; other `[[...]];` attributes become an empty
+  block. Fixes a parse error that had been hitting any switch body with a fallthrough marker.
+- Local variable labels include the function name (`_funcname__varname`), both for ordinary
+  locals and static locals. Matches Java's `AstBuilder.uniqueLabel("_" + ...)` output so MIR
+  slot and global names line up byte-for-byte.
+
+Passes (rust-mir/src/passes/):
+- **Gvn** — new file `gvn.rs`, direct port of `dampf.mir.Gvn`. Walks the dominator tree,
+  numbers pure instructions (Bin/Cmp/Cast/PtrAdd) with canonicalisation for commutative ops,
+  forwards non-volatile loads through straight-line code, kills overlapping entries on
+  Store/Copy/Call. Alias analysis (`locate`, `may_overlap`) is exported for Licm. Four unit
+  tests in `tests/passes.rs` (redundant add, redundant load, store-kills, commutative).
+- **Licm** — the no-load variant from slice-3 is now `run(f)`; the full variant is
+  `run_with_loads(m, f, writes)`, which uses `gvn::may_overlap` to decide whether a load may
+  move. Two new unit tests (load hoists when loop writes nothing; load stays when a store sits
+  in the loop).
+
+Interpreter: already covered Load / Store / PtrAdd / Call / Switch / Copy in slice-3.
+No changes needed — every new Lower output ran as-is on the exec tests.
+
+Coverage: `rust-mir/known-passing.txt` grows from 9 to 22 of 92 exec tests. Both
+`rustMirTextDiff` and `rustMirRunDiff` match byte-for-byte on every listed entry.
+
+- arith32 (scalar globals + calls, i16/i32 arithmetic)
+- bit_select, c23_bool, c23_empty_parens, c23_generic, c23_maybe_unused, c23_nodiscard
+  (scalar + calls)
+- c23_fallthrough, c23_unreachable, control (switch with fallthrough / unreachable)
+- calls, locals (scalar globals + direct calls)
+- regress_local_array_index (local arrays, pointer arithmetic)
+
+The remaining 70 tests are blocked on array/struct/enum globals; they all panic in the
+globals pass of Lower with `global <label> has non-scalar type <type>`, exit 2, both sides
+skip.
+
+### Log
+
+#### 2026-12-09 — slice-4 (continued)
+
+- Finished up journal + PR after the previous session's stream died mid-finish.
+
+#### 2026-12-08 — slice-4
+
+- First pass: carried the function label on Expr::Call and grew Lower to emit Op::Call. 4
+  tests popped (bit_select, c23_empty_parens, c23_generic, locals); several more showed as
+  text mismatches where the Rust side emitted `call ... i32 4660` but Java emitted
+  `i16 4660` — Java's AstBuilder inserts implicit Convert on call arguments based on the
+  function's parameter types.
+- Extended the parser's `functions` map from `HashMap<String, Type>` (return type only) to
+  `HashMap<String, (Type, Vec<Type>)>` (return + params), and carried the parameter types on
+  the Call AST node so the checker can insert the Convert nodes where expression types have
+  settled (the parser's Binary type is a wider-than-final default).
+- Switch parsing: the slice-2 parser returned an empty `Stmt::Switch` with a placeholder
+  scrutinee, since the dump never descends into switches. Grew it to parse the real body
+  (statements interleaved with case/default labels) and wrapped the scrutinee in a Convert
+  to i32 (C integer promotion rule). After this, `c23_fallthrough`/`c23_unreachable`/
+  `control` pass the text diff (modulo a few more frontend fixes).
+- `[[fallthrough]]` as a statement: C23 attribute-in-statement-position needs its own
+  handling in the parser. Initial attempt had a depth-counting scheme that consumed only
+  the first `]` of the closing `]]`; fixed by special-casing the closing pair.
+- Local variable labels: Java's AstBuilder gives a local `v` in function `f` the label
+  `_f__v` (via `uniqueLabel("_" + name)` with disambiguation when two functions share a
+  local name); the Rust parser used `_l_<name>`, which became `_<name>` after `mir_label`.
+  Changed local and static-local labels to `_l_<funcname>__<varname>` and
+  `_sl_<funcname>__<varname>`, so MIR slot and global names line up.
+- Return-value conversion moved to the checker: initially I added it in the parser, but
+  expression types in the parser are preliminary (`Expr::Binary`'s ty is parse-time, wider
+  than the final). Doing the conversion at check time, when types have settled, is both
+  simpler and fixes a false Convert that was showing up on `return p + q` where p and q
+  are already int32_t.
+- `check_stmt` needed to descend into `Stmt::Switch` so case bodies with `return` get their
+  implicit Convert. The slice-3 version passed the body through unchanged.
+- Gvn port: straightforward. Needed `Module: Clone` for a test-side workaround (can't borrow
+  `&m` and `&mut m.functions[0]` at once); added `Clone` to Module/Function/Block/Param/Slot.
+  The key abstraction (`HashedValue`) mirrors Java's object-identity hashing for the
+  structural pieces of `Value` — Rust's `Value` holds strings and isn't Hash+Eq directly.
+- Licm load-hoisting: shared the existing loop/preheader/speculation machinery and added a
+  `load_movable` check driven by `gvn::may_overlap`. No new scoping bugs since the pure
+  variant already handled the hard case (one fixpoint that keeps moving as moved instructions
+  make dependents invariant).
+
 ## What slice-3 ships
 
 Slice-3's original brief asked for Verifier, MirParser, Lower growth, interpreter growth, and
