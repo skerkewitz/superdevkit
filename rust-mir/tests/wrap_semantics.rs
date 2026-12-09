@@ -65,6 +65,9 @@ fn stores_truncated_value() {
         globals: vec![x.clone()],
         initial_values: vec![],
         functions: vec![main],
+        struct_sizes: Default::default(),
+        struct_fields: Default::default(),
+        enum_sizes: Default::default(),
     };
 
     let module = lower(&prog);
@@ -102,6 +105,9 @@ fn signed_right_shift_sign_extends() {
         globals: vec![y.clone()],
         initial_values: vec![],
         functions: vec![main],
+        struct_sizes: Default::default(),
+        struct_fields: Default::default(),
+        enum_sizes: Default::default(),
     };
     let module = lower(&prog);
     let mut interp = Interpreter::new(&module, 1_000_000);

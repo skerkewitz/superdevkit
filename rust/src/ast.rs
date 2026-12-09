@@ -4,6 +4,7 @@
 //! with static storage, functions, programs. No pointers/arrays/structs/enums yet.
 
 use crate::source::SourcePos;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 // ---------- types ----------
@@ -303,6 +304,17 @@ pub struct Program {
     /// defaults to zero-filled.
     pub initial_values: Vec<(Rc<Variable>, Init)>,
     pub functions: Vec<Function>,
+    /// Byte size of every struct the parser saw, keyed by its (anonymous or tagged) name.
+    /// Needed by consumers that lower `Type::Struct` to a concrete layout (MIR globals, slot
+    /// sizes, member offsets). Mirrors Java `Type.StructDef.size()`.
+    pub struct_sizes: HashMap<String, i32>,
+    /// Field layout of every struct the parser saw: `(field name, field type, byte offset)`
+    /// in declaration order. Needed by MIR's member lowering. Mirrors Java `Type.StructDef`.
+    pub struct_fields: HashMap<String, Vec<(String, Type, i32)>>,
+    /// Byte size of every enum the parser saw, keyed by display name (`enum Tag` or the
+    /// typedef alias). Mirrors Java `EnumDef.valueType().size()`. Not every enum has an
+    /// entry; look up with `.get(..).copied().unwrap_or(4)`.
+    pub enum_sizes: HashMap<String, i32>,
 }
 
 // ---------- initialisers ----------

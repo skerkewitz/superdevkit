@@ -150,6 +150,22 @@ impl Parser {
         while self.peek() != &TokKind::Eof {
             self.top_decl(&mut prog)?;
         }
+        // Expose the structural tables the MIR lowering needs. Byte size = sum of field
+        // sizes (no padding, matches Java `Type.StructDef.size()`); field layout = (name,
+        // type, byte offset) in declaration order.
+        for (name, fields) in &self.struct_defs {
+            let mut layout: Vec<(String, Type, i32)> = Vec::with_capacity(fields.len());
+            let mut off: i32 = 0;
+            for (fname, fty) in fields {
+                layout.push((fname.clone(), fty.clone(), off));
+                off += self.size_of_resolved(fty) as i32;
+            }
+            prog.struct_sizes.insert(name.clone(), off);
+            prog.struct_fields.insert(name.clone(), layout);
+        }
+        for (display, size) in &self.enum_sizes {
+            prog.enum_sizes.insert(display.clone(), *size as i32);
+        }
         Ok(prog)
     }
 
@@ -2333,6 +2349,12 @@ fn address_init_item(e: &Expr, offset: i32) -> Option<InitItem> {
         Expr::Decay { array, .. } => lvalue_address(array, offset, 0),
         // &x → address of x.
         Expr::AddressOf { lvalue, .. } => lvalue_address(lvalue, offset, 0),
+        // A bare variable reference whose type is an array also decays to a pointer to its
+        // first element (the implicit array-to-pointer conversion normally inserted by the
+        // checker — init expressions do not go through check(), so match it here).
+        Expr::Var { var, .. } if matches!(var.ty, Type::Array { .. }) => {
+            Some(InitItem::address(offset, var.clone(), 0))
+        }
         // (T*)integer or (T*)nullptr → number through the inner constant.
         Expr::Unsupported { name, .. } if *name == "PointerCast" => None,
         // pointer arithmetic over a known base.

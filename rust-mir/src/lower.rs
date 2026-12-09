@@ -22,25 +22,29 @@ fn key(v: &Rc<a::Variable>) -> VarKey { Rc::as_ptr(v) }
 pub fn lower(program: &a::Program) -> Module {
     let mut module = Module::default();
 
-    // Globals: translate the AST's initial scalar values to a Datum list. The Rust frontend
-    // still represents globals as `Vec<(Variable, i64)>` — a single scalar initialiser per
-    // variable — so arrays/structs/enums panic here, which the CLI turns into exit 2 (skip).
+    // Globals: translate the AST's initial values (a dampf.ast.Init tree carrying scalar
+    // items at byte offsets) to a MIR Datum list. Address items become `ptr @sym+off`
+    // datums with the target symbol relabelled through `mir_label` so they match Java's
+    // output byte-for-byte.
+    let sizes = TypeSizes::new(program);
     for v in &program.globals {
-        if !matches!(&v.ty, Type::Int(_) | Type::Void) {
-            panic!("global {} has non-scalar type {} (slice-4 scope)", v.label, v.ty.name());
-        }
-        let size = type_size(&v.ty) as i32;
+        let size = sizes.of(&v.ty);
         let mut init = Vec::new();
         for (var, init_data) in &program.initial_values {
             if !Rc::ptr_eq(var, v) { continue; }
-            // Slice-2 lowering reads scalar-integer globals only. The frontend now carries
-            // a full `Init` tree (array / struct / string / address), but the type panic
-            // above keeps this loop on the scalar path: at most one number item.
             for item in &init_data.items {
-                if item.address.is_some() { continue; }
-                init.push(Datum {
-                    offset: item.offset, size: item.size, value: item.value, symbol: None,
-                });
+                if let Some(addr) = &item.address {
+                    init.push(Datum {
+                        offset: item.offset,
+                        size: 4,
+                        value: item.address_offset,
+                        symbol: Some(mir_label(&addr.label)),
+                    });
+                } else {
+                    init.push(Datum {
+                        offset: item.offset, size: item.size, value: item.value, symbol: None,
+                    });
+                }
             }
         }
         module.globals.push(Global {
@@ -53,11 +57,44 @@ pub fn lower(program: &a::Program) -> Module {
 
     for f in &program.functions {
         if f.body.is_some() {
-            let mf = lower_function(f);
+            let mf = lower_function(f, &sizes);
             module.push_function(mf);
         }
     }
     module
+}
+
+/// Byte-size + field-layout lookups keyed by `Program.struct_sizes` / `struct_fields` /
+/// `enum_sizes`. The Rust AST's `Type::Struct` and `Type::Enum` carry only names, so MIR
+/// lowering consults these maps (populated by the parser at the end of `program()`) to
+/// reproduce Java's `Type.size()` and `StructDef.field(..).offset()`.
+struct TypeSizes<'a> {
+    structs: &'a std::collections::HashMap<String, i32>,
+    struct_fields: &'a std::collections::HashMap<String, Vec<(String, Type, i32)>>,
+    enums: &'a std::collections::HashMap<String, i32>,
+}
+
+impl<'a> TypeSizes<'a> {
+    fn new(program: &'a a::Program) -> Self {
+        Self {
+            structs: &program.struct_sizes,
+            struct_fields: &program.struct_fields,
+            enums: &program.enum_sizes,
+        }
+    }
+
+    fn of(&self, t: &Type) -> i32 {
+        match t {
+            Type::Void => 0,
+            Type::Int(it) => (it.bits as i32) / 8,
+            Type::Pointer { .. } => 4,
+            Type::Enum { display, .. } => self.enums.get(display).copied().unwrap_or(4),
+            Type::Array { element, length } => {
+                if *length < 0 { 0 } else { self.of(element) * (*length) }
+            }
+            Type::Struct { name } => self.structs.get(name).copied().unwrap_or(0),
+        }
+    }
 }
 
 /// Translates a dampf-rs AST label (`_g_name`, `_f_name`, …) to the label Java dampf prints in
@@ -74,33 +111,23 @@ pub fn mir_label(l: &str) -> String {
     l.to_string()
 }
 
-fn type_size(t: &Type) -> u32 {
-    match t {
-        Type::Void => 0,
-        Type::Int(it) => (it.bits as u32) / 8,
-        Type::Pointer { .. } => 4,
-        Type::Enum { .. } => 4,
-        Type::Array { element, length } => {
-            if *length < 0 {
-                panic!("array with unknown length has no size");
-            }
-            type_size(element) * (*length as u32)
-        }
-        // Structs still need struct_defs from the parser; not supported here yet.
-        Type::Struct { .. } => panic!("type_size: struct (slice-4 scope)"),
-    }
-}
-
-fn mtype_of(t: &Type) -> MType {
+fn mtype_of(t: &Type, sizes: &TypeSizes) -> MType {
     match t {
         Type::Void => MType::Void,
         Type::Int(it) => mtype_of_int(it),
         Type::Pointer { .. } => MType::Ptr,
-        Type::Enum { .. } => MType::I32,
+        // Enum values lower to their integer underlying: size comes from the parser's
+        // `enum_sizes` table (Java's `EnumDef.valueType().size()`). Default 4 matches
+        // auto-sized enums.
+        Type::Enum { .. } => match sizes.of(t) {
+            1 => MType::I8,
+            2 => MType::I16,
+            _ => MType::I32,
+        },
         // Lower never produces a value of array/struct type: they are always accessed through
         // their address. mtype_of is called for the result type of value-producing expressions
         // (loads, binary ops, …); an array or struct showing up there is a bug upstream.
-        Type::Array { .. } | Type::Struct { .. } => panic!("mtype_of: {} (slice-4 scope)", t.name()),
+        Type::Array { .. } | Type::Struct { .. } => panic!("mtype_of: {} has no MIR value type", t.name()),
     }
 }
 
@@ -123,7 +150,7 @@ fn mtype_signed(t: &Type) -> bool {
     }
 }
 
-struct Lowerer {
+struct Lowerer<'a> {
     mf: Function,
     cur: BlockId,
     slot_of: HashMap<VarKey, SlotId>,
@@ -139,10 +166,15 @@ struct Lowerer {
     targets: Vec<(BlockId, Option<BlockId>)>,
     /// Map from Variable pointer back to Rc<Variable> so we can read its type.
     var_rc: HashMap<VarKey, Rc<a::Variable>>,
+    /// Struct/enum size + struct field layout lookups, owned by the top-level `lower`.
+    sizes: &'a TypeSizes<'a>,
+    /// Struct field layouts (populated by the parser into `Program.struct_fields`). Used to
+    /// compute `Expr::Member` offsets when lowering lvalues.
+    struct_fields: &'a std::collections::HashMap<String, Vec<(String, Type, i32)>>,
 }
 
-fn lower_function(f: &a::Function) -> Function {
-    let mut mf = Function::new(mir_label(&f.label), mtype_of(&f.return_type), Some(f.pos.clone()));
+fn lower_function<'a>(f: &a::Function, sizes: &'a TypeSizes<'a>) -> Function {
+    let mut mf = Function::new(mir_label(&f.label), mtype_of(&f.return_type, sizes), Some(f.pos.clone()));
     let entry = mf.new_block(Some("entry"));
     assert_eq!(entry, BlockId(0));
 
@@ -157,6 +189,8 @@ fn lower_function(f: &a::Function) -> Function {
         replaced_phis: HashMap::new(),
         targets: Vec::new(),
         var_rc: HashMap::new(),
+        sizes,
+        struct_fields: sizes.struct_fields,
     };
 
     l.seal(entry);
@@ -173,10 +207,10 @@ fn lower_function(f: &a::Function) -> Function {
         if is_scalar(&p.ty) && !address_taken.contains(&key(p)) {
             l.ssa.insert(key(p));
         } else {
-            let s = l.mf.add_slot(mir_label(&p.label), type_size(&p.ty) as i32);
+            let s = l.mf.add_slot(mir_label(&p.label), l.sizes.of(&p.ty));
             l.slot_of.insert(key(p), s);
         }
-        let param_id = l.mf.add_param(p.name.clone(), mtype_of(&p.ty));
+        let param_id = l.mf.add_param(p.name.clone(), mtype_of(&p.ty, l.sizes));
         if l.ssa.contains(&key(p)) {
             let v = Value::Param(param_id);
             l.write(key(p), l.cur, v);
@@ -197,7 +231,7 @@ fn lower_function(f: &a::Function) -> Function {
         if is_scalar(&v.ty) && !address_taken.contains(&key(v)) {
             l.ssa.insert(key(v));
         } else {
-            let s = l.mf.add_slot(mir_label(&v.label), type_size(&v.ty) as i32);
+            let s = l.mf.add_slot(mir_label(&v.label), l.sizes.of(&v.ty));
             l.slot_of.insert(key(v), s);
         }
     }
@@ -304,7 +338,7 @@ fn collect_address_taken_expr(e: &Expr, out: &mut HashSet<VarKey>) {
     }
 }
 
-impl Lowerer {
+impl<'a> Lowerer<'a> {
     // -------- SSA construction --------
 
     fn write(&mut self, v: VarKey, b: BlockId, value: Value) {
@@ -321,7 +355,7 @@ impl Lowerer {
     fn read_recursive(&mut self, v: VarKey, b: BlockId) -> Value {
         let t = {
             let var = self.var_rc.get(&v).expect("unknown variable");
-            mtype_of(&var.ty)
+            mtype_of(&var.ty, self.sizes)
         };
         let pos = self.var_rc[&v].pos.clone();
         if !self.sealed.contains(&b) {
@@ -786,17 +820,28 @@ impl Lowerer {
                 let mt = mtype_of_int(ty);
                 Value::Const { ty: mt, bits: *value }
             }
-            Expr::EnumConst { value, .. } => {
-                // An enum value is represented as an i32 in MIR.
-                Value::Const { ty: MType::I32, bits: *value }
+            Expr::EnumConst { value, display, signed_values, .. } => {
+                // An enum constant's MIR type is its enum's underlying integer (matches Java
+                // `Lower.mtype(Type.Int)` with the enum's `valueType()`). Default 4 → i32.
+                let t = mtype_of(&Type::Enum {
+                    display: display.clone(), signed_values: *signed_values,
+                }, self.sizes);
+                Value::Const { ty: t, bits: *value }
             }
             Expr::Var { var, .. } => {
                 if self.ssa.contains(&key(var)) {
                     self.read(key(var), self.cur)
+                } else if matches!(var.ty, Type::Array { .. } | Type::Struct { .. }) {
+                    // A variable whose type is array or struct has no single MIR value: using
+                    // it here means its address (array-to-pointer decay for arrays; struct
+                    // addresses are the only way to touch a struct by value). Match Java's
+                    // AstBuilder, which inserts Decay nodes that the checker doesn't model
+                    // for every lvalue that reaches a value context.
+                    self.address_of_var(var)
                 } else {
                     let addr = self.address_of_var(var);
                     let instr = Instr {
-                        op: Op::Load { is_volatile: false }, ty: mtype_of(&var.ty),
+                        op: Op::Load { is_volatile: false }, ty: mtype_of(&var.ty, self.sizes),
                         ops: vec![addr], pos, block: None,
                     };
                     Value::Instr(self.emit(instr))
@@ -847,7 +892,7 @@ impl Lowerer {
                 self.jump(join, pos.clone());
                 self.seal(join);
                 self.cur = join;
-                let t = mtype_of(ty);
+                let t = mtype_of(ty, self.sizes);
                 let phi = Instr {
                     op: Op::Phi { from: vec![yes_end, no_end] },
                     ty: t,
@@ -860,27 +905,33 @@ impl Lowerer {
                 let x = self.value(operand).expect("convert operand");
                 let from = match operand.ty() {
                     Type::Int(it) => it,
-                    // Enum → Int acts like an i32 → target conversion.
-                    Type::Enum { signed_values, .. } => a::IntType::new(32, signed_values),
+                    // An enum value has the underlying int's size + signedness.
+                    Type::Enum { signed_values, .. } => a::IntType::new(
+                        (self.sizes.of(&operand.ty()) * 8).max(8) as u8,
+                        signed_values,
+                    ),
                     other => panic!("convert from {}", other.name()),
                 };
                 self.convert(x, &from, ty, pos)
             }
-            Expr::ToEnum { operand, .. } => {
-                // Enum target is i32 at MIR level; nothing to emit if the operand is already
-                // i32, otherwise convert via the operand's int type.
+            Expr::ToEnum { operand, display, signed_values, .. } => {
+                // The result type is the enum's underlying integer (Java represents enum
+                // objects as `Int(enumDef)` with bits = `EnumDef.valueType().size() * 8`).
+                // Convert the operand to that integer type.
                 let x = self.value(operand).expect("to-enum operand");
                 let from = match operand.ty() {
                     Type::Int(it) => it,
-                    Type::Enum { signed_values, .. } => a::IntType::new(32, signed_values),
+                    Type::Enum { signed_values, .. } => a::IntType::new(
+                        (self.sizes.of(&operand.ty()) * 8).max(8) as u8,
+                        signed_values,
+                    ),
                     other => panic!("to-enum from {}", other.name()),
                 };
-                let to = a::IntType::new(32, matches!(operand.ty(),
-                    Type::Int(ref it) if it.signed));
-                let _ = to;
-                // Use the operand's signedness as the target for conversion purposes.
-                // Both paths produce an i32.
-                self.convert(x, &from, &a::IntType::new(32, from.signed), pos)
+                let bits = (self.sizes.of(&Type::Enum {
+                    display: display.clone(), signed_values: *signed_values,
+                }) * 8).max(8) as u8;
+                let to = a::IntType::new(bits, *signed_values);
+                self.convert(x, &from, &to, pos)
             }
             Expr::Assign { target, value, pos } => {
                 self.assign(target, value, pos.clone()).expect("assign has value in this subset")
@@ -893,7 +944,7 @@ impl Lowerer {
                     Some(l) => mir_label(l),
                     None => panic!("indirect Call not supported in Lower"),
                 };
-                let call_ty = mtype_of(ty);
+                let call_ty = mtype_of(ty, self.sizes);
                 let mut ops: Vec<Value> = Vec::with_capacity(args.len());
                 for a in args {
                     ops.push(self.value(a).expect("call arg"));
@@ -905,9 +956,14 @@ impl Lowerer {
             Expr::AddressOf { lvalue, .. } => self.address_of(lvalue),
             Expr::Decay { array, .. } => self.address_of(array),
             Expr::Index { ty, .. } | Expr::Member { ty, .. } | Expr::Deref { ty, .. } => {
+                // Array/struct type: no value, use the address (implicit decay / struct by
+                // address). Matches Java, which uses Decay/the address path for these.
+                if matches!(ty, Type::Array { .. } | Type::Struct { .. }) {
+                    return Some(self.address_of(e));
+                }
                 let addr = self.address_of(e);
                 let is_vol = is_volatile(e);
-                let load = Instr { op: Op::Load { is_volatile: is_vol }, ty: mtype_of(ty),
+                let load = Instr { op: Op::Load { is_volatile: is_vol }, ty: mtype_of(ty, self.sizes),
                     ops: vec![addr], pos, block: None };
                 Value::Instr(self.emit(load))
             }
@@ -915,7 +971,7 @@ impl Lowerer {
                 let ptr = self.value(pointer).expect("ptr add base");
                 let off = self.value(offset).expect("ptr add offset");
                 let off = self.promote_to_i32(off, &offset.ty(), pos.clone());
-                let scale = pointee_size(ty);
+                let scale = pointee_size(ty, self.sizes);
                 let bytes = self.scaled(off, scale, pos.clone());
                 let bytes = if *subtract {
                     let neg = Instr { op: Op::Bin(BinOp::Sub), ty: MType::I32,
@@ -979,18 +1035,25 @@ impl Lowerer {
                 };
                 let idx = self.value(index).expect("index value");
                 let idx = self.promote_to_i32(idx, &index.ty(), pos.clone());
-                let size = type_size(ty);
+                let size = self.sizes.of(ty) as u32;
                 let bytes = self.scaled(idx, size, pos.clone());
                 let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
                     ops: vec![base_val, bytes], pos, block: None };
                 Value::Instr(self.emit(add))
             }
-            Expr::Member { .. } => {
-                // The Rust frontend's AST does not carry struct field offsets (struct_defs
-                // live only in the parser). Without the offset we cannot lower struct member
-                // access. Panic → skip; growing the frontend to expose the offset is a
-                // separate change.
-                panic!("Member access without a field offset (slice-4 scope)")
+            Expr::Member { base, field, pos, .. } => {
+                // `base.field`: &base + field_offset. The Rust AST drops offsets, so look them
+                // up by field name in `Program.struct_fields` (populated by the parser).
+                // For `p->field` the parser inserts a Deref(p) first and wraps that in a
+                // Member, so `base` is always a struct-typed lvalue here.
+                let base_addr = self.address_of(base);
+                let off = self.member_offset(&base.ty(), field);
+                if off == 0 { base_addr } else {
+                    let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
+                        ops: vec![base_addr, Value::Const { ty: MType::I32, bits: off as i64 }],
+                        pos: pos.clone(), block: None };
+                    Value::Instr(self.emit(add))
+                }
             }
             _ => panic!("not an lvalue: {:?}", lv),
         }
@@ -1102,7 +1165,7 @@ impl Lowerer {
         if !matches!(target.ty(), Type::Int(_) | Type::Pointer { .. } | Type::Enum { .. }) {
             let to = self.address_of(target);
             let from = self.address_of(value);
-            let sz = type_size(&target.ty()) as i32;
+            let sz = self.sizes.of(&target.ty());
             let cp = Instr { op: Op::Copy { size: sz }, ty: MType::Void,
                 ops: vec![to, from], pos, block: None };
             self.emit(cp);
@@ -1124,7 +1187,7 @@ impl Lowerer {
         // Scalar SSA var: inc/dec the value binding.
         if let Expr::Var { var, .. } = target {
             if self.ssa.contains(&key(var)) {
-                let t = mtype_of(&var.ty);
+                let t = mtype_of(&var.ty, self.sizes);
                 let old = self.read(key(var), self.cur);
                 let new = self.stepped(old.clone(), &var.ty, increment, step, pos.clone());
                 let _ = t;
@@ -1135,7 +1198,7 @@ impl Lowerer {
         // Any addressable lvalue: load, inc/dec, store.
         let addr = self.address_of(target);
         let ty = target.ty();
-        let t = mtype_of(&ty);
+        let t = mtype_of(&ty, self.sizes);
         let is_vol = is_volatile(target);
         let old_instr = Instr {
             op: Op::Load { is_volatile: is_vol }, ty: t,
@@ -1159,7 +1222,7 @@ impl Lowerer {
                 pos, block: None };
             Value::Instr(self.emit(add))
         } else {
-            let t = mtype_of(ty);
+            let t = mtype_of(ty, self.sizes);
             let i = Instr {
                 op: Op::Bin(if increment { BinOp::Add } else { BinOp::Sub }),
                 ty: t,
@@ -1177,18 +1240,34 @@ impl Lowerer {
             Value::GlobalAddr(mir_label(&var.label))
         }
     }
+
+    /// Byte offset of `field` in struct `ty`. Returns 0 if the struct body is unknown (a
+    /// forward declaration whose fields never land in `struct_fields`) — matches the
+    /// permissive lookup in the Rust parser's `field_type`.
+    fn member_offset(&self, ty: &Type, field: &str) -> i32 {
+        let name = match ty {
+            Type::Struct { name } => name,
+            _ => return 0,
+        };
+        if let Some(fields) = self.struct_fields.get(name) {
+            for (fname, _, off) in fields {
+                if fname == field { return *off; }
+            }
+        }
+        0
+    }
 }
 
 /// Byte size of a pointer's pointee — the factor used to scale `+1` on a pointer.
 /// `ty` is the Pointer expression's type.
-fn pointee_size(ty: &Type) -> u32 {
+fn pointee_size(ty: &Type, sizes: &TypeSizes) -> u32 {
     match ty {
         Type::Pointer { target, .. } => match target.as_ref() {
             Type::Void => 1,
             // The Rust AST sometimes stores a pointer-to-array type for a decay result that
             // keeps the element type; use the element size.
-            Type::Array { element, .. } => type_size(element),
-            t => type_size(t),
+            Type::Array { element, .. } => sizes.of(element) as u32,
+            t => sizes.of(t) as u32,
         },
         _ => 1,
     }

@@ -125,10 +125,15 @@ fn cmd_run(path: &str) -> ExitCode {
 
     for g in &prog.globals {
         if g.read_only { continue; }
-        let size = match &g.ty {
+        // Only print scalar-size globals, matching MirGlobals.java (prints `Type.Int`). The
+        // Java side models an enum variable as `Type.Int` carrying an `EnumDef`, so enum
+        // globals get printed on the Java side; the Rust AST represents them as
+        // `Type::Enum`, so include those here with their underlying integer size.
+        let size: usize = match &g.ty {
             Type::Int(it) => (it.bits as usize) / 8,
+            Type::Enum { display, .. } => prog.enum_sizes.get(display).copied().unwrap_or(4) as usize,
             Type::Void => 0,
-            _ => continue, // slice-2: skip non-scalar globals
+            _ => continue,
         };
         // Use the same label translation Lower uses: Rust frontend labels globals `_g_<n>`,
         // MIR (and so the interpreter's table) stores them as `_<n>`.
