@@ -165,6 +165,7 @@ mod tests {
             comment: comment.map(str::to_string),
             m16,
             x16: true,
+            relaxable: false,
         }
     }
 

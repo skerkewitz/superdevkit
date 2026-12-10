@@ -213,6 +213,7 @@ fn parse_instr(body: &str, m16: bool) -> Result<LInstr, String> {
         // Java LInstr defaults x16 to true via the 4-arg constructor (dampf's code runs with
         // 16-bit index registers). The LParser never flips it either.
         x16: true,
+        relaxable: false,
     })
 }
 

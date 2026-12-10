@@ -6,8 +6,14 @@
 //! `LMark` and `LCopy` are not modelled: the Java pipeline removes both before any text is
 //! printed, so no printed LIR line maps to them.
 
+pub mod layout;
+pub mod operand;
 pub mod parser;
+pub mod passes;
 pub mod printer;
+pub mod reg_contents;
+
+pub use operand::{Acc, Imm, Index, Label, LOperand, Mem, Owner, Raw, Width, FRAME};
 
 use crate::target::{cycles65816, master_cycles};
 
@@ -25,6 +31,9 @@ pub enum LItem {
 /// A 65816 instruction line. `m16` and `x16` carry the processor state that holds at the
 /// instruction (set by the parser or the code generator); `master()` computes the cycles from
 /// the opcode, matching `dampf.lir.LInstr.master`.
+///
+/// `relaxable` marks a jump or branch whose form [`passes::branch_relax`] may choose (the code
+/// generator writes the long form). Defaults to `false`; existing construction keeps that.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LInstr {
     pub mnemonic: String,
@@ -32,9 +41,32 @@ pub struct LInstr {
     pub comment: Option<String>,
     pub m16: bool,
     pub x16: bool,
+    pub relaxable: bool,
 }
 
 impl LInstr {
+    /// A minimal constructor: no relaxable marker, index regs 16 bit.
+    pub fn new(
+        mnemonic: impl Into<String>,
+        operand: Option<String>,
+        comment: Option<String>,
+        m16: bool,
+    ) -> Self {
+        Self::new_full(mnemonic, operand, comment, m16, true, false)
+    }
+
+    /// Full constructor matching `dampf.lir.LInstr`'s widest form.
+    pub fn new_full(
+        mnemonic: impl Into<String>,
+        operand: Option<String>,
+        comment: Option<String>,
+        m16: bool,
+        x16: bool,
+        relaxable: bool,
+    ) -> Self {
+        Self { mnemonic: mnemonic.into(), operand, comment, m16, x16, relaxable }
+    }
+
     /// Opcode of this instruction, or `None` if the cycle table does not know it (name or mode
     /// mismatch — matches Java's `LInstr.known() == false`).
     pub fn opcode(&self) -> Option<u8> {
@@ -51,12 +83,72 @@ impl LInstr {
         self.opcode().is_some()
     }
 
+    /// Byte length of the encoded instruction; 0 if unknown.
+    pub fn length(&self) -> u32 {
+        match self.opcode() {
+            Some(op) => cycles65816::length(op, self.m16, self.x16) as u32,
+            None => 0,
+        }
+    }
+
+    /// Typed operand, parsed on demand (matches `LInstr.op()` in Java).
+    pub fn op(&self) -> Option<LOperand> {
+        self.operand.as_deref().map(|t| LOperand::parse(&self.mnemonic, t))
+    }
+
     /// Whether this is a conditional branch (bpl, bne, …).
     pub fn is_conditional_branch(&self) -> bool {
         match self.opcode() {
             Some(op) => cycles65816::is_conditional_branch(op),
             None => false,
         }
+    }
+
+    /// Unconditional jump instruction (bra, brl, jmp, jml).
+    pub fn is_jump(&self) -> bool {
+        matches!(self.mnemonic.as_str(), "bra" | "brl" | "jmp" | "jml")
+    }
+
+    /// Return instruction (rtl, rts, rti).
+    pub fn is_return(&self) -> bool {
+        matches!(self.mnemonic.as_str(), "rtl" | "rts" | "rti")
+    }
+
+    /// A short-reach branch (any conditional branch or BRA).
+    pub fn is_short_branch(&self) -> bool {
+        self.is_conditional_branch() || self.mnemonic == "bra"
+    }
+
+    /// Whether control can fall through to the next instruction.
+    pub fn falls_through(&self) -> bool {
+        !self.is_jump() && !self.is_return()
+    }
+
+    /// Whether this instruction ends a basic block.
+    pub fn ends_block(&self) -> bool {
+        self.is_conditional_branch() || self.is_jump() || self.is_return()
+    }
+
+    /// Label a branch or jump goes to, or `None` (a return, an indirect jump, anything else).
+    pub fn target(&self) -> Option<&str> {
+        let op = self.operand.as_deref()?;
+        if !(self.is_conditional_branch() || self.is_jump()) {
+            return None;
+        }
+        if op.starts_with('(') || op.starts_with('[') {
+            return None;
+        }
+        Some(op)
+    }
+
+    /// The same instruction with another operand text.
+    pub fn with_operand(&self, new_operand: impl Into<String>) -> Self {
+        Self { operand: Some(new_operand.into()), ..self.clone() }
+    }
+
+    /// The same instruction with another mnemonic.
+    pub fn with_mnemonic(&self, new_mnemonic: impl Into<String>) -> Self {
+        Self { mnemonic: new_mnemonic.into(), ..self.clone() }
     }
 
     /// `JMP (.loword(table+k),X)`: a jump through a table of the function, the dispatch of a
@@ -237,6 +329,34 @@ impl LDirective {
             }
         }).collect()
     }
+
+    /// Whether the directive only explains (blank lines or comments) and means nothing to the assembler.
+    pub fn trivia(&self) -> bool {
+        matches!(self.kind, DirectiveKind::Blank | DirectiveKind::Comment | DirectiveKind::Note)
+    }
+
+    /// Whether the directive puts data into the segment (`.byte`, `.word`, `.res`).
+    pub fn data(&self) -> bool {
+        matches!(self.kind, DirectiveKind::Byte | DirectiveKind::Word | DirectiveKind::Res)
+    }
+
+    /// The bytes of data this directive puts into the segment (as dampf writes them: numbers and
+    /// expressions; no strings).
+    pub fn data_bytes(&self) -> u32 {
+        match self.kind {
+            DirectiveKind::Byte => self.args.len() as u32,
+            DirectiveKind::Word => 2 * self.args.len() as u32,
+            DirectiveKind::Res => self.args.first().map(|a| {
+                let s = a.trim().trim_start_matches('$');
+                if let Some(h) = a.strip_prefix('$') {
+                    u32::from_str_radix(h, 16).unwrap_or(0)
+                } else {
+                    s.parse::<u32>().unwrap_or(0)
+                }
+            }).unwrap_or(0),
+            _ => 0,
+        }
+    }
 }
 
 /// A C source line header: `"; file.c:12   text"` optionally followed by a cost bracket.
@@ -270,6 +390,42 @@ impl LFunction {
         self.blocks.iter().find(|b| b.label().map(|l| l.name == label).unwrap_or(false))
     }
 
+    /// Index (into `blocks`) of the block whose leading label is `label`, or `None`.
+    pub fn block_index(&self, label: &str) -> Option<usize> {
+        self.blocks.iter().position(|b| b.label().map(|l| l.name == label).unwrap_or(false))
+    }
+
+    /// All lines in layout order (flat view of every block's items).
+    pub fn items(&self) -> Vec<LItem> {
+        let mut out = Vec::new();
+        for b in &self.blocks {
+            out.extend(b.items.iter().cloned());
+        }
+        out
+    }
+
+    /// All instructions in layout order.
+    pub fn instrs(&self) -> Vec<LInstr> {
+        let mut out = Vec::new();
+        for b in &self.blocks {
+            for i in &b.items {
+                if let LItem::Instr(in_) = i {
+                    out.push(in_.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Replaces the code with these lines, cut into blocks again (like `dampf.lir.LFunction.rebuild`).
+    pub fn rebuild(&mut self, items: Vec<LItem>) {
+        self.blocks.clear();
+        let mut open: Option<usize> = None;
+        for item in items {
+            append_into(self, &mut open, item);
+        }
+    }
+
     /// The labels the entries of a jump table of this function go to, in the order of the table
     /// (one per entry, so a label may come more than once); empty if there is no such table.
     pub fn table_targets(&self, table: &str) -> Vec<String> {
@@ -282,6 +438,127 @@ impl LFunction {
         }
         out
     }
+
+    /// Successor block indices for every block, matching `dampf.lir.LFunction.link()`.
+    ///
+    /// Returns, for each block in `blocks`, the vec of successor block indices. A block falls
+    /// through to the next one if its last instruction does (or it has no code and is not a
+    /// data block). A branch/jump target maps to the index of the named block, if present.
+    pub fn successors(&self) -> Vec<Vec<usize>> {
+        let mut named: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for (k, b) in self.blocks.iter().enumerate() {
+            if let Some(l) = b.label() {
+                if !l.unnamed() {
+                    named.insert(l.name.clone(), k);
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(self.blocks.len());
+        for k in 0..self.blocks.len() {
+            let b = &self.blocks[k];
+            let last = b.last();
+            let next = if k + 1 < self.blocks.len() { Some(k + 1) } else { None };
+            let fall = if (last.is_none() || last.unwrap().falls_through()) && !b.is_data() { next } else { None };
+            let tgt = last.and_then(|l| l.target()).and_then(|t| resolve_target(self, k, t, &named));
+            let mut s = Vec::new();
+            if let Some(t) = tgt { if !s.contains(&t) { s.push(t); } }
+            if let Some(l) = last {
+                if l.is_table_jump() {
+                    if let Some(tl) = l.table_label() {
+                        for entry in self.table_targets(&tl) {
+                            if let Some(&e) = named.get(&entry) {
+                                if !s.contains(&e) { s.push(e); }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(f) = fall { if !s.contains(&f) { s.push(f); } }
+            out.push(s);
+        }
+        out
+    }
+}
+
+/// Resolve the block a branch target names. `target` is the operand text of the branch
+/// instruction at block `from`. Unnamed-label references (`:+`, `:-`) are not currently produced
+/// by the Rust codegen, but we handle them to match Java's `target(k, target, named)`.
+fn resolve_target(
+    f: &LFunction,
+    from: usize,
+    target: &str,
+    named: &std::collections::HashMap<String, usize>,
+) -> Option<usize> {
+    if target.len() > 1 && target.starts_with(':') && target[1..].chars().all(|c| c == '+' || c == '-') {
+        let n = target.len() - 1;
+        let step: i32 = if target.chars().nth(1) == Some('+') { 1 } else { -1 };
+        let mut j: i32 = if step > 0 { from as i32 + 1 } else { from as i32 };
+        let mut count = 0;
+        while j >= 0 && (j as usize) < f.blocks.len() {
+            let b = &f.blocks[j as usize];
+            if let Some(l) = b.label() {
+                if l.unnamed() {
+                    count += 1;
+                    if count == n {
+                        return Some(j as usize);
+                    }
+                }
+            }
+            j += step;
+        }
+        return None;
+    }
+    named.get(target).copied()
+}
+
+/// Append one item into `f`'s last block, matching `dampf.lir.LFunction.append`. Used by `rebuild`.
+fn append_into(f: &mut LFunction, _open: &mut Option<usize>, item: LItem) {
+    match &item {
+        LItem::Label(_) => {
+            let fresh = match f.blocks.last() {
+                None => true,
+                Some(b) => b.has_code() || b.label().is_some(),
+            };
+            if fresh {
+                f.blocks.push(LBlock::default());
+            }
+            f.blocks.last_mut().unwrap().items.push(item);
+        }
+        LItem::Instr(in_) => {
+            let ends = in_.ends_block();
+            if f.blocks.is_empty() {
+                f.blocks.push(LBlock::default());
+            } else {
+                let last_block = f.blocks.last().unwrap();
+                let open_already = match last_block.items.last() {
+                    None => true,
+                    Some(LItem::Instr(prev)) => !prev.ends_block(),
+                    _ => true,
+                };
+                if !open_already {
+                    f.blocks.push(LBlock::default());
+                }
+            }
+            f.blocks.last_mut().unwrap().items.push(item);
+            let _ = ends;
+        }
+        _ => {
+            if f.blocks.is_empty() {
+                f.blocks.push(LBlock::default());
+            } else {
+                let last_block = f.blocks.last().unwrap();
+                let open_already = match last_block.items.last() {
+                    None => true,
+                    Some(LItem::Instr(prev)) => !prev.ends_block(),
+                    _ => true,
+                };
+                if !open_already {
+                    f.blocks.push(LBlock::default());
+                }
+            }
+            f.blocks.last_mut().unwrap().items.push(item);
+        }
+    }
 }
 
 
@@ -291,10 +568,13 @@ pub struct LBlock {
 }
 
 impl LBlock {
-    /// The last instruction in the block, or `None`.
+    /// The last instruction in the block, or `None`. Alias [`last`](Self::last) matches Java.
     pub fn last_instr(&self) -> Option<&LInstr> {
         self.items.iter().rev().find_map(|i| if let LItem::Instr(ins) = i { Some(ins) } else { None })
     }
+
+    /// The last instruction in the block, or `None` (same as [`last_instr`](Self::last_instr)).
+    pub fn last(&self) -> Option<&LInstr> { self.last_instr() }
 
     /// Whether the block has at least one instruction.
     pub fn has_code(&self) -> bool {
@@ -311,6 +591,30 @@ impl LBlock {
             }
         }
         None
+    }
+
+    /// All instructions in the block, in order.
+    pub fn instrs(&self) -> Vec<&LInstr> {
+        self.items.iter().filter_map(|i| if let LItem::Instr(in_) = i { Some(in_) } else { None }).collect()
+    }
+
+    /// A block of data without code (a jump table of a `switch`): control never enters it.
+    pub fn is_data(&self) -> bool {
+        if self.has_code() { return false; }
+        self.items.iter().any(|i| matches!(i, LItem::Directive(d) if d.data()))
+    }
+
+    /// Bytes this block takes in the ROM (its instructions and its data).
+    pub fn bytes(&self) -> u32 {
+        let mut n = 0;
+        for i in &self.items {
+            match i {
+                LItem::Instr(in_) => n += in_.length(),
+                LItem::Directive(d) => n += d.data_bytes(),
+                _ => {}
+            }
+        }
+        n
     }
 }
 
