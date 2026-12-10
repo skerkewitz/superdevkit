@@ -320,3 +320,122 @@ Log
   byte-for-byte; sweep of the exec corpus: 22 matches, 0 mismatches.
 - Wired `rustWeightsDiff` into Gradle on the same shape as rustRomDiff. Separate gate file
   (`weights-known-passing.txt`) to keep namespaces clean. `./gradlew rustWeightsDiff` green.
+
+### 2026-12-09 — slice-3b
+
+Coordinator dispatched this slice to port the three Java backend pieces slice-3a deferred because
+they needed Ranges + CountedLoops: `FrameLayout`, `Timing.of()`, and `PlaceColouring`. Ranges +
+CountedLoops landed on `develop` (PR #199), so this slice consumes them.
+
+What slice-3b ships
+
+- **`backend::frame_layout`** (~530 LOC Rust), direct port of `dampf.backend.FrameLayout` (~653
+  LOC Java). Decides which values live where in the frame and which MIR instructions the
+  selector folds/fuses. Owns a `FrameLayout` struct with the fused/folded sets, offset map,
+  incoming map, size + slots_end. Static `bytes`, `foldable`, `transparent`; methods
+  `address`, `offset_index`, `index_of`, `const_address`, `indexable`, `pointer_indexable`.
+  Operates on pre-pass MIR (same shape Weights consumes), consulting Ranges for the
+  `offsetSum` / `constAddress` / `indexable` decisions. Five unit tests cover the identity-sized
+  cases (zero-sized function, param → slot layout, transparent cast folded, fused cmp).
+- **`backend::timing`** (~460 LOC Rust), direct port of `dampf.backend.Timing.of` + its
+  intra-block `block()` + the cross-block `paths()` DAG walk + loop collapse via
+  `CountedLoops.find`. Ships the runtime bounds tables (FastROM + SlowROM) and the saturating
+  `add` / `times` helpers. Operates on a post-selection `LFunction` (produced by Java's
+  selector; the Rust selector lands in a later slice). Five unit tests cover `add`/`times`
+  saturation, the runtime table, a one-instruction `rts` function, and the unbounded-loop case.
+- **`backend::place_colouring`** (~340 LOC Rust), port of the data types + the two algorithms
+  from `dampf.backend.PlaceColouring` that do not require the typed `LOperand` representation
+  (Rust LIR keeps operands as text through slice-1): `rep`, `partner`, `blocker`, `coalesce`,
+  `colour`. Five unit tests exercise sharing, conflict, fixed placement, coalescing, and the
+  direct-page rule. The `analyse(LFunction, tracked, Frame)` entry point that walks LIR to build
+  the interference graph is stubbed — it lands with the LIR extensions (typed `LOperand.Mem` /
+  `LOperand.Owner` + `LMark` / `LCopy`) that the selector will need.
+- **Rust LIR extensions.** `LInstr::is_table_jump`, `LInstr::table_label`, `LInstr::is_call`;
+  `LFunction::block(label)` and `LFunction::table_targets(label)`; `LDirective::table_entries`.
+  Needed by `backend::timing`.
+- **`snes::in_direct_page`** + the `FRAME_START` / `DIRECT_PAGE` constants from
+  `dampf.target.SnesTarget`, used by `PlaceColouring::colour`.
+- **`rust-codegen frame-layout <file.c>`** CLI subcommand: lowers to MIR, runs FrameLayout,
+  dumps per function `size`, `slotsEnd`, params/slots with offsets, and each value instruction
+  as `fused` / `folded` / `off=N`. Matches `java-side/FrameLayoutDump` byte-for-byte.
+- **`rust-codegen timing <bundle>`** CLI subcommand: reads a `===META=== / ===MIR=== / ===LIR===`
+  bundle Java produced, runs Rust `Timing::of` on each function with the same inputs Java used
+  (parsed MIR, parsed LIR, sidecar loop bounds + block order), and dumps `func <name>\n  bound
+  <best> <worst>`. The bundle is the only way to test Rust `Timing::of` end-to-end before the
+  Rust selector produces its own LIR.
+- **`java-side/FrameLayoutDump.java`**: Java driver; same output shape as the Rust CLI, lives
+  in the `dampf.backend` package so it can call FrameLayout's package-private constructor.
+- **`java-side/TimingDump.java`**: Java driver that runs the full MirCodeGen pipeline on a `.c`
+  file, dumps Java's `Timing.of` bounds to stdout, and writes the bundle file Rust needs.
+  Uses `MirCodeGen.written` (package-private) to extract loopBounds + block order per function.
+- **`rustFrameLayoutDiff`** Gradle task: per exec test, diffs the two frame-layout dumps.
+  Gated by `rust-codegen/frame-layout-known-passing.txt`. 22 of 22 byte-identical as of this
+  slice (the same 22 tests `rustWeightsDiff` gates on); 65 further tests pass informationally
+  (reported as "newly passing candidates" by the task).
+- **`rustTimingDiff`** Gradle task: per exec test, diffs Java's bounds-stdout against Rust's
+  bounds-stdout using the bundle Java writes. Gated by `rust-codegen/timing-known-passing.txt`.
+  22 of 22 byte-identical (same seed as FrameLayout); 62 further tests pass informationally.
+- **Both tasks wired into `check`** so a regression on a known-passing test fails the build.
+
+What slice-3b did **not** port (deferred to later slices)
+
+- **`PlaceColouring::analyse(LFunction, tracked, Frame)`** — walks post-selection LIR to build
+  the interference graph. Needs typed `LOperand` (`Mem`/`Imm`/`Owner`) + `LMark`/`LCopy`, none
+  of which are in Rust LIR yet (slice-1 kept operands as text). Lands with the selector slice
+  that first produces post-selection LIR on the Rust side.
+- **Full `dampf.backend.Timing`** — the `lineCosts()` / `topLines()` pieces (C-line
+  attribution). Only `Timing.of` (whole-function bounds) ships this slice; the per-line costs
+  land with the selector + `LSourceLine` cost-column emission.
+- **The real MIR→LIR selector** — `MirCodeGen`, `ArithSelection`, `BranchSelection`, …
+  (~6 KLOC Java). Blocked only by its own scope now, not by the analyses: Ranges, CountedLoops,
+  FrameLayout and Timing are all available.
+- **`dampf.lir` passes** — Peephole, LLayout, BranchRelax, Widths, LocalLabels, ByteStretches,
+  HighByteZero, RedundantLoads, DeadStores, KnownCarry, PlaceCheck, RegContents, ByteLoops.
+  Each lands when the selector needs it to byte-identify.
+
+Verification numbers
+
+- `cargo test` in rust-codegen: 76 passed, 0 failed (61 pre-existing + 15 new: 5 FrameLayout,
+  5 Timing, 5 PlaceColouring).
+- `./gradlew rustFrameLayoutDiff`: 22/22 byte-identical on `frame-layout-known-passing.txt`,
+  65 informational passes, 3 skipped, 1 mismatch outside the gate (compound_side_effects —
+  Rust MIR Lower shape differs from Java's for this test, as it is outside rust-mir's own
+  known-passing).
+- `./gradlew rustTimingDiff`: 22/22 byte-identical on `timing-known-passing.txt`, 62
+  informational passes, 2 skipped (missing headers for `fixed_point`, `published`), 4
+  mismatches outside the gate.
+- Existing harnesses (`rustLirTextDiff`, `rustRomDiff`, `rustWeightsDiff`, all MIR harnesses):
+  green.
+
+Measurements (Java LOC → Rust LOC)
+
+- `FrameLayout.java` (653) → `backend/frame_layout.rs` (~530)
+- `Timing.java` `of` + helpers (~250 of 536) → `backend/timing.rs` (~460, bulk is the Node/path
+  state machine made explicit)
+- `PlaceColouring.java` data types + `colour` + `coalesce` (~250 of 546) → `backend/place_colouring.rs`
+  (~340; the `analyse` LIR walk is the deferred half)
+
+Log
+
+- Planned vertical build: FrameLayout first (the only piece whose input, pre-pass MIR + Ranges,
+  Rust already owns), then Timing (needs LFunction, which only Java can produce today — hence
+  the bundle approach), then PlaceColouring (compiled + unit-tested, no harness).
+- FrameLayout came up byte-identical on the 22 weights-known-passing tests on the first full
+  sweep. One tricky detail: Java's `IdentityHashMap<Value, Integer> index` keyed by `Value`
+  identity → Rust `HashMap<InstrId, usize>`, since only instruction values go in (params/slots/
+  consts never reach `needsPlace`). The read-value side still gates on `Value::Instr`.
+- Found the right map for `uses` counting by reading the Java find_folds carefully: a PtrAdd's
+  "other use" is anything other than a load/store base at operand 0. Matches first try.
+- Timing's paths/visit DAG walk on collapsed loops was the biggest piece to get right. First
+  draft used a NodeLike/NodeSlice generic abstraction → compile errors from trait
+  object/slice coercion. Rewrote with a direct `&[Node]` + `&HashMap<BlockId, usize>` pair
+  (node_of maps every block, including loop-body blocks, to their collapsed node after loop
+  processing). Pipeline then matched Java on arith32 on first run.
+- The `LIR text ↔ Timing` round-trip exposed one gap: the Rust LIR parser kept the cycles
+  column as opaque text in slice-1, but slice-3a's printer now computes cycles from the opcode.
+  The parser still strips them (correct for round-trip), and `LInstr::master` recomputes from
+  the opcode in Timing, so the bundle path stays byte-identical even though Java's `.s` has
+  cycles printed and Rust re-derives them.
+- PlaceColouring was scoped down to the half that does not need typed LOperand. The data
+  types, `rep`/`partner`/`blocker`, and the two algorithms (`coalesce`, `colour`) are a
+  reviewable block that the selector slice can plug `analyse(LFunction, ...)` onto.
