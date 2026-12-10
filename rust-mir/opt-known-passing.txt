@@ -29,6 +29,7 @@ c23_unreachable
 calls
 compare
 compare_zero
+compound_side_effects
 const_elements
 constexpr_objects
 control
@@ -45,6 +46,7 @@ indexed_pointer
 induction_tests_moved
 inlined_everywhere
 inlined_outer_loop
+licm_likely
 locals
 loop_bounds
 loop_collapse

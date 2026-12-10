@@ -4,6 +4,41 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What the frontend-gap slice ships
+
+Closes the two frontend-gated divergences slice-7 left on the table (`compound_side_effects`
+and `licm_likely`). `rustMirOptDiff` grows from 86 to 88 of 92 exec tests matching
+byte-for-byte; the remaining 4 are the Lower coverage gaps noted in slice-7 (3 interrupt
+tests + 1 Lower frontend-gap) and are out of scope for this slice. The work is on the Rust
+frontend (`rust/src/`) and a one-liner on rust-mir (`loops.rs` walk order); no new passes.
+
+### Changes
+
+- `rust-mir/src/lower.rs` — the `BranchHint` arm of `branch` now reads the hint direction
+  from the `Unsupported` node's `label` (`"likely"` / `"unlikely"`) and calls the new
+  `tag_last_branch` to tag the just-emitted Branch with `BranchHint::True` or `False`.
+  Mirrors Java `Lower.branch` + `tagLastBranch`. Before: the hint was dropped and
+  `Licm`'s speculative-hoist path (which reads `BranchHint::True` / `False` to add the hot
+  successor to its `speculate` set) never fired.
+- `rust-mir/src/loops.rs` — `find` now walks the loop blocks FIFO (via `VecDeque`) rather
+  than LIFO. Java's `Loops.find` uses `ArrayDeque.pop()` (removes from head) + `addAll`
+  (adds to tail): FIFO. The DFS walk the Rust port had gave a different `lp.blocks` order
+  on nested shapes, which surfaced on `licm_likely` as the Licm preheader hoisting
+  `ptradd` before `zext` (Rust) vs. `zext` then `ptradd` (Java).
+- `rust-mir/opt-known-passing.txt` — adds `compound_side_effects` and `licm_likely`.
+
+### Port gotchas
+
+- **Hint channel.** The rust-mir `Op::Branch { hint }` field already existed from slice-5;
+  the missing link was the parser carrying `likely` vs. `unlikely` from `__dampf_likely` /
+  `__dampf_unlikely` down to `Lower`. The AST's `Unsupported.label` already existed for
+  `FunctionName`, so reusing it for the direction avoided an AST shape change (which would
+  have dirtied the frontend diff).
+- **Loops.find walk order.** The Rust port's `Vec::pop()` is LIFO; Java's `Deque.pop()` is
+  FIFO. Both discover the same set of blocks, but downstream passes that iterate the
+  `blocks` list (Licm's hoist order, visible in the preheader) depend on the order. The
+  fix is a one-line type change to `VecDeque` + `pop_front`.
+
 ## What opt-slice-7 ships
 
 Closes six of the eight divergences slice-6 left on the table: four small per-pass bugs on the
@@ -43,6 +78,9 @@ already in place.
   `regress_phi_copy_flags`, `regress_y_index_range`, `signed_compare`.
 
 ### What remains frontend-gated
+
+(Closed by the frontend-gap slice above: both tests now pass and sit in
+`opt-known-passing.txt`. The notes below stayed for context.)
 
 Two divergences stay. Both need changes under `rust/src/` (the Rust-side C frontend), not
 `rust-mir/`, so they're left for a frontend slice:
