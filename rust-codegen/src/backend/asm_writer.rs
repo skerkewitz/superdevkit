@@ -33,6 +33,7 @@ impl AsmWriter {
             comment: comment.map(str::to_string),
             m16: self.m16,
             x16: true,
+            relaxable: false,
         };
         self.unit.items.push(LItem::Instr(instr));
         if (mnemonic == "sep" || mnemonic == "rep") && operand == Some("#$20") {

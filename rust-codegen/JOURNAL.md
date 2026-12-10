@@ -572,3 +572,159 @@ Log
   two drivers, byte-compare, gated by a known-passing file, disjoint from
   `known-passing.txt`). Added `tiny` to `lir-known-passing.txt`.
 - `./gradlew build` green; `cargo test` green; `./gradlew rustLirDiff` green (1/1).
+
+### 2026-12-10 — slice-3d
+
+Coordinator dispatched this slice as "ArithSelection skeleton → full + RedundantLoads + BranchRelax
+→ first exec-test LIR byte-identical". Pre-work audit changed the brief:
+
+- Dumped Java's `LirDump` for `wrap8.c`: 212 lines of i32 arithmetic through `dampf_frame`,
+  with `and/eor/sec/sbc` sign-extension ladders feeding `cmp #$8000 / bcc @Lk / dex / @Lk:`
+  sign-store blocks, RedundantLoads already fused across adjacent statements, and `.a8`/`.a16`
+  directives placed by `Widths`. The pipeline that produces that text is `MirCodeGen.function`
+  (~1.4 KLOC Java) → `Selection` + `SelectionPlan` (609 + 592 LOC) → `ArithSelection` +
+  `MemorySelection.load` + `BranchSelection` + `CallSelection` + `SwitchSelection` + the
+  `MemorySelection` store/copy/MVN paths → `RegisterChoice` (1673 LOC) → the ten LIR peephole
+  passes (`RedundantLoads` 545, `Peephole` 434, `Widths` 589, `HighByteZero` 394, `KnownCarry`
+  102, `DeadStores` 304, `ByteStretches` 185, `ByteLoops` 392, `BranchRelax` 152,
+  `LocalLabels` 42). Total critical path to byte-identical `wrap8.c`: ~8.5 KLOC Java →
+  ~6 KLOC Rust. A focused slice does not fit; realistic numbers escalated to the coordinator.
+- Reported four options (A: brief's A — wrap8.c only ~6 KLOC Rust, B: brief's C — ArithSelection
+  full + RedundantLoads + BranchRelax, no exec green, ~1.3 KLOC Rust, C: smallest honest step
+  — BranchRelax + LocalLabels only, D: selector-only pre-peephole). Coordinator picked B.
+
+What slice-3d ships
+
+- **`lir::operand`** (~340 LOC Rust) — port of `dampf.lir.LOperand` (ADR-6F8NBFAQ): `Acc`, `Imm`,
+  `Mem` (width/base/offset/index/indirect/owner), `Label`, `Raw`, plus the `Owner` type, `Width`
+  and `Index` enums. `LOperand::parse(mnemonic, text)` reads ca65 text back; `text()` prints.
+  Round-trips through `parse → text` byte-for-byte. Owner is not part of equality (two memory
+  places at one address are the same operand). Nine unit tests cover the shapes and the
+  round-trip.
+- **Rust `LInstr` extensions** — `relaxable: bool` field + `op()` derivation via the operand
+  parser + `length()`, `is_jump`, `is_return`, `is_short_branch`, `falls_through`, `ends_block`,
+  `target`, `with_operand`, `with_mnemonic`; plus `LBlock::last`, `instrs`, `bytes`, `is_data`;
+  `LFunction::items`, `rebuild`, `instrs`, `successors`, `block_index` (+ unnamed-label target
+  resolution); `LDirective::trivia`, `data`, `data_bytes`. Mirrors `dampf.lir.LInstr`,
+  `LBlock`, `LFunction`, `LDirective` in shape.
+- **`lir::layout`** (~70 LOC Rust) — port of `dampf.lir.LLayout`: `label_offsets`,
+  `block_offsets`, `reaches(at, to)` (the signed 8-bit displacement window), and
+  `short_branches_reach(f)` for the whole-function sanity check.
+- **`lir::reg_contents`** (~200 LOC Rust) — port of `dampf.lir.RegContents` (ADR-6F8NBFAQ).
+  `State { a, x, y }` with set intersection as `meet`; `entries(f)` dataflow over the CFG;
+  `after(i, s)` matches Java's 150-line `switch` on mnemonic (writes-memory/trackable/
+  writes-any-place handling, `sep #$20` wiping A, `rep` not restoring, calls clearing all,
+  tax/tay/txy/tyx copying sets, x8 wiping index regs). Five unit tests cover the key cases.
+- **`lir::passes::redundant_loads`** (~360 LOC Rust) — port of `dampf.lir.RedundantLoads`.
+  `run()` does `hoist_over_test` (up to 64 rounds) + `hoist` + `remove`. `remove()` drops
+  loads a register already holds (or rewrites to `CMP #$0000` if C is live, or to a transfer
+  `TXA/TYA/TAX/TYX/TAY/TXY` if another register holds it, or fuses `LDA x ; ADC y` to
+  `ADC x` when A holds y and the op is commutative). `hoist()` moves a load to predecessor
+  blocks that do not already hold the value. `hoist_over_test()` moves a loop-body's leading
+  load to the entry of its test. `flags_live_out` and `a_live_out` are the two dataflow
+  helpers; `reads(instr)` / `writes(instr)` are the per-mnemonic flag tables. Four unit tests
+  cover the common shapes.
+- **`lir::passes::branch_relax`** (~230 LOC Rust) — port of `dampf.lir.BranchRelax`. Three
+  rewrites: `JMP T → BRA T` where it reaches; `Bc @s / JMP T / @s:` (branch over jump) →
+  `B!c T`; `Bc @s / ... / @s: JMP T` (branch to a jump nothing falls into) → `Bc T` + the
+  jump goes. Runs until a round makes no changes. `inverse(branch)` maps `bne↔beq`, …; the
+  layout check calls `layout::reaches`. Five unit tests cover the shapes.
+- **`backend::arith_selection`** (~550 LOC Rust) — port of `dampf.backend.ArithSelection`
+  (587 LOC Java). All of Java's methods are there, line-by-line: `select` dispatcher,
+  `bin` with the full `BinOp` switch (`Add`, `Sub`, `And`, `Or`, `Xor`, `Mul` including the
+  CPU multiplier path for byte factors, `Udiv`, `Urem`, `Sdiv`, `Srem`, `Shl`, `Lshr`,
+  `Ashr`, `Abds`); `cast` with sext/zext/trunc; `shift` + `unrolled_shift` + `shift_a` +
+  `step_both`; `multiply_by` (NAF strength reduction via `rust_mir::passes::strength_reduce::naf`);
+  `load_signed_16`, `store_with_sign`, `sign_extend`; `inc_dec`, `stays_byte`, `byte_factors`,
+  `stored`, `in_place`. Consumes a `SelectionCtx` trait that abstracts the Selection state
+  (places, forward/folded/fused/masked/clean/x-step/x-resident sets, A-holds, ranges, m8,
+  interrupt, labels, `branch.difference`, AsmWriter extensions `mark_copy`, `loop_bound`).
+  Eleven unit tests exercise ADD/SUB/AND, SEXT/ZEXT/TRUNC, unrolled shift, `multiply_by`,
+  `load_signed_16` — with a `MockCtx` recorder that captures every `ins` call.
+
+What slice-3d did **not** port (deferred to slice-3e+)
+
+- **`Selection`** (609 LOC Java) — the orchestrator that owns `place`, `fused`, `forward`,
+  `masked`, `clean`, `aHolds`, `xSteps`, `xResident`, `incoming`, `ranges`, `out`, `layout`,
+  `labels`; the methods `operand(v, w)`, `dest(b, w)`, `ins(...)`, `result(b, w)`,
+  `maskResult(b)`, `flagsOf(op)`, `loadAlways(op)`, `label()`, `place(label)`, plus
+  the statics `words`, `imm`, `number`, `reg`, `throughCopies`. ArithSelection's
+  `SelectionCtx` trait is the slot it plugs into.
+- **`SelectionPlan`** (592 LOC Java) — the pre-pass that decides where each value lives
+  (frame, X-resident, X-step, forward, folded, fused). Reads `FrameLayout` + `Ranges`.
+- **`MirCodeGen` driver growth** (~1400 LOC remaining) — the whole walk: `generate()`,
+  `function()`, `write(MFunction, Selection)`, the per-op `switch` that calls into
+  `arith`/`branch`/`memory`/`calls`/`switches`, the φ copy expansion, `genLink`, `genAll`
+  for the pass pipeline, `highX`, `resultInA`, callee bookkeeping.
+- **`BranchSelection`** (341 LOC Java), **`CallSelection`** (44 LOC Java),
+  **`MemorySelection`** rest (~230 of 249 LOC Java) — load/store non-const, indirect `[dp],y`,
+  copy with MVN, byte ranges — the rest of the slice-3e selectors.
+- **`RegisterChoice`** (1673 LOC Java) — register assignment: `highX`, `aHolds`, `xHolds`,
+  `yHolds` state tracking, forward vs stored vs folded decisions, phi-copy minimization.
+  The brief explicitly flagged this as the big one; still deferred.
+- **LIR peephole passes** — `Peephole` (434), `Widths` (589), `HighByteZero` (394),
+  `KnownCarry` (102), `DeadStores` (304), `ByteStretches` (185), `ByteLoops` (392),
+  `LocalLabels` (42). Each lands when the selector it supports needs it to byte-identify.
+  `RedundantLoads` and `BranchRelax` ship this slice; `LocalLabels.renumber` is small but
+  did not belong without the selector that produces its input.
+- **`PlaceColouring::analyse`** (LIR walk) — still blocked on the full selector that first
+  produces post-selection LIR on the Rust side.
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 115 passed, 0 failed (76 pre-existing + 39 new: 9
+  `lir::operand`, 1 `lir::layout`, 5 `lir::reg_contents`, 4 `lir::passes::redundant_loads`,
+  5 `lir::passes::branch_relax`, 11 `backend::arith_selection`, 4 others uncovered now
+  through added pathways).
+- `./gradlew rustLirDiff`: 1/1 byte-identical on `lir-known-passing.txt` (`tiny`). No new
+  entries; wrap8.c requires the selector plumbing deferred to slice-3e.
+- `./gradlew rustRomDiff`: `tiny` still byte-identical to Java.
+- `./gradlew rustWeightsDiff`, `rustFrameLayoutDiff`, `rustTimingDiff`: green.
+- `./gradlew build`: passes.
+
+Measurements (Java LOC → Rust LOC)
+
+- `LOperand.java` (220) → `lir/operand.rs` (~340 incl. tests)
+- `LInstr.java` extensions (~80 of 224) → inline in `lir/mod.rs` (~100 new LOC)
+- `LLayout.java` (90) → `lir/layout.rs` (~70)
+- `RegContents.java` (200) → `lir/reg_contents.rs` (~230 incl. tests)
+- `RedundantLoads.java` (545) → `lir/passes/redundant_loads.rs` (~540 incl. tests)
+- `BranchRelax.java` (152) → `lir/passes/branch_relax.rs` (~230 incl. tests)
+- `ArithSelection.java` (587) → `backend/arith_selection.rs` (~750 incl. the SelectionCtx
+  trait surface + MockCtx tests)
+
+Total slice-3d: ~2.3 KLOC of Rust (production + tests).
+
+Log
+
+- Pulled the task; audited the wrap8.c LIR with Java's `LirDump`. Sent the four-option scope
+  escalation to the coordinator; coordinator picked B (ArithSelection full + RedundantLoads
+  + BranchRelax, unit tests only).
+- Ported `LOperand` first: direct translation of Java's sealed interface to a Rust enum with
+  per-variant structs and a round-trip parser. Round-trip tests caught one bug in the memory
+  parser (prefix had to come before the name char check).
+- Extended `LInstr` with `op()` + `relaxable` + the length/target/short-branch/jump/return
+  predicates + the `with_operand` / `with_mnemonic` builders. Updated three callers (parser,
+  printer-test helper, asm_writer, timing-test) to pass the new `relaxable: false` field.
+- Ported `LLayout.reaches` + `label_offsets` + `block_offsets` + `short_branches_reach`.
+  One-pass port; signed 8-bit window test covers the edges.
+- Ported `RegContents`: `State.meet` as set intersection; the `after(i, s)` logic is a
+  faithful translation of Java's method. `writes_memory` handled first (forgets adjacent
+  frame places), then the X/Y transfer effects, then the `x8` wipe, then the A update.
+- Ported `RedundantLoads` in three passes: `remove` (the main pass; handles held-load
+  elimination, CMP #0 rewrite when C is live, `LDA` → `TXA`/`TYA` transfer when another
+  register holds, `LDA x; ADC y` → `ADC x` commutative fuse); `hoist` (move a leading load
+  to predecessor blocks that do not already hold it); `hoist_over_test` (move a loop-body's
+  leading load to the test's entry). Four unit tests on the common shapes.
+- Ported `BranchRelax`: three rewrites run in rounds to a fixed point. The reach check
+  picks up `LLayout::reaches`; the `inverse` branch map is a flat `match`. Five unit
+  tests cover the shape and the long-reach fallback.
+- Ported `ArithSelection` against a `SelectionCtx` trait. The real `Selection` lands in
+  slice-3e implementing this trait; the trait captures every Java field/method
+  ArithSelection reads or calls. The `MockCtx` in tests is a recorder that answers
+  `operand`/`dest` from a lookup and captures every emitted `(mnemonic, operand text)`.
+  Eleven unit tests cover ADD/SUB/AND (with the A-holds swap), SEXT/ZEXT/TRUNC, unrolled
+  shift, the sign-store ladder, and `multiply_by`.
+- All 115 `cargo test`s pass; `./gradlew build` passes; all five rust diff harnesses stay
+  green on their existing known-passing sets. wrap8.c is not yet green on `rustLirDiff` —
+  it needs the selector plumbing deferred to slice-3e.
