@@ -4,6 +4,80 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What opt-slice-3 ships
+
+Ports the four "small pattern-match" passes that the Java `Optimizer` calls every
+per-function round on top of `Simplify` — **ConstLoads + RangeChecks + BitSelect + AbsDiff**,
+about 520 LOC of Java in `dampf.mir`. All four are wired into `optimizer.rs` at the exact
+slots Java calls them (ConstLoads gated on the same `constLoads` flag Java raises after its
+module-level inlining block, which is also now scaffolded here). `rustMirOptDiff` grows from
+14 to 16 of 92 exec tests matching byte-for-byte.
+
+### Changes
+
+- `rust-mir/src/passes/const_loads.rs` — direct port of `dampf.mir.ConstLoads`. A load from a
+  read-only global at a constant offset, with the access entirely inside the object and not
+  crossing an address byte, becomes the folded constant. Handles chains of `ptradd`
+  constants on the address; skips volatile loads, pointer-typed loads, and offsets outside
+  `[0, global.size)`. Not called in the first per-function round; called at module level
+  after the (still MISSING) inline block, and then in every subsequent per-function round —
+  the same two-phase gating Java has.
+- `rust-mir/src/passes/range_checks.rs` — direct port of `dampf.mir.RangeChecks`. Merges two
+  back-to-back branches that test the same value against neighbouring constants into one
+  range check. The pass does a manual in-place terminator swap (rather than
+  `replace_terminator`) to match Java's edge bookkeeping: cut `a → b`, splice the new
+  compare before the old branch, replace the old terminator in the block's instr list,
+  append `a` to `out.preds` and copy b's phi operand into the new slot.
+- `rust-mir/src/passes/bit_select.rs` — direct port of `dampf.mir.BitSelect`. Rewrites
+  `(x & M) ? K : 0` and its inverted form as `x & M` shifted from M's bit to K's bit
+  (plus a `xor` first for the inverted case). The φ at the merge becomes the masked bit;
+  the branch above goes away when Simplify runs next round.
+- `rust-mir/src/passes/abs_diff.rs` — direct port of `dampf.mir.AbsDiff`. A φ that chooses
+  `a - b` on one side of a signed compare and `b - a` on the other becomes one `abds a, b`
+  (with a constant operand forced to the right-hand side as the code generator wants).
+  Recognises `v < 0 ? -v : v` as `abds v, 0`.
+- `rust-mir/src/passes.rs` — exports `abs_diff`, `bit_select`, `const_loads`, `range_checks`.
+- `rust-mir/src/optimizer.rs` — adds `const_loads_enabled: bool` to `function_rounds` and
+  calls the four passes at their Java slot order. The `run` driver now mirrors Java's
+  module-level block: a module-level ConstLoads sweep after the (still missing) Inline
+  group, with a re-run of the per-function loop when anything folded. SplitWords' rerun
+  path now also passes `const_loads_enabled: true`.
+- `rust-mir/opt-known-passing.txt` — two new entries: `c23_binary_literals`,
+  `c23_digit_separators`. Both read `static const` masks that ConstLoads now folds.
+
+### Why only two new entries
+
+The four passes fire on very specific MIR shapes; most remaining mismatching tests are
+blocked on the still-missing `Inline` (callees stay as calls, so BitSelect / AbsDiff never
+see their φ-of-two-constants shape, and ConstLoads never sees the loads inside the inlined
+body) or on `Induction` (loop-counter rewriting into `mul`). Where the patterns do appear
+in top-level code without those blockers, the passes match Java byte-for-byte. The 60-line
+diff on `bit_select.c` itself, for example, disappears entirely in the body of the test's
+inlined helper — but the surrounding caller block stays a `call @_attr_byte` because Inline
+is unported.
+
+### A port gotcha: don't use replace_terminator in RangeChecks
+
+`mir::Function::replace_terminator` detaches every old pred edge and re-adds new ones in
+one shot. That is wrong for RangeChecks' in-place swap: the old branch targeted `{in, b}`
+and the new one targets `{in, out}`. `replace_terminator` would strip `a` from `in.preds`
+and re-append it at the tail, but phi operand indices in `in` still point at `a`'s old
+slot — the pred/phi lists desynchronise. The port does the Java-exact dance instead: first
+`cfg::remove_edge(a, b)` (also strips phi operands in b), then push the new terminator
+into `nodes`, swap it into the block's last-instr slot, and manually append `a` to
+`out.preds` with the matching phi operand copied from b's index.
+
+### Follow-ups
+
+- The 76 remaining mismatching tests are mostly blocked on `Inline`. The next big
+  unlock is the module-level block (`ParamRanges` + `Inline` + `PointerParams` +
+  `IndexParams`), after which the slice-3 passes will fire on many more tests without
+  any further change to them.
+- `Induction` + `PointerOffsets` are the second-biggest blocker, and the one that fixes
+  loops' counter-into-pointer rewrites visible in `tables`, `switch_narrow`, and the
+  regress tests.
+- `CompareSum` and `DeadLoops` + `Collapse` are the remaining per-function slots.
+
 ## What slice-2 ships
 
 - **rust/ crate as the frontend.** The vendored copy under `rust-mir/src/frontend/` is gone;
@@ -172,10 +246,10 @@ Verifier outside it. Everything else Java's Optimizer calls is still `// MISSING
 
 | Call slot (where in Java's Optimizer)        | Pass             | Java LOC |
 |----------------------------------------------|------------------|----------|
-| Per-function round, slot 2                   | `ConstLoads`     | 97       |
-| Per-function round, slot 3                   | `RangeChecks`    | 182      |
-| Per-function round, slot 4                   | `BitSelect`      | 123      |
-| Per-function round, slot 5                   | `AbsDiff`        | 118      |
+| ~~Per-function round, slot 2~~ (opt-slice-3) | ~~`ConstLoads`~~ | 97       |
+| ~~Per-function round, slot 3~~ (opt-slice-3) | ~~`RangeChecks`~~ | 182     |
+| ~~Per-function round, slot 4~~ (opt-slice-3) | ~~`BitSelect`~~  | 123      |
+| ~~Per-function round, slot 5~~ (opt-slice-3) | ~~`AbsDiff`~~    | 118      |
 | ~~Per-function round, slot 6~~ (opt-slice-2) | ~~`ByteLoads`~~  | 93       |
 | ~~Per-function round, slot 7~~ (opt-slice-2) | ~~`Narrow`~~     | 346      |
 | ~~Per-function round, slot 8~~ (opt-slice-2) | ~~`RangeNarrow`~~ | 243     |
@@ -187,7 +261,7 @@ Verifier outside it. Everything else Java's Optimizer calls is still `// MISSING
 | Module-level, after ParamRanges              | `Inline`         | 271      |
 | Module-level, after Inline                   | `PointerParams`  | 121      |
 | Module-level, after PointerParams            | `IndexParams`    | 175      |
-| Module-level, after IndexParams              | `ConstLoads`     | (shared) |
+| ~~Module-level, after IndexParams~~ (opt-slice-3) | ~~`ConstLoads`~~ | (shared) |
 | Outside the loop, between SplitWords and SC  | `CompareSum`     | 150      |
 
 Analyses depended on by the above:
@@ -220,10 +294,13 @@ new tests land, and append them to `opt-known-passing.txt`. In rough dependency 
    The three passes are wired into `optimizer.rs` at the exact slots Java calls them. Most
    remaining mismatches are blocked on module-level passes (ConstLoads, Inline) and on
    Induction, not on the slice-2 trio.
-3. **ConstLoads + DeadCode's cousin DeadLoops + Collapse** — the cleanup passes that run every
-   round. DeadCode is already ported; adding DeadLoops and Collapse closes the cleanup loop.
-4. **RangeChecks + BitSelect + AbsDiff + CompareSum** — the small "pattern-match a specific C
-   idiom" passes. Independent of each other; can ship together or individually.
+3. ~~**ConstLoads + RangeChecks + BitSelect + AbsDiff**~~ — landed as opt-slice-3. 16 of 92
+   exec tests on `rustMirOptDiff` now match byte-for-byte (up from 14). The four passes are
+   wired at the exact Java slots; ConstLoads is also wired at the module-level slot Java calls
+   it from. The remaining mismatches are mostly blocked on `Inline` (keeps the patterns these
+   passes look for behind calls) and `Induction` (loop-counter rewriting).
+4. **DeadLoops + Collapse + CompareSum** — the remaining per-function and loop-postlude slots.
+   DeadLoops drops loops whose body has no side effects; Collapse is the last reducer.
 5. **Induction + PointerOffsets** — the loop-variable passes. Needs CountedLoops from slice 1.
    `Induction` is the single biggest pass at 835 LOC, so it may want its own slice.
 6. **ParamRanges + Inline + PointerParams + IndexParams + PointerRemat** — the module-level

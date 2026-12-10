@@ -20,8 +20,8 @@
 use crate::dead_code;
 use crate::mir::{Function, MType, Module};
 use crate::passes::{
-    byte_loads, gvn, licm, narrow, range_narrow, schedule, simplify, sink_compares, split_words,
-    strength_reduce,
+    abs_diff, bit_select, byte_loads, const_loads, gvn, licm, narrow, range_checks, range_narrow,
+    schedule, simplify, sink_compares, split_words, strength_reduce,
 };
 use crate::verifier;
 
@@ -31,19 +31,36 @@ use crate::verifier;
 pub fn run(m: &mut Module) {
     let writes = gvn::writes_memory(m);
 
-    // Per-function main loop — Java's `r.functions()`.
+    // Per-function main loop — Java's `r.functions()`. ConstLoads disabled; Java gates it on
+    // the module-level `constLoads` flag that is set below.
     for i in 0..m.functions.len() {
-        function_rounds(m, i, &writes);
+        function_rounds(m, i, &writes, false);
     }
 
-    // MISSING: ParamRanges (module-level), and the inline/PointerParams/IndexParams/ConstLoads
-    // module-level block that follows it in Java. Without those we do not re-run
-    // `r.functions()` a second time.
+    // MISSING: ParamRanges (module-level).
+    // MISSING: Inline (module-level, which also re-runs the per-function loop).
+    // MISSING: PointerParams (module-level).
+    // MISSING: IndexParams (module-level).
+
+    // Module-level ConstLoads: fold constant loads across every function. Java sets the
+    // `constLoads` flag to true here so later per-function rounds also call ConstLoads.
+    let mut again = false;
+    for i in 0..m.functions.len() {
+        if with_module(m, i, |mm, f| const_loads::run(mm, f)) {
+            again = true;
+        }
+    }
+    // MISSING: the second module-level PointerParams + ParamRanges after ConstLoads.
+    if again {
+        for i in 0..m.functions.len() {
+            function_rounds(m, i, &writes, true);
+        }
+    }
 
     // 32-bit values split into 16-bit halves; re-run the main loop on any function that split.
     for i in 0..m.functions.len() {
         if split_words::run(&mut m.functions[i]) {
-            function_rounds(m, i, &writes);
+            function_rounds(m, i, &writes, true);
         }
     }
 
@@ -60,16 +77,24 @@ pub fn run(m: &mut Module) {
 
 /// Runs every per-function pass of Java's inner loop on function `i` of `m` until nothing
 /// changes, up to 20 rounds. The passes that still need porting are marked in place.
-fn function_rounds(m: &mut Module, i: usize, writes: &std::collections::HashMap<usize, bool>) {
+/// `const_loads_enabled` matches Java's `constLoads` flag: ConstLoads only fires in the
+/// per-function rounds after the module-level ConstLoads block has run.
+fn function_rounds(
+    m: &mut Module,
+    i: usize,
+    writes: &std::collections::HashMap<usize, bool>,
+    const_loads_enabled: bool,
+) {
     let mut changed = true;
     let mut round = 0;
     while changed && round < 20 {
         changed = simplify::run(&mut m.functions[i]);
-        // MISSING: ConstLoads (guarded by the module-level constLoads flag Java sets after
-        // its inlining block runs).
-        // MISSING: RangeChecks.
-        // MISSING: BitSelect.
-        // MISSING: AbsDiff.
+        if const_loads_enabled {
+            changed |= with_module(m, i, |mm, f| const_loads::run(mm, f));
+        }
+        changed |= range_checks::run(&mut m.functions[i]);
+        changed |= bit_select::run(&mut m.functions[i]);
+        changed |= abs_diff::run(&mut m.functions[i]);
         changed |= byte_loads::run(&mut m.functions[i]);
         changed |= narrow::run(&mut m.functions[i]);
         changed |= range_narrow::run(&mut m.functions[i]);
