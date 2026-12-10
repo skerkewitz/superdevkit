@@ -42,12 +42,16 @@ pub fn find(f: &Function) -> Vec<Loop> {
         let mut order: Vec<BlockId> = Vec::new();
         set.insert(head);
         order.push(head);
-        let mut work: Vec<BlockId> = latches.clone();
-        while let Some(b) = work.pop() {
+        // Java's `Loops.find` seeds an `ArrayDeque` with `latches` and uses `pop` (removes
+        // from head) + `addAll(b.preds())` (adds to tail): FIFO walk. Keep the same order so
+        // downstream passes that iterate `lp.blocks` (Licm, etc.) see the same sequence —
+        // the Licm hoist order is observable in the preheader's instruction order.
+        let mut work: std::collections::VecDeque<BlockId> = latches.iter().copied().collect();
+        while let Some(b) = work.pop_front() {
             if set.insert(b) {
                 order.push(b);
                 for p in &f.blocks[b.0].preds {
-                    work.push(*p);
+                    work.push_back(*p);
                 }
             }
         }

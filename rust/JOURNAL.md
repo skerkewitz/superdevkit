@@ -300,6 +300,50 @@ the scalar lowering identical. Non-scalar globals will land in a follow-up slice
 - ./gradlew rustFrontendDiff: 92 of 92 byte-for-byte.
 - rustMir{Text,Run}Diff: 9 of 9 known-passing, no regression.
 
+### 2026-12-10 — frontend-gap slice: BranchHint direction + const-init folding
+
+Two edits in `rust/src/parse.rs` close the two frontend-gated divergences in
+`rustMirOptDiff` (86 → 88 of 92). A third one-line fix sits in `rust-mir/` — see its
+journal. No AST shape changes, so the frontend diff stays 92 of 92.
+
+- **BranchHint direction.** `__dampf_likely(cond)` and `__dampf_unlikely(cond)` both
+  lowered to `Expr::Unsupported { name: "BranchHint", operands: [cond], label: None }`;
+  the direction was dropped. The parser now sets `label: Some("likely")` or
+  `Some("unlikely")`, and rust-mir's `Lower.branch` reads the label to tag the just-emitted
+  Branch with `BranchHint::True` / `False` (Java `Lower.tagLastBranch`). The `label` field
+  travels only on the AST-to-MIR boundary — the AST dump doesn't print it, so the
+  frontend-diff output stays byte-for-byte.
+- **Global initializer const-fold: `WORDS + 3`.** The parser's `additive` only recognised
+  pointer arithmetic when one side was already `Type::Pointer`; an array operand
+  (pre-decay, as initialiser expressions aren't type-checked) fell through to a plain
+  `Expr::Binary`, whose const-fold then collapsed `WORDS + 3` to 0. `additive` now treats
+  an array operand as a pointer-to-element (the array-to-pointer decay Java's `AstBuilder`
+  does in `binaryExpr`), so the result is a canonical `Expr::PointerAdd { pointer: Var(WORDS),
+  offset: 3, ty: Pointer(int16_t) }`. `address_init_item` then multiplies the offset by
+  `sizeof(pointee)` — matching Java's `k * p.scale()` — and emits `ptr @_WORDS+6`. Both
+  fixes are visible on `compound_side_effects` only; other tests already had pointer-typed
+  LHS so they never hit the array arm.
+- **Array-of-pointer const tag.** `static const int16_t *walk[2]`'s `const` applies to the
+  pointee, not the array. The parser used a single `read_only` flag that any `const`
+  flipped to true, so `walk` was wrongly tagged `const`. Now split into two: `base_const`
+  (from `const` on the type specifier) and a per-declarator `pointer_const` (from `*const`
+  right after a `*`). At the end of each declarator we apply `const_elements(ty,
+  base_const, pointer_const)`: walk to the innermost element; if it's `Type::Pointer`,
+  use `pointer_const`, else `base_const` — the same rule as Java's
+  `AstBuilder.constElements`. Applies to both globals and local declarations (including
+  comma-separated lists). `is_constexpr` still forces `read_only = true` on its own.
+
+Verified:
+
+- `./gradlew build`: green.
+- `./gradlew rustFrontendDiff`: 92 of 92, no regression.
+- `./gradlew rustMirOptDiff`: 88 of 92 (newly: `compound_side_effects`, `licm_likely`).
+- `./gradlew rustMirTextDiff` / `rustMirRunDiff` / `rustMirAnalysisDiff`: no regression,
+  known-passing stays green. `compound_side_effects` now newly matches on run; it still
+  has a `mul i32 0, 2` vs. `mul i32 %const, 2` difference in Lower for a uint8_t 0 index
+  (not in this slice's scope).
+- `cargo test` (rust/ + rust-mir/): green.
+
 ### Stopping point
 
 Each remaining C feature needs its own chunk and some of them are large:

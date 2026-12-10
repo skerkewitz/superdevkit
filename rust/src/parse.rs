@@ -198,14 +198,14 @@ impl Parser {
         if self.peek() == &TokKind::Kw(Keyword::Typedef) {
             return self.typedef_decl();
         }
-        let mut read_only = false;
+        let mut base_const = false;
         let mut is_constexpr = false;
         loop {
             match self.peek() {
                 TokKind::Kw(Keyword::Static) | TokKind::Kw(Keyword::Extern) => { self.bump(); }
-                TokKind::Kw(Keyword::Const) => { self.bump(); read_only = true; }
+                TokKind::Kw(Keyword::Const) => { self.bump(); base_const = true; }
                 TokKind::Ident(name) if name == "constexpr" => {
-                    self.bump(); read_only = true; is_constexpr = true;
+                    self.bump(); base_const = true; is_constexpr = true;
                 }
                 // `inline`, `_Inline`, `_Noreturn`: storage-class-like keywords used in sdevkit
                 // headers. Consumed silently — none affects the dump.
@@ -221,18 +221,20 @@ impl Parser {
             self.bump();
             return Ok(());
         }
-        if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); read_only = true; }
+        if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); base_const = true; }
         self.skip_attributes()?;
-        // Leading `*`s turn the base type into a pointer. `const` after the final `*`
-        // qualifies the pointer itself (`T *const p` — `p` cannot be reassigned); when the
-        // whole declaration reads as const (`static T *const arr[] = ...;`), the storage
-        // goes to ROM, so set `read_only`.
+        // Leading `*`s turn the base type into a pointer. `const` after a `*` qualifies the
+        // pointer itself (`T *const p` — the pointer is const). Track base vs. pointer
+        // qualifiers separately so `constElements` can pick the right one for an array type:
+        // Java's `declare` resets `objectConst` on every `*` and sets it back on `*const`.
         let base_ty_for_commas = ty.clone();
+        let mut pointer_const = false;
         while self.eat(&TokKind::Star) {
             ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+            pointer_const = false;
             if let TokKind::Kw(Keyword::Const) = self.peek() {
                 self.bump();
-                read_only = true;
+                pointer_const = true;
             }
         }
         let name_pos = self.peek_pos().clone();
@@ -240,17 +242,19 @@ impl Parser {
         if self.peek() == &TokKind::LParen {
             self.function_def(prog, ty, name, name_pos)
         } else {
-            self.global_var_from(prog, ty, name, name_pos, read_only, is_constexpr, base_ty_for_commas)
+            self.global_var_from(prog, ty, name, name_pos, base_const, pointer_const, is_constexpr, base_ty_for_commas)
         }
     }
 
     fn global_var_from(
-        &mut self, prog: &mut Program, ty: Type, name: String, pos: SourcePos, read_only: bool,
-        is_constexpr: bool, base_ty_for_commas: Type,
+        &mut self, prog: &mut Program, ty: Type, name: String, pos: SourcePos,
+        base_const: bool, pointer_const: bool, is_constexpr: bool, base_ty_for_commas: Type,
     ) -> Result<(), ParseError> {
+        let read_only = is_constexpr || const_elements(&ty, base_const, pointer_const);
         self.one_global(prog, ty, name, pos, read_only, is_constexpr, &base_ty_for_commas)?;
         while self.eat(&TokKind::Comma) {
-            let (ty, name, pos) = self.declarator(&base_ty_for_commas)?;
+            let (ty, name, pos, pc) = self.declarator(&base_ty_for_commas)?;
+            let read_only = is_constexpr || const_elements(&ty, base_const, pc);
             self.one_global(prog, ty, name, pos, read_only, is_constexpr, &base_ty_for_commas)?;
         }
         self.expect(&TokKind::Semi, ";")?;
@@ -553,17 +557,25 @@ impl Parser {
         Ok(())
     }
 
-    /// Parse a declarator in the context of a given base type: optional `*`s, an identifier,
-    /// optional `[N]`. Used by subsequent declarators in a multi-declarator list.
-    fn declarator(&mut self, base_ty: &Type) -> Result<(Type, String, SourcePos), ParseError> {
+    /// Parse a declarator in the context of a given base type: optional `*`s (each optionally
+    /// followed by `const`), an identifier, optional `[N]`. Used by subsequent declarators in a
+    /// multi-declarator list. Returns the final `pointer_const` from the last `*const` seen
+    /// (or false for a non-pointer declarator), so the caller can apply `const_elements`.
+    fn declarator(&mut self, base_ty: &Type) -> Result<(Type, String, SourcePos, bool), ParseError> {
         let mut ty = base_ty.clone();
+        let mut pointer_const = false;
         while self.eat(&TokKind::Star) {
             ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+            pointer_const = false;
+            if let TokKind::Kw(Keyword::Const) = self.peek() {
+                self.bump();
+                pointer_const = true;
+            }
         }
         let pos = self.peek_pos().clone();
         let name = self.ident()?;
         let ty = self.maybe_array_suffix(ty)?;
-        Ok((ty, name, pos))
+        Ok((ty, name, pos, pointer_const))
     }
 
     fn maybe_array_suffix(&mut self, base: Type) -> Result<Type, ParseError> {
@@ -1128,39 +1140,42 @@ impl Parser {
     /// such a variable in `pending_statics`, flushed when the function body closes.
     fn local_declaration(&mut self, out: &mut Vec<Stmt>) -> Result<(), ParseError> {
         self.skip_attributes()?;
-        let mut read_only = false;
+        let mut base_const = false;
         let mut is_static = false;
         let mut is_constexpr = false;
         loop {
             match self.peek() {
                 TokKind::Kw(Keyword::Static) => { self.bump(); is_static = true; }
                 TokKind::Kw(Keyword::Extern) => { self.bump(); }
-                TokKind::Kw(Keyword::Const) => { self.bump(); read_only = true; }
+                TokKind::Kw(Keyword::Const) => { self.bump(); base_const = true; }
                 // A `constexpr` local has static storage (AstBuilder puts it in
                 // `Program.globals`) and folds at use sites.
                 TokKind::Ident(n) if n == "constexpr" => {
-                    self.bump(); read_only = true; is_constexpr = true; is_static = true;
+                    self.bump(); base_const = true; is_constexpr = true; is_static = true;
                 }
                 _ => break,
             }
         }
         let base_ty = self.type_specifier()?;
-        if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); read_only = true; }
+        if let TokKind::Kw(Keyword::Const) = self.peek() { self.bump(); base_const = true; }
         self.skip_attributes()?;
         loop {
-            // Each declarator can add its own pointer levels and array suffix.
+            // Each declarator can add its own pointer levels and array suffix. Track the
+            // pointer-side const separately from the base-type const so `const_elements`
+            // can pick the right one for an array declarator.
             let mut ty = base_ty.clone();
-            let mut decl_read_only = read_only;
+            let mut pointer_const = false;
             while self.eat(&TokKind::Star) {
                 ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+                pointer_const = false;
                 if let TokKind::Kw(Keyword::Const) = self.peek() {
                     self.bump();
-                    decl_read_only = true;
+                    pointer_const = true;
                 }
             }
-            let read_only = decl_read_only;
             let pos = self.peek_pos().clone();
             let (ty, name) = self.declarator_tail(ty)?;
+            let read_only = is_constexpr || const_elements(&ty, base_const, pointer_const);
             let kind = if is_static { Kind::StaticLocal } else { Kind::Local };
             // Local labels match Java AstBuilder's `<funcname>__<localname>` form so MIR slot
             // and global names line up byte-for-byte on both sides.
@@ -1698,13 +1713,27 @@ impl Parser {
                     let pos = self.peek_pos().clone(); self.bump();
                     let r = next(self)?;
                     // Pointer arithmetic (`p + n`, `n + p`, `p - n`) is folded to an
-                    // Unsupported("PointerAdd") at parse time so a surrounding `*` can
-                    // compute its element type from the pointer's target. check.rs would
-                    // emit the same shape later, but by then the enclosing Deref has
-                    // already baked the wrong type into its ty field.
-                    let ptr_result = match (&op, e.ty(), r.ty()) {
-                        (BinOp::Add | BinOp::Sub, Type::Pointer { .. }, Type::Int(_)) => Some(e.ty()),
-                        (BinOp::Add, Type::Int(_), Type::Pointer { .. }) => Some(r.ty()),
+                    // `Expr::PointerAdd` at parse time so a surrounding `*` can compute its
+                    // element type from the pointer's target. check.rs would emit the same
+                    // shape later, but by then the enclosing Deref has already baked the
+                    // wrong type into its ty field. An array operand decays to a pointer
+                    // to its element — same as Java's `decay` in `AstBuilder.binaryExpr`;
+                    // without this a static initialiser like `WORDS + 3` (WORDS an array)
+                    // folds into a plain `Binary` whose const-fold then collapses to 0.
+                    fn decay(t: &Type) -> Type {
+                        match t {
+                            Type::Array { element, .. } =>
+                                Type::Pointer { target: element.clone(), volatile_target: false },
+                            _ => t.clone(),
+                        }
+                    }
+                    let left_ptr_like = matches!(e.ty(), Type::Pointer { .. } | Type::Array { .. });
+                    let right_ptr_like = matches!(r.ty(), Type::Pointer { .. } | Type::Array { .. });
+                    let left_int = matches!(e.ty(), Type::Int(_));
+                    let right_int = matches!(r.ty(), Type::Int(_));
+                    let ptr_result = match (&op, left_ptr_like, right_int, left_int, right_ptr_like) {
+                        (BinOp::Add | BinOp::Sub, true, true, _, _) => Some(decay(&e.ty())),
+                        (BinOp::Add, _, _, true, true) => Some(decay(&r.ty())),
                         _ => None,
                     };
                     e = if let Some(ptr_ty) = ptr_result {
@@ -2223,14 +2252,18 @@ impl Parser {
         if name == "__dampf_likely" || name == "__dampf_unlikely" {
             // BranchHint wraps a condition. Keep the operand so MIR lowering can read the
             // condition's value (Java drops the hint in the end, but it still has to lower
-            // the condition because the branch result depends on it).
+            // the condition because the branch result depends on it). The direction
+            // (likely vs unlikely) travels on `label` so Lower can tag the Branch with
+            // BranchHint::True / False — Java folds the hint into the Branch's `hint` field
+            // in `Lower.branch`.
             let se = args.iter().any(expr_has_side_effects);
+            let dir = if name == "__dampf_likely" { "likely" } else { "unlikely" };
             return Ok(Expr::Unsupported {
                 name: "BranchHint", ty: Type::Int(I32), pos,
                 side_effects: se,
                 const_value: None,
                 operands: args,
-                label: None,
+                label: Some(dir.into()),
             });
         }
         // Unknown function: assume void return. Other intrinsics fall through here.
@@ -2488,10 +2521,16 @@ fn address_init_item(e: &Expr, offset: i32) -> Option<InitItem> {
         }
         // (T*)integer or (T*)nullptr → number through the inner constant.
         Expr::Unsupported { name, .. } if *name == "PointerCast" => None,
-        // pointer arithmetic over a known base.
-        Expr::PointerAdd { pointer, offset: off_expr, subtract, .. } => {
+        // pointer arithmetic over a known base. The offset is in elements (C semantics);
+        // multiply by sizeof(pointee) to get the byte delta that joins the base's own byte
+        // offset. Matches Java `AstBuilder.addressConstant` (`k * p.scale()`).
+        Expr::PointerAdd { pointer, offset: off_expr, subtract, ty, .. } => {
             let delta = const_fold_scalar(off_expr).ok()?;
-            let d = if *subtract { -delta } else { delta };
+            let scale = match ty {
+                Type::Pointer { target, .. } => type_size_value(target) as i64,
+                _ => 1,
+            };
+            let d = if *subtract { -delta } else { delta } * scale;
             address_init_item(pointer, offset).and_then(|base| {
                 let target = base.address?;
                 Some(InitItem::address(offset, target, base.address_offset + d))
@@ -2514,6 +2553,24 @@ fn lvalue_address(e: &Expr, offset: i32, extra_offset: i64) -> Option<InitItem> 
         // initializers the tests use today; leave as None so the outer code falls back to
         // the zero placeholder.
         _ => None,
+    }
+}
+
+/// Whether a declaration lands in ROM given the two const qualifiers it collected.
+/// An array is const (its storage goes to ROM) when its innermost elements are:
+/// for an array of scalars the `const` on the base type decides, for an array of pointers
+/// the `const` right after the `*` decides. A non-array declaration uses the same rule —
+/// a pointer's own const-ness comes from `*const`, a scalar's from the base. Mirrors
+/// `AstBuilder.constElements` applied to every declaration (the same rule the Java frontend
+/// uses when it fills `Variable.readOnly`).
+fn const_elements(ty: &Type, base_const: bool, pointer_const: bool) -> bool {
+    let mut e = ty;
+    while let Type::Array { element, .. } = e {
+        e = element;
+    }
+    match e {
+        Type::Pointer { .. } => pointer_const,
+        _ => base_const,
     }
 }
 

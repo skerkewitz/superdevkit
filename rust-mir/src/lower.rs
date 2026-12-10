@@ -575,6 +575,20 @@ impl<'a> Lowerer<'a> {
         self.mf.add(self.cur, instr)
     }
 
+    /// Tags the last `Branch` terminator in the current block with `hint`. Used by the
+    /// BranchHint case of `branch` after it has recursed into the condition; the Branch has
+    /// just been emitted (directly, or through a logical operator's final leaf), and this
+    /// walks back through `cur.instrs` to find it. Mirrors Java `Lower.tagLastBranch`.
+    fn tag_last_branch(&mut self, hint: BranchHint) {
+        let block = &self.mf.blocks[self.cur.0];
+        for iid in block.instrs.iter().rev() {
+            if let Op::Branch { if_true, if_false, .. } = self.mf.nodes[iid.0].op.clone() {
+                self.mf.nodes[iid.0].op = Op::Branch { if_true, if_false, hint };
+                return;
+            }
+        }
+    }
+
     fn jump(&mut self, target: BlockId, pos: SourcePos) {
         if !self.mf.is_terminated(self.cur) {
             let instr = Instr { op: Op::Jump { target }, ty: MType::Void, ops: vec![], pos, block: None };
@@ -794,14 +808,22 @@ impl<'a> Lowerer<'a> {
                 };
                 self.emit(instr);
             }
-            Expr::Unsupported { name: "BranchHint", operands, .. } => {
+            Expr::Unsupported { name: "BranchHint", operands, label, .. } => {
                 // `__dampf_likely(cond)` / `__dampf_unlikely(cond)`: Java folds the hint
-                // into a Branch's `hint` field; we don't yet record the hint on MIR, so just
-                // recurse into the condition. Matches Java's branch-hint behaviour on the
-                // text-diff output (Java prints the Branch with the hint, which our printer
-                // elides — tests that assert specific branch hints would need the field).
+                // into the Branch's `hint` field via `Lower.tagLastBranch` after the
+                // recursive `branch(inner, ...)` returns. The direction travels on the
+                // Unsupported node's `label` ("likely" / "unlikely") — the parser sets it
+                // when it builds the node.
                 if let Some(cond) = operands.first() {
                     self.branch(cond, if_true, if_false);
+                    let hint = match label.as_deref() {
+                        Some("likely") => BranchHint::True,
+                        Some("unlikely") => BranchHint::False,
+                        _ => BranchHint::None,
+                    };
+                    if !matches!(hint, BranchHint::None) {
+                        self.tag_last_branch(hint);
+                    }
                     return;
                 }
             }
