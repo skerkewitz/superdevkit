@@ -9,6 +9,8 @@
 //! AsmWriter — `insOp`, `mark`, `copy`, `loopBound`, `unknownInstructions`, `append` — land in
 //! slice-3d when ArithSelection + BranchSelection + the LIR peephole passes they feed need them.
 
+use std::collections::HashMap;
+
 use crate::lir::{DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LSourceLine, LUnit};
 
 /// Builds an [`LUnit`] as the code generator emits instructions. Tracks the M (A width) bit
@@ -16,12 +18,22 @@ use crate::lir::{DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LS
 pub struct AsmWriter {
     pub(crate) unit: LUnit,
     m16: bool,
+    /// Bounds the selector recorded for small loops it writes. Java: `AsmWriter.loopBounds`.
+    /// Consumed by Widths to pick the narrow branch form; populated by `MemorySelection.copy`
+    /// (and later by SwitchSelection + ByteStretches).
+    pub loop_bounds: HashMap<String, u32>,
 }
 
 impl AsmWriter {
     /// A fresh writer with A in 16-bit mode (dampf's function entry convention).
     pub fn new() -> Self {
-        Self { unit: LUnit::default(), m16: true }
+        Self { unit: LUnit::default(), m16: true, loop_bounds: HashMap::new() }
+    }
+
+    /// Record the maximum rounds of the short loop that starts at `label`. Java:
+    /// `AsmWriter.loopBound`.
+    pub fn loop_bound(&mut self, label: &str, rounds: u32) {
+        self.loop_bounds.insert(label.to_string(), rounds);
     }
 
     /// One instruction with optional operand and comment. Updates the M bit if the instruction
