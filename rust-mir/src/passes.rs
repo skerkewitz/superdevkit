@@ -9,10 +9,14 @@
 //! `rust-mir mir` path remains for `rustMirTextDiff`. Each pass is also exercised in
 //! isolation by the unit tests in `tests/passes.rs`.
 
+pub mod abs_diff;
+pub mod bit_select;
 pub mod byte_loads;
+pub mod const_loads;
 pub mod gvn;
 pub mod licm;
 pub mod narrow;
+pub mod range_checks;
 pub mod range_narrow;
 pub mod returns;
 pub mod schedule;

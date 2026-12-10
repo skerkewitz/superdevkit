@@ -7,6 +7,8 @@
 # Lines starting with `#` and blank lines are ignored.
 bitops
 c23_anon_struct
+c23_binary_literals
+c23_digit_separators
 c23_enum_underlying
 c23_generic
 c23_static_assert
