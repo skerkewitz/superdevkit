@@ -4,6 +4,42 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What the Lower-rest slice ships
+
+Closes the one Lower-local gap the frontend-gap slice left on the table
+(`compound_side_effects` on the text diff) with a three-line constant-fold in
+`promote_to_i32`. `rustMirTextDiff`, `rustMirRunDiff` and `rustMirAnalysisDiff` all grow from
+88 to 89 of 92; `rustMirOptDiff` was already at 88/88 since the extra zext folds post-opt
+anyway. The remaining 3 — `context_copies`, `interrupts`, `published` — are both-skipped on
+every harness because they use `DAMPF_INTERRUPT(...)` handlers; the Rust frontend
+(`rust/src/parse.rs`) only tracks a program-level `has_interrupt_handler` flag and both
+`rust-mir`'s CLI and `java-side/Mir{Text,Globals}.java` exit 2 on it. Growing coverage past
+this point needs frontend work — per-function interrupt kind, context-copy materialisation
+(ADR-6FQ4NSHE), interrupt prologue/epilogue in Lower, dropping the driver skips, and for
+`published` the `SDEVKIT_PUBLISH`/`SDEVKIT_PUBLISHED` macros — and belongs in a dedicated
+frontend+interrupts slice. Deferred.
+
+### Changes
+
+- `rust-mir/src/lower.rs` — `promote_to_i32` constant-folds when its input is a
+  `Value::Const`, matching Java's `Lower.convert` arm `if (x instanceof Value.Const k)`.
+  Without the fold, a tracked constant index (e.g. `pair[k]` with `k = 0` after `k++`)
+  emitted `zext i8 0 to i32` instead of `Value::Const(i32, 0)`. The post-optimizer text
+  already matched because simplify folds the stray cast; only the pre-opt text diff
+  surfaced the gap.
+- `rust-mir/known-passing.txt`, `rust-mir/opt-known-passing.txt`,
+  `rust-mir/analysis-known-passing.txt` — add `compound_side_effects`. Opt already had it
+  from the frontend-gap slice.
+
+### Port gotchas
+
+- **promote_to_i32 vs. convert.** Java has only one integer-conversion helper, `convert`,
+  and it folds Consts at the top. rust-mir split the index/offset promotion into
+  `promote_to_i32` (called by `address_of` for `Index` and by `scaled` callers) and left
+  the fold out, so any `Value::Const` index larger than 0 bytes wrote an extra `zext`/`sext`
+  cast. Mirroring Java's fold in the single-use helper closes it without touching
+  `convert`.
+
 ## What the frontend-gap slice ships
 
 Closes the two frontend-gated divergences slice-7 left on the table (`compound_side_effects`

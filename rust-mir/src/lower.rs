@@ -1129,6 +1129,14 @@ impl<'a> Lowerer<'a> {
             _ => return v,
         };
         if bits >= 32 { return v; }
+        // Constant-fold the extension, matching Java `Lower.convert`'s Const arm. Without
+        // this, the frontend-inserted `i.index()` for e.g. `pair[k]` with a tracked
+        // `k = Const(0)` emits `zext i8 0 to i32` instead of `Const(i32, 0)`, which Java
+        // never produces and which only post-opt folding removes.
+        if let Value::Const { ty: from_ty, bits: raw } = v {
+            let v32 = if signed { from_ty.signed(raw) } else { from_ty.wrap(raw) };
+            return Value::Const { ty: MType::I32, bits: MType::I32.wrap(v32) };
+        }
         let kind = if signed { CastKind::Sext } else { CastKind::Zext };
         let i = Instr { op: Op::Cast(kind), ty: MType::I32, ops: vec![v], pos, block: None };
         Value::Instr(self.emit(i))

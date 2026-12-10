@@ -28,6 +28,7 @@ calls
 compare
 compare_sum
 compare_zero
+compound_side_effects
 const_elements
 constexpr_objects
 control
