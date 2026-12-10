@@ -20,8 +20,8 @@
 use crate::dead_code;
 use crate::mir::{Function, MType, Module};
 use crate::passes::{
-    abs_diff, bit_select, byte_loads, const_loads, gvn, licm, narrow, range_checks, range_narrow,
-    schedule, simplify, sink_compares, split_words, strength_reduce,
+    abs_diff, bit_select, byte_loads, const_loads, gvn, inline, licm, narrow, range_checks,
+    range_narrow, schedule, simplify, sink_compares, split_words, strength_reduce,
 };
 use crate::verifier;
 
@@ -38,13 +38,16 @@ pub fn run(m: &mut Module) {
     }
 
     // MISSING: ParamRanges (module-level).
-    // MISSING: Inline (module-level, which also re-runs the per-function loop).
+    // Inline (module-level, which also re-runs the per-function loop). The callback
+    // simplifies a freshly-inlined function before its callers decide to inline it, as
+    // LLVM's inliner does; matching Java's `r::function` pass loop.
+    let writes_ref = &writes;
+    let mut again = inline::run(m, |mm, f| simplify_function(mm, f, writes_ref));
     // MISSING: PointerParams (module-level).
     // MISSING: IndexParams (module-level).
 
     // Module-level ConstLoads: fold constant loads across every function. Java sets the
     // `constLoads` flag to true here so later per-function rounds also call ConstLoads.
-    let mut again = false;
     for i in 0..m.functions.len() {
         if with_module(m, i, |mm, f| const_loads::run(mm, f)) {
             again = true;
@@ -120,4 +123,16 @@ fn with_module<R>(m: &mut Module, i: usize, body: impl FnOnce(&Module, &mut Func
     let r = body(m, &mut f);
     m.functions[i] = f;
     r
+}
+
+/// Simplify-after-inline hook. Runs the per-function pass loop on `m.functions[i]`
+/// (ConstLoads off, matching Java's state when Inline calls back). After Inline finishes,
+/// the caller loop reruns `function_rounds` on every function — so this callback only
+/// matches what Java's `r::function` does for each freshly-inlined caller.
+fn simplify_function(
+    m: &mut Module,
+    i: usize,
+    writes: &std::collections::HashMap<usize, bool>,
+) {
+    function_rounds(m, i, writes, false);
 }

@@ -4,6 +4,62 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What opt-slice-4a ships
+
+Ports the module-level **Inline** pass — `dampf.mir.Inline`, 271 LOC Java. Wired into
+`optimizer.rs` at the slot Java calls it from (between ParamRanges and PointerParams, with
+the follow-up per-function loop that Java runs when anything was inlined). `rustMirOptDiff`
+grows from 16 to 34 of 92 exec tests matching byte-for-byte.
+
+Induction (the other half of slice 4 in the original plan) is deferred to slice 4b because
+it alone is 835 LOC and worth its own review.
+
+### Changes
+
+- `rust-mir/src/passes/inline.rs` — direct port of `dampf.mir.Inline`. A call of a small
+  function is replaced by a copy of its body; callees are visited bottom-up (DFS on the
+  call graph, leaves first). Inlined are functions of at most 60 instructions, and
+  single-site callees of at most 150 (600 if the call lies in a loop and the callee has no
+  loop of its own), as long as the caller stays below 1500. Carries no `phi.known` across
+  the copy because rust-mir's Phi has no such field yet; the rust-mir `Ranges` analysis
+  also does not read one, so there is no consumer to feed.
+- `rust-mir/src/passes.rs` — exports `inline`.
+- `rust-mir/src/optimizer.rs` — calls `inline::run` at Java's slot with a `simplify`
+  callback that runs the per-function round loop on the freshly-inlined caller (Java's
+  `r::function`, ConstLoads still off because the module-level ConstLoads block has not run
+  yet). The `// MISSING: Inline` marker is gone.
+- `rust-mir/opt-known-passing.txt` — adds 18 entries: `arith32`, `banks`, `bit_select`,
+  `c23_bool`, `c23_empty_parens`, `c23_fallthrough`, `c23_maybe_unused`, `c23_nodiscard`,
+  `c23_nullptr`, `calls`, `constexpr_objects`, `eight_bit_stretches`, `enums`,
+  `fixed_point`, `flags_after`, `locals`, `regress_do_conditional`, `typedef_struct_tag`.
+
+### Why those 18
+
+Each of them had the same MIR difference as its unoptimised form: a `call @helper` where
+Java inlines the helper and goes on to see both sides at once (loads folded across the
+inlined body, comparisons merged with their caller branches, etc.). Inlining unblocks
+them at once because the surrounding per-function passes (Simplify, Gvn, DeadCode,
+ConstLoads, …) were already ported in earlier slices.
+
+### A port gotcha: the simplify callback and the borrow checker
+
+Java's Inline.run takes a `Consumer<MFunction>` that Run passes as `r::function`. On the
+Rust side the callback has to run `function_rounds(m, i, …)`, which needs `&mut Module`;
+but we are mid-walk inside Inline over the module's functions. The clean split: Inline
+puts its caller back into the module before calling the callback, and the callback's
+signature is `FnMut(&mut Module, usize)` — the index into `m.functions` — so
+`function_rounds` can be called directly with no borrow gymnastics on the caller side.
+
+### Follow-ups
+
+- `Induction` + `PointerOffsets` are the next big unlock (slice 4b); the 55 remaining
+  mismatching tests are mostly loop-counter rewrites or pointer-offset forms that neither
+  Inline nor the slice-3 passes can produce on their own.
+- `CompareSum` and `DeadLoops` + `Collapse` are the remaining per-function slots.
+- Phi.known is still unmodeled on the rust side. Induction will need a side-channel for
+  it (either a field on Instr or a `HashMap<InstrId, Range>` on Function); decide when
+  that slice starts.
+
 ## What opt-slice-3 ships
 
 Ports the four "small pattern-match" passes that the Java `Optimizer` calls every

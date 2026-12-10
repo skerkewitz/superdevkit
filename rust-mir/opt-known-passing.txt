@@ -1,23 +1,40 @@
 # Tests whose post-optimizer MIR matches Java's `dampf.mir.Optimizer` byte-for-byte via the
-# `rustMirOptDiff` Gradle task. The entries here are a scaffold: only the tests whose
-# optimised MIR happens to be identical to the pre-optimized MIR (because Simplify et al have
-# nothing to fold) pass, until follow-up slices port Narrow, RangeNarrow, ByteLoads, ConstLoads,
-# Collapse and the rest listed in rust-mir/JOURNAL.md.
+# `rustMirOptDiff` Gradle task. Grows as more passes get ported; `dampf.mir.Induction` and
+# `PointerOffsets` are the big remaining blockers for the tests still absent here (see
+# `rust-mir/JOURNAL.md`).
 #
 # Lines starting with `#` and blank lines are ignored.
+arith32
+banks
+bit_select
 bitops
 c23_anon_struct
 c23_binary_literals
+c23_bool
 c23_digit_separators
+c23_empty_parens
 c23_enum_underlying
+c23_fallthrough
 c23_generic
+c23_maybe_unused
+c23_nodiscard
+c23_nullptr
 c23_static_assert
 c23_typeof
+calls
 compare
+constexpr_objects
+eight_bit_stretches
+enums
+fixed_point
+flags_after
+locals
 regress_byte_dec
+regress_do_conditional
 regress_local_array_index
 regress_phi_overlap
 regress_phi_through_cast
 regress_pointer_index_sum
 sizeof_types
+typedef_struct_tag
 wrap8
