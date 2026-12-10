@@ -1121,3 +1121,167 @@ Log
   BFS translated line-for-line.
 - `cargo test` passes (181 tests, 23 new, 158 pre-existing). `./gradlew build` green
   (15m 27s).
+
+### 2026-12-10 — slice-3h
+
+Coordinator dispatched this slice as "continue toward wrap8.c LIR byte-identical" with five
+candidate scopes (A: MemorySelection finish + CallSelection + BranchSelection; B: MirCodeGen
+visitor driver + BranchSelection; C: RegisterChoice standalone; D: KnownCarry + DeadStores
+LIR passes; E: any other coherent combination). Pre-work audit:
+
+- `MemorySelection` still a stub from slice-3c (two legacy const-store entry points, no
+  load/store/copy/via path).
+- `BranchSelection` and `CallSelection` not ported yet; `Selection::branch_difference` a
+  `panic!` stub.
+
+Option A fit best for this slice (all three selectors are direct consumers of the already-
+ported `Selection` + `SelectionPlan`; no MirCodeGen driver walk needed, no RegisterChoice
+coupling). Coordinator approved.
+
+What slice-3h ships
+
+- **`backend::memory_selection`** (~540 LOC Rust incl. tests, port of `MemorySelection.java`
+  249 LOC) — the full load / store / copy / pointer surface.
+  - `address(v)` / `is_fixed(a)` wrappers over Selection.
+  - `fixed_at(a, k, mnemonic)` picks X or Y for the indexed form, with the full Java choice:
+    X preferred when the index already lives in it (loop counter via `x_resident` /
+    `x_steps`), Y when the mnemonic has an abs,Y form and the host prefers Y
+    (`y_indexes`, Y already holds it, X is taken, or X holds a non-immediate).
+  - `y_at(a, k)` emits `ldy` of the constant, `ldy` of the index (k=0), or `iny iny`.
+  - `via(pointer, dp)` — the full path including the direct-page fast path for pointers
+    whose place is ≤ 4 bytes into the DP, pointer-equality tracking through `ptr_p_val` /
+    `ptr_q_val`, and the undef-pointer force-reload.
+  - `load(iid)` — i8 (volatile-aware, 16-bit read + mask for non-volatile), i16, i32; direct
+    and indirect; the i8 `mask_result` + `result` dance.
+  - `store(iid)` — STZ fast path for direct constant-zero stores (modulo the `LONG` width
+    exclusion), i8 (sep/sta/rep wrap), i16/i32 (word-by-word lda/sta).
+  - `copy(iid)` — MVN threshold at 8 bytes between two statically-banked addresses; else
+    the `[dp],y` loop with `loop_bound` emitted; odd-size head byte handled under SEP/REP.
+  - `static_bank(v)` follows PtrAdd back to its base; globals resolve through `bank_of`
+    (`second_bank` set).
+  - Legacy `store_i8_const_to_global` + `store_i16_const_to_global` kept for the stripped
+    `MirCodeGen` driver until the full visitor lands.
+  - 16 unit tests cover: `is_fixed`, `fixed_at` indexed/non-indexed, `y_at` constant /
+    `iny iny` form, `store_stz_zero_i16`, i8/i32 store, i8 load, volatile load SEP/REP,
+    `via` DP-vs-dampf_ptr paths, small/large `copy`, `loop_bound` recording,
+    `static_bank` through PtrAdd, second-bank variables.
+  - **New seams on Selection**: `pointer(address, dp)` — the pointer-copy primitive the
+    Java class holds; `AsmWriter.loop_bound(label, rounds)` + `loop_bounds` map (so Widths
+    can read what the small loops bound, Java's `AsmWriter.loopBounds()`).
+- **`backend::branch_selection`** (~680 LOC Rust incl. tests, port of `BranchSelection.java`
+  341 LOC) — the full compare + branch surface.
+  - `has_signed_compare(f)` — static scan for 16-bit signed compares (used by
+    `MirCodeGen` to choose the biased or subtraction form).
+  - `jump_to(target)` — long-form `jmp` (`BranchRelax` shortens).
+  - `cmp(iid)` — produces the truth value (0 or 1) of a compare into its place. Dispatches
+    EQ/NE via the differ/done pattern and the ordered cases via `carry_flags` / `signed_value`.
+  - `by_subtraction(iid)` / `no_overflow(iid)` — the 16-bit signed decision functions.
+  - `difference(x, y)` — SBC or the ADC-with-EOR trick when A already holds y.
+  - `signed_flags(iid)` — flags of x - y for the by-subtraction path, with the V-overflow
+    sign fix-up where ranges don't rule out an overflow.
+  - `signed_value(iid)` — truth value of a by-subtraction compare (bit 15 → bit 0 via ASL /
+    LDA #0 / ROL).
+  - `eq_flags(iid, differ)` — word-by-word compare for eq/ne, with the `flags_of` fast path
+    when the y-word is 0 constant.
+  - `carry_flags(iid)` / `ordered_flags(iid)` — the biased-compare path, including the
+    constant-y bias fold and the R0 spill for variable y.
+  - `compare_and_branch(iid, if_true, if_false, next)` — the branch form without the truth
+    value. Handles the three short-circuits (`x_resident`/`x_steps` → CPX; SLT/SGE vs 0
+    i16 → `flags_of`/BMI/BPL; EQ/NE → `eq_flags` + taken branch; otherwise
+    `ordered_flags`).
+  - `jump_on(taken, differ, differ_means_true, if_true, if_false, next)` — the goto with a
+    branch that may skip only a JMP (blocks may be far); shortens via `BranchRelax` when
+    `differ` is None.
+  - `inverse(branch)` — the standard branch inversion.
+  - **Selection wiring**: `Selection::branch_difference` now delegates to
+    `branch_selection::difference`, closing the slice-3g `panic!` stub. ArithSelection's
+    `abds` path can be exercised end-to-end.
+  - 16 unit tests cover: signed-pred classification, inverse, has_signed_compare on i16
+    vs i8, jump_to emits jmp, cmp Eq word-pattern, cmp Ult emits rol+eor, cmp Uge emits
+    rol only, eq_flags with const-zero uses flags_of, carry_flags Ult i16, carry_flags
+    i32 emits lda/cmp/lda/sbc, carry_flags Slt i8 biases, compare_and_branch Slt vs 0
+    uses BMI, compare_and_branch Eq fall-through, signed_value ASL/LDA/ROL tail,
+    branch_difference delegation.
+- **`backend::call_selection`** (~230 LOC Rust incl. tests, port of `CallSelection.java`
+  44 LOC) — the single `call` dispatcher.
+  - `call(sel, module, iid, callee_bases)` — iterates every argument word, skips the
+    arguments-in-place fast path (arg is an already-stored instruction whose place is the
+    callee's param place), emits `lda` + `sta` for the rest, then `jsl <callee>`. Masks
+    with `and #$00FF` after a JSL to an assembly i8 callee (DAMPF_ASM). Stores the result
+    (sta word 0; stx word 1 for i32/ptr).
+  - `CalleeFrames` helper carries the per-callee base offset (what Java reads from
+    `MirCodeGen.base`); the visitor driver will populate it from the call graph.
+  - 5 unit tests: void no-arg, i16 arg, i32 arg (two words), asm i8 result masks, i32
+    result stores both words.
+
+What slice-3h did **not** port (deferred to slice-3i+)
+
+- **MirCodeGen driver growth** (~1400 LOC remaining) — the whole walk over MIR, callee
+  bookkeeping, the φ copy expansion, `genLink`/`genAll` for the pass pipeline. Scope
+  check: this is the next-slice critical bottleneck.
+- **`RegisterChoice`** (1673 LOC) — still the biggest single file on the critical path to
+  wrap8.c.
+- **`KnownCarry`** (102 LOC), **`DeadStores`** (304 LOC), **`PlaceCheck`** (335 LOC) —
+  remaining LIR peephole passes; each lands when the selector it supports needs it to
+  byte-identify.
+- **`SwitchSelection`** (299 LOC), **`IrqWindow`** (360 LOC), **`VariableBanks`** (80),
+  **`TopLine`** (9) — selector dispatchers for switches, interrupt windows, second-bank
+  variables, source-line attribution.
+- **`LCopy` LIR node** — `Selection::copy` still falls back to `lda`/`sta`; Java's
+  `AsmWriter.copy` emits an `LCopy` node. Lands with the LIR-node extension.
+- **AsmWriter extensions** beyond `loop_bound` — `mark` (LMark), `copy` (LCopy), `insOp`
+  with typed operand pass-through, `append`, `position`, `unknownInstructions`.
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 218 passed, 0 failed (181 pre-existing + 37 new: 16
+  memory_selection, 16 branch_selection, 5 call_selection; the slice-3d arith tests still
+  pass through `SelectionCtx`).
+- `./gradlew build`: passes.
+- `./gradlew rustLirDiff`, `rustRomDiff`, `rustFrameLayoutDiff`, `rustTimingDiff`,
+  `rustWeightsDiff`, `rustLirTextDiff`: green on their existing known-passing sets. No new
+  entries this slice — wrap8.c still blocked on the MirCodeGen driver + RegisterChoice.
+
+Measurements (Java LOC → Rust LOC incl. tests)
+
+- `MemorySelection.java` (249) → `backend/memory_selection.rs` (~540; the 36-LOC stub it
+  replaces is kept for the floor-shape legacy entry points)
+- `BranchSelection.java` (341) → `backend/branch_selection.rs` (~680)
+- `CallSelection.java` (44) → `backend/call_selection.rs` (~230; wider than Java because
+  the port carries an explicit `CalleeFrames` map instead of walking a `MirCodeGen.base`
+  back-reference)
+- `AsmWriter.loopBound` → `AsmWriter::loop_bound` + `loop_bounds` HashMap (~10)
+- `Selection::pointer` (new in Rust) → ~20 LOC
+
+Total slice-3h: ~1.5 KLOC of Rust (production + tests). The ratio against Java is close to
+3× because the Rust tests carry the setup Java keeps on `MirCodeGen` (CalleeFrames,
+FrameLayout construction per test), and because the `Value::same` + `Pred` matching
+unrolls where Java uses polymorphism. No new `rust-codegen` modules outside the three
+files.
+
+Log
+
+- Pulled the task; read MemorySelection/BranchSelection/CallSelection Java. Asked the
+  coordinator about scope A (Option A of the brief) — approved.
+- Added `AsmWriter::loop_bound` + `loop_bounds` field so `MemorySelection.copy` can record
+  the small-loop bound Widths will need later.
+- Added `Selection::pointer` — Java's helper for copying a pointer into `dampf_ptr[+4]` so
+  a `[dp],y` access reaches it. The Q-high-word operand stays a `LOperand::Raw` to keep
+  the "z:dampf_ptr+4+2" text byte-for-byte identical to Java.
+- Ported MemorySelection. The `via` direct-page fast path was the trickiest: Java owns the
+  resulting `LOperand.Mem` with the pointer's MIR owner (param or instr); the Rust port
+  builds the `Owner` with the `"p<n>"` / `"i<n>"` key string so the LIR equality matches
+  Java's identity-keyed version. All 16 unit tests passed on first assembly.
+- Fixed two store tests that expected a trailing `rep #$20` at the end of the emitted LIR:
+  `Selection::ins` holds REP (and plain AND) until the next unrelated instruction flushes
+  them, which matches Java. The tests now assert `held_rep` instead of reading it out of
+  `out.items`.
+- Ported BranchSelection. One test mismatch was my own expectation bug: when `if_true ==
+  next` the `jump_on` path emits `taken` directly (no inverse), fallthrough on the true
+  path and one `jmp` to `if_false` — not `inverse(taken)`. Fixed the test, not the code.
+- Made `arith_selection::stored` pub so `CallSelection` can read it (Java's `sel.arith.stored`
+  equivalent).
+- Ported CallSelection with a new `CalleeFrames` helper: the visitor driver will fill it
+  from the call graph; unit tests fill it directly.
+- `./gradlew build` green. `cargo test` green (218 tests). No new exec tests on
+  `rustLirDiff` — wrap8.c still blocks on MirCodeGen driver + RegisterChoice.

@@ -66,7 +66,7 @@ fn in_place<C: SelectionCtx>(v: &Value, ctx: &C) -> bool {
 }
 
 /// Whether an instruction's result is written to its place (not only in A, folded, or in X).
-fn stored<C: SelectionCtx>(x: InstrId, ctx: &C) -> bool {
+pub fn stored<C: SelectionCtx>(x: InstrId, ctx: &C) -> bool {
     !ctx.is_forward(x) && !ctx.is_folded(x) && !ctx.is_fused(x)
         && !ctx.is_x_step(x) && !ctx.is_x_resident(x)
 }

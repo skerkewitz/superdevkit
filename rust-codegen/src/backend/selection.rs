@@ -27,7 +27,7 @@ use rust_mir::range::Range;
 
 use crate::backend::asm_writer::AsmWriter;
 use crate::backend::frame_layout::{Address, FrameKey, FrameLayout};
-use crate::lir::{Imm, Index, LFunction, LOperand, Mem, Owner, Width, FRAME};
+use crate::lir::{Imm, Index, LFunction, LOperand, Mem, Owner, Raw, Width, FRAME};
 use crate::snes;
 
 // ---------------------------------------------------------------- helpers
@@ -680,6 +680,25 @@ impl Selection {
         });
     }
 
+    /// Copies a pointer value into one of the direct-page `dampf_ptr` slots so a subsequent
+    /// `[dp],y` access can reach it. `dp` is either [`ptr_p()`] or [`ptr_q()`]; the high word
+    /// goes to `dp + 2` (`dampf_ptr+4+2` when `dp == Q`, written as a `Raw` operand to match
+    /// Java's text byte-for-byte). Mirrors `Selection.pointer`.
+    pub fn pointer(&mut self, address: Value, dp: &Mem) {
+        let lo = self.operand_of(&address, 0);
+        self.ins("lda", Some(lo));
+        self.ins("sta", Some(LOperand::Mem(dp.clone())));
+        let hi = self.operand_of(&address, 1);
+        self.ins("lda", Some(hi));
+        // Java writes "z:dampf_ptr+4+2" literally when dp == Q; keep the same text.
+        let hi_slot = if dp.offset == 4 {
+            LOperand::Raw(Raw { text: "z:dampf_ptr+4+2".to_string() })
+        } else {
+            LOperand::Mem(dp.plus(2))
+        };
+        self.ins("sta", Some(hi_slot));
+    }
+
     /// A word copy between two frame places — matches Java `Selection.copy` (may emit `LCopy`
     /// in 16-bit mode; in 8-bit mode uses lda/sta).
     pub fn copy(&mut self, to: Mem, from: Mem) {
@@ -715,10 +734,10 @@ impl Selection {
         self.out.into_function()
     }
 
-    /// A stub — in slice 3g the full BranchSelection.difference is deferred. Used only by
-    /// ArithSelection's `abds` path when `op(1) != 0`; tests of `abds` skip that branch.
-    pub fn branch_difference(&mut self, _x: &Value, _y: &Value) {
-        panic!("Selection::branch_difference not implemented until slice 3h (BranchSelection)");
+    /// A = x - y of 16-bit values, with its N, V, Z and C as SBC sets them. Delegates to
+    /// [`crate::backend::branch_selection::difference`] (slice 3h).
+    pub fn branch_difference(&mut self, x: &Value, y: &Value) {
+        crate::backend::branch_selection::difference(self, x, y);
     }
 }
 
