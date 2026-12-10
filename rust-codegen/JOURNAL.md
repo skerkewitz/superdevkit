@@ -728,3 +728,133 @@ Log
 - All 115 `cargo test`s pass; `./gradlew build` passes; all five rust diff harnesses stay
   green on their existing known-passing sets. wrap8.c is not yet green on `rustLirDiff` —
   it needs the selector plumbing deferred to slice-3e.
+
+### 2026-12-10 — slice-3e
+
+Coordinator dispatched this slice as "continue toward wrap8.c LIR byte-identical" with three
+candidate scopes (A: Selection + SelectionPlan + MirCodeGen visitor; B: Widths + HighByteZero
++ LocalLabels, unit tests only; C: minimal RegisterChoice). Pre-work audit measured the Java
+references at 589 + 394 + 42 LOC and confirmed each pass takes its external dependencies
+(weights, `zero_extended` predicate) as parameters, so each can land as a unit-tested port
+without the selector feeder.
+
+**Caveat recorded in this slice:** Widths runs after `ByteStretches` and `ByteLoops` in the
+Java pipeline (`Widths` generalises them). Those two passes, and `Weights::for_lir_blocks` /
+`lir_loops` on the LIR-block side of Weights, are prerequisites for byte-identical exec-test
+coverage once the production Widths pipeline runs — not for the unit tests this slice ships.
+`Selection` + `SelectionPlan` + `MirCodeGen` visitor stay slice-3f scope.
+
+Coordinator approved option B.
+
+What slice-3e ships
+
+- **`lir::passes::local_labels`** (~50 LOC Rust, port of `dampf.lir.LocalLabels`, 42 LOC
+  Java). One function `renumber(f, prefix)` → `HashMap<String, String>` renames every label
+  starting with `prefix` to `prefix + 0`, `prefix + 1`, … in definition order, then rewrites
+  branch operands and rebuilds the function. Five unit tests cover the renumbering, non-matching
+  labels, the empty-function case, no matches, and the "local label with extra text" panic.
+- **`lir::passes::high_byte_zero`** (~560 LOC Rust, port of `dampf.lir.HighByteZero`, 394
+  LOC Java). `run(f, zero_extended)` runs the main loop (up to 64 rounds, each calling
+  `once`). `once` builds the `zero_before` dataflow (which high bytes of A/X/Y are known 0
+  before each instruction, keyed by `(block_idx, instr_idx_within_instrs)` — Rust's answer to
+  Java's `IdentityHashMap<LInstr, Integer>`) and the flags-live-out map (reusing
+  `redundant_loads::RedundantLoads::flags_live_out`), walks each reachable block looking for
+  16-bit stretches, and calls `convert` on each. `convert` is the Java method translated
+  line-by-line: computes which instructions narrow, chooses between "whole" (REP and SEP go),
+  "down" (REP moves down to the first bad), or "up" (SEP moves up past the last bad);
+  computes gain by comparing 16-bit and 8-bit cycles; rewrites the block if gain > 0.
+  Helpers: `as8`, `narrows`, `dropped` (whether `AND #$00FF` can go), `is_width`,
+  `zero_extended_op`, `after` (the transfer function). Eight unit tests cover the
+  transfer function (`lda #$small`, `jsr` wipes, `tax` copies), `zero_before` dataflow,
+  the "whole" narrowing on a two-stretch function, and no-op cases.
+- **`lir::passes::widths`** (~900 LOC Rust, port of `dampf.lir.Widths`, 589 LOC Java). Places
+  `REP #$20` / `SEP #$20` switches across the whole function via a weighted min-cut.
+  - `run(f, result_in_a, weights, fast_rom)` builds the four-kind classification
+    (`Switch`/`Any`/`Fixed`/`Free`), the min-cut graph (source=16-bit, sink=8-bit), and
+    rewrites each block on the cut's widths.
+  - **Graph:** Dinic's algorithm in `Vec`-backed adjacency lists (nodes, cap, next, head, to).
+    `unary` costs, `fix` to a side via INF edges, `pair` for width-change costs, `implies`
+    for the high-byte-reader edges. `cut()` runs BFS + DFS augment until blocked, then
+    reads the min-cut via the residual graph.
+  - **High-byte readers:** `high_byte_readers` walks the function's code graph from each
+    `Free` instruction; `scan` emits either an `implies` edge (reader gets 16 bits only
+    if the producer does) or a hard `fix(n, true)` (reader is Fixed or a return-in-A /
+    `READ_C` instruction).
+  - **Rewrite:** `rewrite_block` produces the new block items for the cut's widths,
+    inserting `rep #$20` / `sep #$20` at width changes, wrapping 8-bit immediates of 16-bit
+    code in `.a8` / `.a16` directives.
+  - **Guards:** `entry_widths` (BFS from block 0 at width 16) returns `None` on a conflict,
+    and `run` returns 0 then. `consistent(f)` re-checks the rewritten LIR against
+    `depends_on_width` (opcodes whose length or cycles differ by width); if either guard
+    fails, the old items are restored (`f.rebuild(old)`).
+  - Twelve unit tests cover the Graph primitives (`fix`, `unary`), `empty` and
+    consistency guards, `entry_widths` / `consistent`, the `narrows` predicate (accepts simple
+    `lda _g`, rejects hardware registers and live-N), `depends_on_width`, and a smoke run
+    that a simple function stays intact.
+
+What slice-3e did **not** port (deferred to slice-3f+)
+
+- **`ByteStretches`** (185 LOC Java) and **`ByteLoops`** (392 LOC Java) — Widths generalises
+  them; the real pipeline runs ByteStretches → ByteLoops → Widths. Each lands when the
+  byte-identical exec-test coverage needs it.
+- **`Weights::for_lir_blocks`** (deferred since slice-3a) — the LIR-block side of Weights
+  that feeds real block weights to Widths. The unit tests pass synthetic weights; production
+  use needs this.
+- **`Selection`** (609 LOC), **`SelectionPlan`** (592 LOC), **`MirCodeGen` visitor growth**
+  (~1400 LOC remaining), **`RegisterChoice`** (1673 LOC) — the selector plumbing.
+  `ArithSelection`'s `SelectionCtx` trait (slice-3d) still has no producer.
+- **Remaining LIR peephole passes** — `Peephole` (434), `KnownCarry` (102), `DeadStores`
+  (304), `PlaceCheck` (335). Each lands when the selector it supports needs it to
+  byte-identify.
+- **`PlaceColouring::analyse`** (LIR walk) — still blocked on the full selector that first
+  produces post-selection LIR on the Rust side.
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 140 passed, 0 failed (115 pre-existing + 25 new: 5
+  LocalLabels, 8 HighByteZero, 12 Widths).
+- `./gradlew build`: passes.
+- `./gradlew rustLirDiff`, `rustRomDiff`, `rustFrameLayoutDiff`, `rustTimingDiff`,
+  `rustWeightsDiff`, `rustLirTextDiff`: green on their existing known-passing sets (the new
+  passes have no driver yet; the harness coverage is unchanged this slice).
+
+Measurements (Java LOC → Rust LOC incl. tests)
+
+- `LocalLabels.java` (42) → `lir/passes/local_labels.rs` (~180 incl. tests)
+- `HighByteZero.java` (394) → `lir/passes/high_byte_zero.rs` (~750 incl. tests)
+- `Widths.java` (589) → `lir/passes/widths.rs` (~900 incl. tests, including the Dinic graph)
+
+Total slice-3e: ~1.8 KLOC of Rust (production + tests).
+
+Log
+
+- Pulled the task; reset the branch from the old `main` tag onto `origin/develop` to pick
+  up slice-3d (#205) and the MIR Inline slice (#204); ran `./apmw install`; symlinked
+  `.mesen` from the main checkout.
+- Audited the three Java passes; sent a scope escalation to the coordinator with Option B
+  (the three passes) and Option A (the selector plumbing) as alternatives. Coordinator
+  approved B and asked to record the ByteStretches/ByteLoops + `Weights::for_lir_blocks`
+  prerequisites in JOURNAL.
+- Ported `LocalLabels` first — line-by-line port. The Rust version does a definition-order
+  scan (map populated in order), then rewrites labels and branch operands, then rebuilds.
+  Panics on a label whose text has more than `name:` (matches Java's `IllegalStateException`).
+  Five unit tests passed on first run.
+- Ported `HighByteZero`. The trickiest bit was keying the dataflow state by
+  `(block_idx, instr_idx_within_block.instrs())` instead of Java's `IdentityHashMap<LInstr,
+  Integer>` — in Rust the LInstrs don't survive a `f.rebuild()`, so identity isn't an option.
+  The `convert` function was a careful port: `last_bad` uses `isize` since it starts at
+  `from - 1` which may be -1. The `imm`-wrapping-in-`.a8`/`.a16` check that Java does by
+  `n != i` identity comparison becomes a value comparison in Rust (mnemonic/operand/m16
+  difference + is-immediate + not-ANY_WIDTH). The first test case setup was wrong
+  (didn't establish B=0 before the stretch); rewrote to use a two-stretch function where
+  the first stretch's `lda #$0001` establishes A=1 and the second's REP/LDA/SEP narrows
+  via "whole". All eight tests then passed.
+- Ported `Widths`. The Dinic graph is the bulk (~180 LOC Rust) — translated from Java's
+  `int[]`-backed adjacency lists to Rust `Vec<i32>`/`Vec<i64>`, with careful attention to
+  the `cap[e ^ 1]` back-edge trick (the XOR pairs stay valid because edges are added two at
+  a time). The `scan` function for high-byte readers takes a `Vec<(usize, LInstr)>` so each
+  instruction knows its k index for `kind`/`node`/`wide` lookups (Java uses identity maps on
+  the raw list). `rewrite_block` mirrors Java's `rewrite` closely, including the trailing
+  `switchTo(endWide)` when a fall-through doesn't end a block. Twelve tests cover the Graph
+  primitives, `narrows`, `depends_on_width`, `consistent`, `entry_widths`, and a smoke run.
+- `./gradlew build` passes (20m 27s); `cargo test` in rust-codegen passes (140 tests).
