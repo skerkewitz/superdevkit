@@ -1,0 +1,17 @@
+# rust-codegen/lir-known-passing.txt: exec tests + fixtures whose rust-codegen LIR output
+# (post-MirCodeGen) must match Java's `dampf.lir.LPrinter` byte-for-byte (via rustLirDiff).
+#
+# Each line names a C test (file in compiler/src/test/resources/exec/<name>.c or in
+# rust-codegen/fixtures/<name>.c). A listed test that mismatches or fails is a regression and
+# fails the Gradle build; a test that passes but is not listed is reported informationally.
+#
+# Namespace note: this file is separate from rust-codegen/known-passing.txt (which gates
+# rustLirTextDiff on `.s` samples and rustRomDiff on `.c` tests). A `.c` name may appear in
+# both — `tiny` is in known-passing.txt (ROM byte-identity) and here (LIR text byte-identity).
+#
+# Slice-3c seed (floor option D of the brief): only `tiny`. The real MIR→LIR selector —
+# ArithSelection + MemorySelection + BranchSelection + CallSelection + Selection + SelectionPlan
+# + RegisterChoice — and the LIR peephole passes (RedundantLoads, Peephole, Widths, …) that
+# post-selection byte-stability needs on realistic inputs land in slice-3d. Until then the exec
+# corpus and wrap8.c skip or mismatch, as expected.
+tiny

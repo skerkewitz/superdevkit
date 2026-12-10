@@ -1107,6 +1107,153 @@ val rustTimingDiff = tasks.register("rustTimingDiff") {
     }
 }
 
+// rustLirDiff: for every exec test and every rust-codegen/fixtures/*.c, run Java's LirDump
+// (frontend + MIR + MirCodeGen → LPrinter) and Rust's `rust-codegen lir-dump`, and diff the LIR
+// text byte-for-byte. Gated by rust-codegen/lir-known-passing.txt. The gate is disjoint from
+// rust-codegen/known-passing.txt (which only names `rustLirTextDiff` samples + `rustRomDiff` C
+// tests); a `.c` name listed here is a test whose Rust-side LIR must match Java's. Slice-3c seeds
+// the gate with `tiny` only (floor option D of the brief). The rest of the exec corpus is
+// reported informationally; wrap8.c and friends land in slice-3d when ArithSelection + the
+// needed LIR peephole passes are ported.
+val rustCodegenLirKnownPassing = rustCodegenDir.file("lir-known-passing.txt").asFile
+val rustLirDiff = tasks.register("rustLirDiff") {
+    group = "verification"
+    description = "Diffs rust-codegen's LIR (post-MirCodeGen) against dampf.lir.LPrinter on every exec test and fixture"
+    inputs.dir(rustCodegenDir.dir("src"))
+    inputs.file(rustCodegenDir.file("Cargo.toml"))
+    inputs.file(rustCodegenDir.file("java-side/LirDump.java"))
+    inputs.file(rustCodegenLirKnownPassing)
+    inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
+    if (rustCodegenFixturesDir.exists()) {
+        inputs.files(rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") })
+    }
+    outputs.dir(layout.buildDirectory.dir("rustLirDiff"))
+    dependsOn(":compiler:compileJava", ":compiler:processResources")
+    onlyIf { cargoAvailable() }
+    doLast {
+        val rustCodegenDirFile = rustCodegenDir.asFile
+        val cargoStatus = ProcessBuilder("cargo", "build", "--release")
+            .directory(rustCodegenDirFile).inheritIO().start().waitFor()
+        if (cargoStatus != 0) {
+            throw GradleException("cargo build --release failed (exit $cargoStatus)")
+        }
+        val rustBin = rustCodegenDirFile.resolve("target/release/rust-codegen")
+        if (!rustBin.canExecute()) {
+            throw GradleException("rust binary not found at $rustBin")
+        }
+
+        val classpathRoots = listOf(
+            rootProject.file("compiler/build/classes/java/main"),
+            rootProject.file("compiler/build/resources/main"),
+        )
+        val gradleCaches = file(System.getProperty("user.home")).resolve(".gradle/caches")
+        val antlr = fileTree(gradleCaches) { include("**/antlr4-runtime-*.jar") }.files.firstOrNull()
+            ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        val cp = (classpathRoots + antlr).joinToString(File.pathSeparator) { it.absolutePath }
+
+        val javaSideDir = rustCodegenDirFile.resolve("java-side")
+        val javaSideSrc = javaSideDir.resolve("LirDump.java")
+        val javaSideClass = javaSideDir.resolve("dampf/backend/LirDump.class")
+        if (!javaSideClass.exists() || javaSideClass.lastModified() < javaSideSrc.lastModified()) {
+            val javacStatus = ProcessBuilder("javac", "-cp", cp, "-d", javaSideDir.absolutePath, javaSideSrc.absolutePath)
+                .inheritIO().start().waitFor()
+            if (javacStatus != 0) {
+                throw GradleException("javac on LirDump.java failed (exit $javacStatus)")
+            }
+        }
+        val runCp = "${javaSideDir.absolutePath}${File.pathSeparator}$cp"
+
+        val known = rustCodegenLirKnownPassing.readLines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .toSet()
+        val execFiles = (execDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
+        val fixtureFiles = (rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
+        val cTests = (execFiles + fixtureFiles).sortedBy { it.name }
+        val outDir = layout.buildDirectory.dir("rustLirDiff").get().asFile
+        outDir.mkdirs()
+
+        val passed = mutableListOf<String>()
+        val skipped = mutableListOf<String>()
+        val failedKnown = mutableListOf<Pair<String, String>>()
+        val failedOther = mutableListOf<Pair<String, String>>()
+        val newlyPassing = mutableListOf<String>()
+
+        for (c in cTests) {
+            val name = c.nameWithoutExtension
+            val rustOut = outDir.resolve("$name.rust.txt")
+            val javaOut = outDir.resolve("$name.java.txt")
+
+            fun run(cmd: List<String>, out: java.io.File): Pair<Int, String> {
+                val err = ByteArrayOutputStream()
+                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(out).start()
+                p.errorStream.copyTo(err)
+                return p.waitFor() to err.toString(Charsets.UTF_8)
+            }
+
+            val (jc, jerr) = run(
+                listOf("java", "-cp", runCp, "dampf.backend.LirDump", c.absolutePath),
+                javaOut,
+            )
+            if (jc == 2) {
+                skipped += name
+                if (name in known) failedKnown += name to "dampf LirDump skipped (${jerr.lines().firstOrNull()?.take(200) ?: ""})"
+                continue
+            }
+            if (jc != 0) {
+                val msg = "dampf LirDump exit $jc: ${jerr.lines().firstOrNull()?.take(200) ?: ""}"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+
+            val (rc, rerr) = run(listOf(rustBin.absolutePath, "lir-dump", c.absolutePath), rustOut)
+            if (rc == 2) {
+                skipped += name
+                if (name in known) failedKnown += name to "rust-codegen skipped (${rerr.lines().firstOrNull()?.take(200) ?: ""})"
+                continue
+            }
+            if (rc != 0) {
+                val msg = "rust-codegen exit $rc: ${rerr.lines().firstOrNull()?.take(200) ?: ""}"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+            if (rustOut.readBytes().contentEquals(javaOut.readBytes())) {
+                passed += name
+                if (name !in known) newlyPassing += name
+            } else {
+                val diff = ProcessBuilder("diff", "-u", javaOut.absolutePath, rustOut.absolutePath)
+                    .redirectOutput(outDir.resolve("$name.diff.txt")).redirectErrorStream(true).start()
+                diff.waitFor()
+                val msg = "mismatch (see build/rustLirDiff/$name.diff.txt)"
+                if (name in known) failedKnown += name to msg else failedOther += name to msg
+            }
+        }
+
+        println()
+        println("rustLirDiff: ${cTests.size} C tests scanned, ${passed.size} byte-identical, ${skipped.size} skipped.")
+        println("  known-passing (must stay green): ${passed.count { it in known }} of ${known.size}")
+        if (newlyPassing.isNotEmpty()) {
+            println("  newly passing (candidates for lir-known-passing.txt): ${newlyPassing.size}")
+            newlyPassing.sorted().forEach { println("    + $it") }
+        }
+        if (failedOther.isNotEmpty()) {
+            println("  not yet passing (${failedOther.size}):")
+            failedOther.sortedBy { it.first }.take(20).forEach { (n, m) -> println("    - $n  $m") }
+            if (failedOther.size > 20) println("    ... (${failedOther.size - 20} more)")
+        }
+        if (failedKnown.isNotEmpty()) {
+            println()
+            println("REGRESSED known-passing tests (${failedKnown.size}):")
+            failedKnown.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
+            throw GradleException("rustLirDiff: ${failedKnown.size} regression(s) in known-passing tests")
+        }
+        val missing = known - passed.toSet()
+        if (missing.isNotEmpty()) {
+            throw GradleException("rustLirDiff: known-passing tests not found or passed: ${missing.sorted()}")
+        }
+    }
+}
+
 // Wire all into `check` so a regression on a known-passing sample fails the build.
 subprojects {
     plugins.withId("java") {
@@ -1116,6 +1263,7 @@ subprojects {
             dependsOn(rustWeightsDiff)
             dependsOn(rustFrameLayoutDiff)
             dependsOn(rustTimingDiff)
+            dependsOn(rustLirDiff)
         }
     }
 }

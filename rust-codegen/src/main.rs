@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! rust-codegen lir-text <file.s>            parse the file as LIR, print it back
+//! rust-codegen lir-dump <file.c>            compile to LIR via MirCodeGen, print LPrinter text
 //! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM
 //! rust-codegen weights <file.c>             dump the Weights.of() map per function
 //! ```
@@ -33,6 +34,7 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Some("lir-dump") => cmd_lir_dump(&args[2..]),
         Some("compile") => cmd_compile(&args[2..]),
         Some("weights") => cmd_weights(&args[2..]),
         Some("frame-layout") => cmd_frame_layout(&args[2..]),
@@ -44,12 +46,55 @@ fn main() -> ExitCode {
         None => {
             eprintln!("usage: rust-codegen <subcommand> [args]");
             eprintln!("  lir-text <file.s>            parse LIR text, print it back");
+            eprintln!("  lir-dump <file.c>            compile via MirCodeGen, print LIR text");
             eprintln!("  compile <file.c> -o <sfc>    compile a C file to an SNES ROM");
             eprintln!("  weights <file.c>             dump Weights.of() per function");
             eprintln!("  frame-layout <file.c>        dump FrameLayout decisions per function");
             eprintln!("  timing <bundle.txt>          compute Timing bounds from a Java-produced bundle");
             ExitCode::from(1)
         }
+    }
+}
+
+/// `rust-codegen lir-dump <file.c>`: run the frontend → check → rust-mir Lower → MirCodeGen
+/// pipeline and print the LIR text of every function via `dampf.lir.LPrinter`-byte-identical
+/// [`rust_codegen::lir::printer`]. Mirrors `java-side/LirDump` on the Java side.
+fn cmd_lir_dump(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("usage: rust-codegen lir-dump <file.c>");
+        return ExitCode::from(1);
+    };
+
+    use dampf_rs::{check, lex, parse};
+    use rust_mir::lower::lower;
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => { eprintln!("skip: cannot read {path}: {e}"); return ExitCode::from(2); }
+    };
+    let file = Rc::new(path.to_string());
+    let toks = match lex::lex(&src, file) {
+        Ok(t) => t,
+        Err(e) => { eprintln!("skip: {}: lex: {}", e.pos, e.msg); return ExitCode::from(2); }
+    };
+    let mut prog = match parse::parse(toks) {
+        Ok(p) => p,
+        Err(e) => { eprintln!("skip: {}: parse: {}", e.pos, e.msg); return ExitCode::from(2); }
+    };
+    if let Err(e) = check::check(&mut prog) {
+        eprintln!("skip: {}: check: {}", e.pos, e.msg); return ExitCode::from(2);
+    }
+    if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
+        eprintln!("skip: no test_main defined"); return ExitCode::from(2);
+    }
+    let module = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lower(&prog))) {
+        Ok(m) => m,
+        Err(_) => { eprintln!("skip: lower panicked"); return ExitCode::from(2); }
+    };
+
+    match rust_codegen::codegen::emit_module_lir_text(&module) {
+        Ok(text) => { print!("{text}"); ExitCode::SUCCESS }
+        Err(e) => { eprintln!("skip: {e}"); ExitCode::from(2) }
     }
 }
 
