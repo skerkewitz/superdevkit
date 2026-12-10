@@ -5,7 +5,17 @@
 # Collapse and the rest listed in rust-mir/JOURNAL.md.
 #
 # Lines starting with `#` and blank lines are ignored.
+bitops
+c23_anon_struct
 c23_enum_underlying
 c23_generic
 c23_static_assert
+c23_typeof
+compare
+regress_byte_dec
+regress_local_array_index
+regress_phi_overlap
+regress_phi_through_cast
+regress_pointer_index_sum
 sizeof_types
+wrap8
