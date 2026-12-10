@@ -20,8 +20,8 @@
 use crate::dead_code;
 use crate::mir::{Function, MType, Module};
 use crate::passes::{
-    abs_diff, bit_select, byte_loads, const_loads, gvn, inline, licm, narrow, range_checks,
-    range_narrow, schedule, simplify, sink_compares, split_words, strength_reduce,
+    abs_diff, bit_select, byte_loads, const_loads, gvn, induction, inline, licm, narrow,
+    range_checks, range_narrow, schedule, simplify, sink_compares, split_words, strength_reduce,
 };
 use crate::verifier;
 
@@ -102,7 +102,7 @@ fn function_rounds(
         changed |= narrow::run(&mut m.functions[i]);
         changed |= range_narrow::run(&mut m.functions[i]);
         changed |= with_module(m, i, |mm, f| licm::run_with_loads(mm, f, writes));
-        // MISSING: Induction.
+        changed |= induction::run(&mut m.functions[i]);
         // MISSING: PointerOffsets.
         changed |= strength_reduce::run(&mut m.functions[i]);
         changed |= with_module(m, i, |mm, f| gvn::run(mm, f, writes));
