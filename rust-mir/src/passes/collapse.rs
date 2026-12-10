@@ -395,6 +395,9 @@ fn collapse(f: &mut Function, outer: &Loop, inner: &Loop) -> bool {
             }
         }
     }
-    // (Java: o.known = null; x.known = null; — rust-mir's Phi has no known field.)
+    // The outer and inner counters now count a different rhythm: their induction-time
+    // known ranges no longer hold. (Java: o.known = null; x.known = null;)
+    f.phi_known.remove(&o_phi);
+    f.phi_known.remove(&x_phi);
     true
 }

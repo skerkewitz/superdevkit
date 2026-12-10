@@ -38,10 +38,14 @@ pub fn run(m: &mut Module) {
         function_rounds(m, i, &writes, false);
     }
 
-    // ParamRanges: narrows parameters' known ranges from their call-site arguments. The rust
-    // port is a scaffold (see `passes::param_ranges`); its return value drives no re-runs
-    // today, but the slot matches Java's call order for when a `Param.known` field lands.
-    param_ranges::run(m);
+    // ParamRanges: narrows each parameter's known range from its call-site arguments. If
+    // any range narrowed, rerun the per-function loop so the narrower ranges reach every
+    // Ranges-driven pass (matches Java's `if (r.module(...)) r.functions();`).
+    if param_ranges::run(m) {
+        for i in 0..m.functions.len() {
+            function_rounds(m, i, &writes, false);
+        }
+    }
     // Inline (module-level, which also re-runs the per-function loop). The callback
     // simplifies a freshly-inlined function before its callers decide to inline it, as
     // LLVM's inliner does; matching Java's `r::function` pass loop.
@@ -61,14 +65,20 @@ pub fn run(m: &mut Module) {
             again = true;
         }
     }
-    // Second module-level block: PointerParams + ParamRanges after ConstLoads.
-    if pointer_params::run(m) {
-        again = true;
-    }
-    param_ranges::run(m);
     if again {
         for i in 0..m.functions.len() {
             function_rounds(m, i, &writes, true);
+        }
+        // Pointers that became offsets in callers may now reach more callees.
+        if pointer_params::run(m) {
+            for i in 0..m.functions.len() {
+                function_rounds(m, i, &writes, true);
+            }
+        }
+        if param_ranges::run(m) {
+            for i in 0..m.functions.len() {
+                function_rounds(m, i, &writes, true);
+            }
         }
     }
 

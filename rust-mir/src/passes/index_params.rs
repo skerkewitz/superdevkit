@@ -5,11 +5,12 @@
 //! Unsigned comparisons with constants or with another parameter scaled by the same C come
 //! along, taking the scaled values. Like [`super::pointer_params`] it needs every call.
 //!
-//! No `param.known` on the rust-mir Param (not modelled); the structural rewrite matches Java.
+//! The scaled parameter carries `param.known = 0..255 * scale`, matching Java.
 
 use crate::dead_code;
 use crate::mir::*;
 use crate::passes::pointer_params;
+use crate::range::Range;
 use std::collections::HashMap;
 
 struct Plan {
@@ -101,6 +102,10 @@ pub fn run(m: &mut Module) -> bool {
                 name: old_name,
                 ty: MType::I16,
             };
+            f.param_known.insert(
+                ParamId(plan.param_idx),
+                Range::new(0, 255 * plan.scale),
+            );
             // Mul products become the i16 Param directly.
             let mut replaced: HashMap<InstrId, Value> = HashMap::new();
             for mul in &plan.products {

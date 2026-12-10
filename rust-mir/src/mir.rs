@@ -5,6 +5,7 @@
 //! are indices. This is the Rust way to express Java's object-identity SSA graph without using
 //! `Rc<RefCell<..>>` everywhere.
 
+use crate::range::Range;
 use dampf_rs::source::SourcePos;
 use std::collections::HashMap;
 
@@ -214,6 +215,15 @@ pub struct Function {
     pub slots: Vec<Slot>,
     pub blocks: Vec<Block>,
     pub nodes: Vec<Instr>,
+    /// Caller-derived range per parameter: every call's argument lies in this range (Java's
+    /// `Value.Param#known`, written by ParamRanges + PointerParams + IndexParams). Not
+    /// serialised: Java's Printer also leaves it off the MIR text.
+    pub param_known: HashMap<ParamId, Range>,
+    /// Pass-derived range per phi: an induction variable's range in its loop head, or a
+    /// pointer-offset phi's range inside its object (Java's `Instr.Phi#known`, written by
+    /// Induction + PointerOffsets, carried across Inline, cleared by Collapse). Not
+    /// serialised.
+    pub phi_known: HashMap<InstrId, Range>,
     block_counter: usize,
 }
 
@@ -222,6 +232,8 @@ impl Function {
         Self {
             name, result, pos,
             params: Vec::new(), slots: Vec::new(), blocks: Vec::new(), nodes: Vec::new(),
+            param_known: HashMap::new(),
+            phi_known: HashMap::new(),
             block_counter: 0,
         }
     }

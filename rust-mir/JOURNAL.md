@@ -4,6 +4,90 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What opt-slice-6 ships
+
+Models `Value.Param.known` and `Instr.Phi.known` on the rust-mir side as two side-channel
+maps on `Function` (`param_known: HashMap<ParamId, Range>` and `phi_known: HashMap<InstrId,
+Range>`), wires them through every consumer and writer, and unstubs `ParamRanges` and
+Induction's `phi.known` deferrals. `rustMirOptDiff` grows from 69 to 80 of 92 exec tests
+matching byte-for-byte: 11 new entries.
+
+### Changes
+
+- `rust-mir/src/range.rs` — new module, pulls `Range` out of `analysis::ranges` so `mir.rs`
+  can carry it without a dependency cycle. `analysis::ranges` re-exports it for every
+  existing import.
+- `rust-mir/src/mir.rs` — `Function` gains `param_known` and `phi_known` HashMaps. Not
+  printed (Java's `Printer` leaves `known` off the MIR text too), not parsed — the field is
+  in-memory state only.
+- `rust-mir/src/analysis/ranges.rs` — `both()` and `prior_of()` now read `param_known` when
+  the value is a `Value::Param`; the Phi branch of `eval()` meets `phi_known` into the
+  computed range, matching Java `Ranges.eval`.
+- `rust-mir/src/passes/param_ranges.rs` — direct port of `dampf.mir.ParamRanges`, replacing
+  the scaffold stub. Builds the call graph, processes callers before callees (reverse
+  postorder), joins each callee's k-th argument's range across all call sites, meets with
+  any prior `param_known`, writes back when narrower.
+- `rust-mir/src/passes/pointer_params.rs` — the new i16 offset parameter gets
+  `param_known = 0..size(root)`.
+- `rust-mir/src/passes/index_params.rs` — the scaled parameter gets
+  `param_known = 0..255 * scale`.
+- `rust-mir/src/passes/pointer_offsets.rs` — the new i16 offset phi gets
+  `phi_known = 0..size(root)` (within the object, or just past its end).
+- `rust-mir/src/passes/induction.rs` — twins merges the known ranges of its two counters;
+  reduce writes `phi_known` on every new induction variable (the signed range of `a*i+b`
+  from the counter's range, as `Affine::range_of` builds it), joining ranges when a leaf
+  shares an existing variable.
+- `rust-mir/src/passes/inline.rs` — a copied Phi carries the callee's `phi_known` onto the
+  new phi in the caller.
+- `rust-mir/src/passes/collapse.rs` — clears `phi_known` for the outer and inner counter
+  phis (Java: `o.known = null; x.known = null;`), since their induction-time ranges no
+  longer hold after the loops collapse.
+- `rust-mir/src/passes/split_words.rs` — `candidate()` now rejects a Phi that carries
+  `phi_known` (Java's `p.known == null` guard): a pass that reasoned about its range would
+  be broken if we split it into halves.
+- `rust-mir/src/optimizer.rs` — matches Java's wiring more closely: `ParamRanges` returning
+  true now re-runs the per-function loop, and the second module-level block re-runs the
+  per-function loop after `PointerParams` and `ParamRanges` each if either narrowed
+  something.
+- `rust-mir/opt-known-passing.txt` — adds 11 entries: `asm_functions`, `bank_7f_pointers`,
+  `c23_generic_dispatch`, `c23_unreachable`, `enum_objects`, `hint_range`,
+  `induction_tests_moved`, `loop_collapse`, `pointer_to_array`, `register_part_of_loop`,
+  `returns`.
+
+### Which eight remain, and why
+
+`compound_side_effects` and `control` have divergences in the Rust frontend's
+globals/initializer lowering, unrelated to the optimizer. `pair_loops`, `pointer_index`,
+`regress_phi_copy_flags`, `regress_y_index_range`, `signed_compare`, `licm_likely` still
+diverge at structural rewrites not covered by slice-5's six passes — some of them look
+like Induction's affine key choice (the shared-variable key differs on edge-case leaves)
+or PointerOffsets reaching through a chain the Rust fixpoint resolves differently. They
+fit a follow-up slice.
+
+### Port gotchas
+
+- **Range location.** The `analysis::ranges::Range` type was lifted into `src/range.rs` so
+  `mir.rs` can carry `known` fields without a dependency cycle. `analysis::ranges`
+  re-exports the type, so every existing `use crate::analysis::ranges::Range` keeps
+  working.
+- **Side-channel over variant-field.** Java's `Param.known` and `Phi.known` are fields on
+  the Param/Phi objects. Rust-mir uses `Op::Phi { from }` as a variant with 133 call sites
+  that destructure `from` directly; adding a `known` field would ripple through every one.
+  A `HashMap<InstrId, Range>` on `Function` is less invasive and gives the same reads /
+  writes with no match changes elsewhere.
+- **Inline's phi.known transfer.** Right after `f.nodes.push(new_instr)` for a cloned
+  Phi, the new InstrId is known; a lookup of `callee.phi_known.get(ciid)` gives the
+  value to copy to `f.phi_known`. No separate pass needed.
+- **ParamRanges cache invalidation.** Java caches `Ranges` per caller inside the pass,
+  relying on reverse-postorder (callers first) so a caller's `Ranges` is computed from
+  its already-finalised `param_known`. The Rust port keeps that invariant and also
+  invalidates the cache on any own-param change — belt-and-braces (Java's order makes
+  this unnecessary but it is cheap).
+- **Optimizer re-run wiring.** With `ParamRanges` now a real pass, the Rust optimizer
+  needed to match Java's Java `r.functions()` re-runs after each module-level change.
+  Three new re-run points were added (first `ParamRanges`, second `PointerParams`,
+  second `ParamRanges`) so narrower ranges reach every Ranges-driven pass.
+
 ## What opt-slice-5 ships
 
 Ports the remaining per-function and module-level passes of the Java `Optimizer` pipeline:

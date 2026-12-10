@@ -16,9 +16,10 @@
 //! `simplify` runs on a function after something was inlined into it, before it is
 //! considered for inlining into its callers: its size is then that of the simplified body.
 //!
-//! Phi.known is not carried across inlining in rust-mir because the Phi representation has
-//! no `known` field (and the rust-mir Ranges analysis does not read one); the Java comment
-//! on Instr.Phi#known applies there but the rust side has no consumer yet.
+//! A phi's `phi_known` range (Java: `Instr.Phi#known`) is copied from the callee onto the
+//! new phi in the caller — Java's comment on it still applies: the copy takes the same
+//! values, so what a pass knew of them still holds (an induction variable's range, without
+//! which the inlined loop would index with a 24-bit pointer).
 
 use crate::cfg;
 use crate::loops;
@@ -335,6 +336,13 @@ fn inline(m: &mut Module, caller_idx: usize, call_iid: InstrId, callee_idx: usiz
             let new_id = InstrId(f.nodes.len());
             f.nodes.push(new_instr);
             f.blocks[nb.0].instrs.push(new_id);
+            // Carry Phi.known across (Java Inline.java comment: a range that depends on a
+            // parameter's holds for every call site).
+            if matches!(cnode.op, Op::Phi { .. }) {
+                if let Some(k) = callee.phi_known.get(ciid).copied() {
+                    f.phi_known.insert(new_id, k);
+                }
+            }
             map.insert(ciid.0, Value::Instr(new_id));
 
             if let Some(rv) = ret_op {
