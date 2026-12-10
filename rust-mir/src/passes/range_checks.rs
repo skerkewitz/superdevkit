@@ -99,13 +99,22 @@ fn merge(f: &mut Function, a: BlockId) -> bool {
         return false;
     }
 
-    // Phis in `in` must get the same value from a and from b.
+    // Phis in `in` must get the same value from a and from b. Java uses reference identity
+    // (`p.op(ai) != p.op(bi)`) here: for records like `Value.Const` a fresh instance is built
+    // per lowering site, so two phi arms with the same literal are different objects and the
+    // check fails. We mirror that: only Instr and Param are reused in Java (one object per
+    // definition / parameter slot), so treat those as identity; everything else diverges.
     for iid in f.blocks[in_block.0].instrs.clone() {
         let node = &f.nodes[iid.0];
         let Op::Phi { from } = &node.op else { break };
         let ai = match from.iter().position(|bb| *bb == a) { Some(i) => i, None => return false };
         let bi = match from.iter().position(|bb| *bb == b) { Some(i) => i, None => return false };
-        if !Value::same(&node.ops[ai], &node.ops[bi]) {
+        let same = match (&node.ops[ai], &node.ops[bi]) {
+            (Value::Instr(x), Value::Instr(y)) => x == y,
+            (Value::Param(x), Value::Param(y)) => x == y,
+            _ => false,
+        };
+        if !same {
             return false;
         }
     }

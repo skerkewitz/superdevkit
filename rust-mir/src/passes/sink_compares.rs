@@ -15,7 +15,7 @@ pub fn run(f: &mut Function) -> bool {
     for bi in 0..f.blocks.len() {
         let bid = BlockId(bi);
         let Some(tid) = f.terminator(bid) else { continue };
-        let (br_cond_iid, pred, op0, op1) = match &f.nodes[tid.0].op {
+        let (pred, op0, op1, pos) = match &f.nodes[tid.0].op {
             Op::Branch { .. } => match &f.nodes[tid.0].ops[0] {
                 Value::Instr(cmp_iid) => {
                     let cmp_node = &f.nodes[cmp_iid.0];
@@ -23,7 +23,7 @@ pub fn run(f: &mut Function) -> bool {
                         if cmp_node.block == Some(bid) {
                             continue; // already in this block
                         }
-                        (*cmp_iid, *pred, cmp_node.ops[0].clone(), cmp_node.ops[1].clone())
+                        (*pred, cmp_node.ops[0].clone(), cmp_node.ops[1].clone(), cmp_node.pos.clone())
                     } else {
                         continue;
                     }
@@ -32,8 +32,6 @@ pub fn run(f: &mut Function) -> bool {
             },
             _ => continue,
         };
-        let _ = br_cond_iid;
-        let pos = f.nodes[tid.0].pos.clone();
         let copy = Instr {
             op: Op::Cmp(pred),
             ty: MType::I1,
