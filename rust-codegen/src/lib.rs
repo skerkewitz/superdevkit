@@ -8,6 +8,7 @@
 //! the rust-mir optimizer-pipeline slice that lands Ranges + Narrow; see JOURNAL.md.
 
 pub mod asm;
+pub mod backend;
 pub mod codegen;
 pub mod lir;
 pub mod rom;

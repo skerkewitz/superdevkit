@@ -35,6 +35,8 @@ fn main() -> ExitCode {
         },
         Some("compile") => cmd_compile(&args[2..]),
         Some("weights") => cmd_weights(&args[2..]),
+        Some("frame-layout") => cmd_frame_layout(&args[2..]),
+        Some("timing") => cmd_timing(&args[2..]),
         Some(other) => {
             eprintln!("rust-codegen: unknown subcommand '{other}'");
             ExitCode::from(1)
@@ -44,6 +46,8 @@ fn main() -> ExitCode {
             eprintln!("  lir-text <file.s>            parse LIR text, print it back");
             eprintln!("  compile <file.c> -o <sfc>    compile a C file to an SNES ROM");
             eprintln!("  weights <file.c>             dump Weights.of() per function");
+            eprintln!("  frame-layout <file.c>        dump FrameLayout decisions per function");
+            eprintln!("  timing <bundle.txt>          compute Timing bounds from a Java-produced bundle");
             ExitCode::from(1)
         }
     }
@@ -209,4 +213,200 @@ fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
         .map_err(|e| CompileError::Fail(format!("{output}: {e}")))?;
     eprintln!("wrote {output}");
     Ok(())
+}
+
+/// `rust-codegen frame-layout <file.c>`: lower to MIR and print FrameLayout's decisions per
+/// function. Format (byte-identical to `java-side/FrameLayoutDump`):
+///
+/// ```text
+/// func <name>
+///   size <size>
+///   slotsEnd <slotsEnd>
+///   param <name> <offset>
+///   slot <name> <offset>
+///   %<n> fused | folded | <offset>
+/// ```
+fn cmd_frame_layout(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("usage: rust-codegen frame-layout <file.c>");
+        return ExitCode::from(1);
+    };
+
+    use dampf_rs::{check, lex, parse};
+    use rust_codegen::backend::frame_layout::{FrameKey, FrameLayout};
+    use rust_mir::analysis::Ranges;
+    use rust_mir::lower::lower;
+    use rust_mir::mir::{BlockId, InstrId, MType, Op, ParamId, SlotId};
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => { eprintln!("skip: cannot read {path}: {e}"); return ExitCode::from(2); }
+    };
+    let file = Rc::new(path.to_string());
+    let toks = match lex::lex(&src, file) {
+        Ok(t) => t,
+        Err(e) => { eprintln!("skip: {}: lex: {}", e.pos, e.msg); return ExitCode::from(2); }
+    };
+    let mut prog = match parse::parse(toks) {
+        Ok(p) => p,
+        Err(e) => { eprintln!("skip: {}: parse: {}", e.pos, e.msg); return ExitCode::from(2); }
+    };
+    if let Err(e) = check::check(&mut prog) {
+        eprintln!("skip: {}: check: {}", e.pos, e.msg); return ExitCode::from(2);
+    }
+    if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
+        eprintln!("skip: no test_main defined"); return ExitCode::from(2);
+    }
+    let module = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lower(&prog))) {
+        Ok(m) => m,
+        Err(_) => { eprintln!("skip: lower panicked"); return ExitCode::from(2); }
+    };
+
+    let mut out = String::new();
+    for f in &module.functions {
+        out.push_str(&format!("func {}\n", f.name));
+        let ranges = Ranges::analyze(f);
+        let fl = FrameLayout::new(f, &ranges);
+        out.push_str(&format!("  size {}\n", fl.size));
+        out.push_str(&format!("  slotsEnd {}\n", fl.slots_end));
+        for (pi, p) in f.params.iter().enumerate() {
+            let off = fl.offset.get(&FrameKey::Param(ParamId(pi))).copied().unwrap_or(-1);
+            out.push_str(&format!("  param {} {}\n", p.name, off));
+        }
+        for (si, s) in f.slots.iter().enumerate() {
+            let off = fl.offset.get(&FrameKey::Slot(SlotId(si))).copied().unwrap_or(-1);
+            out.push_str(&format!("  slot {} {}\n", s.name, off));
+        }
+        // Number value-producing instructions in block order, matching MIR printer and Java.
+        let mut n = 0i32;
+        for b in &f.blocks {
+            for iid in &b.instrs {
+                if f.nodes[iid.0].ty == MType::Void { continue; }
+                let id = n; n += 1;
+                let key = FrameKey::Instr(*iid);
+                if fl.fused.contains(iid) {
+                    out.push_str(&format!("  %{} fused\n", id));
+                } else if fl.folded.contains(iid) {
+                    out.push_str(&format!("  %{} folded\n", id));
+                } else {
+                    let off = fl.offset.get(&key).copied().unwrap_or(-1);
+                    out.push_str(&format!("  %{} {}\n", id, off));
+                }
+            }
+        }
+        // silence unused imports when test_main has no interesting shape
+        let _ = (BlockId(0), InstrId(0), Op::Ret);
+    }
+    print!("{out}");
+    ExitCode::SUCCESS
+}
+
+/// `rust-codegen timing <bundle.txt>`: read a Java-produced bundle (MIR + LIR + sidecar) and
+/// compute Timing.of per function, dumping `func <name>\n  bound <best> <worst>`.
+///
+/// Bundle format (produced by `rust-codegen/java-side/TimingDump.java`):
+/// ```text
+/// ===META===
+/// func <name>
+///   order <bname> <bname> ...
+///   loop <label> <rounds>
+///   ...
+/// ===MIR===
+/// <MIR text>
+/// ===LIR===
+/// <LIR text>
+/// ```
+fn cmd_timing(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("usage: rust-codegen timing <bundle.txt>");
+        return ExitCode::from(1);
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => { eprintln!("cannot read {path}: {e}"); return ExitCode::from(1); }
+    };
+
+    let (meta, mir_text, lir_text) = match split_bundle(&text) {
+        Ok(v) => v,
+        Err(e) => { eprintln!("bundle: {e}"); return ExitCode::from(1); }
+    };
+
+    use rust_codegen::backend::timing::{self, Bound};
+    use rust_codegen::target::master_cycles::Code;
+    use rust_mir::analysis::Ranges;
+    use rust_mir::mir::BlockId;
+
+    let module = rust_mir::parser::parse(mir_text);
+    let unit = match rust_codegen::lir::parser::parse(lir_text) {
+        Ok(u) => u,
+        Err(e) => { eprintln!("lir parse: {e}"); return ExitCode::from(1); }
+    };
+    let per_func = parse_meta(meta);
+    let code = Code::fast();
+
+    // Find each LFunction in the unit by name.
+    let lfuncs: Vec<&rust_codegen::lir::LFunction> = unit.items.iter().filter_map(|i| {
+        if let rust_codegen::lir::LItem::Function(f) = i { Some(f) } else { None }
+    }).collect();
+
+    let mut out = String::new();
+    for f in &module.functions {
+        let m = per_func.get(&f.name);
+        let lf = lfuncs.iter().find(|lf| lf.name() == f.name);
+        let (Some(m), Some(lf)) = (m, lf) else { continue; };
+        let order: Vec<BlockId> = m.order.iter().filter_map(|n| {
+            f.blocks.iter().position(|b| &b.name == n).map(BlockId)
+        }).collect();
+        let ranges = Ranges::analyze(f);
+        let b = timing::of(f, lf, &m.loop_bounds, &order, &ranges, &code, &|_| Bound::zero());
+        out.push_str(&format!("func {}\n", f.name));
+        out.push_str(&format!("  bound {} {}\n", b.best, b.worst));
+    }
+    print!("{out}");
+    ExitCode::SUCCESS
+}
+
+struct FunctionMeta {
+    order: Vec<String>,
+    loop_bounds: std::collections::HashMap<String, i64>,
+}
+
+fn split_bundle(text: &str) -> Result<(&str, &str, &str), String> {
+    let (meta_start, rest) = text.split_once("===META===\n").ok_or("missing ===META===")?;
+    let _ = meta_start;
+    let (meta, rest) = rest.split_once("===MIR===\n").ok_or("missing ===MIR===")?;
+    let (mir, lir) = rest.split_once("===LIR===\n").ok_or("missing ===LIR===")?;
+    Ok((meta, mir, lir))
+}
+
+fn parse_meta(meta: &str) -> std::collections::HashMap<String, FunctionMeta> {
+    let mut out = std::collections::HashMap::new();
+    let mut cur_name: Option<String> = None;
+    let mut cur_order: Vec<String> = Vec::new();
+    let mut cur_loops: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    let flush = |name: &Option<String>, order: &Vec<String>, loops: &std::collections::HashMap<String, i64>,
+                 out: &mut std::collections::HashMap<String, FunctionMeta>| {
+        if let Some(n) = name {
+            out.insert(n.clone(), FunctionMeta { order: order.clone(), loop_bounds: loops.clone() });
+        }
+    };
+    for line in meta.lines() {
+        if let Some(name) = line.strip_prefix("func ") {
+            flush(&cur_name, &cur_order, &cur_loops, &mut out);
+            cur_name = Some(name.trim().to_string());
+            cur_order = Vec::new();
+            cur_loops = std::collections::HashMap::new();
+        } else if let Some(rest) = line.strip_prefix("  order") {
+            cur_order = rest.split_whitespace().map(String::from).collect();
+        } else if let Some(rest) = line.strip_prefix("  loop ") {
+            let mut it = rest.split_whitespace();
+            if let (Some(l), Some(r)) = (it.next(), it.next()) {
+                if let Ok(rounds) = r.parse::<i64>() {
+                    cur_loops.insert(l.to_string(), rounds);
+                }
+            }
+        }
+    }
+    flush(&cur_name, &cur_order, &cur_loops, &mut out);
+    out
 }

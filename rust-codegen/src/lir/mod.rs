@@ -59,6 +59,39 @@ impl LInstr {
         }
     }
 
+    /// `JMP (.loword(table+k),X)`: a jump through a table of the function, the dispatch of a
+    /// `switch` (its targets: [`LFunction::table_targets`]).
+    pub fn is_table_jump(&self) -> bool {
+        self.mnemonic == "jmp"
+            && self.operand.as_deref().map_or(false, |o| o.starts_with('(') && o.ends_with(",x)"))
+    }
+
+    /// The label of the table a [`is_table_jump`](Self::is_table_jump) table jump reads, or `None`.
+    pub fn table_label(&self) -> Option<String> {
+        if !self.is_table_jump() {
+            return None;
+        }
+        let o = self.operand.as_deref()?;
+        let mut e = o[1..o.len() - 3].trim();
+        if e.starts_with(".loword(") && e.ends_with(')') {
+            e = &e[".loword(".len()..e.len() - 1];
+        }
+        let mut end = 0;
+        for (i, ch) in e.char_indices() {
+            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '@' {
+                end = i + ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        Some(e[..end].to_string())
+    }
+
+    /// Whether this is a call (`jsl` or `jsr`).
+    pub fn is_call(&self) -> bool {
+        self.mnemonic == "jsl" || self.mnemonic == "jsr"
+    }
+
     /// Master cycles (for a conditional branch: when it is not taken). Zero range if unknown.
     pub fn master(&self, code: &master_cycles::Code) -> master_cycles::Range {
         self.master_internal(code, false)
@@ -190,6 +223,20 @@ impl LDirective {
     pub fn blank_line() -> Self {
         Self { kind: DirectiveKind::Blank, label: None, args: Vec::new(), comment: None, text: String::new() }
     }
+
+    /// The labels the entries of a jump table go to: a `.word` of `.loword(label)` entries.
+    pub fn table_entries(&self) -> Vec<String> {
+        if self.kind != DirectiveKind::Word {
+            return Vec::new();
+        }
+        self.args.iter().filter_map(|a| {
+            if a.starts_with(".loword(") && a.ends_with(')') {
+                Some(a[".loword(".len()..a.len() - 1].trim().to_string())
+            } else {
+                None
+            }
+        }).collect()
+    }
 }
 
 /// A C source line header: `"; file.c:12   text"` optionally followed by a cost bracket.
@@ -217,7 +264,26 @@ impl LFunction {
     pub fn name(&self) -> &str {
         self.proc.args.first().map(String::as_str).unwrap_or("")
     }
+
+    /// The block whose leading label is `label`, or `None`.
+    pub fn block(&self, label: &str) -> Option<&LBlock> {
+        self.blocks.iter().find(|b| b.label().map(|l| l.name == label).unwrap_or(false))
+    }
+
+    /// The labels the entries of a jump table of this function go to, in the order of the table
+    /// (one per entry, so a label may come more than once); empty if there is no such table.
+    pub fn table_targets(&self, table: &str) -> Vec<String> {
+        let Some(b) = self.block(table) else { return Vec::new(); };
+        let mut out = Vec::new();
+        for i in &b.items {
+            if let LItem::Directive(d) = i {
+                out.extend(d.table_entries());
+            }
+        }
+        out
+    }
 }
+
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LBlock {
