@@ -858,3 +858,118 @@ Log
   `switchTo(endWide)` when a fall-through doesn't end a block. Twelve tests cover the Graph
   primitives, `narrows`, `depends_on_width`, `consistent`, `entry_widths`, and a smoke run.
 - `./gradlew build` passes (20m 27s); `cargo test` in rust-codegen passes (140 tests).
+
+### 2026-12-10 — slice-3f
+
+Coordinator dispatched this slice as "continue toward wrap8.c LIR byte-identical" with four
+candidate scopes (A: Selection + SelectionPlan + MirCodeGen visitor; B: ByteStretches +
+ByteLoops + Peephole; C: minimal RegisterChoice; D: combination). Pre-work: slice-3e noted that
+ByteStretches + ByteLoops are prerequisites for Widths to run on real exec tests, and all three
+LIR peephole passes depend only on `RedundantLoads::flags_live_out` + `RegContents` (both
+shipped slice-3d). Option B picked as the natural continuation — same shape as slice-3e's work.
+
+Coordinator approved option B.
+
+What slice-3f ships
+
+- **`lir::passes::byte_stretches`** (~410 LOC Rust incl. tests, port of `dampf.lir.ByteStretches`,
+  185 LOC Java). `run(f) → usize` walks each block for `REP #$20` where A is already 8-bit,
+  finds the matching `SEP #$20` that ends a convertible stretch (loads, AND/ORA/EOR, ADC/SBC
+  whose carry does not come from the stretch, ASL A, INC/DEC A, TXA/TYA, instructions that do
+  not touch A; no stores, right shifts, compares, XBA, TAX/TAY, calls, pushes, nor loads from
+  hardware registers), checks `after_is_safe` (no flag of the stretch is read before being set
+  again, and A's high byte is not read before A is reloaded, matching Java's conservative
+  `readsWholeA` for calls/returns), and narrows the stretch to 8 bits: REP and SEP go, immediates
+  of A get their low byte, `.a8`/`.a16` directives wrap the stretch. Six unit tests cover the
+  happy path, the four rejection cases (flags read after, store inside, carry from stretch,
+  immediate as expression, hardware register long operand).
+- **`lir::passes::byte_loops`** (~790 LOC Rust incl. tests, port of `dampf.lir.ByteLoops`, 392 LOC
+  Java). `run(f, result_in_a) → usize` runs up to 64 rounds of `once`, which:
+  - Builds predecessors and finds natural loops via iterative DFS (matching Java's algorithm
+    exactly: stack of (block, next-successor), on-stack = back-edge target, body = all blocks
+    that reach the back-edge source without passing the header).
+  - Sorts loops outermost-first (by size descending).
+  - For each loop, `convert` checks: single header, each loop block starts and ends with 16-bit,
+    width switches are `REP`/`SEP #$20` only, non-width instructions are either `ANY_WIDTH` (
+    index regs, carry, branches, XBA, pushes) or narrowable (`SAME_LOW_BYTE` on A, not a hardware
+    register long operand, immediate known, ADC/SBC carry from CLC/SEC in-block). Guards on
+    entries (single successor, ends in 16-bit) and exits (reached from loop only, starts 16-bit);
+    flag live-out check across all narrow instructions in loop blocks; A-live-at-start check
+    on exits where narrowing would corrupt the high byte; `reads_back` text-order width-tracking
+    check that matches Java's LParser follow-edges behaviour.
+  - Rewrites loop bodies: drops inner `REP`/`SEP`, narrows marked instructions with `.a8`/`.a16`
+    directives, flips m16=true→false on everything else in the loop; inserts `SEP #$20` before
+    the fall-through/jump to the header in each entry, inserts `REP #$20` at the start of each
+    exit block; calls `drop_pairs` to collapse any mismatched REP/SEP that now stand next to
+    one another with only width-indifferent code between them.
+  - Six unit tests cover natural-loop detection, `ends_in_16`, `narrows` (ADC needing CLC
+    before), `drop_pairs` collapsing, a no-switches rejection, and a positive conversion
+    (`SEP / STZ t,X / REP / INX / CPX / BNE`-style loop in the Java javadoc).
+- **`lir::passes::peephole`** (~720 LOC Rust incl. tests, port of `dampf.lir.Peephole`, 434 LOC
+  Java). `Peephole::new().run(f) → usize` runs five rules on each block plus the compare-with-zero
+  pass:
+  - `STA p / LDX p` → `STA p / TAX` (likewise LDY/TAY), 2 cycles cheaper, plain memory only.
+  - `REP #$20 / SEP #$20` with 8-bit A before: both go.
+  - `LDA x / XBA / AND #$00FF` → `LDA x+1 / AND #$00FF` (the high byte of the word at x is at
+    x+1); the `plus_one` helper consults `snes::in_direct_page` to decide whether the new
+    offset still fits the direct-page frame.
+  - `k × LSR A / m × ASL A, m > k` → `AND #mask / (m-k) × ASL A` with `mask = 0xFFFF & ~((1<<k)-1)`.
+  - `CMP #0`, `CPX #0`, `CPY #0` dropped where N/Z describe that register in the same width
+    already (via the `describes` dataflow over the CFG) and C is not read.
+  - `indexOpsAbove`: `LDA x / LDX #k / CMP #0` → `LDX #k / LDA x / CMP #0` to let the CMP get
+    dropped. Moves only index loads/transfers whose source is immediate/frame, where stores
+    between the LDA and the CMP don't alias the loaded index (`crosses` check), and the setter
+    of A's flags writes only A (`only_a`).
+  - Six unit tests cover each rule (STA/LDX fuse, REP/SEP cancellation, LSR/ASL folding,
+    LDA/XBA/AND reduction, CMP #0 drop after LDA, index-load-above-LDA move).
+
+What slice-3f did **not** port (deferred to slice-3g+)
+
+- **`Selection`** (609 LOC), **`SelectionPlan`** (592 LOC), **`MirCodeGen` visitor growth**
+  (~1400 LOC remaining), **`RegisterChoice`** (1673 LOC) — the selector plumbing.
+  `ArithSelection`'s `SelectionCtx` trait (slice-3d) still has no producer.
+- **`KnownCarry`** (102 LOC), **`DeadStores`** (304 LOC), **`PlaceCheck`** (335 LOC) — remaining
+  LIR peephole passes. Each lands when the selector it supports needs it to byte-identify.
+- **`Weights::for_lir_blocks`** — the LIR-block side of Weights that feeds real block weights to
+  Widths. Still unit-tested with synthetic weights.
+- **`PlaceColouring::analyse`** (LIR walk) — still blocked on the full selector.
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 158 passed, 0 failed (140 pre-existing + 18 new: 6
+  ByteStretches, 6 ByteLoops, 6 Peephole).
+- `./gradlew build`: passes (19m 37s).
+- `./gradlew rustLirDiff`, `rustRomDiff`, `rustFrameLayoutDiff`, `rustTimingDiff`,
+  `rustWeightsDiff`, `rustLirTextDiff`: green on existing known-passing sets (no new entries
+  this slice; the new passes have no selector producer yet, matching slice-3e's shape).
+
+Measurements (Java LOC → Rust LOC incl. tests)
+
+- `ByteStretches.java` (185) → `lir/passes/byte_stretches.rs` (~410)
+- `ByteLoops.java` (392) → `lir/passes/byte_loops.rs` (~790, including the iterative DFS and
+  `drop_pairs` state)
+- `Peephole.java` (434) → `lir/passes/peephole.rs` (~720, including the CFG `describes` dataflow,
+  `indexOpsAbove`, and `plus_one` for direct-page/absolute frame spilling)
+
+Total slice-3f: ~1.9 KLOC of Rust (production + tests).
+
+Log
+
+- Pulled the task; rebased from `main` onto `origin/develop` to pick up slice-3e (#207);
+  ran `./apmw install`; symlinked `.mesen` from the main checkout.
+- Audited the three Java passes; sent a scope escalation to the coordinator with Option B
+  (the three passes). Coordinator approved.
+- Ported ByteStretches first — direct translation of Java's method. The simple-stretch test
+  initially failed because the final `rtl` triggered Java's conservative "returns may read A
+  in full" check; rewrote the test to reload A with an `lda _val` after the SEP before the
+  RTL (the realistic pattern), then it narrowed as expected.
+- Ported ByteLoops — the biggest of the three. Iterative DFS for natural-loop detection is a
+  direct port; the only subtlety was that Rust's lifetime rules forced the `&mut f.blocks[*p]`
+  pattern over Java's `items = p.items(); items.add(...)`. Positive conversion test (the
+  `SEP / STZ t,X / REP / INX / CPX / BNE` loop) passed on first attempt once `drop_pairs` was
+  wired in.
+- Ported Peephole — five apply rules + the compare-with-zero pass + `indexOpsAbove`. The
+  `describes` dataflow is a direct port (worklist over blocks, meet by bitwise AND, reset at
+  the entry); `plus_one` consults `snes::in_direct_page` for the direct-page→absolute spill
+  rule. All 6 tests passed on first run after fixing one dead-code warning.
+- `./gradlew build` green (19m 37s); `cargo test` in rust-codegen green (158 tests).

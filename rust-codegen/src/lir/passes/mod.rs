@@ -15,7 +15,10 @@
 //!   weighted min-cut.
 
 pub mod branch_relax;
+pub mod byte_loops;
+pub mod byte_stretches;
 pub mod high_byte_zero;
 pub mod local_labels;
+pub mod peephole;
 pub mod redundant_loads;
 pub mod widths;
