@@ -4,6 +4,85 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What opt-slice-5 ships
+
+Ports the remaining per-function and module-level passes of the Java `Optimizer` pipeline:
+**DeadLoops**, **Collapse**, **PointerOffsets**, **CompareSum**, **PointerParams**, and
+**IndexParams** — all byte-for-byte. **ParamRanges** is a scaffold stub that returns false
+(the rust-mir `Param` has no `known` field yet, so there would be no downstream consumer;
+the pipeline slot is wired for the day the field is added). `rustMirOptDiff` grows from 64
+to 69 of 92 exec tests matching byte-for-byte: 5 new entries.
+
+### Changes
+
+- `rust-mir/src/passes/dead_loops.rs` — direct port of `dampf.mir.DeadLoops`. Removes a loop
+  whose body has no effect, no value used after it, one way out, and a proof it ends from
+  constants or from Ranges.
+- `rust-mir/src/passes/collapse.rs` — direct port of `dampf.mir.Collapse`. Two nested loops
+  over the rows of a table collapse into one; preconditions (one exit per loop, no reads
+  across the nest beyond E and the φ starts, END fits the type) match Java step for step.
+- `rust-mir/src/passes/pointer_offsets.rs` — direct port of `dampf.mir.PointerOffsets`. A
+  pointer φ based in one object becomes a `ptradd object, offset` of a new 16-bit offset
+  φ. The structural rewrite matches Java; `φ.known` is omitted (no field in rust-mir),
+  same deferral as Induction's.
+- `rust-mir/src/passes/compare_sum.rs` — direct port of `dampf.mir.CompareSum`. A branch on
+  a 32-bit compare of 16-bit values and a constant splits into a 16-bit test and a
+  fit-in-range guard that routes to the known answer when it overflows.
+- `rust-mir/src/passes/pointer_params.rs` — direct port of `dampf.mir.PointerParams`. A
+  pointer parameter all callers fill from one global becomes a 16-bit offset into that
+  object; callers pass two bytes, the callee re-adds the object at its entry. No
+  `param.known` (same deferral as above).
+- `rust-mir/src/passes/index_params.rs` — direct port of `dampf.mir.IndexParams`. A byte
+  parameter whose only uses are `zext → mul(C)` plus unsigned compares becomes the 16-bit
+  product; callers pre-multiply. No `param.known`.
+- `rust-mir/src/passes/param_ranges.rs` — scaffold stub (returns false). Reasoning in its
+  module doc comment: without `Value.Param.known` on the rust-mir side, computing ranges
+  would have no consumer. The pipeline slot and Java call order are preserved.
+- `rust-mir/src/optimizer.rs` — wires the new passes at the Java slots. Every
+  `// MISSING: <Pass>` marker is gone.
+- `rust-mir/src/passes.rs` — exports `collapse`, `compare_sum`, `dead_loops`,
+  `index_params`, `param_ranges`, `pointer_offsets`, `pointer_params`.
+- `rust-mir/opt-known-passing.txt` — adds 5 entries: `dead_loops`, `pointer_offsets`,
+  `pointers`, `regress_x_two_entries`, `switch_table`.
+
+### Why only five new entries
+
+The six structural passes all fire; the remaining 19 "not yet passing" tests are
+pre-existing divergences, blocked on `Param.known` / `Phi.known` not being modelled on
+the rust-mir MIR. Without the narrower parameter ranges that Java threads through its
+Ranges analysis, Narrow leaves signed compares as `slt` where Java rewrites them to `ult`,
+RangeChecks does not merge adjacent equality branches on a narrowed byte, and so on.
+`pointer_index`, `pointer_to_array`, `licm_likely`, `returns`, `signed_compare` and
+several others sit in this pile. `hint_range` and `asm_functions` wait on a full `Hints`
+analysis port (only `Hints.strip` is wired, not the branch-folding Java does right before
+Ranges). `loop_collapse` keeps the pre-existing Induction over-reach from slice 4b, where
+the inner-loop's column offset becomes a fresh counter and the collapse pattern no longer
+matches. `compound_side_effects` and `control` have divergences in the Rust frontend's
+globals/initializer lowering, unrelated to the optimizer.
+
+### Phi.known / Param.known is still the unlock
+
+The deferred side-channel from slice 4b is now clearly the next biggest step: six to
+eight more tests should fall in line once the rust-mir MIR carries `Instr.Phi.known` and
+`Value.Param.known` and the Ranges analysis reads them (plus a short ParamRanges port
+over that). The scaffolded `param_ranges::run` becomes a direct port at that point.
+
+### Port gotchas
+
+- **Collapse**'s outer-phi iteration uses `oh.instrs()` scan order to mirror Java's
+  insertion order into `pairs`; Java itself uses a `HashMap` so the output ordering of
+  new exit phis depends on JVM identity hashes. In every current test the pairs set has
+  one entry (the accumulator), so determinism is not observable.
+- **PointerOffsets** resolves the root of each pointer φ to a fixpoint before building
+  offsets. The Rust port writes the new offset φ into the block with
+  `Function::add` (which also updates predecessor-list metadata) rather than letting the
+  phi land in nodes without a block.
+- **PointerParams** uses the first-instruction's `SourcePos` for the inserted
+  `ptradd @root, offset` at entry, matching Java's `f.pos()` without carrying a
+  function-level pos field around.
+- **IndexParams** replaces a byte parameter in place (overwrites slot `k`), so every use
+  of `Value::Param(k)` keeps working with the same index — only the type changes.
+
 ## What opt-slice-4b ships
 
 Ports **Induction** — `dampf.mir.Induction`, 835 LOC Java — on top of slice 4a's Inline.

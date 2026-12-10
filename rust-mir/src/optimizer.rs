@@ -20,7 +20,8 @@
 use crate::dead_code;
 use crate::mir::{Function, MType, Module};
 use crate::passes::{
-    abs_diff, bit_select, byte_loads, const_loads, gvn, induction, inline, licm, narrow,
+    abs_diff, bit_select, byte_loads, collapse, compare_sum, const_loads, dead_loops, gvn,
+    index_params, induction, inline, licm, narrow, param_ranges, pointer_offsets, pointer_params,
     range_checks, range_narrow, schedule, simplify, sink_compares, split_words, strength_reduce,
 };
 use crate::verifier;
@@ -37,14 +38,21 @@ pub fn run(m: &mut Module) {
         function_rounds(m, i, &writes, false);
     }
 
-    // MISSING: ParamRanges (module-level).
+    // ParamRanges: narrows parameters' known ranges from their call-site arguments. The rust
+    // port is a scaffold (see `passes::param_ranges`); its return value drives no re-runs
+    // today, but the slot matches Java's call order for when a `Param.known` field lands.
+    param_ranges::run(m);
     // Inline (module-level, which also re-runs the per-function loop). The callback
     // simplifies a freshly-inlined function before its callers decide to inline it, as
     // LLVM's inliner does; matching Java's `r::function` pass loop.
     let writes_ref = &writes;
     let mut again = inline::run(m, |mm, f| simplify_function(mm, f, writes_ref));
-    // MISSING: PointerParams (module-level).
-    // MISSING: IndexParams (module-level).
+    if pointer_params::run(m) {
+        again = true;
+    }
+    if index_params::run(m) {
+        again = true;
+    }
 
     // Module-level ConstLoads: fold constant loads across every function. Java sets the
     // `constLoads` flag to true here so later per-function rounds also call ConstLoads.
@@ -53,7 +61,11 @@ pub fn run(m: &mut Module) {
             again = true;
         }
     }
-    // MISSING: the second module-level PointerParams + ParamRanges after ConstLoads.
+    // Second module-level block: PointerParams + ParamRanges after ConstLoads.
+    if pointer_params::run(m) {
+        again = true;
+    }
+    param_ranges::run(m);
     if again {
         for i in 0..m.functions.len() {
             function_rounds(m, i, &writes, true);
@@ -67,7 +79,10 @@ pub fn run(m: &mut Module) {
         }
     }
 
-    // MISSING: CompareSum.
+    // CompareSum on each function (outside the main loop; the loop passes read the compare).
+    for i in 0..m.functions.len() {
+        compare_sum::run(&mut m.functions[i]);
+    }
 
     // Last: SinkCompares + Schedule on every function.
     for i in 0..m.functions.len() {
@@ -103,12 +118,12 @@ fn function_rounds(
         changed |= range_narrow::run(&mut m.functions[i]);
         changed |= with_module(m, i, |mm, f| licm::run_with_loads(mm, f, writes));
         changed |= induction::run(&mut m.functions[i]);
-        // MISSING: PointerOffsets.
+        changed |= with_module(m, i, |mm, f| pointer_offsets::run(mm, f));
         changed |= strength_reduce::run(&mut m.functions[i]);
         changed |= with_module(m, i, |mm, f| gvn::run(mm, f, writes));
         changed |= dead_code::run(&mut m.functions[i]);
-        // MISSING: DeadLoops.
-        // MISSING: Collapse.
+        changed |= dead_loops::run(&mut m.functions[i]);
+        changed |= collapse::run(&mut m.functions[i]);
         round += 1;
     }
 }

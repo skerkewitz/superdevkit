@@ -1,7 +1,8 @@
 # Tests whose post-optimizer MIR matches Java's `dampf.mir.Optimizer` byte-for-byte via the
-# `rustMirOptDiff` Gradle task. Grows as more passes get ported; `PointerOffsets`,
-# `CompareSum`, `DeadLoops` and `Collapse` are the remaining blockers (see
-# `rust-mir/JOURNAL.md`).
+# `rustMirOptDiff` Gradle task. The remaining divergences are blocked on `Param.known` and
+# `Phi.known` (not yet modelled on the rust-mir side, see `rust-mir/JOURNAL.md`): without
+# them narrower parameter ranges do not feed later passes, so Narrow stays signed where
+# Java rewrites to unsigned, RangeChecks does not merge, and so on.
 #
 # Lines starting with `#` and blank lines are ignored.
 arith32
@@ -28,6 +29,7 @@ calls
 compare
 compare_zero
 const_elements
+dead_loops
 constexpr_objects
 divide_known_sign
 eight_bit_stretches
@@ -43,7 +45,9 @@ loop_bounds
 loop_test_moved
 mul_by_256
 multiply_runtime
+pointer_offsets
 pointer_to_int
+pointers
 regress_branch_phis
 regress_branch_reads_phi
 regress_byte_dec
@@ -55,6 +59,7 @@ regress_phi_through_cast
 regress_pointer_index_sum
 regress_signed_compare_value
 regress_x_step_address
+regress_x_two_entries
 romdata
 shift_constant
 sizeof_types
@@ -62,6 +67,7 @@ split_words
 string_h
 strings
 switch_narrow
+switch_table
 tables
 typedef_struct_tag
 unstored
