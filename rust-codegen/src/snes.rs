@@ -1,9 +1,9 @@
-//! SNES memory layout and I/O constants, ported from `dampf.target.SnesTarget` (just the subset
-//! the assembler, linker and ROM builder need for slice-2).
+//! SNES memory layout and I/O constants, ported from `dampf.target.SnesTarget`.
 
 pub const DATA_BANK: i32 = 0x7E;
 pub const VARIABLE_BANK: i32 = DATA_BANK;
 pub const SECOND_VARIABLE_BANK: i32 = 0x7F;
+pub const FRAME_BANK: i32 = 0x7E;
 pub const VARIABLES_START: i32 = 0x2000;
 pub const VARIABLES_END: i32 = 0xFFFF;
 pub const SECOND_VARIABLES_START: i32 = 0x0000;
@@ -13,13 +13,35 @@ pub fn variable_bytes(bank: i32) -> i32 {
     VARIABLES_END - (if bank == VARIABLE_BANK { VARIABLES_START } else { SECOND_VARIABLES_START })
 }
 
-/// Direct-page constants from `dampf.target.SnesTarget`. The frame starts at FRAME_START (0x20);
-/// addresses in `[FRAME_START, DIRECT_PAGE)` reach via direct-page addressing (D = 0 in main
-/// code, or relative to the page in an interrupt context).
+/// Direct-page constants. The frame starts at FRAME_START (0x20); addresses in
+/// `[FRAME_START, DIRECT_PAGE)` reach via direct-page addressing (D = 0 in main code, or
+/// relative to the page in an interrupt context).
 pub const FRAME_START: i32 = 0x20;
 pub const DIRECT_PAGE: i32 = 0x100;
+pub const STACK: i32 = 0x1E00;
+pub const MAX_FRAME: i32 = STACK - FRAME_START;
 
 /// Whether `[FRAME_START + offset, FRAME_START + offset + bytes)` fits in the direct page.
 pub fn in_direct_page(offset: i32, bytes: i32) -> bool {
     FRAME_START + offset + bytes <= DIRECT_PAGE
 }
+
+/// How the code reaches memory at a fixed address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// With a 16-bit address, through the data bank (`lda abs`, `lda abs,x`).
+    DataBank,
+    /// With a 24-bit long address (`lda f:long`, `lda f:long,x`).
+    Long,
+}
+
+/// A variable in `bank`: through the data bank if it is there, else long.
+pub fn variable(bank: i32) -> Reach {
+    if bank == DATA_BANK { Reach::DataBank } else { Reach::Long }
+}
+
+/// Constant data in ROM: long, since the data bank is RAM.
+pub fn rom_data() -> Reach { Reach::Long }
+
+/// An address given as a number (a pointer made from a constant, e.g. an I/O register): long.
+pub fn number_reach() -> Reach { Reach::Long }

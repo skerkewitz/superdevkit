@@ -21,4 +21,6 @@ pub mod line_costs;
 pub mod memory_selection;
 pub mod mir_codegen;
 pub mod place_colouring;
+pub mod selection;
+pub mod selection_plan;
 pub mod timing;

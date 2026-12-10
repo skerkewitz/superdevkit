@@ -973,3 +973,151 @@ Log
   the entry); `plus_one` consults `snes::in_direct_page` for the direct-page→absolute spill
   rule. All 6 tests passed on first run after fixing one dead-code warning.
 - `./gradlew build` green (19m 37s); `cargo test` in rust-codegen green (158 tests).
+
+### 2026-12-10 — slice-3g
+
+Coordinator dispatched this slice as "continue toward wrap8.c LIR byte-identical" with four
+candidate scopes (A: Selection + SelectionPlan with unit tests; B: MirCodeGen visitor driver;
+C: Selection + SelectionPlan + MirCodeGen visitor aiming at wrap8.c green; D: combinations).
+Pre-work audit flagged that wrap8.c byte-identity still needs `RegisterChoice` (1673 LOC) +
+`BranchSelection` (341) + `CallSelection` (44) + the rest of `MemorySelection` (~230) on top
+of Selection/SelectionPlan/MirCodeGen — 3+ KLOC of Rust more, too large for one slice.
+
+Coordinator approved **Option A**: port Selection + SelectionPlan with unit tests, wire
+ArithSelection's `SelectionCtx` trait to the new `Selection`. MirCodeGen growth and
+BranchSelection + RegisterChoice stay deferred to slice-3h+. No exec-test green this slice.
+
+What slice-3g ships
+
+- **`crate::snes` extensions** — port of `SnesTarget`'s `Reach` enum (`DataBank` / `Long`),
+  `variable(bank)`, `rom_data()`, `number_reach()`, `FRAME_BANK`, `STACK`, `MAX_FRAME`
+  constants. The slice-2 `snes.rs` only had the memory-map constants the assembler needed;
+  Selection reads these at every operand materialisation.
+- **`backend::selection`** (~1060 LOC Rust incl. tests, port of `dampf.backend.Selection`
+  609 LOC Java) — the shared state of instruction selection. Owns the `Function`, `Ranges`,
+  `FrameLayout`, `AsmWriter`, plus the running register trackers (`m8`, `a_holds: Holds`,
+  `x_holds`, `y_holds`, `nz_from_a`, `last_transfer`, `held_rep`, `held_and`, `ptr_p_val`,
+  `ptr_q_val`, `x_taken`). Also holds the SelectionPlan outputs (`forward`, `masked`,
+  `clean`, `y_indexes`, `x_resident`, `x_steps`, `x_blocks`, `x_bounds`) and the
+  FrameLayout-sourced `fused` + `folded` sets, so sibling selectors can read them without a
+  field split.
+  - **The central dispatch `Selection::ins(mnemonic, operand)`** — translated line-by-line
+    from Java: catches `rep #$20` + `and #$00FF` as held state, folds them through a
+    following `sep #$20` (both go), elides a `lda` of an operand `a_holds` tracks, elides a
+    `ldx`/`ldy` of what X or Y already holds, then emits and calls `track()`.
+  - **`track`** sets `last_transfer`, `nz_from_a`, drops `x_holds`/`y_holds` on any memory
+    write that may alias them, clears `a_holds` on any operation that changes A, and seeds
+    `a_holds` with the new operand after an `lda`/`sta` of a trackable place.
+  - **`operand_of(v, w)`** returns the correct LOperand for word w of a MIR value: constants
+    as `imm`, undefs as `imm(0)`, global addresses as `#.loword(sym)` / `#$bank` (long for
+    ROM and second-bank), slot addresses with the frame symbol, params and instrs as
+    `place_of`. Transparent casts (zero-width) peek through.
+  - **`fixed(address, k)`** gives the direct memory operand for a fixed address (global,
+    slot, or constant-cast pointer), picking `Width::Long` for ROM and second-bank reach.
+  - **`copy`, `flags_of`, `load_always`, `mask_result`, `mask`, `result`, `place`,
+    `next_label`, `forget_place`, `flush_held`** all ported with the same semantics.
+  - **Implements `SelectionCtx`** (the trait `ArithSelection` consumes in slice-3d). The
+    existing arith_selection tests now run through the real `Selection` by proxy — the new
+    `selectionctx_arith_add_const` test exercises the full chain end-to-end.
+  - 18 unit tests cover: operand materialisation, global addr with/without ROM, the
+    `lda`-dedup, `sep` cancelling held `rep`+`and`, `sep` after lone held `and`, `track`
+    seeding `a_holds` after `sta`, `forget_place` neighbour-byte drop, forget-through-pointer
+    drop of non-immediates, `same` requiring matching owner, `writes_any_place`,
+    `next_label`, `place` wiping all state, `mask_result` on i1, forward leaving A holding
+    dest, SelectionCtx end-to-end ADD, `fixed` ROM-long vs data-bank-none.
+- **`backend::selection_plan`** (~930 LOC Rust incl. tests, port of
+  `dampf.backend.SelectionPlan` 592 LOC Java) — the four analyses that decide how Selection
+  keeps each value.
+  - **`find_forwards`** — a 1-word result whose only use is the next-written instruction
+    that starts by loading A becomes `forward`. The reader table (`reads_first`) covers Bin,
+    Store, Ret, Cast, Call, Cmp, PtrAdd, plus the fused-Cmp special case at a terminator.
+    `first_phi_copy_reads` handles the "φ coalesce" case where A hands the value on into
+    the incoming place.
+  - **`find_masks`** — two-pass dataflow. Forward: collect every i8 value whose user needs
+    a clean high byte (`needs_clean`); propagate through φs until fixpoint. Back: anything
+    not `naturally_clean` (AND of a clean, OR/XOR of clean pair, LSHR/UDIV/UREM, or small
+    ADD/SUB/MUL/SHL whose ranges keep it below 256) joins `masked`.
+  - **`find_y_indexes`** — for each loop, collects the index values of its loads/stores;
+    if two or more distinct and one lives outside the loop, mark it for Y.
+  - **`find_x_counters`** — walks `CountedLoops` outer-first, picks a φ whose uses fit X
+    (indexes only, constant bounds or a place-bound), checks range wrap for i8 counters,
+    cross-check against sibling loops that chain with same start. `uses_fit_x` + the three
+    helpers (`is_after`, `used_after`, `leaves_round`) are a direct port.
+  - 5 unit tests: forward-add-before-ret, forward-add-before-compatible-store, find-masks
+    marks a shift count's source, empty-Y and empty-X on a no-loop function.
+
+What slice-3g did **not** port (deferred to slice-3h+)
+
+- **MirCodeGen driver growth** (~1400 LOC remaining) — the whole walk over MIR: `generate()`,
+  `function()`, `write(MFunction, Selection)`, the per-op `switch` that calls
+  `arith`/`branch`/`memory`/`calls`/`switches`, the φ copy expansion, `genLink`, `genAll`
+  for the pass pipeline, `highX`, `resultInA`, callee bookkeeping. The current `MirCodeGen`
+  stays scoped to the `tiny.c` floor; slice-3h's first job is wiring the full driver through
+  the new `Selection`.
+- **`BranchSelection`** (341 LOC) — `Selection::branch_difference` is a `panic!` stub
+  because ArithSelection's `abds` path is the only caller and tests of `abds` skip the
+  non-zero branch. The real implementation lands with slice-3h BranchSelection.
+- **`CallSelection`** (44 LOC Java), **`MemorySelection` rest** (~230 of 249 LOC),
+  **`SwitchSelection`** (299 LOC), **`IrqWindow`** (360 LOC), **`VariableBanks`** (80),
+  **`TopLine`** (9) — selector dispatchers for calls, loads/stores non-const, switches,
+  interrupt windows, second-bank variables, source-line attribution.
+- **`RegisterChoice`** (1673 LOC) — register assignment; still the biggest pole on the
+  critical path to wrap8.c.
+- **`LCopy` LIR node** — `Selection::copy` falls back to `lda`/`sta` in 16-bit mode;
+  Java's `AsmWriter.copy` emits an `LCopy` node that later passes collapse or expand.
+  Lands with the LIR-node extension in slice-3h+.
+- **Full `Timing`**, **`PlaceColouring::analyse`** — unchanged since slice-3c/3d.
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 181 passed, 0 failed (158 pre-existing + 23 new: 18
+  Selection, 5 SelectionPlan; the 3d `arith_selection` tests still pass through the trait
+  surface, and the new `selectionctx_arith_add_const` test exercises the full
+  Selection + ArithSelection path).
+- `./gradlew build`: passes (15m 27s).
+- `./gradlew rustLirDiff`, `rustRomDiff`, `rustFrameLayoutDiff`, `rustTimingDiff`,
+  `rustWeightsDiff`, `rustLirTextDiff`: green on their existing known-passing sets. No new
+  entries this slice (wrap8.c still blocked on RegisterChoice + BranchSelection).
+
+Measurements (Java LOC → Rust LOC incl. tests)
+
+- `Selection.java` (609) → `backend/selection.rs` (~1060)
+- `SelectionPlan.java` (592) → `backend/selection_plan.rs` (~930)
+- `SnesTarget.java` subset (Reach enum + variable/rom_data/number + FRAME_BANK/STACK/MAX_FRAME) → `snes.rs` extensions (~30)
+
+Total slice-3g: ~2.0 KLOC of Rust (production + tests). The expansion ratio against Java is
+higher than past slices because Java's `IdentityHashMap<Value, …>` becomes `HashMap<ValueKey,
+…>` in Rust (the ValueKey enum wraps `ParamId`/`InstrId`), Java's pattern matching with
+`instanceof` is unrolled match arms, and owner cloning for frame operands adds explicit
+`Owner { key, incoming, word }` construction at each place lookup.
+
+Log
+
+- Pulled the task; audited `Selection.java` and `SelectionPlan.java`; measured that wrap8.c
+  byte-identity still needs RegisterChoice (1673 LOC) + BranchSelection (341) + the rest of
+  MemorySelection + CallSelection, ~3 KLOC of Rust beyond Selection+SelectionPlan. Sent a
+  three-option scope escalation. Coordinator picked A.
+- Extended `snes.rs` with the `Reach` enum + `variable` / `rom_data` / `number_reach` +
+  `FRAME_BANK` / `STACK` / `MAX_FRAME` constants Selection reads at every operand lookup.
+- Ported `Selection`. The `Holds` substructure was faithful (vec-backed `contains`/`add`/
+  `remove_if`), the `ins` dispatch was faithful to the Java method, `track` was a careful
+  translation of the six switch statements. The trickiest part was `operand_of`: Java keys
+  by object identity (`Value` is an interface), so the frame owner carries the raw Value;
+  the Rust port stringifies the identity into an `Owner::key` (e.g. `"i7"` for InstrId 7)
+  that matches the owner hierarchy a word-plus-byte access produces.
+- Wired Selection as `SelectionCtx`. Added tests exercising add/subtract/and arithmetic
+  through the real Selection to prove the trait wiring works.
+- Ported `SelectionPlan.findForwards` — the "what u sees" walk through transparent casts
+  mirrored Java closely; the fused-Cmp branch case took a careful re-read of Java's
+  `if (n != 1)` branch to port. `reads_first` is a direct translation of Java's switch.
+- Ported `SelectionPlan.findMasks`. The forward-propagation through φs onto `clean` was a
+  worklist; the back-propagation through `naturally_clean` is memoised with a tri-state map
+  (unset / in-progress=false / true) to break cycles.
+- Ported `SelectionPlan.findYIndexes`. Uses `rust_mir::loops::find` (natural loops) and
+  consults `sel.address` (which goes through `FrameLayout.address`).
+- Ported `SelectionPlan.findXCounters`. The algorithm is the biggest of the four — walks
+  `CountedLoops::find` outer-first, picks a counter φ via `uses_fit_x`, cross-checks chained
+  loops, reruns `uses_fit_x_with_bounds` to gather `x_bounds`. The `after(loop, s)` block
+  BFS translated line-for-line.
+- `cargo test` passes (181 tests, 23 new, 158 pre-existing). `./gradlew build` green
+  (15m 27s).
