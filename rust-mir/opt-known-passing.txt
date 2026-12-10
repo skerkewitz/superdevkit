@@ -1,17 +1,20 @@
 # Tests whose post-optimizer MIR matches Java's `dampf.mir.Optimizer` byte-for-byte via the
-# `rustMirOptDiff` Gradle task. Grows as more passes get ported; `dampf.mir.Induction` and
-# `PointerOffsets` are the big remaining blockers for the tests still absent here (see
+# `rustMirOptDiff` Gradle task. Grows as more passes get ported; `PointerOffsets`,
+# `CompareSum`, `DeadLoops` and `Collapse` are the remaining blockers (see
 # `rust-mir/JOURNAL.md`).
 #
 # Lines starting with `#` and blank lines are ignored.
 arith32
+bank_7f
 banks
 bit_select
 bitops
+byte_loops
 c23_anon_struct
 c23_binary_literals
 c23_bool
 c23_digit_separators
+c23_embed
 c23_empty_parens
 c23_enum_underlying
 c23_fallthrough
@@ -23,18 +26,45 @@ c23_static_assert
 c23_typeof
 calls
 compare
+compare_zero
+const_elements
 constexpr_objects
+divide_known_sign
 eight_bit_stretches
 enums
 fixed_point
 flags_after
+global_index_offset
+indexed_pointer
+inlined_everywhere
+inlined_outer_loop
 locals
+loop_bounds
+loop_test_moved
+mul_by_256
+multiply_runtime
+pointer_to_int
+regress_branch_phis
+regress_branch_reads_phi
 regress_byte_dec
+regress_byte_high_byte
 regress_do_conditional
 regress_local_array_index
 regress_phi_overlap
 regress_phi_through_cast
 regress_pointer_index_sum
+regress_signed_compare_value
+regress_x_step_address
+romdata
+shift_constant
 sizeof_types
+split_words
+string_h
+strings
+switch_narrow
+tables
 typedef_struct_tag
+unstored
 wrap8
+x_counters
+x_stepped
