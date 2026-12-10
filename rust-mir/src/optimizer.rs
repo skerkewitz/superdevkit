@@ -19,7 +19,10 @@
 
 use crate::dead_code;
 use crate::mir::{Function, MType, Module};
-use crate::passes::{gvn, licm, schedule, simplify, sink_compares, split_words, strength_reduce};
+use crate::passes::{
+    byte_loads, gvn, licm, narrow, range_narrow, schedule, simplify, sink_compares, split_words,
+    strength_reduce,
+};
 use crate::verifier;
 
 /// Runs the MIR optimization pipeline on `m` in place, in the same order as
@@ -67,9 +70,9 @@ fn function_rounds(m: &mut Module, i: usize, writes: &std::collections::HashMap<
         // MISSING: RangeChecks.
         // MISSING: BitSelect.
         // MISSING: AbsDiff.
-        // MISSING: ByteLoads.
-        // MISSING: Narrow.
-        // MISSING: RangeNarrow.
+        changed |= byte_loads::run(&mut m.functions[i]);
+        changed |= narrow::run(&mut m.functions[i]);
+        changed |= range_narrow::run(&mut m.functions[i]);
         changed |= with_module(m, i, |mm, f| licm::run_with_loads(mm, f, writes));
         // MISSING: Induction.
         // MISSING: PointerOffsets.

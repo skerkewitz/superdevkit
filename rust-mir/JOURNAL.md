@@ -35,6 +35,54 @@ captured in PR #177; this file starts with slice-2.
 `bitops`, `c23_binary_literals`, `c23_digit_separators`, `c23_static_assert`, `c23_typeof`,
 `compare`, `regress_phi_overlap`, `regress_phi_through_cast`, `wrap8`.
 
+## What opt-slice-2 ships
+
+Ports the three passes that read `Ranges` and together rewrite 32-bit arithmetic back into
+8- or 16-bit arithmetic — **Narrow + RangeNarrow + ByteLoads**, about 680 LOC of Java in
+`dampf.mir`. All three are wired into `Optimizer::run` at the exact slot Java calls them, and
+`rustMirOptDiff` grows from 4 to 14 of 92 exec tests matching byte-for-byte.
+
+### Changes
+
+- `rust-mir/src/passes/narrow.rs` — direct port of `dampf.mir.Narrow`. Width narrowing from
+  the types alone: demanded-bits on `trunc (tree) to N`, extended-operands on binaries and
+  comparisons, cast-of-cast collapsing, `trunc` on ptradd offsets. The demanded-bits rule goes
+  through `φ`s used only by the truncation.
+- `rust-mir/src/passes/range_narrow.rs` — direct port of `dampf.mir.RangeNarrow`. Width
+  narrowing from the `Ranges` analysis: i32 arithmetic whose operands (and result where it
+  matters) fit 16 bits is done in 16 bits; comparisons the ranges decide become constants;
+  signed comparisons of non-negative values become unsigned.
+- `rust-mir/src/passes/byte_loads.rs` — direct port of `dampf.mir.ByteLoads`. A non-volatile
+  i16 load whose uses are high-byte shifts or low-byte truncations becomes two i8 loads at the
+  original address and address+1 (little-endian).
+- `rust-mir/src/passes.rs` — exports `byte_loads`, `narrow`, `range_narrow`.
+- `rust-mir/src/optimizer.rs` — calls ByteLoads, Narrow, RangeNarrow in that order inside the
+  per-function round, replacing the three `// MISSING:` markers.
+- `rust-mir/opt-known-passing.txt` — ten new entries: `bitops`, `c23_anon_struct`, `c23_typeof`,
+  `compare`, `regress_byte_dec`, `regress_local_array_index`, `regress_phi_overlap`,
+  `regress_phi_through_cast`, `regress_pointer_index_sum`, `wrap8`.
+
+### A port gotcha: constant bits are pre-wrapped on Java side
+
+Java's `Value.Const` constructor wraps `bits` to the type's width, so `Const(i16, -1)` ends up
+storing 65535. The Rust port of `Lower` currently stores the raw i64 (so `-1` stays `-1` in
+`Value::Const { ty: I16, bits: -1 }`); the printer calls `ty.signed(bits)` and that normalises
+output, which is why `rustMirTextDiff` stayed green. The narrow pass's `zeroWidth` test
+`k.bits() < 0x100` compares the stored bits to the unsigned range directly, so to match Java
+byte-for-byte the Rust port wraps to the value's type before testing (and wraps the result
+when building a new `Const`). Only Narrow + RangeNarrow care today; if a future pass starts
+reading `bits` directly it will need the same treatment.
+
+### Follow-ups
+
+- The remaining 75 mismatching tests are mostly blocked on module-level passes
+  (`ConstLoads` substitutes `_MASK_HI` etc.; `Inline` folds single-use calls) and on
+  `Induction` (loop-counter rewriting into `mul i16 %i, k`). Those are opt-slice-3 and
+  opt-slice-5 territory.
+- The slice-2 passes do not need the `Hints` output yet — Java's branch-probability-driven
+  variants fire during RangeNarrow when the hint drops a cmp outcome entirely, which `Hints`
+  already achieves by rewriting `br` to `jump` before `Ranges` runs. No slice-2 change needed.
+
 ## What opt-slice-1 ships
 
 Ports the three analyses the slice-plan called out as prerequisites for every narrowing pass
@@ -128,9 +176,9 @@ Verifier outside it. Everything else Java's Optimizer calls is still `// MISSING
 | Per-function round, slot 3                   | `RangeChecks`    | 182      |
 | Per-function round, slot 4                   | `BitSelect`      | 123      |
 | Per-function round, slot 5                   | `AbsDiff`        | 118      |
-| Per-function round, slot 6                   | `ByteLoads`      | 93       |
-| Per-function round, slot 7                   | `Narrow`         | 346      |
-| Per-function round, slot 8                   | `RangeNarrow`    | 243      |
+| ~~Per-function round, slot 6~~ (opt-slice-2) | ~~`ByteLoads`~~  | 93       |
+| ~~Per-function round, slot 7~~ (opt-slice-2) | ~~`Narrow`~~     | 346      |
+| ~~Per-function round, slot 8~~ (opt-slice-2) | ~~`RangeNarrow`~~ | 243     |
 | Per-function round, slot 10                  | `Induction`      | 835      |
 | Per-function round, slot 11                  | `PointerOffsets` | 156      |
 | Per-function round, slot 15                  | `DeadLoops`      | 135      |
@@ -165,9 +213,13 @@ new tests land, and append them to `opt-known-passing.txt`. In rough dependency 
    (3 skip, 1 blocked on the same frontend const-handling gap as `compound_side_effects` on
    other harnesses). The analyses are not yet wired into any pass, so `rustMirOptDiff` is
    unchanged.
-2. **Narrow + RangeNarrow + ByteLoads** — the trio that turns i32 arithmetic back into i8/i16
-   wherever `Ranges` proved the value fits. The `wrap8` LIR comments in the Java reference
-   output show where these fire. Needs Ranges + Hints from slice 1.
+2. ~~**Narrow + RangeNarrow + ByteLoads**~~ — landed as opt-slice-2. 14 of 92 exec tests on
+   `rustMirOptDiff` now match byte-for-byte (up from 4): the newly covered 10 are `bitops`,
+   `c23_anon_struct`, `c23_typeof`, `compare`, `regress_byte_dec`, `regress_local_array_index`,
+   `regress_phi_overlap`, `regress_phi_through_cast`, `regress_pointer_index_sum`, `wrap8`.
+   The three passes are wired into `optimizer.rs` at the exact slots Java calls them. Most
+   remaining mismatches are blocked on module-level passes (ConstLoads, Inline) and on
+   Induction, not on the slice-2 trio.
 3. **ConstLoads + DeadCode's cousin DeadLoops + Collapse** — the cleanup passes that run every
    round. DeadCode is already ported; adding DeadLoops and Collapse closes the cleanup loop.
 4. **RangeChecks + BitSelect + AbsDiff + CompareSum** — the small "pattern-match a specific C
