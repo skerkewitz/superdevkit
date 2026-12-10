@@ -14,6 +14,8 @@ pub mod bit_select;
 pub mod byte_loads;
 pub mod const_loads;
 pub mod gvn;
+pub mod induction;
+pub mod inline;
 pub mod licm;
 pub mod narrow;
 pub mod range_checks;

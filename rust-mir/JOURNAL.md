@@ -4,6 +4,128 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What opt-slice-4b ships
+
+Ports **Induction** — `dampf.mir.Induction`, 835 LOC Java — on top of slice 4a's Inline.
+Wired into `optimizer.rs` at the Java slot inside the per-function loop (right after Licm,
+before PointerOffsets). `rustMirOptDiff` grows from 34 to 64 of 92 exec tests matching
+byte-for-byte: 30 new entries.
+
+### Changes
+
+- `rust-mir/src/passes/induction.rs` — direct port of `dampf.mir.Induction`. Three stages,
+  as Java has them:
+    - **twins**: two counters of one loop with the same type, step and start values collapse
+      to one — the second's uses are redirected to the first.
+    - **reduce**: for every counter and every leaf value it feeds (`a * i + b` built from
+      zero-extensions, `+`, `*`, `<<`), a new 16-bit φ in the loop head takes its place and
+      steps by `a * c` per round (an Add in the counter's step block). Leaves with the same
+      `a * i + b` share one new variable; leaves that differ only by a constant go to a
+      cheap Add on top of the base.
+    - **sibling**: an 8-bit counter read only by its step and its test, next to a 16-bit
+      counter of the loop that is `a * i + b` for constants, moves the test to the sibling
+      and goes.
+    - **moveTest**: an 8-bit counter without derived variables, with one unsigned/equality
+      test against a constant and a 16-bit sibling `o = zext(i) * F`, moves the test to
+      `o < N * F`.
+- `rust-mir/src/optimizer.rs` — calls `induction::run` at Java's slot between Licm and
+  PointerOffsets. The `// MISSING: Induction` marker is gone.
+- `rust-mir/src/passes.rs` — exports `induction`.
+- `rust-mir/opt-known-passing.txt` — adds 30 entries: `bank_7f`, `byte_loops`, `c23_embed`,
+  `compare_zero`, `const_elements`, `divide_known_sign`, `global_index_offset`,
+  `indexed_pointer`, `inlined_everywhere`, `inlined_outer_loop`, `loop_bounds`,
+  `loop_test_moved`, `mul_by_256`, `multiply_runtime`, `pointer_to_int`,
+  `regress_branch_phis`, `regress_branch_reads_phi`, `regress_byte_high_byte`,
+  `regress_signed_compare_value`, `regress_x_step_address`, `romdata`, `shift_constant`,
+  `split_words`, `string_h`, `strings`, `switch_narrow`, `tables`, `unstored`,
+  `x_counters`, `x_stepped`.
+
+### Phi.known is still unmodeled
+
+`dampf.mir.Instr.Phi.known` carries a range the Java Induction pass attaches to every new
+variable (so the code generator knows the induction variable never goes negative, and
+indexed addressing can use it). The rust Phi representation has no such field, and the
+rust `Ranges` analysis does not read one (it even has a comment on that). The port omits
+every `phi.known` write: a successor slice will add a side-channel when a downstream pass
+needs it. The 30 new tests all match byte-for-byte without it; the 25 that remain are
+split between `PointerOffsets`, `CompareSum`, `DeadLoops` and `Collapse`.
+
+### A port gotcha: borrow of `loops` across `reduce`
+
+Java's `reduce` takes a `Loop` and a `Counter` by reference and calls into them and `f` at
+the same time. The rust port can't hold a `&l.counters[ki]` across `f: &mut Function`
+calls. The fix is to snapshot every scalar out of the counter / loop at the start of
+`reduce` (`i_phi`, `step_iid`, `k_c`, `head`, `loop_blocks`, `test`) and pass the `loops`
+slice and the two indices (`li`, `ki`) through to the places that still need to read it
+(the latch, sibling counters). The outer loop in `run` also collects `(li, ki)`
+candidates up front for the same reason.
+
+### Follow-ups
+
+- `PointerOffsets` is the next big unlock; many of the 25 remaining mismatches are
+  pointer-into-array rewrites visible in `pair_loops`, `pointer_index`, `pointer_offsets`,
+  `pointer_to_array`.
+- `CompareSum`, `DeadLoops` and `Collapse` are the remaining per-function slots after
+  that.
+- Phi.known side-channel (see above) blocks a handful of ranges-dependent tests from
+  matching byte-for-byte; add it when the first consumer needs it.
+
+## What opt-slice-4a ships
+
+Ports the module-level **Inline** pass — `dampf.mir.Inline`, 271 LOC Java. Wired into
+`optimizer.rs` at the slot Java calls it from (between ParamRanges and PointerParams, with
+the follow-up per-function loop that Java runs when anything was inlined). `rustMirOptDiff`
+grows from 16 to 34 of 92 exec tests matching byte-for-byte.
+
+Induction (the other half of slice 4 in the original plan) is deferred to slice 4b because
+it alone is 835 LOC and worth its own review.
+
+### Changes
+
+- `rust-mir/src/passes/inline.rs` — direct port of `dampf.mir.Inline`. A call of a small
+  function is replaced by a copy of its body; callees are visited bottom-up (DFS on the
+  call graph, leaves first). Inlined are functions of at most 60 instructions, and
+  single-site callees of at most 150 (600 if the call lies in a loop and the callee has no
+  loop of its own), as long as the caller stays below 1500. Carries no `phi.known` across
+  the copy because rust-mir's Phi has no such field yet; the rust-mir `Ranges` analysis
+  also does not read one, so there is no consumer to feed.
+- `rust-mir/src/passes.rs` — exports `inline`.
+- `rust-mir/src/optimizer.rs` — calls `inline::run` at Java's slot with a `simplify`
+  callback that runs the per-function round loop on the freshly-inlined caller (Java's
+  `r::function`, ConstLoads still off because the module-level ConstLoads block has not run
+  yet). The `// MISSING: Inline` marker is gone.
+- `rust-mir/opt-known-passing.txt` — adds 18 entries: `arith32`, `banks`, `bit_select`,
+  `c23_bool`, `c23_empty_parens`, `c23_fallthrough`, `c23_maybe_unused`, `c23_nodiscard`,
+  `c23_nullptr`, `calls`, `constexpr_objects`, `eight_bit_stretches`, `enums`,
+  `fixed_point`, `flags_after`, `locals`, `regress_do_conditional`, `typedef_struct_tag`.
+
+### Why those 18
+
+Each of them had the same MIR difference as its unoptimised form: a `call @helper` where
+Java inlines the helper and goes on to see both sides at once (loads folded across the
+inlined body, comparisons merged with their caller branches, etc.). Inlining unblocks
+them at once because the surrounding per-function passes (Simplify, Gvn, DeadCode,
+ConstLoads, …) were already ported in earlier slices.
+
+### A port gotcha: the simplify callback and the borrow checker
+
+Java's Inline.run takes a `Consumer<MFunction>` that Run passes as `r::function`. On the
+Rust side the callback has to run `function_rounds(m, i, …)`, which needs `&mut Module`;
+but we are mid-walk inside Inline over the module's functions. The clean split: Inline
+puts its caller back into the module before calling the callback, and the callback's
+signature is `FnMut(&mut Module, usize)` — the index into `m.functions` — so
+`function_rounds` can be called directly with no borrow gymnastics on the caller side.
+
+### Follow-ups
+
+- `Induction` + `PointerOffsets` are the next big unlock (slice 4b); the 55 remaining
+  mismatching tests are mostly loop-counter rewrites or pointer-offset forms that neither
+  Inline nor the slice-3 passes can produce on their own.
+- `CompareSum` and `DeadLoops` + `Collapse` are the remaining per-function slots.
+- Phi.known is still unmodeled on the rust side. Induction will need a side-channel for
+  it (either a field on Instr or a `HashMap<InstrId, Range>` on Function); decide when
+  that slice starts.
+
 ## What opt-slice-3 ships
 
 Ports the four "small pattern-match" passes that the Java `Optimizer` calls every
