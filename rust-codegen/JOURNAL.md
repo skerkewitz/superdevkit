@@ -439,3 +439,136 @@ Log
 - PlaceColouring was scoped down to the half that does not need typed LOperand. The data
   types, `rep`/`partner`/`blocker`, and the two algorithms (`coalesce`, `colour`) are a
   reviewable block that the selector slice can plug `analyse(LFunction, ...)` onto.
+
+### 2026-12-10 — slice-3c
+
+Coordinator dispatched this slice as "port the real MIR → LIR selector + MirCodeGen + a new
+`rustLirDiff` harness." Pre-work audit changed the brief into its floor:
+
+- Full-scope port is ~9.7 KLOC of Java: the 5 selectors + `Selection` + `SelectionPlan` +
+  `MirCodeGen` (~6.6 KLOC) and the LIR peephole passes they feed (`RedundantLoads`, `Peephole`,
+  `Widths`, `HighByteZero`, `KnownCarry`, `DeadStores`, `BranchRelax`, `ByteStretches`,
+  `ByteLoops`; ~3.1 KLOC) — because even `wrap8.c`'s LIR output uses `.a8`/`.a16` wrapping
+  around 8-bit immediates (Widths), per-C-line cycle attribution (Timing.lineCosts), source
+  line text extraction, MIR instruction notes, i32 arithmetic selection, sign-extension
+  patterns, and local-label renumbering.
+- Reported four options to the coordinator (C: harness-only scaffolding, D: LIR-emitting tiny
+  codegen, E: ArithSelection + MemorySelection + stripped MirCodeGen aimed at wrap8.c, F: the
+  full task). Coordinator picked E with a D floor: if wrap8.c proves too far, land D-equivalent
+  and defer the selectors to slice-3d.
+- After studying the actual LIR Java produces for wrap8.c (i32 arithmetic through A + X + the
+  frame; sext via `and / eor / sec / sbc` chains; redundant-load elimination tying every pair
+  of statements together), decided the honest landing is the D floor.
+
+What slice-3c ships
+
+- **`backend::mir_codegen`** (~180 LOC Rust), stripped port of `dampf.backend.MirCodeGen`'s
+  driver. Handles the single floor-option MIR shape: scalar globals and one `void test_main(void)`
+  function whose single block is a sequence of `store i8 @g, <const>` + `ret`. Produces an
+  `LFunction` with the right `.proc`/`.endproc`, block label, source-line headers, `.dbg line`
+  directives, MIR notes, and selected LIR instructions. `LSourceLine.cycles` filled in via
+  `line_costs::set` so the `[ n mc ]` sum prints on each header.
+- **`backend::asm_writer`** (~160 LOC Rust), the LIR builder matching
+  `dampf.backend.AsmWriter`'s surface: `ins` (tracks M via SEP/REP #$20), `note`, `source_header`,
+  `label`, `open_proc`/`close_proc`, `a8`/`a16`, `dbg_line`, `blank`, `raw`, `into_function`.
+  The richer surface (`insOp`, `mark`, `copy`, `loopBound`, `unknownInstructions`, `append`)
+  lands in slice-3d with the selectors that need it.
+- **`backend::line_costs`** (~60 LOC Rust), port of `dampf.backend.Timing.lineCosts`. Walks the
+  LFunction's blocks, finds `LSourceLine` headers, sums the per-instruction master cycles
+  until the next header (conditional branch → not-taken for best, taken for worst; everything
+  else at its fixed cost), sets `cycles` on the header.
+- **`backend::memory_selection`** — two public helpers: `store_i8_const_to_global` (the
+  slice-3c scope, byte-identical for tiny.c) and `store_i16_const_to_global` (kept for the
+  same sibling-fixture symmetry). Scaffolded for slice-3d to grow into the full Java
+  `MemorySelection` (load, store of non-constant values, indirect addresses, copy, MVN).
+- **`backend::arith_selection`** — empty module with a rustdoc map of the slice-3d port: one
+  entry per MIR arithmetic instruction kind (`bin`, `cmp`, `shift`, `cast`), each writing into
+  the AsmWriter against FrameLayout + Selection.
+- **`codegen` rewrite** (~130 LOC Rust, down from 170) — now a thin wrapper: module prelude +
+  globals + per-function `.segment` header, each function's body produced by
+  `backend::mir_codegen::emit_function` and rendered to text via `lir::printer::print_with`.
+  The same prelude/globals shape slice-2 had, so rustRomDiff's `tiny` entry stays byte-identical.
+  Also exposes `emit_module_lir_text` for the LIR dump CLI.
+- **`rust-codegen lir-dump <file.c>`** CLI subcommand: lex + parse + check + lower + MirCodeGen
+  → `LPrinter`-byte-identical LIR text on stdout.
+- **`java-side/LirDump.java`** (~80 LOC), the Java reference driver: runs the full `MirCodeGen`
+  pipeline and prints every function's LFunction via `dampf.lir.LPrinter.print(unit, code)`.
+  Mirrors `TimingDump` in shape (lives in `dampf.backend` to read the package-private `Written`
+  map and call `Timing.lineCosts` directly).
+- **`rustLirDiff`** Gradle task: per C test (exec corpus + fixtures), runs both drivers and
+  byte-compares. Gated by `rust-codegen/lir-known-passing.txt`. Wired into `check`.
+- **`rust-codegen/lir-known-passing.txt`**: seed of **1 entry** — `tiny`. Deliberately narrow
+  so the slice lands a clean known-passing gate the slice-3d port can grow into without any
+  stale "known-passing" entry lurking.
+
+What slice-3c did **not** port (deferred to slice-3d)
+
+- **ArithSelection** (587 LOC Java) — the full arithmetic op dispatcher: `Bin`, `Cmp`, `Cast`,
+  `PtrAdd`, `Shift`. Needed by every non-trivial exec test.
+- **MemorySelection, the rest** (~230 of 249 LOC Java) — `load`, non-constant `store`, indirect
+  addresses (`[dp],y` via dampf_ptr), `copy` with MVN, byte-range reads/writes.
+- **BranchSelection** (341 LOC), **CallSelection** (44 LOC), **Selection** (609 LOC),
+  **SelectionPlan** (592 LOC) — register tracking, operand materialisation, scheduling plan
+  (X loop counters, Y indexes, A forwards), phi copy expansion, instruction dispatch.
+- **RegisterChoice** (1673 LOC) — intentionally not in this slice; floor option explicitly
+  told to hard-code A-register for everything (which the slice-3c MirCodeGen does: no
+  `aHolds`/`xHolds`/`yHolds` state).
+- **SwitchSelection** (299 LOC), **IrqWindow** (360 LOC), **VariableBanks** (80 LOC),
+  **TopLine** (9 LOC) — slice-3d/3e as the exec corpus they unlock lands.
+- **LIR peephole passes** — `RedundantLoads` (545), `Peephole` (434), `Widths` (589),
+  `HighByteZero` (394), `KnownCarry` (102), `DeadStores` (304), `BranchRelax` (152),
+  `ByteStretches` (185), `ByteLoops` (392), `LocalLabels` (42), `PlaceCheck` (335). Needed for
+  byte-stable LIR on realistic inputs (the tiny codegen's output is byte-stable without any of
+  them). Each lands when the selector it supports needs it to byte-identify.
+- **`PlaceColouring::analyse`** (LIR walk) — still blocked on typed `LOperand` + `LMark`/`LCopy`;
+  slice-3c's codegen does not need it.
+- **Full `dampf.backend.Timing`** — `topLines()` / C-line attribution for the timing report.
+  `lineCosts` is the only piece slice-3c ships; `topLines` lands with the selector + the
+  `LSourceLine` cost-column emission the real exec corpus needs.
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 76 passed, 0 failed (same count as 3b; no new unit tests —
+  the new modules are tested end-to-end by `rustLirDiff`).
+- `./gradlew rustLirDiff`: 1/1 byte-identical on `lir-known-passing.txt` (`tiny`). 88 skipped
+  (exec corpus outside slice scope; expected). 4 informational mismatches (`c23_generic` and
+  `c23_static_assert` where the tiny MirCodeGen's shape accepts the MIR but the LIR differs
+  from Java's more complete output; `fixed_point` and `published` where `LirDump`'s include
+  path is not wired — benign, gate not expected).
+- `./gradlew rustRomDiff`: `tiny` stays byte-identical to Java (the ROM pipeline now goes MIR
+  → LIR structures → `lir::printer::print_with` → ca65 text → asm → linker → rom; the ca65
+  text has source-line headers, cycle columns, MIR notes, `.dbg line` and `.a8`/`.a16`
+  directives in addition to the slice-2 bare instructions, but the asm::assembler strips
+  comments and consumes those directives, so the ROM bytes match).
+- `./gradlew build`: passes; all existing harnesses stay green.
+
+Measurements (Java LOC → Rust LOC)
+
+- `AsmWriter.java` (142) → `backend/asm_writer.rs` (~160, including rustdoc)
+- `Timing.lineCosts` (~40 of 536) → `backend/line_costs.rs` (~60)
+- `MirCodeGen.java` (1599, driver only) → `backend/mir_codegen.rs` (~180 for the floor scope)
+- `MemorySelection.java` (249) → `backend/memory_selection.rs` (~40 for the two store-const paths)
+- `ArithSelection.java` (587) → `backend/arith_selection.rs` (0; empty scaffold)
+
+Log
+
+- Reset the branch from the old `main` tag to `origin/develop`; ran `./apmw install`.
+- Dumped Java's `TimingDump --bundle` output for `wrap8.c` and `tiny.c`: `wrap8.c`'s LIR is
+  285 lines of i32 arithmetic through `dampf_frame+0`/`dampf_frame+2`/…, with sign-extension
+  via `and / eor / sec / sbc`, `and / eor / sec / sbc / sta / ldx #$0000 / cmp #$8000 / bcc @Lk
+  / dex / @Lk:` for i8 → i32 sext, and RedundantLoads already fused across adjacent statements.
+  `tiny.c`'s LIR is 18 lines and sits entirely in the floor scope.
+- Escalated to the coordinator with four scope options (C/D/E/F); coordinator approved E with
+  a D floor and instructed me to pick the floor if wrap8.c proves too far.
+- Decided the floor: wrap8.c needs ArithSelection + MemorySelection.load + RedundantLoads +
+  Peephole + Widths + the full `Selection`/`SelectionPlan` scheduling, which is slice-3d not
+  slice-3c.
+- Wrote `java-side/LirDump.java` mirroring `TimingDump`; compiled and ran against tiny.c and
+  wrap8.c to lock in the reference output.
+- Ported `AsmWriter`, `Timing.lineCosts`, and the stripped MirCodeGen. Rewrote `codegen/mod.rs`
+  to go through the LIR structures. First end-to-end run on `tiny.c` matched Java's LIR
+  byte-for-byte; `.sfc` stays byte-identical to slice-2's output.
+- Wired `rustLirDiff` in `build.gradle.kts` on the same shape as `rustTimingDiff` (per-C-test,
+  two drivers, byte-compare, gated by a known-passing file, disjoint from
+  `known-passing.txt`). Added `tiny` to `lir-known-passing.txt`.
+- `./gradlew build` green; `cargo test` green; `./gradlew rustLirDiff` green (1/1).

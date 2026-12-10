@@ -1,27 +1,39 @@
-//! Tiny MirCodeGen (slice-2): emits ca65 assembly text for a very small MIR subset.
+//! MIR → ca65 asm text driver.
 //!
-//! Scope:
-//! - Globals of scalar size (1 or 2 bytes), zero-initialised (BSS) or with a constant
-//!   byte/word initialiser (DATA).
-//! - A `void f(void)` function whose body is a sequence of `store i8 @g, const` instructions
-//!   terminated by `ret`.
+//! Slice-3c: the per-function LIR is built by [`crate::backend::mir_codegen::emit_function`]
+//! (byte-identical to `dampf.backend.MirCodeGen` on the shape `tiny.c` lowers to; covered by
+//! `rustLirDiff`). This module wraps the per-function LIR into a module-level ca65 asm text —
+//! prelude + globals + functions + `dampf_entry = <label>` — that assembles to the same bytes
+//! as Java's output (covered by `rustRomDiff`).
 //!
-//! Anything else returns an error — the real MIR → LIR selector (MirCodeGen + ArithSelection +
-//! BranchSelection + CallSelection + FrameLayout + PlaceColouring + RegisterChoice + Selection
-//! + SelectionPlan + Weights + MemorySelection + Timing) is slice-3.
+//! The LIR structures for a function round-trip through [`crate::lir::printer`] to text, which
+//! the asm pipeline (asm::assembler → asm::linker → rom) reads. The slice-2 codegen emitted
+//! ca65 text directly without ever constructing LIR structures; slice-3c unifies the two paths
+//! so the LIR and ROM harnesses exercise the same selector.
 //!
-//! The output text is **not** byte-identical to Java's `.s`: cycle columns, `.dbg line`,
-//! header comments and MIR-source comments are omitted (they don't affect ROM bytes). What
-//! matters is that the ROM `.sfc` built from the emitted text matches Java's, which it does on
-//! the fixture tested in `tests/rom_byte_identity.rs`.
+//! Scope — same as the slice-2 codegen it replaces, same as the floor-option
+//! [`crate::backend::mir_codegen`]:
+//! * Globals: scalar 1 or 2 bytes, BSS (zero-init) or DATA (constant byte/word init).
+//! * One function: `void test_main(void)`, single block, body = `store i8 @g, <const>` + `ret`.
+//!
+//! Anything else → `Err`, propagated to the CLI as exit 2 (skip).
 
 use std::fmt::Write;
 
-use rust_mir::mir::{self, Module, Op, Value};
+use rust_mir::mir::{self, Module};
 
-/// Emit the asm text for a whole module. The `entry` function is marked with `dampf_entry`.
+use crate::backend::mir_codegen::{self, CodegenError};
+use crate::lir::{LItem, LUnit, printer};
+use crate::target::master_cycles::Code;
+
+/// Emit the module's full ca65 asm text (prelude + globals + functions + entry equate).
+///
+/// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered, matching
+/// the slice-2 behaviour (the CLI turns these into exit 2).
 pub fn emit_module(module: &Module, entry: &str) -> Result<String, String> {
+    let code = Code::fast();
     let mut out = String::new();
+
     writeln!(out, "        .p816").unwrap();
     writeln!(out, "        .smart  off").unwrap();
     writeln!(out, "        .a16").unwrap();
@@ -50,39 +62,40 @@ pub fn emit_module(module: &Module, entry: &str) -> Result<String, String> {
     writeln!(out).unwrap();
 
     for f in &module.functions {
-        emit_function(&mut out, module, f)?;
+        let name = f.name.strip_prefix('_').unwrap_or(&f.name);
+        writeln!(out, "        .segment \"C_{name}\"").unwrap();
+        let lf = mir_codegen::emit_function(f, &code).map_err(skip_reason)?;
+        let unit = LUnit { items: vec![LItem::Function(lf)] };
+        out.push_str(&printer::print_with(&unit, &code));
+        writeln!(out).unwrap();
     }
     Ok(out)
 }
 
 fn emit_global(out: &mut String, g: &mir::Global) -> Result<(), String> {
     if g.read_only {
-        return Err(format!("slice-2 tiny MirCodeGen: read-only global '{}' is not supported", g.symbol));
+        return Err(format!("read-only global '{}' not supported", g.symbol));
     }
     if g.size != 1 && g.size != 2 {
         return Err(format!(
-            "slice-2 tiny MirCodeGen: global '{}' is {} bytes (only 1 or 2 supported)",
-            g.symbol, g.size
-        ));
+            "global '{}' is {} bytes (only 1 or 2 supported)", g.symbol, g.size));
     }
     if g.init.is_empty() {
-        // Zero-initialised: BSS.
         writeln!(out, "        .segment \"BSS\"").unwrap();
         writeln!(out, "{}:     .res    {}", g.symbol, g.size).unwrap();
         writeln!(out).unwrap();
         Ok(())
     } else {
-        // Initialised: DATA with .byte/.word.
         writeln!(out, "        .segment \"DATA\"").unwrap();
         writeln!(out, "{}:", g.symbol).unwrap();
         for d in &g.init {
             if d.symbol.is_some() {
-                return Err(format!("slice-2 tiny MirCodeGen: symbolic init for '{}' not supported", g.symbol));
+                return Err(format!("symbolic init for '{}' not supported", g.symbol));
             }
             match d.size {
                 1 => writeln!(out, "        .byte   ${:02X}", d.value as u8).unwrap(),
                 2 => writeln!(out, "        .word   ${:04X}", d.value as u16).unwrap(),
-                n => return Err(format!("slice-2 tiny MirCodeGen: init datum size {n} not supported")),
+                n => return Err(format!("init datum size {n} not supported")),
             }
         }
         writeln!(out).unwrap();
@@ -90,98 +103,23 @@ fn emit_global(out: &mut String, g: &mir::Global) -> Result<(), String> {
     }
 }
 
-fn emit_function(out: &mut String, module: &Module, f: &mir::Function) -> Result<(), String> {
-    if !f.params.is_empty() {
-        return Err(format!(
-            "slice-2 tiny MirCodeGen: function '{}' has parameters (not supported)",
-            f.name
-        ));
+fn skip_reason(e: CodegenError) -> String {
+    match e {
+        CodegenError::Unsupported(m) => m,
+        CodegenError::Fail(m) => m,
     }
-    if !matches!(f.result, mir::MType::Void) {
-        return Err(format!(
-            "slice-2 tiny MirCodeGen: function '{}' returns non-void (not supported)",
-            f.name
-        ));
-    }
-    if f.blocks.len() != 1 {
-        return Err(format!(
-            "slice-2 tiny MirCodeGen: function '{}' has {} blocks (only 1 supported)",
-            f.name, f.blocks.len()
-        ));
-    }
-    writeln!(out, "        .segment \"C_{}\"", f.name.strip_prefix('_').unwrap_or(&f.name)).unwrap();
-    writeln!(out, ".proc {}", f.name).unwrap();
-    let b = &f.blocks[0];
-    // Slice-2 budget: a single store (of an i8 or i16 constant to a global) followed by ret.
-    // Rejecting anything bigger keeps us from accidentally "accepting" an exec test whose MIR
-    // happens to match the opcode shape but whose byte output drifts from Java's. Slice-3 drops
-    // this check once the real selector is in.
-    if b.instrs.len() > 2 {
-        return Err(format!(
-            "slice-2 tiny MirCodeGen: block '{}' has {} instructions (only 1 store + ret supported)",
-            b.name, b.instrs.len()
-        ));
-    }
-    writeln!(out, "{}:", b.name).unwrap();
-    for &iid in &b.instrs {
-        let ins = &f.nodes[iid.0];
-        emit_instr(out, module, ins)?;
-    }
-    writeln!(out, ".endproc").unwrap();
-    writeln!(out).unwrap();
-    Ok(())
 }
 
-fn emit_instr(out: &mut String, _module: &Module, ins: &mir::Instr) -> Result<(), String> {
-    match &ins.op {
-        Op::Store { is_volatile: _ } => {
-            // Expect: operands = [address, value]; address is a Value::GlobalAddr, value is a
-            // Value::Const. This is the only form slice-2's tiny generator handles. The size
-            // of the store comes from the value's type (`ins.ty` is void for stores).
-            if ins.ops.len() != 2 {
-                return Err(format!("store with {} operands (expected 2)", ins.ops.len()));
-            }
-            let addr = &ins.ops[0];
-            let value = &ins.ops[1];
-            let value_ty = match value {
-                Value::Const { ty, .. } => *ty,
-                other => return Err(format!("store of non-constant value {other:?} not supported")),
-            };
-            let ty = match value_ty {
-                mir::MType::I8 => 8,
-                mir::MType::I16 => 16,
-                t => return Err(format!("store of type {t} not supported")),
-            };
-            let symbol = match addr {
-                Value::GlobalAddr(name) => name.clone(),
-                other => return Err(format!("store to non-global operand {other:?} not supported")),
-            };
-            let n = match value {
-                Value::Const { bits, .. } => *bits,
-                other => return Err(format!("store of non-constant value {other:?} not supported")),
-            };
-            match ty {
-                8 => {
-                    writeln!(out, "        sep     #$20").unwrap();
-                    writeln!(out, "        .a8").unwrap();
-                    writeln!(out, "        lda     #${:02X}", n as u8).unwrap();
-                    writeln!(out, "        .a16").unwrap();
-                    writeln!(out, "        sta     {symbol}").unwrap();
-                }
-                16 => {
-                    writeln!(out, "        lda     #${:04X}", n as u16).unwrap();
-                    writeln!(out, "        sta     {symbol}").unwrap();
-                }
-                _ => unreachable!(),
-            }
-            Ok(())
-        }
-        Op::Ret => {
-            // void return: restore A16 then RTL. Matches Java's post-ret state.
-            writeln!(out, "        rep     #$20").unwrap();
-            writeln!(out, "        rtl").unwrap();
-            Ok(())
-        }
-        other => Err(format!("slice-2 tiny MirCodeGen: MIR op {other:?} not supported")),
-    }
+/// Emit the LIR text of every function in `module` (for the `rustLirDiff` harness). The output
+/// is byte-identical to Java's `dampf.lir.LPrinter.print(unit, code)` on the same MIR, where
+/// `unit` contains one `LFunction` per function in order — matches `java-side/LirDump`.
+///
+/// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered.
+pub fn emit_module_lir_text(module: &Module) -> Result<String, String> {
+    let code = Code::fast();
+    let lfs = mir_codegen::emit_module_functions(module, &code).map_err(skip_reason)?;
+    let unit = LUnit {
+        items: lfs.into_iter().map(LItem::Function).collect(),
+    };
+    Ok(printer::print_with(&unit, &code))
 }
