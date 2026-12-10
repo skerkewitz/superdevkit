@@ -510,8 +510,12 @@ fn fold_terminator(f: &mut Function, bid: BlockId) -> bool {
             let op0 = f.nodes[tid.0].ops[0].clone();
             if let Value::Const { ty, bits } = &op0 {
                 let mut target = otherwise;
+                // Wrap both sides: Java stores Const bits already wrapped to the type, so its
+                // compare `type.wrap(case) == const.bits` is wrapped-vs-wrapped. Rust stores
+                // literals unwrapped, so the value could be a signed i64 — wrap it too.
+                let b = ty.wrap(*bits);
                 for (k, c) in cases.iter().enumerate() {
-                    if ty.wrap(*c) == *bits {
+                    if ty.wrap(*c) == b {
                         target = targets[k];
                         break;
                     }

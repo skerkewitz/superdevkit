@@ -87,9 +87,12 @@ pub fn run(m: &mut Module) -> bool {
                 .insert(ParamId(k), Range::new(0, root_size as i64));
             let entry = m.functions[fi].entry();
             let first = m.functions[fi].blocks[entry.0].instrs[0];
-            // Java uses `f.pos()`; the rust-mir equivalent is the first instr's pos (every
-            // function has at least one instr — a terminator — after lower).
-            let pos = m.functions[fi].nodes[first.0].pos.clone();
+            // Java uses `f.pos()` (the function-definition line); fall back to the first
+            // instruction's pos if the function has no recorded pos.
+            let pos = m.functions[fi]
+                .pos
+                .clone()
+                .unwrap_or_else(|| m.functions[fi].nodes[first.0].pos.clone());
             let ptr_instr = Instr {
                 op: Op::PtrAdd,
                 ty: MType::Ptr,

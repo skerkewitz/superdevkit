@@ -4,6 +4,85 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What opt-slice-7 ships
+
+Closes six of the eight divergences slice-6 left on the table: four small per-pass bugs on the
+rust-mir side (`sink_compares`, `pointer_params`, `simplify` switch fold, `range_checks` phi
+equality). `rustMirOptDiff` grows from 80 to 86 of 92 exec tests matching byte-for-byte, which
+is the ceiling the current Rust frontend allows (92 minus 4 Lower-gaps minus 2 frontend-gated
+divergences detailed below). No new ports — the slice is only bug fixes around the passes
+already in place.
+
+### Changes
+
+- `rust-mir/src/passes/sink_compares.rs` — the sunk compare now carries the cmp's `pos`, not
+  the branch's. Java (`SinkCompares.run`) uses `c.pos()` on the Cmp it copies; the Rust port
+  mistakenly picked `f.nodes[tid.0].pos` (the branch's position). After GVN merges equivalent
+  compares across blocks, this pass re-emits the merged compare in every branch's block, and
+  the pos drift was visible on `signed_compare`, `pointer_index`, `regress_y_index_range` as a
+  one-line SourcePos difference per sunk compare.
+- `rust-mir/src/passes/pointer_params.rs` — the `ptradd @root, offset` inserted at a callee's
+  entry now carries the function's own `pos` (Java's `f.pos()`, the function definition
+  line), falling back to the first instruction's `pos` only when the function has none. The
+  rust-mir `Function` has a `pos: Option<SourcePos>` field already populated by `lower_function`.
+- `rust-mir/src/passes/simplify.rs` — switch fold wraps the constant operand's bits before
+  comparing them to each case. Java's `Value.Const` constructor wraps `bits` to the type's
+  width, so its `type.wrap(case) == const.bits` compare is wrapped vs. wrapped; Rust stores
+  `Value::Const::bits` unwrapped, and a negative i32 literal like `-100000` would never
+  match a case of the same value. Fixes `control`'s inlined `big_switch(-100000)`
+  constant-fold from `0` back to `-1`.
+- `rust-mir/src/passes/range_checks.rs` — phi operand equality now matches Java's reference
+  identity for the "both arms feed the same value" check. Java writes `p.op(ai) != p.op(bi)`:
+  `Value.Const` is a record with a fresh instance per lowering site, so two phi arms with
+  the same literal are different objects and the check rejects the merge. The Rust port used
+  `Value::same`, a structural compare, which accepted two `Value::Const(i8, 1)` in `afloat_s`
+  as "same" and merged `x == 2 || x == 3` into `(x & ~1) == 2` — a fine optimisation Java
+  leaves unperformed in that function. Restricting the identity to `Value::Instr` and
+  `Value::Param` (the two kinds Java reuses) mirrors Java's conservativeness.
+- `rust-mir/opt-known-passing.txt` — adds 6 entries: `control`, `pair_loops`, `pointer_index`,
+  `regress_phi_copy_flags`, `regress_y_index_range`, `signed_compare`.
+
+### What remains frontend-gated
+
+Two divergences stay. Both need changes under `rust/src/` (the Rust-side C frontend), not
+`rust-mir/`, so they're left for a frontend slice:
+
+- `compound_side_effects` — the global `static const int16_t *walk[2] = { WORDS, WORDS + 3 };`
+  lowers wrong on the Rust side. Expected: `global @_walk : 8 = [0: ptr @_WORDS, 4: ptr
+  @_WORDS+6]`. Actual: `global @_walk : 8 const = [0: ptr @_WORDS, 4: i32 0]`. Two issues —
+  the `WORDS + 3` pointer-plus-constant initialiser folds to zero instead of carrying the
+  byte offset, and the array is tagged `const` even though only its elements are
+  pointer-to-const (not the array itself). Both are in the frontend's global-initialiser
+  lowering (`rust/src/`), not in any MIR pass.
+- `licm_likely` — `__dampf_likely` / `__dampf_unlikely` reach `rust-mir`'s `Lower` as
+  `Expr::Unsupported { name: "BranchHint", operands: [cond] }` with no direction recorded on
+  the node. `rust-mir/src/lower.rs` (lines 797–807) recurses into the condition and drops the
+  hint onto a `BranchHint::None` branch, so `Licm`'s speculative-hoist path (which reads
+  `BranchHint::True` / `False` to add the hot successor to its `speculate` set) never fires.
+  To fix, the Rust frontend has to carry the direction — either split into two `Unsupported`
+  names (`BranchHintLikely` / `BranchHintUnlikely`) or attach a bool to the node; then
+  `Lower` can translate to `BranchHint::True` on the if-true edge (likely) or `False`
+  (unlikely).
+
+### Port gotchas
+
+- **Sink-compares pos.** Java's `SinkCompares` names the field it reads as `c.pos()` on the
+  Cmp — easy to miss when porting because the surrounding body also has access to the
+  branch and its own pos. The one-liner regression would have surfaced sooner with a dump
+  of SourcePos-only diffs; instead it hid behind GVN appearing not to merge in the output.
+- **Switch fold wrapping.** Java hides the signed/unsigned-i32 matching trap by wrapping
+  `bits` at `Value.Const` construction. Rust's `Value::Const` keeps the raw i64 and
+  relies on individual passes to call `ty.wrap` / `ty.signed` on read. For comparisons the
+  pass has to wrap both sides.
+- **Range-checks identity vs. structural equality.** Java's `p.op(ai) != p.op(bi)` is
+  ref identity on records: it rejects semantically-safe merges where two `Const(1)` arms
+  would have been equal structurally. The Rust port with `Value::same` was more aggressive
+  (and semantically correct) but diverged on `pair_loops`. For byte-for-byte parity the
+  port has to copy Java's conservativeness, not improve on it. `Value::Instr` (same
+  `InstrId`) and `Value::Param` (same `ParamId`) are the two kinds Java reuses per
+  definition; all other `Value` kinds come from fresh records, so treating them as never
+  "same" matches Java's identity check.
+
 ## What opt-slice-6 ships
 
 Models `Value.Param.known` and `Instr.Phi.known` on the rust-mir side as two side-channel
