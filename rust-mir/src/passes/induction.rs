@@ -6,9 +6,10 @@
 //! loop) becomes a variable of its own that starts at the same expression on the start value
 //! and grows by `a * c`: an addition per round instead of the arithmetic.
 //!
-//! See `dampf.mir.Induction` for the full picture. The rust port omits `Instr.Phi.known`
-//! because the rust Phi representation has no such field yet (Ranges in rust-mir also does not
-//! read one): a successor slice will add a side-channel when needed.
+//! New induction variables carry `phi_known` (Java's `Instr.Phi#known`): the signed range
+//! of `a * i + b` in the loop head, as reconstructed through [`Affine::range_of`]. Twins
+//! merges the known ranges of its two counters; a shared derived variable joins the ranges
+//! of its leaves (so the loop's indexed addressing can rely on it).
 //!
 //! The pass runs in three stages, driven by `run`: twins (merge duplicate counters), reduce
 //! (build derived variables for every leaf a counter feeds), and move-test (shift the loop
@@ -98,7 +99,7 @@ pub fn run(f: &mut Function) -> bool {
 /// Two counters of one loop with the same type, step and start values hold the same value in
 /// every round: the second is replaced by the first. Returns whether any went.
 fn twins(
-    f: &Function,
+    f: &mut Function,
     loops: &[counted_loops::Loop],
     replaced: &mut HashMap<InstrId, Value>,
 ) -> bool {
@@ -120,7 +121,15 @@ fn twins(
                     continue;
                 }
                 replaced.insert(q, Value::Instr(p));
-                // phi.known merge omitted: rust-mir has no such field.
+                // The replaced counter's known range tightens the surviving one.
+                if let Some(q_known) = f.phi_known.get(&q).copied() {
+                    let p_known = f.phi_known.get(&p).copied();
+                    let merged = match p_known {
+                        None => q_known,
+                        Some(pk) => pk.meet(&q_known).unwrap_or(pk),
+                    };
+                    f.phi_known.insert(p, merged);
+                }
             }
         }
     }
@@ -924,7 +933,10 @@ fn reduce(
                 }
             }
             let o = variable(f, &af, head, k_c, *l);
-            let _ = r_opt; // phi.known not modelled
+            // o.known = r (Java): either the signed range of a*i+b, or none.
+            if let Some(r) = r_opt {
+                f.phi_known.insert(o, r);
+            }
             made.insert(key.clone(), o);
             if let Some(b) = b_opt {
                 if b.lo == b.hi {
@@ -938,8 +950,16 @@ fn reduce(
             }
         } else {
             let o = made[&key];
-            // phi.known meet omitted.
-            let _ = r_opt;
+            // o.known = r == null || o.known == null ? null : o.known.join(r);
+            let prev = f.phi_known.get(&o).copied();
+            match (prev, r_opt) {
+                (Some(p), Some(r)) => {
+                    f.phi_known.insert(o, p.join(&r));
+                }
+                _ => {
+                    f.phi_known.remove(&o);
+                }
+            }
             replaced.insert(*l, Value::Instr(o));
             if target.is_none() {
                 target = Some(o);

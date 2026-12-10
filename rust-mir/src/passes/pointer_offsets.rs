@@ -5,12 +5,12 @@
 //! additions go; loads and stores through it index the object with X.
 //!
 //! C's rule that a pointer stays within its object (or just past its end) gives the offset
-//! a known range; the Rust port writes no `phi.known` (no field on the rust-mir Phi), so
-//! the range is not threaded to downstream consumers yet — the structural rewrite still
-//! matches Java byte-for-byte on the MIR text.
+//! a known range `0..size(root)`; the new 16-bit phi carries this in `phi_known`, so
+//! downstream (Ranges + Narrow / RangeNarrow) can see it.
 
 use crate::cfg;
 use crate::mir::*;
+use crate::range::Range;
 use std::collections::HashMap;
 
 /// Internal key for the maps: Value is not Hash + Eq so we need an owned key.
@@ -145,6 +145,20 @@ pub fn run(m: &Module, f: &mut Function) -> bool {
     !replaced.is_empty()
 }
 
+/// Size in bytes of the root object (global or frame slot).
+fn root_size(m: &Module, f: &Function, r: &Root) -> i64 {
+    match r {
+        Root::Global(sym) => m
+            .globals
+            .iter()
+            .find(|g| g.symbol == *sym)
+            .expect("root global exists")
+            .size as i64,
+        Root::Slot(sid) => f.slots[sid.0].size as i64,
+        Root::Conflict => unreachable!("root_size called on Conflict root"),
+    }
+}
+
 fn first_non_phi(f: &Function, b: BlockId) -> InstrId {
     for iid in &f.blocks[b.0].instrs {
         if !matches!(f.nodes[iid.0].op, Op::Phi { .. }) {
@@ -264,6 +278,9 @@ fn offset_of(
                         block: None,
                     };
                     let new_id = f.add(block, new_phi_instr);
+                    // Within the object, or just past its end (Java: Instr.Phi#known).
+                    let size = root_size(m, f, r);
+                    f.phi_known.insert(new_id, Range::new(0, size));
                     offsets.insert(k.clone(), Value::Instr(new_id));
                     // Resolve each operand; they may recursively reference back here.
                     let (froms, ops_in): (Vec<BlockId>, Vec<Value>) = match &f.nodes[iid.0].op {

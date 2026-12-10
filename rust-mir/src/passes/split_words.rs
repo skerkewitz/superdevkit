@@ -11,9 +11,9 @@
 //! - users must be stores, truncations, `lshr 16`, EQ/NE comparisons, phis in the web, or
 //!   other web members.
 //!
-//! Phis in the Rust port are always eligible because no earlier pass annotates them with a
-//! range (Java's `Instr.Phi.known` guard). Induction/Ranges are out of slice-3 scope, so this
-//! simplification is correct for our pipeline.
+//! A phi that carries a `phi_known` range (Java's `Instr.Phi.known` guard) is not eligible:
+//! Induction / PointerOffsets set it on a phi that has already been reasoned about, so the
+//! halves would break the range-bearing contract they established with downstream passes.
 
 use crate::cfg;
 use crate::mir::*;
@@ -32,7 +32,7 @@ pub fn run(f: &mut Function) -> bool {
                     users.entry(d).or_default().push(iid);
                 }
             }
-            if candidate(&f.nodes[iid.0]) {
+            if candidate(f, iid) {
                 web.insert(iid);
             }
         }
@@ -288,14 +288,15 @@ fn difference(
 }
 
 /// A 32-bit load (non-volatile), AND/OR/XOR, or phi.
-fn candidate(i: &Instr) -> bool {
+fn candidate(f: &Function, iid: InstrId) -> bool {
+    let i = &f.nodes[iid.0];
     if i.ty != MType::I32 {
         return false;
     }
     match &i.op {
         Op::Load { is_volatile } => !*is_volatile,
         Op::Bin(b) => matches!(b, BinOp::And | BinOp::Or | BinOp::Xor),
-        Op::Phi { .. } => true,
+        Op::Phi { .. } => !f.phi_known.contains_key(&iid),
         _ => false,
     }
 }

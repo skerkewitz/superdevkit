@@ -20,40 +20,7 @@ pub const NARROW_ROUNDS: u32 = 8;
 
 // ---------------------------------------------------------------- Range and Both
 
-/// An interval of values (signed or unsigned, as the context says), both ends included.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Range {
-    pub lo: i64,
-    pub hi: i64,
-}
-
-impl Range {
-    pub fn new(lo: i64, hi: i64) -> Self { Range { lo, hi } }
-
-    pub fn within(&self, a: i64, b: i64) -> bool { self.lo >= a && self.hi <= b }
-
-    pub fn join(&self, o: &Range) -> Range {
-        Range { lo: self.lo.min(o.lo), hi: self.hi.max(o.hi) }
-    }
-
-    pub fn join_opt(&self, o: Option<Range>) -> Range {
-        match o { Some(o) => self.join(&o), None => *self }
-    }
-
-    pub fn meet(&self, o: &Range) -> Option<Range> {
-        let l = self.lo.max(o.lo);
-        let h = self.hi.min(o.hi);
-        if l > h { None } else { Some(Range { lo: l, hi: h }) }
-    }
-
-    pub fn contains(&self, v: i64) -> bool { v >= self.lo && v <= self.hi }
-}
-
-impl std::fmt::Display for Range {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.lo == self.hi { write!(f, "{}", self.lo) } else { write!(f, "{}..{}", self.lo, self.hi) }
-    }
-}
+pub use crate::range::Range;
 
 /// The signed and the unsigned interval of one value (for an i1 both are 0..1).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -258,6 +225,17 @@ impl Ranges {
         match v {
             Value::Const { ty, bits } => if is_int(*ty) { Some(point_of_const(*ty, *bits)) } else { None },
             Value::Instr(i) => self.range.get(&Key::Instr(*i)).copied(),
+            Value::Param(p) => {
+                let t = v.ty(f);
+                if is_int(t) {
+                    if let Some(k) = f.param_known.get(p).copied() {
+                        return Some(reduce(k, ufull(t), t));
+                    }
+                    Some(whole(t))
+                } else {
+                    None
+                }
+            }
             _ => if is_int(v.ty(f)) { Some(whole(v.ty(f))) } else { None },
         }
     }
@@ -303,6 +281,13 @@ impl Ranges {
         match v {
             Value::Const { ty, bits } => if is_int(*ty) { Some(point_of_const(*ty, *bits)) } else { None },
             Value::Instr(i) => self.prior.as_ref().and_then(|p| p.get(&Key::Instr(*i)).copied()),
+            Value::Param(p) => {
+                if let Some(k) = f.param_known.get(p).copied() {
+                    let t = v.ty(f);
+                    return Some(reduce(k, ufull(t), t));
+                }
+                if is_int(v.ty(f)) { Some(whole(v.ty(f))) } else { None }
+            }
             _ => if is_int(v.ty(f)) { Some(whole(v.ty(f))) } else { None },
         }
     }
@@ -472,7 +457,11 @@ impl Ranges {
                     };
                     r = Some(xcut.join(r));
                 }
-                // phi.known not supported (not set by the current Rust lower)
+                if let Some(k) = f.phi_known.get(&iid).copied() {
+                    let known = reduce(k, ufull(t), t);
+                    let both = r.and_then(|r| r.meet(&known));
+                    r = Some(both.unwrap_or(known));
+                }
                 let mut counted_upd: Option<Both> = None;
                 if let (Some(&li), Some(mut rv)) = (self.counters.get(&iid), r) {
                     let l = &self.loops_[li];

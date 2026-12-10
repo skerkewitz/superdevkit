@@ -5,10 +5,12 @@
 //! (`ptradd @object, offset`); the callers pass two bytes instead of four. Needs every call
 //! site — a function without calls (the entry) is left as it is.
 //!
-//! No `param.known` on the rust-mir Param (the field is not modelled); the structural
-//! rewrite is identical to Java.
+//! The new 16-bit offset parameter carries a `param.known` of `0..size(root)` (Java's
+//! `Value.Param#known`) — its value is a pointer into the object, so by the C rule it lies
+//! between 0 and the object's size inclusive.
 
 use crate::mir::*;
+use crate::range::Range;
 use std::collections::HashMap;
 
 /// Runs PointerParams on `m`. Returns whether anything changed.
@@ -74,6 +76,15 @@ pub fn run(m: &mut Module) -> bool {
                 name: param_name,
                 ty: MType::I16,
             };
+            let root_size = m
+                .globals
+                .iter()
+                .find(|g| g.symbol == root)
+                .expect("root global exists (checked above)")
+                .size;
+            m.functions[fi]
+                .param_known
+                .insert(ParamId(k), Range::new(0, root_size as i64));
             let entry = m.functions[fi].entry();
             let first = m.functions[fi].blocks[entry.0].instrs[0];
             // Java uses `f.pos()`; the rust-mir equivalent is the first instr's pos (every
