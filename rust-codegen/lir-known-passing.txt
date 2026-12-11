@@ -14,4 +14,15 @@
 # + RegisterChoice — and the LIR peephole passes (RedundantLoads, Peephole, Widths, …) that
 # post-selection byte-stability needs on realistic inputs land in slice-3d. Until then the exec
 # corpus and wrap8.c skip or mismatch, as expected.
+#
+# Slice-3k: generate() orchestration + KnownCarry + DeadStores wired. Six simple-shape tests
+# whose post-selection LIR needs no RegisterChoice or PlaceColouring compression now go
+# byte-identical and are added to the gate. wrap8.c and everything that needs RegisterChoice
+# (TAX/TXA patterns) + PlaceColouring frame-offset compression is still deferred to slice-3l.
 tiny
+c23_anon_struct
+c23_digit_separators
+c23_enum_underlying
+c23_generic
+c23_static_assert
+sizeof_types

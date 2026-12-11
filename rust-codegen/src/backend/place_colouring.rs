@@ -182,6 +182,25 @@ impl BitSet {
         self.0.iter().zip(other.0.iter()).any(|(a, b)| a & b != 0)
     }
 
+    /// Set bits in `[from, to)`.
+    pub fn set_range(&mut self, from: usize, to: usize) {
+        for i in from..to {
+            self.set(i);
+        }
+    }
+
+    /// Clear every bit of `other` in this set (Java `BitSet.andNot`).
+    pub fn and_not(&mut self, other: &BitSet) {
+        for (a, b) in self.0.iter_mut().zip(other.0.iter()) {
+            *a &= !*b;
+        }
+    }
+
+    /// Whether no bit is set.
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(|w| *w == 0)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
         let mut w = 0usize;
         let mut bit = 0u32;
