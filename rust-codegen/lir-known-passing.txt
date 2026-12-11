@@ -19,10 +19,21 @@
 # whose post-selection LIR needs no RegisterChoice or PlaceColouring compression now go
 # byte-identical and are added to the gate. wrap8.c and everything that needs RegisterChoice
 # (TAX/TXA patterns) + PlaceColouring frame-offset compression is still deferred to slice-3l.
+#
+# Slice-3m: fixed the i32 forward bug (SelectionPlan.produces_in_a now rejects results wider
+# than one word, non-VOID and non-transparent, matching Java) and the PlaceColouring
+# assign_places owner-vs-text lookup (text-identical operands with distinct owners now rewrite
+# per-owner, not last-writer-wins). wrap8 + five more shapes go byte-identical.
 tiny
+bitops
 c23_anon_struct
+c23_binary_literals
 c23_digit_separators
 c23_enum_underlying
 c23_generic
 c23_static_assert
+c23_typeof
+compare
+regress_pointer_index_sum
 sizeof_types
+wrap8

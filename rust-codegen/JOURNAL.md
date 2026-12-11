@@ -1817,3 +1817,76 @@ Total slice-3l: ~500 LOC of Rust (production + plumbing). Below the 700–900 LO
   then the high-word `adc` clobbers A. Not a slice-3l regression — a pre-existing selector
   bug. Documented above; left for slice-3m.
 - Asked the coordinator to land slice-3l as-is per Option A; approved.
+
+## Slice-3m — i32 forward fix + owner-indexed assign_places → wrap8 LIR green
+
+Slice-3m fixes two bugs that together blocked wrap8.c (and five more shapes) from
+byte-identity, both pre-existing before slice-3l.
+
+### Bug 1 — `SelectionPlan::produces_in_a` was too permissive
+
+Java's `producesInA(Instr i)` has three guards: `i.type() != VOID`, `Selection.words(type)
+== 1`, and `!FrameLayout.transparent(i)`. The Rust port took only `op: &Op` and could
+check none of them. An i32 `Bin` / `Load` / `Cast` whose downstream user is a transparent
+trunc-to-i16 (or a terminator / store) wrongly reached `sel.forward.insert`. The i32
+selector then skipped the low-word `sta`, and the high-word `adc` clobbered A before the
+consumer read it.
+
+Fix: `produces_in_a` now takes `(f: &Function, i: InstrId)` and applies all three Java
+guards. One-liner change at the call site in `find_forwards`.
+
+### Bug 2 — `PlaceColouring::assign_places` text-indexed lookup
+
+Slice-3l upgraded `register_choice::place_at` to prefer `LInstr.owner` over the
+text-indexed `place_at_op` fallback. `assign_places` was left behind. Because
+`place_at_op` is a `HashMap<String, (gi, word)>`, it only records the **last** insertion
+for any given operand text: when FrameLayout coalesces several MIR values onto the same
+pre-colouring frame offset, every earlier value's `(group, word)` is overwritten by the
+next. `assign_places` then rewrites every operand with the same text using the last
+writer's `(group, word)` — collapsing lo and hi of an i32 result to the same final offset
+when the analysis chose `word = 0` for whichever owner came last.
+
+Fix: `assign_places` now mirrors `register_choice::place_at` — resolve
+`(group, word)` from `LInstr.owner` via `Analysis.place_info` first, fall back to the
+text-indexed map only when the LInstr has no owner (e.g. externally-pointed operands). A
+new private helper `owner_group(an, owner)` factors the lookup.
+
+### What landed byte-identical
+
+Six new tests (13 total):
+
+- wrap8
+- bitops
+- c23_binary_literals
+- c23_typeof
+- compare
+- regress_pointer_index_sum
+
+### Verification
+
+- `cargo test` in `rust-codegen/`: 296 pass (no new unit tests this slice — the fixes are
+  covered end-to-end by rustLirDiff's wrap8 and companions).
+- `./gradlew build`: green.
+- `./gradlew rustLirDiff`: 13 of 93 byte-identical (was 7), 13 of 13 known-passing stay
+  green. `7 → 13` = +6, exactly the six newly passing listed above.
+
+### Size
+
+- `selection_plan::produces_in_a`: Java-matching 3-guard rewrite, +5 LOC.
+- `place_colouring::assign_places` + `owner_group`: owner-preferred lookup, +20 LOC.
+
+Total slice-3m: ~25 LOC of Rust (both fixes). Below slice-3l's 100–200 LOC estimate — the
+JOURNAL's working hypothesis (an arith_selection-only fix) was wrong; the real bugs were
+smaller and in the orchestrating `SelectionPlan` / `PlaceColouring` layers.
+
+### Log
+
+- Pulled the task; ran `./apmw install`; studied slice-3l's diagnosis, Java's
+  `SelectionPlan.producesInA`, Rust's `produces_in_a`.
+- Spotted guard mismatch in `produces_in_a` (ty-blind). Fixed, rebuilt, rustLirDiff: +1
+  test (`c23_typeof`), but wrap8 still diverged. Fix alone isn't enough.
+- Dumped selection emits + pass-by-pass LIR. Confirmed Selection emits both stas for %24
+  (owner `i28`, words 0 and 2). After `PlaceColouring::assign_places`, both operands
+  landed at frame+0 — confirming a lossy text-keyed rewrite.
+- Patched `assign_places` to prefer `LInstr.owner`. wrap8 + five more go byte-identical.
+- Removed the debug prints, re-ran full `./gradlew build`: green. Preparing the PR.
