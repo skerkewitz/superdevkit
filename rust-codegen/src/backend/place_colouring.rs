@@ -12,10 +12,10 @@
 //! Note on LMark/LCopy: the Java pipeline removes both before any text is printed; the Rust LIR
 //! never models them, so `analyse` skips Java's LMark/LCopy branches entirely.
 
-use crate::backend::frame_layout::{self, FrameKey};
+use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::lir::{LFunction, LInstr, LItem, LOperand, FRAME};
 use crate::snes;
-use rust_mir::mir::{Function, InstrId, MType, ParamId, SlotId};
+use rust_mir::mir::{Function, InstrId, MType, Op, ParamId, SlotId};
 use std::collections::{HashMap, HashSet};
 
 // --------------------------------------------------- Place
@@ -492,6 +492,68 @@ impl OwnerLookup {
         this
     }
 
+    /// Pin instruction places listed in `argument_of` as external+fixed. Java's
+    /// `argumentsInPlace` (`MirCodeGen.layout()`): a value computed directly into a callee's
+    /// parameter place lives at that slot and must not be moved by colouring.
+    pub fn with_arguments_in_place(
+        mut self,
+        argument_of: &HashMap<InstrId, i32>,
+    ) -> Self {
+        for (&iid, &abs) in argument_of {
+            let key = format!("i{}", iid.0);
+            // The place's own entries already exist (added during `from_mir`); flip them
+            // from "loose" to "fixed + external" at their new absolute address.
+            self.fixed.insert((key.clone(), false), Some(abs));
+            self.external.insert((key, false));
+        }
+        self
+    }
+
+    /// Register the parameter places of every function this one calls as external+fixed
+    /// places. A call's `sta` lands on the callee's own param slot (its absolute frame offset
+    /// is `callee_base + param_offset`); without this registration, [`analyse`] would see the
+    /// `Owner` the selector attaches and invent a fresh local place to colour, moving the
+    /// operand off the callee's frame.
+    ///
+    /// Java handles this through `PlaceColouring.Frame.fixed`/`external` callbacks keyed by
+    /// `Value.Param` identity; the Rust port keys the same information by the `Owner.key`
+    /// the selector emits (`c_<callee>_p<pi>`), so the pre-population here must use that key.
+    pub fn with_callee_params(
+        mut self,
+        func: &Function,
+        module: &rust_mir::mir::Module,
+        module_layout: &crate::backend::module_layout::ModuleLayout,
+    ) -> Self {
+        // Cache per-callee FrameLayout (built once per unique callee in this function).
+        let mut seen: HashSet<String> = HashSet::new();
+        for b in &func.blocks {
+            for &iid in &b.instrs {
+                let Op::Call { callee } = &func.nodes[iid.0].op else { continue };
+                if !seen.insert(callee.clone()) { continue; }
+                let Some(c) = module.function(callee) else { continue };
+                // Asm functions with no MIR still need their param places registered; but
+                // we need a FrameLayout to know offsets, which depends on blocks. An asm
+                // function with no blocks goes through the same ranges/layout computation
+                // (its params are placed at offset 0, 1, …): matching Java.
+                let ranges = rust_mir::analysis::ranges::Ranges::analyze(c);
+                let layout = FrameLayout::new(c, &ranges);
+                let callee_base = *module_layout.bases.get(callee).unwrap_or(&0);
+                for (pi, p) in c.params.iter().enumerate() {
+                    let key = format!("c_{}_p{}", callee, pi);
+                    let w = frame_layout::bytes(p.ty);
+                    let Some(&inside) = layout.offset.get(&FrameKey::Param(ParamId(pi))) else { continue };
+                    let abs = callee_base + inside;
+                    self.bytes.insert((key.clone(), false), w);
+                    self.fixed.insert((key.clone(), false), Some(abs));
+                    self.external.insert((key.clone(), false));
+                    for k in 0..w {
+                        self.by_offset.insert(abs + k, (key.clone(), false, k));
+                    }
+                }
+            }
+        }
+        self
+    }
 }
 
 // --------------------------------------------------- analyse: place interning

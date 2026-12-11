@@ -40,12 +40,18 @@ pub fn call(sel: &mut Selection, module: &Module, iid: InstrId, callee_bases: &C
             let param_place = param_place_of(sel, callee, callee_base, k, w);
             let arg_op = sel.operand_of(&arg, w);
             // Skip if the arg is a stored instruction whose place is already the callee's
-            // param place (the "arguments-in-place" fast path).
+            // param place (the "arguments-in-place" fast path). Match Java's `.equals`
+            // (structural Mem compare ignoring the per-operand `Owner`): the caller's own
+            // place for an argumentOf-marked value uses the caller's `Owner` key `i<iid>`
+            // and the callee's param uses `c_<callee>_p<k>`, but both name the same frame
+            // byte and the copy is redundant.
             if let Value::Instr(aiid) = &arg {
-                if arith_selection::stored(*aiid, sel)
-                    && sel_mod::same(Some(&arg_op), Some(&LOperand::Mem(param_place.clone())))
-                {
-                    continue;
+                if arith_selection::stored(*aiid, sel) {
+                    if let LOperand::Mem(arg_mem) = &arg_op {
+                        if arg_mem == &param_place {
+                            continue;
+                        }
+                    }
                 }
             }
             sel.ins("lda", Some(arg_op));
@@ -81,8 +87,11 @@ fn param_place_of(sel: &Selection, callee: &rust_mir::mir::Function, callee_base
     let pin = *layout.offset.get(&FrameKey::Param(pid))
         .unwrap_or_else(|| panic!("no param place in callee '{}'", callee.name));
     let off = callee_base + pin + 2 * w;
+    // Owner key must be globally unique (callee name + param index); Java keys by
+    // `Value.Param` identity. A plain `"p{pi}"` would collide with the caller's own `p<pi>`
+    // and confuse `PlaceColouring.analyse`, which maps every owner key to one `Place`.
     sel.at(off).owned(crate::lir::Owner {
-        key: format!("p{}", pid.0),
+        key: format!("c_{}_p{}", callee.name, pid.0),
         incoming: false,
         word: 2 * w,
     })
