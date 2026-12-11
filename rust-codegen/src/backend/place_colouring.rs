@@ -2,18 +2,21 @@
 //! addresses after selection (B2 of docs/archive/compiler-flaws.md, ADR-6F8NBG4P and
 //! ADR-6F8NBHZ6).
 //!
-//! What ships this slice: the data types (`Place`, `Group`, `Frame`, `Access`, `Analysis`) and
-//! the two algorithms that only consult them — `coalesce` and `colour`. Enough to test on a
-//! hand-crafted interference graph and prove the colouring rules match Java.
+//! The data types ([`Place`], [`Group`], [`Frame`], [`Access`], [`Analysis`]) and the two
+//! algorithms that only consult them ([`coalesce`], [`colour`]) landed in slice-3j.
+//! Slice-3l adds [`analyse`] — the entry point that walks post-selection LIR, resolves each
+//! frame operand to its owning [`Place`] (via [`OwnerLookup`], built from the MIR function's
+//! frame layout), coalesces LCopy-equivalent edges and builds the interference graph that
+//! [`crate::backend::register_choice`] consumes.
 //!
-//! What waits for the selector slice: the `analyse(LFunction, tracked, Frame)` entry point that
-//! walks post-selection LIR, builds the interference graph, and feeds it to `colour`. That path
-//! needs the typed `LOperand` representation (`LOperand.Mem`, `LOperand.Imm`, `LOperand.Owner`)
-//! which the current Rust LIR keeps only as text — extending it will land with the selector
-//! that produces the first post-selection LIR.
+//! Note on LMark/LCopy: the Java pipeline removes both before any text is printed; the Rust LIR
+//! never models them, so `analyse` skips Java's LMark/LCopy branches entirely.
 
+use crate::backend::frame_layout::{self, FrameKey};
+use crate::lir::{LFunction, LInstr, LItem, LOperand, FRAME};
 use crate::snes;
-use std::collections::HashMap;
+use rust_mir::mir::{Function, InstrId, MType, ParamId, SlotId};
+use std::collections::{HashMap, HashSet};
 
 // --------------------------------------------------- Place
 
@@ -126,6 +129,10 @@ pub struct Analysis {
     pub place_at_op: HashMap<String, (usize, i32)>,
     /// Bytes live at the start of each block. Keyed by block index.
     pub live_in: HashMap<usize, BitSet>,
+    /// Reverse of the analyse-time interner: `place_info[Place.key.0]` is the
+    /// `(owner_key, incoming)` pair for that Place. Empty for hand-built analyses in tests;
+    /// filled in by [`analyse`].
+    pub place_info: Vec<(String, bool)>,
 }
 
 impl Analysis {
@@ -395,6 +402,537 @@ pub fn colour(analysis: &mut Analysis, start: i32, name_for_errors: &str) -> Has
     out
 }
 
+// --------------------------------------------------- analyse: owner lookup
+
+/// What `analyse` needs to resolve each frame operand's byte offset back to the Place it names
+/// and to answer the colouring's `Frame` questions (bytes, fixed address, external). Built once
+/// per function from the MIR function + its `Selection` outputs (`place`, `incoming`).
+///
+/// The LIR instructions in Rust store operands as text; the owning `Owner` the Java selector
+/// attaches to each `LOperand.Mem`/`LOperand.Imm` does not survive the text round-trip. This
+/// lookup is the port's bridge: for every frame byte offset the selector names, it records the
+/// `(owner_key, incoming, word_offset_within_place)` triple that `Owner` would carry.
+pub struct OwnerLookup {
+    /// Frame byte offset → `(owner_key, incoming, word_offset_within_place)`.
+    pub by_offset: HashMap<i32, (String, bool, i32)>,
+    /// `(owner_key, incoming)` → byte size of the place.
+    pub bytes: HashMap<(String, bool), i32>,
+    /// `(owner_key, incoming)` → Some(address) if the place is fixed (parameter, slot, callee
+    /// argument), else None.
+    pub fixed: HashMap<(String, bool), Option<i32>>,
+    /// `(owner_key, incoming)` pairs whose place is external (callee's parameter or callee
+    /// argument). Members cannot coalesce.
+    pub external: HashSet<(String, bool)>,
+}
+
+impl OwnerLookup {
+    /// Build the lookup for one function's own-frame places. Base at 0 (single-function
+    /// modules): parameters and slots are fixed at their frame-layout offset, instruction
+    /// values and φ-incoming places are not fixed.
+    pub fn from_mir(
+        func: &Function,
+        place: &HashMap<FrameKey, i32>,
+        incoming_map: &HashMap<InstrId, i32>,
+    ) -> Self {
+        let mut this = OwnerLookup {
+            by_offset: HashMap::new(),
+            bytes: HashMap::new(),
+            fixed: HashMap::new(),
+            external: HashSet::new(),
+        };
+        // Params: fixed at their offset.
+        for (pi, p) in func.params.iter().enumerate() {
+            let key = format!("p{}", pi);
+            if let Some(&off) = place.get(&FrameKey::Param(ParamId(pi))) {
+                let w = frame_layout::bytes(p.ty);
+                this.bytes.insert((key.clone(), false), w);
+                this.fixed.insert((key.clone(), false), Some(off));
+                for k in 0..w {
+                    this.by_offset.insert(off + k, (key.clone(), false, k));
+                }
+            }
+        }
+        // Slots: fixed at their offset; size is at least 1.
+        for (si, s) in func.slots.iter().enumerate() {
+            let key = format!("s{}", si);
+            if let Some(&off) = place.get(&FrameKey::Slot(SlotId(si))) {
+                let w = s.size.max(1);
+                this.bytes.insert((key.clone(), false), w);
+                this.fixed.insert((key.clone(), false), Some(off));
+                for k in 0..w {
+                    this.by_offset.insert(off + k, (key.clone(), false, k));
+                }
+            }
+        }
+        // Instructions: not fixed; both the own place and the φ-incoming place if any.
+        for b in &func.blocks {
+            for &iid in &b.instrs {
+                let node = &func.nodes[iid.0];
+                if node.ty == MType::Void {
+                    continue;
+                }
+                let key = format!("i{}", iid.0);
+                let w = frame_layout::bytes(node.ty);
+                if let Some(&off) = place.get(&FrameKey::Instr(iid)) {
+                    this.bytes.insert((key.clone(), false), w);
+                    this.fixed.insert((key.clone(), false), None);
+                    for k in 0..w {
+                        this.by_offset.insert(off + k, (key.clone(), false, k));
+                    }
+                }
+                if let Some(&off) = incoming_map.get(&iid) {
+                    this.bytes.insert((key.clone(), true), w);
+                    this.fixed.insert((key.clone(), true), None);
+                    for k in 0..w {
+                        this.by_offset.insert(off + k, (key.clone(), true, k));
+                    }
+                }
+            }
+        }
+        this
+    }
+
+}
+
+// --------------------------------------------------- analyse: place interning
+
+struct Interner {
+    map: HashMap<(String, bool), usize>,
+    list: Vec<(String, bool)>,
+}
+
+impl Interner {
+    fn new() -> Self { Self { map: HashMap::new(), list: Vec::new() } }
+    fn intern(&mut self, key: &str, incoming: bool) -> Place {
+        let k = (key.to_string(), incoming);
+        let idx = match self.map.get(&k) {
+            Some(&i) => i,
+            None => {
+                let i = self.list.len();
+                self.list.push(k.clone());
+                self.map.insert(k, i);
+                i
+            }
+        };
+        Place { key: PlaceKey(idx), incoming }
+    }
+}
+
+// --------------------------------------------------- analyse: operand resolution
+
+/// What an LIR instruction's operand reads/writes of the frame places (matches
+/// `dampf.lir.PlaceCheck.Touches`): the owner's key, the starting byte in the place (`word`),
+/// the width in bytes, whether the operand reads and whether it writes.
+#[derive(Debug, Clone)]
+struct Touches {
+    key: String,
+    incoming: bool,
+    word: i32,
+    width: i32,
+    reads: bool,
+    writes: bool,
+}
+
+fn resolve_touches(i: &LInstr, tracked: &dyn Fn(&str, bool) -> bool) -> Option<Touches> {
+    let op = i.op()?;
+    let indirect = matches!(&op, LOperand::Mem(m) if m.indirect);
+    let indexed = matches!(&op, LOperand::Mem(m) if m.index != crate::lir::Index::None);
+    // For Mem: only direct or indirect-no-index operands touch a place (matches Java).
+    if let LOperand::Mem(m) = &op {
+        if !m.frame() {
+            return None;
+        }
+        if indexed && !m.indirect {
+            return None;
+        }
+    } else if !matches!(&op, LOperand::Imm(_)) {
+        return None;
+    }
+    let owner = i.owner.as_ref()?;
+    if !tracked(&owner.key, owner.incoming) {
+        return None;
+    }
+    let width = if indirect {
+        3
+    } else {
+        match i.mnemonic.as_str() {
+            "ldx" | "ldy" | "stx" | "sty" | "cpx" | "cpy" => if i.x16 { 2 } else { 1 },
+            _ => if i.m16 { 2 } else { 1 },
+        }
+    };
+    let (reads, writes) = if indirect {
+        (true, false)
+    } else {
+        match i.mnemonic.as_str() {
+            "sta" | "stx" | "sty" | "stz" => (false, true),
+            "inc" | "dec" | "asl" | "lsr" | "rol" | "ror" | "tsb" | "trb" => (true, true),
+            _ => (true, false),
+        }
+    };
+    Some(Touches { key: owner.key.clone(), incoming: owner.incoming, word: owner.word, width, reads, writes })
+}
+
+/// The owner an instruction's operand names, if any (matches `PlaceColouring.owners` for the
+/// `LInstr` path). The Rust LIR does not model `LMark`/`LCopy`.
+fn operand_owner(i: &LInstr) -> Option<(String, bool, i32)> {
+    let owner = i.owner.as_ref()?;
+    // Only return owner for operands that reference the frame (Mem.frame() or `.loword(FRAME..)`
+    // immediates); indexed non-indirect operands don't count (Java's `owners` rule).
+    let op = i.op()?;
+    match &op {
+        LOperand::Mem(m) => {
+            if !m.frame() { return None; }
+            if m.index != crate::lir::Index::None && !m.indirect { return None; }
+        }
+        LOperand::Imm(k) => {
+            if !k.expr.contains(FRAME) { return None; }
+        }
+        _ => return None,
+    }
+    Some((owner.key.clone(), owner.incoming, owner.word))
+}
+
+// --------------------------------------------------- analyse
+
+/// Matches Java's `PlaceColouring.analyse`: walks the post-selection LIR of `lf`, builds the
+/// groups (one per distinct place the code names, marked groups merged — none in Rust since
+/// LMark is not modelled), fills `access`/`live_in`/`by_unit`/`place_at_op`, builds the
+/// interference graph and coalesces copies.
+///
+/// Returns the analysis ready to feed into [`crate::backend::register_choice::run`] and
+/// afterwards into [`colour`].
+pub fn analyse(
+    lf: &LFunction,
+    tracked: &dyn Fn(&str, bool) -> bool,
+    lookup: &OwnerLookup,
+) -> Analysis {
+    let mut interner = Interner::new();
+    let mut group_of: HashMap<Place, usize> = HashMap::new();
+    let mut groups: Vec<Group> = Vec::new();
+    let mut place_at_op: HashMap<String, (usize, i32)> = HashMap::new();
+
+    // Pass 1: walk every instruction, create a group for each distinct Place the code names,
+    // in the order the code names it. Also build place_at_op from operand text.
+    for it in lf.items() {
+        if let LItem::Instr(i) = &it {
+            let Some((key, incoming, word)) = operand_owner(i) else { continue; };
+            let place = interner.intern(&key, incoming);
+            let gi = match group_of.get(&place) {
+                Some(&gi) => gi,
+                None => {
+                    let gi = groups.len();
+                    let mut g = Group::new();
+                    g.members.push(place);
+                    g.bytes = lookup.bytes.get(&(key.clone(), incoming)).copied().unwrap_or(0);
+                    g.fixed = lookup.fixed.get(&(key.clone(), incoming)).copied().flatten();
+                    g.external = lookup.external.contains(&(key.clone(), incoming));
+                    g.index = gi;
+                    groups.push(g);
+                    group_of.insert(place, gi);
+                    gi
+                }
+            };
+            if let Some(text) = &i.operand {
+                place_at_op.insert(text.clone(), (gi, word));
+            }
+        }
+    }
+
+    // Pass 2: compute each group's first-byte offset in the per-byte liveness bitset.
+    let mut units = 0usize;
+    for g in groups.iter_mut() {
+        g.first = units;
+        units += g.bytes as usize;
+    }
+
+    // Pass 3: mark groups referenced by an indirect `[place],y` operand as direct-page.
+    for b in &lf.blocks {
+        for it in &b.items {
+            let LItem::Instr(i) = it else { continue; };
+            let Some(op) = i.op() else { continue; };
+            if let LOperand::Mem(m) = &op {
+                if m.indirect && m.frame() {
+                    if let Some(owner) = &i.owner {
+                        let p = interner.intern(&owner.key, owner.incoming);
+                        if let Some(&gi) = group_of.get(&p) {
+                            groups[gi].direct = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Build the Analysis shell, then run interfere + coalesce.
+    let place_info = interner.list;
+    let mut an = Analysis {
+        group_of,
+        groups,
+        by_unit: Vec::new(),
+        access: HashMap::new(),
+        place_at_op,
+        live_in: HashMap::new(),
+        place_info,
+    };
+    let copies = interfere(lf, tracked, &mut an, units);
+    coalesce(&copies, &mut an.groups);
+    an
+}
+
+/// Build the interference graph: `access` per item, `live_in` per block (backward dataflow),
+/// `by_unit` (per-byte group index). Returns the list of coalescable copy edges
+/// (`(group_a_index, group_b_index)`).
+fn interfere(
+    lf: &LFunction,
+    tracked: &dyn Fn(&str, bool) -> bool,
+    an: &mut Analysis,
+    units: usize,
+) -> Vec<(usize, usize)> {
+    // by_unit: for each byte in the function-wide space, the group index that owns it.
+    let mut by_unit: Vec<usize> = vec![0; units];
+    for g in &an.groups {
+        for k in 0..(g.bytes as usize) {
+            by_unit[g.first + k] = g.index;
+        }
+    }
+
+    let mut access: HashMap<usize, Access> = HashMap::new();
+    let mut copies: Vec<(usize, usize)> = Vec::new();
+
+    // Pass 1: per-block, left-to-right: determine each item's Access + record STA-of-A as copy.
+    let mut flat = 0usize;
+    for b in &lf.blocks {
+        // A's known contents: the group and byte it was last loaded from / stored to; m16 width.
+        let mut a_from: Option<usize> = None; // group index
+        let mut a_byte: i32 = -1;
+        let mut a_wide: bool = false;
+        for it in &b.items {
+            if let LItem::Instr(i) = it {
+                let t = resolve_touches(i, tracked);
+                let mut copy_of: Option<usize> = None;
+                if let Some(t) = &t {
+                    let place = Place { key: PlaceKey(interner_lookup(&an.place_info, &t.key, t.incoming)), incoming: t.incoming };
+                    let gi = *an.group_of.get(&place).expect("group for a tracked owner must exist");
+                    if t.word + t.width > an.groups[gi].bytes {
+                        panic!("instr reaches past its place in {}", lf.name());
+                    }
+                    let base = an.groups[gi].first + t.word as usize;
+                    let at: Vec<usize> = (0..t.width as usize).map(|k| base + k).collect();
+                    if i.mnemonic == "sta" && a_from.is_some() && a_wide == i.m16 && a_byte == t.word {
+                        copy_of = a_from;
+                    }
+                    let reads_v = if t.reads { at.clone() } else { Vec::new() };
+                    let writes_v = if t.writes { at.clone() } else { Vec::new() };
+                    access.insert(flat, Access { reads: reads_v, writes: writes_v, copy_of });
+                    if t.writes && a_from == Some(gi) {
+                        a_from = None;
+                    }
+                }
+
+                // Track A's contents the way Java's `interfere` does.
+                match i.mnemonic.as_str() {
+                    "lda" => {
+                        let plain = t.is_some() && matches!(i.op(), Some(LOperand::Mem(ref m)) if !m.indirect);
+                        if let (true, Some(t)) = (plain, &t) {
+                            let place = Place { key: PlaceKey(interner_lookup(&an.place_info, &t.key, t.incoming)), incoming: t.incoming };
+                            let gi = *an.group_of.get(&place).expect("group for tracked owner");
+                            a_from = Some(gi);
+                            a_byte = t.word;
+                            a_wide = i.m16;
+                        } else {
+                            a_from = None;
+                            a_byte = -1;
+                            a_wide = i.m16;
+                        }
+                    }
+                    "sta" => {
+                        if let Some(t) = &t {
+                            if t.writes && a_from.is_none() {
+                                let place = Place { key: PlaceKey(interner_lookup(&an.place_info, &t.key, t.incoming)), incoming: t.incoming };
+                                let gi = *an.group_of.get(&place).expect("group for tracked owner");
+                                a_from = Some(gi);
+                                a_byte = t.word;
+                                a_wide = i.m16;
+                            }
+                        }
+                    }
+                    "stx" | "sty" | "stz" | "ldx" | "ldy" | "cpx" | "cpy" | "cmp" | "clc" | "sec"
+                    | "inx" | "dex" | "iny" | "dey" | "tax" | "tay" | "txy" | "tyx" | "nop" => { }
+                    _ => { a_from = None; }
+                }
+            }
+            flat += 1;
+        }
+    }
+
+    // Pass 2: backward liveness to a fixed point.
+    let successors = lf.successors();
+    let mut preds: HashMap<usize, Vec<usize>> = HashMap::new();
+    for bi in 0..lf.blocks.len() {
+        for &s in &successors[bi] {
+            preds.entry(s).or_default().push(bi);
+        }
+    }
+    let mut live_in: HashMap<usize, BitSet> = HashMap::new();
+    for bi in 0..lf.blocks.len() {
+        live_in.insert(bi, BitSet::new());
+    }
+    use std::collections::VecDeque;
+    let mut work: VecDeque<usize> = (0..lf.blocks.len()).rev().collect();
+    let flat_start = block_flat_starts(lf);
+    while let Some(bi) = work.pop_front() {
+        let mut live = live_out_from(bi, &successors, &live_in);
+        let items = &lf.blocks[bi].items;
+        for k in (0..items.len()).rev() {
+            let flat_k = flat_start[bi] + k;
+            transfer(access.get(&flat_k), &mut live);
+        }
+        if live != *live_in.get(&bi).unwrap() {
+            live_in.insert(bi, live);
+            if let Some(ps) = preds.get(&bi) {
+                for &p in ps {
+                    if !work.contains(&p) { work.push_back(p); }
+                }
+            }
+        }
+    }
+
+    // Pass 3: interference — a write that happens while another group's byte is live after the
+    // write conflicts, unless the write stores what A was loaded from at that byte of that
+    // group (copy_of mark).
+    for bi in 0..lf.blocks.len() {
+        let mut live = live_out_from(bi, &successors, &live_in);
+        let items = &lf.blocks[bi].items;
+        for k in (0..items.len()).rev() {
+            let flat_k = flat_start[bi] + k;
+            if let Some(a) = access.get(&flat_k).cloned() {
+                // Bytes this access writes, by their offset within the writer's group.
+                let mut copied = BitSet::new();
+                for &w in &a.writes {
+                    copied.set(w - an.groups[by_unit[w]].first);
+                }
+                for &w in &a.writes {
+                    let gi = by_unit[w];
+                    if let Some(cop) = a.copy_of {
+                        if cop != gi {
+                            an.groups[gi].same_place_only.set(cop);
+                            an.groups[cop].same_place_only.set(gi);
+                            copies.push((gi, cop));
+                        }
+                    }
+                    for x in live.iter() {
+                        let ni = by_unit[x];
+                        if ni != gi && !(Some(ni) == a.copy_of && copied.get(x - an.groups[ni].first)) {
+                            an.groups[gi].conflicts.set(ni);
+                            an.groups[ni].conflicts.set(gi);
+                        }
+                    }
+                }
+                transfer(Some(&a), &mut live);
+            }
+        }
+    }
+
+    an.access = access;
+    an.live_in = live_in;
+    an.by_unit = by_unit;
+    copies
+}
+
+fn block_flat_starts(lf: &LFunction) -> Vec<usize> {
+    let mut out = Vec::with_capacity(lf.blocks.len());
+    let mut n = 0usize;
+    for b in &lf.blocks {
+        out.push(n);
+        n += b.items.len();
+    }
+    out
+}
+
+fn live_out_from(bi: usize, successors: &[Vec<usize>], live_in: &HashMap<usize, BitSet>) -> BitSet {
+    let mut out = BitSet::new();
+    for &s in &successors[bi] {
+        if let Some(l) = live_in.get(&s) {
+            out.or(l);
+        }
+    }
+    out
+}
+
+fn transfer(a: Option<&Access>, live: &mut BitSet) {
+    let Some(a) = a else { return; };
+    for &w in &a.writes { live.clear(w); }
+    for &r in &a.reads { live.set(r); }
+}
+
+/// Look up the PlaceKey index of a given `(key, incoming)` in the pre-built place_info list.
+/// Panics if not found (analyse already interned every Place it builds a group for).
+fn interner_lookup(place_info: &[(String, bool)], key: &str, incoming: bool) -> usize {
+    place_info.iter().position(|(k, i)| k == key && *i == incoming)
+        .unwrap_or_else(|| panic!("unknown place ({}, {})", key, incoming))
+}
+
+// --------------------------------------------------- assign_places
+
+/// Rewrites every frame operand of `lf` to use the real address its group got after
+/// [`colour`]. Mirrors Java's `MirCodeGen.assignPlaces` for the LInstr path (LCopy is absent
+/// in Rust).
+///
+/// `abs_frame` is the base symbol the operand keeps as a prefix (`dampf_frame` for main code,
+/// `dampf_frame_irq` for IRQ handlers). The operand's current offset is the group's placed
+/// address (`.at`) plus the owner's word byte offset, re-rendered with the right size prefix.
+pub fn assign_places(lf: &mut LFunction, an: &Analysis, abs_frame: &str) {
+    for b in &mut lf.blocks {
+        for it in &mut b.items {
+            let LItem::Instr(i) = it else { continue; };
+            let Some(text) = i.operand.clone() else { continue; };
+            let Some(&(gi, word)) = an.place_at_op.get(&text) else { continue; };
+            let rep_gi = rep(&an.groups, gi);
+            let at = an.groups[rep_gi].at;
+            if at < 0 { continue; }
+            let new_text = rewrite_frame_operand(&text, at + word, abs_frame);
+            if let Some(nt) = new_text {
+                i.operand = Some(nt);
+            }
+        }
+    }
+}
+
+/// Rewrites a frame-place operand text to use byte address `new_off`. Preserves the operand's
+/// shape (`z:` / `a:` prefix, index, indirect brackets). Returns `None` if `text` does not
+/// parse as a frame operand.
+fn rewrite_frame_operand(text: &str, new_off: i32, abs_frame: &str) -> Option<String> {
+    // Direct frame operand (`z:dampf_frame+N`, `a:dampf_frame+N,x`, etc).
+    if let LOperand::Mem(op) = LOperand::parse("lda", text) {
+        if op.frame() {
+            let dp = snes::in_direct_page(new_off, 2);
+            let (base, width) = if dp {
+                (FRAME.to_string(), crate::lir::Width::Dp)
+            } else {
+                (abs_frame.to_string(), crate::lir::Width::Abs)
+            };
+            let new_mem = crate::lir::Mem {
+                width: if op.indirect { crate::lir::Width::None } else { width },
+                base: if op.indirect { FRAME.to_string() } else { base },
+                offset: new_off,
+                index: op.index,
+                indirect: op.indirect,
+                owner: None,
+            };
+            return Some(new_mem.text());
+        }
+    }
+    // Immediate reference (`.loword(dampf_frame+N)`).
+    if let Some(rest) = text.strip_prefix("#.loword(") {
+        if let Some(inner) = rest.strip_suffix(')') {
+            if inner.starts_with(FRAME) || inner.starts_with(&format!("{FRAME}_")) {
+                return Some(format!("#.loword({abs_frame}+{new_off})"));
+            }
+        }
+    }
+    None
+}
+
 // --------------------------------------------------- tests
 
 #[cfg(test)]
@@ -413,7 +951,7 @@ mod tests {
         let mut group_of = HashMap::new();
         group_of.insert(p0, 0);
         group_of.insert(p1, 1);
-        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default() };
+        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default(), place_info: Vec::new() };
         let addrs = colour(&mut an, 0x10, "t");
         assert_eq!(addrs.get(&p0), Some(&0x10));
         assert_eq!(addrs.get(&p1), Some(&0x10));
@@ -433,7 +971,7 @@ mod tests {
         let mut group_of = HashMap::new();
         group_of.insert(p0, 0);
         group_of.insert(p1, 1);
-        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default() };
+        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default(), place_info: Vec::new() };
         let addrs = colour(&mut an, 0x10, "t");
         let a0 = addrs[&p0];
         let a1 = addrs[&p1];
@@ -450,7 +988,7 @@ mod tests {
         ];
         let mut group_of = HashMap::new();
         group_of.insert(p0, 0);
-        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default() };
+        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default(), place_info: Vec::new() };
         let addrs = colour(&mut an, 0x10, "t");
         assert_eq!(addrs.get(&p0), Some(&0x4321));
     }
@@ -482,7 +1020,7 @@ mod tests {
         ];
         let mut group_of = HashMap::new();
         group_of.insert(p0, 0);
-        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default() };
+        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default(), place_info: Vec::new() };
         let addrs = colour(&mut an, 0, "t");
         let a = addrs[&p0];
         assert!(in_direct_page(a), "{a} is not in the direct page");

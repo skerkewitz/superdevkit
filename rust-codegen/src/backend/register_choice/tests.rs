@@ -113,6 +113,7 @@ fn analysis_one_group(lf: &LFunction, _key: &str) -> Analysis {
         access,
         place_at_op,
         live_in,
+        place_info: Vec::new(),
     }
 }
 

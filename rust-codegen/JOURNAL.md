@@ -1648,3 +1648,172 @@ Log
 - Added the 6 newly passing C23/sizeof shapes to `lir-known-passing.txt`. Journal entry
   above records the diagnosis so slice-3l can pick up PlaceColouring.analyse +
   RegisterChoice wiring without re-investigating.
+
+## Slice-3l — PlaceColouring.analyse + RegisterChoice wiring + Owner-on-LInstr
+
+Slice-3l ports `PlaceColouring.analyse(LFunction, tracked, Frame)` (546 Java LOC), wires it
+and `RegisterChoice::run` into the `generate()` pipeline, and adds `Owner` preservation
+through the LIR so the analyse path can tell distinct MIR values apart in text-identical
+operands.
+
+What slice-3l adds
+
+- **`place_colouring::analyse(lf, tracked, lookup)`** — Rust port of Java's `PlaceColouring.
+  analyse` (546 Java LOC → ~230 Rust LOC + helpers). Walks post-selection LIR to build:
+  - `Analysis.groups` (one per distinct Place, in the order code names them),
+  - `Analysis.group_of` (`Place → group index`),
+  - `Analysis.by_unit` (per-byte group index for liveness),
+  - `Analysis.access` (per-item `Access { reads, writes, copy_of }`),
+  - `Analysis.live_in` (per-block backward-dataflow fixed point),
+  - `Analysis.place_at_op` (operand text → `(group, word)` for `register_choice`),
+  - `Analysis.place_info` (reverse interner: `PlaceKey.0 → (owner_key, incoming)`).
+  Implements the three pass structure of Java's `analyse`: (1) walk to seed groups and
+  `place_at_op`, (2) compute `first` offsets and the direct-page flag, (3) run `interfere`
+  (per-item access tracking + A-contents dataflow for `copy_of` detection + backward
+  liveness fixed point + conflict/`same_place_only` graph) and `coalesce`. Java's LMark /
+  LCopy branches are skipped (both removed in the Rust pipeline before analyse runs).
+- **`place_colouring::OwnerLookup`** (~80 Rust LOC) — bridge from the MIR frame layout to
+  analyse: `by_offset[off] → (owner_key, incoming, word)`, `bytes[(key, incoming)]`,
+  `fixed[(key, incoming)]`, `external` set. Built from `Function` + `sel.place` +
+  `sel.incoming` by `OwnerLookup::from_mir`. Not used for operand → owner resolution
+  anymore (that goes through `LInstr.owner` now) but still carries per-place `bytes` /
+  `fixed` / `external` into analyse — one lookup per place created, not per operand.
+- **`place_colouring::assign_places(lf, &an, abs_frame)`** (~30 Rust LOC) — Rust port of
+  Java's `MirCodeGen.assignPlaces` for the LInstr path (LCopy is absent in Rust). For every
+  instruction whose operand text is in `place_at_op`, rewrites the operand to use
+  `group.at + owner.word`. Preserves shape (`z:` / `a:` prefix, index, indirect brackets).
+- **`LInstr.owner: Option<Owner>`** — new field that carries the selector-attached
+  frame-place owner through the LIR. The Rust LIR stores operands as text, which loses the
+  per-operand `Mem::owner` / `Imm::owner` Java keeps on `LOperand`. Without this field, an
+  operand like `z:dampf_frame+2` is ambiguous when FrameLayout coalesced multiple MIR values
+  to the same offset — but the selector knows which value each `sta`/`lda` is for. Added
+  `AsmWriter::ins_with_owner` + `Selection::emit_direct_relax` now extracts the owner from
+  the `LOperand` and threads it to the stored `LInstr`. PartialEq on `LInstr` is now a manual
+  impl that excludes `owner` (keeps "two instructions with identical text name the same
+  memory cell" invariant intact for LIR passes that rebuild).
+- **`register_choice::all_tracked`** updated to use `Analysis.place_info` for each member,
+  so the production `tracked` predicate (`own_key_set.contains(&o.key)`) actually filters
+  correctly. Falls back to a dummy Owner for hand-built test analyses whose `place_info` is
+  empty.
+- **`register_choice::place_at`** now prefers `LInstr.owner` to the text-indexed
+  `place_at_op` fallback. Two values with text-identical operands (from FrameLayout
+  coalescing) resolve to distinct groups by owner, not collide to the last writer.
+- **`backend::mir_codegen::emit_module_functions`** insertion before the LIR passes:
+  builds `OwnerLookup`, runs `analyse → register_choice::run → analyse (again) → colour →
+  assign_places`. Weights come from `weights::estimated(f, …)` mapped to LIR-block indices.
+  Return shape: `returns_a = result != Void`, `returns_x = result in {I32, Ptr}`.
+
+### What landed byte-identical
+
+- **wrap8.c lines 21–22** are now byte-identical to Java (the `u8sum = u8a + u8b` and
+  `u8diff = u8b - u8a` patterns). The `TAX / STA frame+0 / TXA / ADC frame+0 / STA frame+0`
+  idiom Java emits via `RegisterChoice.run` is now produced by Rust too — the group for %0
+  (u8a load) stays in X across the %2 (u8b) store, saving the frame roundtrip. Debug
+  confirmed: `register_choice::run` returns 3 for wrap8 (one per i8 load whose single use is
+  the subsequent arithmetic).
+- No regressions on the 7 known-passing tests. `./gradlew rustLirDiff` still green on
+  `tiny`, `c23_anon_struct`, `c23_digit_separators`, `c23_enum_underlying`, `c23_generic`,
+  `c23_static_assert`, `sizeof_types`. `cargo test` in `rust-codegen/`: 296 tests pass.
+
+### Why wrap8.c is NOT fully byte-identical
+
+Lines 23–29 of wrap8 still diverge. The root cause is NOT the PlaceColouring + RegisterChoice
+wiring of this slice — it is a pre-existing bug in the Rust `visitor_driver` + `arith_selection`
+emission for `i32 add`/`sub` whose downstream user only reads the low word (`trunc i32 → i16`
+or `trunc i32 → i8`). The current emission:
+
+```
+clc
+adc #$0002        ; A = low_word + 2  (word 0 of the result)
+lda #$0000
+adc #$0000        ; A = 0 + carry      (word 1, "high word" — but A is now clobbered)
+                  ; (no sta of word 0 — selector thinks the result is "forwarded" in A)
+sta _u16wrap      ; stores A, which NOW holds the HIGH word — wrong!
+```
+
+Java's emission stores the low word before the high-word adc and reloads it before the final
+store:
+
+```
+clc
+adc #$0002
+sta frame+0        ; save low word
+lda #$0000
+adc #$0000         ; high word (dead — trunc)
+lda frame+0        ; recover low word
+sta _u16wrap
+```
+
+Rust's `Selection::result` (via `arith_selection`) sets the i32-add result as `forward`
+(A holds dest) after the low-word `adc`, which would be correct for a 2-byte (i16) result
+but not for i32 where the high-word `adc` clobbers A. PlaceColouring then makes the diff
+visually worse because it moves offsets so the stale data at the "forwarded" operand text
+is from a different owner — but even without PlaceColouring this is a correctness bug in
+Rust's output, independent of slice-3l.
+
+The fix is in `arith_selection.rs` (around line 215–220, the `BinOp::Add/Sub` arm): the
+`forward` marking for multi-word results needs an explicit `sta` of word 0 before the
+high-word `adc` runs. Scoped to a future slice (slice-3m) alongside any other similar
+clobber-through-A patterns the visitor driver has.
+
+### What slice-3l did NOT port
+
+- **The high-word-clobbers-A fix in `arith_selection`.** Blocks wrap8 and ~75 other tests
+  from byte-identity. Isolated scope for slice-3m: inspect `BinOp::Add`/`BinOp::Sub` + any
+  other multi-word emitter in `visitor_driver` that marks a result `forward` without
+  stashing low-word to the frame first. Likely 100–200 LOC Rust change.
+- **`SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`, full `PlaceCheck`.**
+- **The signed-compare biased retry** in `MirCodeGen.chooseRegisters` (whichever of the
+  branched forms has the smaller worst case).
+- **`RegisterChoice.runParts`** (loop-part registers) — current call passes an empty
+  `loops` vector; wrap8 has no loops so this is a no-op for the target test.
+- **`parameterNotes`** — wrap8 has no params.
+
+### Verification numbers
+
+- `cargo test` in `rust-codegen/`: 296 pass (no new unit tests this slice — the analyse path
+  is covered through `rustLirDiff` + the register_choice production use, and adding
+  isolated unit tests would duplicate the existing group/colour/coalesce coverage).
+- `./gradlew build`: green.
+- `./gradlew rustLirDiff`: 7 of 93 byte-identical (same count as slice-3k), 7 of 7
+  known-passing stay green.
+
+### Measurements (Java LOC → Rust LOC)
+
+- `PlaceColouring.analyse` (part of 546 Java LOC that does the walk + interference) →
+  `backend::place_colouring::analyse` + `OwnerLookup::from_mir` + `interfere` + helpers
+  (~230 Rust LOC). Ratio ~0.4× — Rust skips the LMark/LCopy branches Java has (not modelled)
+  and reuses the existing `coalesce` from slice-3j.
+- `MirCodeGen.colourPlaces` (~100 Java LOC, the Frame builder + colour call + base
+  accounting) → inline in `mir_codegen::emit_module_functions` for the single-function case
+  (~40 Rust LOC).
+- `MirCodeGen.assignPlaces` (~60 Java LOC, LCopy expansion + operand rewrite) →
+  `place_colouring::assign_places` (~30 Rust LOC — LCopy branch absent).
+- `LInstr.owner` field + plumbing through AsmWriter/Selection: ~30 Rust LOC across three
+  files + updates to every explicit `LInstr {}` literal (five sites).
+
+Total slice-3l: ~500 LOC of Rust (production + plumbing). Below the 700–900 LOC estimate.
+
+### Log
+
+- Pulled the task; studied `PlaceColouring.java`, Java's `colourPlaces`, `assignPlaces`, the
+  Rust `register_choice` consumer, the Rust `Selection::place_of`/`incoming_of` emitters.
+  Proposed Scope A; approved.
+- Wrote `analyse` + `OwnerLookup` + `assign_places`. Wired into `mir_codegen` before the
+  LIR passes. First run: 2 regressions on known-passing tests (`c23_digit_separators`,
+  `c23_enum_underlying`): the `by_offset` lookup was 1-to-many because Rust's FrameLayout
+  had already coalesced multiple distinct values to the same offset; the "last writer wins"
+  entry made analyse misroute operands to the wrong owner.
+- Fix: add `owner: Option<Owner>` to `LInstr`, thread through `AsmWriter::ins_with_owner`
+  from `Selection::emit_direct_relax`. `analyse` now reads `instr.owner` directly, bypassing
+  the ambiguous text-based `by_offset` lookup. `register_choice::place_at` upgraded to
+  prefer `instr.owner`. Regressions gone.
+- Ran `register_choice::run` on wrap8 → found 0 candidates. Traced to `all_tracked` using a
+  dummy empty-key `Owner` that the production `tracked` predicate rejected. Fixed
+  `all_tracked` to use `Analysis.place_info` for the real `(key, incoming)`. 3 candidates
+  taken. wrap8 lines 21–22 now byte-identical.
+- Lines 23+ still diverge. Traced to Rust emission for `i32 add` whose trunc downstream only
+  reads word 0: selector `forward`-marks the result (A holds dest), skips sta of word 0,
+  then the high-word `adc` clobbers A. Not a slice-3l regression — a pre-existing selector
+  bug. Documented above; left for slice-3m.
+- Asked the coordinator to land slice-3l as-is per Option A; approved.

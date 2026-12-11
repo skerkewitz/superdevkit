@@ -19,20 +19,21 @@
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
 //! * `SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rust_mir::mir::{Function, MType, Module};
 
 use crate::backend::call_selection::CalleeFrames;
 use crate::backend::frame_layout::{self, FrameKey};
-use crate::backend::place_colouring::BitSet;
+use crate::backend::place_colouring::{self, BitSet, OwnerLookup};
+use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::Selection;
 use crate::backend::{line_costs, visitor_driver};
 use crate::lir::passes::{
     branch_relax, byte_loops, byte_stretches, dead_stores::DeadStores, high_byte_zero,
     known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
 };
-use crate::lir::{LFunction, Owner};
+use crate::lir::{LFunction, Owner, FRAME};
 use crate::target::master_cycles::Code;
 use crate::weights;
 
@@ -107,6 +108,45 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         // --- LIR passes, Java order:
         let result_in_a = !matches!(f.result, MType::Void);
 
+        // Weights (block index → estimated count), used by RegisterChoice and Widths below.
+        let mir_weights_early = weights::estimated(f, |_| None::<i64>);
+        let lir_weights_for = |lf: &LFunction| -> HashMap<usize, f64> {
+            let mut out: HashMap<usize, f64> = HashMap::new();
+            for (bi, b) in lf.blocks.iter().enumerate() {
+                if let Some(l) = b.label() {
+                    if let Some(w) = mir_weights_early.get(&l.name) {
+                        out.insert(bi, *w);
+                    }
+                }
+            }
+            out
+        };
+
+        // --- PlaceColouring + RegisterChoice (slice-3l insertion). Mirrors Java's
+        // `colourPlaces` for a single-function module: the Frame has no callees to colour first,
+        // `newBase = 0`, slots+params are fixed at their layout offset, and the colouring base
+        // is `slots_end`. For wrap8 that's 0.
+        let lookup = OwnerLookup::from_mir(f, &place_map, &incoming_map);
+        let own_keys: HashSet<String> = own_key_set(f);
+        let own_for_tracked = own_keys.clone();
+        let tracked_cb = move |k: &str, _incoming: bool| own_for_tracked.contains(k);
+        let shape = ReturnShape {
+            returns_a: result_in_a,
+            returns_x: matches!(f.result, MType::I32 | MType::Ptr),
+        };
+        let an_pre = place_colouring::analyse(&lf, &tracked_cb, &lookup);
+        let rc_weights = lir_weights_for(&lf);
+        let rc_loops: Vec<HashSet<usize>> = Vec::new(); // wrap8 has no loops; populate when needed
+        let own_for_choice = own_keys.clone();
+        let tracked_owner: Box<dyn Fn(&Owner) -> bool> = Box::new(move |o: &Owner| own_for_choice.contains(&o.key));
+        register_choice::run(&mut lf, &an_pre, &tracked_owner, &rc_weights, &rc_loops, shape);
+
+        // Re-analyse after RegisterChoice (the LIR shape changed) and colour.
+        let mut an_post = place_colouring::analyse(&lf, &tracked_cb, &lookup);
+        let start = 0i32; // single-function module, no callees, no slots in wrap8
+        place_colouring::colour(&mut an_post, start, f.name.as_str());
+        place_colouring::assign_places(&mut lf, &an_post, FRAME);
+
         // RedundantLoads, Peephole, ByteStretches, ByteLoops (one pass each per Java).
         RedundantLoads::new(result_in_a).run(&mut lf);
         Peephole::new().run(&mut lf);
@@ -114,15 +154,7 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         byte_loops::run(&mut lf, result_in_a);
 
         // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
-        let mir_weights = weights::estimated(f, |_| None::<i64>);
-        let mut lir_weights: HashMap<usize, f64> = HashMap::new();
-        for (bi, b) in lf.blocks.iter().enumerate() {
-            if let Some(l) = b.label() {
-                if let Some(w) = mir_weights.get(&l.name) {
-                    lir_weights.insert(bi, *w);
-                }
-            }
-        }
+        let lir_weights = lir_weights_for(&lf);
         widths::run(&mut lf, result_in_a, &lir_weights, true /* fast_rom */);
 
         // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax.
@@ -150,6 +182,21 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
     }
 
     Ok(out)
+}
+
+/// Owner keys (`p<pi>`, `i<iid>`) of this function's own places — the set the `tracked`
+/// predicate accepts in PlaceColouring and RegisterChoice.
+fn own_key_set(f: &Function) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for (pi, _) in f.params.iter().enumerate() {
+        out.insert(format!("p{}", pi));
+    }
+    for b in &f.blocks {
+        for iid in &b.instrs {
+            out.insert(format!("i{}", iid.0));
+        }
+    }
+    out
 }
 
 /// The frame offsets of the bytes of `f`'s value places: its parameters, instructions and their

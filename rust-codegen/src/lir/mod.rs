@@ -34,7 +34,7 @@ pub enum LItem {
 ///
 /// `relaxable` marks a jump or branch whose form [`passes::branch_relax`] may choose (the code
 /// generator writes the long form). Defaults to `false`; existing construction keeps that.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct LInstr {
     pub mnemonic: String,
     pub operand: Option<String>,
@@ -42,7 +42,25 @@ pub struct LInstr {
     pub m16: bool,
     pub x16: bool,
     pub relaxable: bool,
+    /// The frame-place owner of this instruction's operand, if the selector attached one
+    /// (`Mem::owner` or `Imm::owner`). Preserved through the LIR passes so
+    /// [`crate::backend::place_colouring::analyse`] can tell the operand's Place identity
+    /// apart from text-identical operands of other MIR values. Not part of structural equality
+    /// (two instructions with identical text name the same memory cell at run time).
+    pub owner: Option<Owner>,
 }
+
+impl PartialEq for LInstr {
+    fn eq(&self, other: &Self) -> bool {
+        self.mnemonic == other.mnemonic
+            && self.operand == other.operand
+            && self.comment == other.comment
+            && self.m16 == other.m16
+            && self.x16 == other.x16
+            && self.relaxable == other.relaxable
+    }
+}
+impl Eq for LInstr {}
 
 impl LInstr {
     /// A minimal constructor: no relaxable marker, index regs 16 bit.
@@ -64,7 +82,13 @@ impl LInstr {
         x16: bool,
         relaxable: bool,
     ) -> Self {
-        Self { mnemonic: mnemonic.into(), operand, comment, m16, x16, relaxable }
+        Self { mnemonic: mnemonic.into(), operand, comment, m16, x16, relaxable, owner: None }
+    }
+
+    /// Attach a frame-place owner to this instruction's operand (returns a new LInstr).
+    pub fn with_owner(mut self, owner: Option<Owner>) -> Self {
+        self.owner = owner;
+        self
     }
 
     /// Opcode of this instruction, or `None` if the cycle table does not know it (name or mode

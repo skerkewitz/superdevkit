@@ -168,7 +168,7 @@ fn rounds(
         let mut plans: Vec<Plan> = Vec::new();
         for gi in 0..an.groups.len() {
             let g = &an.groups[gi];
-            if g.into.is_some() || g.fixed.is_some() || g.direct || g.bytes != 2 || !all_tracked(g, tracked) {
+            if g.into.is_some() || g.fixed.is_some() || g.direct || g.bytes != 2 || !all_tracked(g, tracked, an) {
                 continue;
             }
             let mut best: Option<Plan> = None;
@@ -302,7 +302,24 @@ fn named_groups(lf: &LFunction, an: &Analysis) -> HashMap<usize, HashSet<usize>>
 }
 
 /// The `(group, word)` an instruction's operand names, if it is a frame place `Analysis` knows.
+/// Prefers the instruction's attached [`crate::lir::Owner`] (preserved from selection) to the
+/// text-indexed `place_at_op` fallback — the Owner uniquely identifies the MIR value, while two
+/// values with text-identical operands (FrameLayout coalesced their offsets) collide in
+/// `place_at_op`.
 fn place_at(an: &Analysis, i: &LInstr) -> Option<(usize, i32)> {
+    if let Some(owner) = &i.owner {
+        // Find the group whose first member matches this owner's (key, incoming).
+        for (gi, g) in an.groups.iter().enumerate() {
+            if g.into.is_some() { continue; }
+            if let Some(m) = g.members.first() {
+                if let Some((k, inc)) = an.place_info.get(m.key.0) {
+                    if k == &owner.key && *inc == owner.incoming {
+                        return Some((gi, owner.word));
+                    }
+                }
+            }
+        }
+    }
     let text = i.operand.as_deref()?;
     an.place_at_op.get(text).copied()
 }
@@ -434,15 +451,20 @@ fn flags_at_start(b: &LBlock, live_out: u32, shape: ReturnShape) -> u32 {
     live
 }
 
-/// Whether every member of group `g` passes the tracked predicate.
-fn all_tracked(g: &Group, tracked: &dyn Fn(&Owner) -> bool) -> bool {
-    for _p in &g.members {
-        // The Rust Place API does not carry the (key, incoming) string pair of a full Owner, and
-        // the test-constructed Analysis sets `tracked` to the always-true predicate. Where the
-        // production `analyse` lands it will supply an Owner per Place and we'll pass that in;
-        // meanwhile we treat every member as tracked so the loop does not short-circuit.
-        let dummy = Owner { key: String::new(), incoming: false, word: 0 };
-        if !tracked(&dummy) {
+/// Whether every member of group `g` passes the tracked predicate. Uses
+/// `Analysis.place_info` to recover the real `(key, incoming)` pair for each member.
+/// Falls back to a dummy Owner with empty key for hand-built test analyses whose
+/// `place_info` is empty — the test closure can still accept/reject based on that.
+fn all_tracked(g: &Group, tracked: &dyn Fn(&Owner) -> bool, an: &Analysis) -> bool {
+    for p in &g.members {
+        let o = if an.place_info.is_empty() {
+            Owner { key: String::new(), incoming: false, word: 0 }
+        } else {
+            let idx = p.key.0;
+            let (key, incoming) = &an.place_info[idx];
+            Owner { key: key.clone(), incoming: *incoming, word: 0 }
+        };
+        if !tracked(&o) {
             return false;
         }
     }
