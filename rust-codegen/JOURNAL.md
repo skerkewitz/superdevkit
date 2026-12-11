@@ -1491,3 +1491,160 @@ Log
   test.
 - `./gradlew build` green. `cargo test` green (281 tests). `wrap8.c` still blocks on
   `generate()` orchestration.
+
+### 2026-12-11 — slice-3k
+
+Scope A of the brief (approved by the coordinator): port `generate()` orchestration + KnownCarry
++ DeadStores, attempt wrap8.c byte-identical. After the pipeline landed and wrap8.c still
+mismatched, the coordinator approved Option A of the diagnosis: ship generate() + KnownCarry +
+DeadStores + the six simple-shape tests that now go byte-identical, and defer RegisterChoice +
+PlaceColouring.analyse + wrap8.c to slice-3l.
+
+What slice-3k adds
+
+- **`lir::passes::known_carry`** (~230 LOC Rust production + tests for Java reference of 102
+  LOC) — the full `KnownCarry` port:
+  - Forward dataflow over blocks with carry state tracked per edge; the per-block
+    `BlockEdge { target, fall, mnemonic }` captures what Java's `b.target()`/`b.fallThrough()`
+    + `b.last().mnemonic()` encode in the LBlock class. Edge carry follows Java `onEdge`
+    exactly (BCC taken → 0, BCS taken → 1, else inherit).
+  - `after(i, c)`: the per-instruction carry transition; the big "keep-the-carry" alternation
+    enumerates every opcode Java lists, and REP/SEP check bit 0 of the immediate (the carry
+    bit in the processor status register).
+  - 9 unit tests cover: `after()` on CLC/SEC/arithmetic, REP/SEP #$20 vs #$21, redundant
+    SEC-after-SEC and CLC-after-CLC removal, BCC taken/fall-through edges, three-way merge
+    to UNKNOWN keeping the downstream CLC.
+- **`lir::passes::dead_stores`** (~470 LOC Rust production + tests for Java reference of 304
+  LOC) — `DeadStores::run` + `DeadStores::sink`:
+  - `run(lf)`: per-block backward walk; a store to an own byte with no live reader is
+    removed. `transfer(i, live)` applies defs (`andNot`) and uses (indirect pointer: 3 bytes;
+    direct frame place: width bytes; indexed base: whole `own`).
+  - `sink(lf)`: up to 8 rounds of `sink_once`, each hoisting at most one store per block into
+    successors that read the place while others don't. Preconditions ported verbatim:
+    single-predecessor targets, matching M/X widths at the anchor, through a jump-only block
+    where its one successor matches. The source-removal + target-insert phase batches plans
+    so inserts don't shift source indices (different blocks).
+  - `between(st, items, k)`: the allow-list for what may sit between a sunk store and the
+    block exit (compares, carry, branches that are not Raw operands, X ops where reg != "x",
+    Y ops where reg != "y", STZ). Mirrors Java byte-for-byte.
+  - Extended `backend::place_colouring::BitSet` with `set_range(from, to)`, `and_not(&other)`,
+    `is_empty()` — Java's `BitSet.set(from, to)` / `andNot` / `isEmpty`.
+  - 6 unit tests: SATA to own with no reader → dead; reader keeps it; non-own place stays;
+    two dead stores in sequence; both dead when nothing reads; store with cross-block reader.
+- **`backend::mir_codegen`** rewritten from the slice-3c floor to the `generate()`-shaped
+  pipeline (~190 LOC Rust production):
+  - `emit_module_functions(module, code)` is the entry `rustLirDiff` calls. For every
+    MIR function: `Selection::analyse` (frame layout + ranges + seeded place/incoming maps);
+    `visitor_driver::drive_function` (produces the post-selection LIR via the ported
+    selectors); the LIR passes in Java's order
+    — RedundantLoads, Peephole, ByteStretches, ByteLoops, Widths (with MIR-block-weights
+    mapped to LIR-block-index weights), HighByteZero, KnownCarry, DeadStores.run,
+    DeadStores.sink, BranchRelax; then `local_labels::renumber(lf, "@L")` and
+    `line_costs::set(lf, code)` (Java's `Timing.lineCosts` on each source-line header).
+  - `own_value_bytes(f, place, incoming)` builds the BitSet DeadStores needs — param bytes +
+    instruction bytes + φ incoming bytes, keyed by frame offset.
+  - `make_zero_extended(f)` is the HighByteZero `zero_extended` predicate: byte params
+    always clean (zero-extended in two bytes); byte instructions clean only where the
+    selector's `clean` set would say so (slice-3k keeps that set empty — matches Java when
+    `cleanBytes.isEmpty()`).
+
+What slice-3k ships as rustLirDiff gates
+
+- `lir-known-passing.txt` grows from 1 entry (`tiny`) to 7: `c23_anon_struct`,
+  `c23_digit_separators`, `c23_enum_underlying`, `c23_generic`, `c23_static_assert`,
+  `sizeof_types` (and `tiny`). These are tests whose `test_main` body boils down to single-
+  store-plus-return shapes — the generate() pipeline makes them byte-identical with no
+  RegisterChoice / PlaceColouring compression needed. No regressions: the previously-passing
+  `tiny` stays green.
+
+Why wrap8.c (and 75+ other tests) did **not** go byte-identical in this slice
+
+The pipeline produces correct, selector-shape LIR, but two Java passes were not invoked:
+
+1. **RegisterChoice.run** — Java rewrites `LDA p / STA q` → `LDX q`, `LDA p / CLC / ADC #n /
+   STA p` → `n × INX`, and keeps a value in X across its single use. The Rust port exists
+   (slice-3j, `backend::register_choice`) and consumes `PlaceColouring::Analysis.access /
+   live_in / place_at_op`. Without an Analysis it sees no groups and is a no-op, so TAX/TXA
+   patterns are absent from the Rust output.
+2. **PlaceColouring.colour** — Java colours the frame places on the post-selection LIR,
+   which lets the next value reuse a dead predecessor's slot. Without it, every value keeps
+   its FrameLayout offset. Example from wrap8.c line 21: Java writes `%4` at
+   `dampf_frame+0` (reusing `%2`'s slot since `%2` is dead after the ADC); Rust writes
+   `dampf_frame+4` (the next FrameLayout slot).
+
+Both root causes point at **PlaceColouring.analyse** (546 Java LOC) as the next port: its
+output feeds RegisterChoice (the field shape is settled; slice-3j wrote the consumer with
+the production entrypoint deferred), and running it as `PlaceColouring.colour(lf, ...)` on
+each function's LFunction produces the place-reuse map Java's `assignPlaces` substitutes
+through.
+
+The diagnostic shape of the diff matches across every mismatch: TAX/TXA pairs (RegisterChoice)
++ shifting frame offsets (PlaceColouring compression). No other gap identified.
+
+What slice-3k did NOT port (deferred to slice-3l+)
+
+- **`PlaceColouring.analyse(LFunction, tracked, Frame)`** (546 Java LOC) — the entry point
+  that walks post-selection LIR and builds `Analysis.access`/`.live_in`/`.place_at_op` +
+  group graph.
+- **`MirCodeGen.colourPlaces`** (~100 Java LOC) — wires `RegisterChoice.run` +
+  `PlaceColouring.colour` into the generate() pipeline. Touches `placeAt`, biased signed
+  compare retry, callee-base accounting.
+- **`assignPlaces`** (~60 Java LOC) — operand substitution from `placeAt`; a no-op for
+  single-function modules at base 0 but needed once colouring moves offsets.
+- **`parameterNotes`** (~10 Java LOC) — note lines for each parameter; wrap8 has no params.
+- **`SwitchSelection`** (299 Java LOC), **`IrqWindow`** (360), **`VariableBanks`** (80),
+  **`TopLine`** (9), **`PlaceCheck`** (335).
+- **Module-level emission** — `banked` chunking, `prelude`, `globals`, `asmFrames`,
+  `handlerExports`, `placeContexts`, `LVerifier.check`. Not on the critical path for
+  `rustLirDiff` (LirDump reads `written.get(f).code()` and prints via `LPrinter.print`),
+  which is why wrap8 can go green without them.
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 296 passed (281 pre-existing + 15 new: 9 KnownCarry +
+  6 DeadStores). No regressions.
+- `./gradlew build` green. `./gradlew rustLirDiff`: 1/1 known-passing stays green;
+  7 total byte-identical (6 newly passing listed above added to the gate). 84 tests still
+  mismatch, diagnosis in this entry.
+
+Measurements (Java LOC → Rust LOC incl. tests)
+
+- `KnownCarry.java` (102) → `lir/passes/known_carry.rs` (~230 incl. 9 unit tests). Ratio
+  ~2.3×. The alternation of "keep-the-carry" mnemonics is the same in both; the forward
+  dataflow worklist is near-identical.
+- `DeadStores.java` (304) → `lir/passes/dead_stores.rs` (~470 incl. 6 unit tests). Ratio
+  ~1.5×. The `sink_once` plan/apply split is new in Rust (mutable aliasing); Java's
+  `IdentityHashMap<LItem, List<LItem>> replace` + single `rebuild` pass folds inline.
+- `MirCodeGen.generate()` orchestration (~160 Java LOC) → `backend::mir_codegen.rs` (~190
+  Rust LOC). Narrower than Java because the Rust path skips `banked`/`prelude`/`globals`/
+  `LVerifier` (not needed for `rustLirDiff`) and colourPlaces+assignPlaces are deferred.
+
+Total slice-3k: ~900 LOC of Rust (production + tests). Below the 1.2 KLOC estimate; the
+remaining budget flows to slice-3l's PlaceColouring.analyse + RegisterChoice wiring.
+
+Log
+
+- Pulled the task; studied `MirCodeGen.generate()`, `KnownCarry`, `DeadStores`; ran `./apmw
+  install` to pick up the pinned `sker-pr` + `sker-adr` skills. Proposed Scope A to the
+  coordinator (generate() + KnownCarry + DeadStores + wrap8 attempt); approved.
+- Wrote `known_carry.rs`; first run had one failing test where I'd set up an unreachable
+  predecessor (my own test bug). Fixed the test; all 9 pass.
+- Wrote `dead_stores.rs`; one failing test where I expected 1 removal but Java's
+  liveness-backed walk actually finds 2 dead stores. Fixed the expectation and added a
+  cross-block live-at-exit test. All 6 pass.
+- Extended `BitSet` with `set_range`, `and_not`, `is_empty` to match Java's BitSet API that
+  DeadStores depends on.
+- Rewrote `mir_codegen.rs`: one `emit_module_functions` that composes
+  `Selection::analyse` → `drive_function` → the LIR pass pipeline → `local_labels::renumber`
+  → `line_costs::set` per function.
+- `./gradlew build` green. `cargo test` green (296 tests). Ran `rustLirDiff`: tiny still
+  byte-identical, plus six newly byte-identical simple shapes.
+- Diffed `wrap8.c` Java vs Rust output. Pattern across every mismatch: TAX/TXA pairs
+  Java emits that Rust lacks (RegisterChoice) + place-reuse of frame offsets Java compresses
+  (PlaceColouring). Both root causes fold into the same port: PlaceColouring.analyse (546
+  Java LOC).
+- Asked the coordinator for a scope call: (A) land what I have + diagnosis, defer wrap8 to
+  slice-3l; (B) port PlaceColouring.analyse now (~800 more LOC). Coordinator approved (A).
+- Added the 6 newly passing C23/sizeof shapes to `lir-known-passing.txt`. Journal entry
+  above records the diagnosis so slice-3l can pick up PlaceColouring.analyse +
+  RegisterChoice wiring without re-investigating.

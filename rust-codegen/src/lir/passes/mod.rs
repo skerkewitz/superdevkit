@@ -17,7 +17,9 @@
 pub mod branch_relax;
 pub mod byte_loops;
 pub mod byte_stretches;
+pub mod dead_stores;
 pub mod high_byte_zero;
+pub mod known_carry;
 pub mod local_labels;
 pub mod peephole;
 pub mod redundant_loads;

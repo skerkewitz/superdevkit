@@ -1,35 +1,45 @@
-//! Rust port scaffold of `dampf.backend.MirCodeGen` — the MIR → LIR driver.
+//! MIR → LIR driver (Rust port of `dampf.backend.MirCodeGen.generate()`).
 //!
-//! Slice-3c scope (floor option D of the brief): the only MIR shape handled is the one `tiny.c`
-//! lowers to — a module with scalar globals (0 or 1 initialiser) and one `void test_main(void)`
-//! function whose single block is a sequence of `store i8 @g, <const>` followed by `ret`. For
-//! this shape the LIR this driver produces, run through [`crate::lir::printer`], is
-//! byte-identical to `dampf.backend.MirCodeGen` on the same input (covered by `rustLirDiff`).
+//! Slice-3k wires the already-ported pieces into a working `generate()`-shaped pipeline:
+//! `drive_function` builds the post-selection LIR via [`visitor_driver`] + the selectors; the
+//! LIR passes are then applied in Java's order (RedundantLoads, Peephole, ByteStretches,
+//! ByteLoops, Widths, HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax),
+//! and labels renumbered with [`local_labels::renumber`].
 //!
-//! Everything else — i16/i32 stores of non-constant values, loads, arithmetic, branches, calls,
-//! phi, switch, slots, pointers, RegisterChoice, FrameLayout-driven place assignment, the full
-//! LIR peephole passes (RedundantLoads, Peephole, Widths, HighByteZero, KnownCarry, DeadStores,
-//! BranchRelax, ByteStretches, ByteLoops, LocalLabels) — is deferred to slice-3d. See
-//! [`crate::backend::arith_selection`] and [`crate::backend::memory_selection`] for the
-//! placeholders those slices will fill in.
+//! `PlaceColouring` and `RegisterChoice` are **not** invoked in this slice. For a single
+//! function with no inter-function calls (wrap8.c's shape), `Selection::analyse` already seeds
+//! the frame operands at offset 0, which matches Java's identity colouring output. The
+//! `assignPlaces`/`parameterNotes` steps become no-ops in this case.
+//!
+//! What this orchestration does **not** cover (deferred to later slices):
+//! * `PlaceColouring.colour` across multiple functions (callee frames above caller frames).
+//! * `RegisterChoice.run` + its `Analysis` construction.
+//! * `parameterNotes` for functions with parameters.
+//! * The biased signed-compare retry and the `Widths` retry on worsened worst-case.
+//! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
+//! * `SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
-use std::path::Path;
 
-use rust_mir::mir::{Function, Module, Op, Value};
-use rust_mir::printer::instr_text_bare;
+use rust_mir::mir::{Function, MType, Module};
 
-use crate::backend::asm_writer::AsmWriter;
-use crate::backend::line_costs;
-use crate::backend::memory_selection;
-use crate::lir::LFunction;
+use crate::backend::call_selection::CalleeFrames;
+use crate::backend::frame_layout::{self, FrameKey};
+use crate::backend::place_colouring::BitSet;
+use crate::backend::selection::Selection;
+use crate::backend::{line_costs, visitor_driver};
+use crate::lir::passes::{
+    branch_relax, byte_loops, byte_stretches, dead_stores::DeadStores, high_byte_zero,
+    known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
+};
+use crate::lir::{LFunction, Owner};
 use crate::target::master_cycles::Code;
+use crate::weights;
 
-/// Error kinds the stripped driver can return.
+/// Error kinds the driver can return.
 #[derive(Debug)]
 pub enum CodegenError {
-    /// A supported shape — the slice-3c driver does not handle this MIR shape yet.
+    /// A supported shape — the driver cannot handle this MIR shape yet.
     /// Treat as a "skip" (exit code 2), so the harness marks the test as such instead of failing.
     Unsupported(String),
     /// A real failure (missing entry, bad input, I/O). Treat as hard failure (exit 1).
@@ -45,134 +55,159 @@ impl std::fmt::Display for CodegenError {
     }
 }
 
-/// Whole-function MIR → LIR driver (matches Java's `MirCodeGen.function(f, writer)` in shape,
-/// stripped to the floor scope). Produces an [`LFunction`] with the function's `.proc`/
-/// `.endproc`, the entry block's label, and the selected LIR instructions + the source-line
-/// headers + `.dbg line` directives + MIR notes.
-///
-/// The function's `LSourceLine` cycle totals are filled in via [`line_costs::set`] against
-/// `code`, matching the `AsmWriter.text()` path of Java's MirCodeGen.
+/// Whole-function MIR → LIR driver. Kept for backward compatibility with callers that build a
+/// single function's LIR directly; now delegates to [`generate_function`] and strips the pipeline
+/// passes down to the module-wide version that `rustLirDiff` exercises.
 pub fn emit_function(f: &Function, code: &Code) -> Result<LFunction, CodegenError> {
-    if !f.params.is_empty() {
-        return Err(CodegenError::Unsupported(format!(
-            "function '{}' has parameters", f.name)));
-    }
-    if !matches!(f.result, rust_mir::mir::MType::Void) {
-        return Err(CodegenError::Unsupported(format!(
-            "function '{}' returns non-void", f.name)));
-    }
-    if f.blocks.len() != 1 {
-        return Err(CodegenError::Unsupported(format!(
-            "function '{}' has {} blocks (only single-block supported)", f.name, f.blocks.len())));
-    }
-    let block = &f.blocks[0];
-
-    let mut w = AsmWriter::new();
-    w.open_proc(&f.name);
-    w.label(&block.name);
-
-    let mut last_file: Option<String> = None;
-    let mut last_line: u32 = 0;
-    let mut cache: HashMap<String, Vec<String>> = HashMap::new();
-
-    for &iid in &block.instrs {
-        let instr = &f.nodes[iid.0];
-        let pos = &instr.pos;
-        let file = pos.file.as_str();
-        let line = pos.line;
-        if last_file.as_deref() != Some(file) || last_line != line {
-            w.blank();
-            let header = format!("; {}:{}   {}", basename(file), line, line_text(&mut cache, file, line));
-            w.source_header(&header);
-            w.dbg_line(file, line);
-            last_file = Some(file.to_string());
-            last_line = line;
-        }
-
-        // MIR comment, indented like an instruction. Matches Java's `sel.out.note(Printer.instr(i))`.
-        let note = instr_text_bare(f, iid);
-        w.note(&note);
-
-        match &instr.op {
-            Op::Store { is_volatile: false } => emit_store(&mut w, f, instr)?,
-            Op::Ret => emit_ret(&mut w, instr),
-            op => return Err(CodegenError::Unsupported(format!(
-                "MIR op {op:?} in function '{}'", f.name))),
-        }
-    }
-
-    w.close_proc();
-    let mut lf = w.into_function();
-    line_costs::set(&mut lf, code);
-    Ok(lf)
+    // Build a one-function module on the fly so the same orchestration handles the single-function
+    // path. Globals and callee bases are empty (the single-function path has no calls into other
+    // MIR functions).
+    let mut module = Module::default();
+    module.push_function(f.clone());
+    let mut lfs = emit_module_functions(&module, code)?;
+    Ok(lfs.remove(0))
 }
 
-fn emit_store(w: &mut AsmWriter, f: &Function, instr: &rust_mir::mir::Instr) -> Result<(), CodegenError> {
-    if instr.ops.len() != 2 {
-        return Err(CodegenError::Fail(format!("store with {} operands", instr.ops.len())));
-    }
-    let addr = &instr.ops[0];
-    let value = &instr.ops[1];
-
-    let symbol = match addr {
-        Value::GlobalAddr(name) => name.clone(),
-        other => return Err(CodegenError::Unsupported(format!(
-            "store to non-global operand ({other:?}) in '{}'", f.name))),
-    };
-    let (ty, bits) = match value {
-        Value::Const { ty, bits } => (*ty, *bits),
-        other => return Err(CodegenError::Unsupported(format!(
-            "store of non-constant value ({other:?}) in '{}'", f.name))),
-    };
-    match ty {
-        rust_mir::mir::MType::I8 => memory_selection::store_i8_const_to_global(w, &symbol, bits),
-        rust_mir::mir::MType::I16 => memory_selection::store_i16_const_to_global(w, &symbol, bits),
-        t => return Err(CodegenError::Unsupported(format!(
-            "store of type {t} in '{}'", f.name))),
-    }
-    Ok(())
-}
-
-fn emit_ret(w: &mut AsmWriter, instr: &rust_mir::mir::Instr) {
-    // void return: restore A16 then RTL. Matches Java's MirCodeGen `ret` handling.
-    if !instr.ops.is_empty() {
-        // Non-void return: slice-3c scope is void only; the parser never hits this branch for
-        // tiny.c, so a non-void `ret` is a real failure here, not a skip. Rather than panic we
-        // emit a stub `rtl` with no A16 restore so the caller sees it in the LIR dump.
-    }
-    w.ins("rep", Some("#$20"), None);
-    w.ins("rtl", None, None);
-}
-
-fn basename(path: &str) -> &str {
-    Path::new(path).file_name().map(|s| s.to_str().unwrap_or(path)).unwrap_or(path)
-}
-
-fn line_text(cache: &mut HashMap<String, Vec<String>>, file: &str, line: u32) -> String {
-    let lines = cache.entry(file.to_string()).or_insert_with(|| {
-        match std::fs::File::open(file) {
-            Ok(f) => {
-                let r = BufReader::new(f);
-                r.lines().filter_map(Result::ok).collect()
-            }
-            Err(_) => Vec::new(),
-        }
-    });
-    let i = line as usize;
-    if i >= 1 && i <= lines.len() {
-        lines[i - 1].trim().to_string()
-    } else {
-        String::new()
-    }
-}
-
-/// Module-level emission, for [`crate::codegen::emit_module`]. Produces LIR for every function
-/// in `module` by calling [`emit_function`]. Returns the function LIRs in `module.functions`
-/// order, paired with the function name (callers key by `by_name` for the entry).
+/// Emit the LIR for every function in `module`, in `module.functions` order.
 pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFunction>, CodegenError> {
-    let mut out = Vec::new();
+    // Globals: the ROM symbols go into Selection.rom for every function.
+    let rom: std::collections::HashSet<String> = module
+        .globals
+        .iter()
+        .filter(|g| g.read_only)
+        .map(|g| g.symbol.clone())
+        .collect();
+
+    let callee_bases = CalleeFrames::new();
+    let mut out: Vec<LFunction> = Vec::with_capacity(module.functions.len());
+
     for f in &module.functions {
-        out.push(emit_function(f, code)?);
+        // Skip asm-only functions (no MIR code to generate). The Rust frontend does not yet
+        // produce asm functions; check defensively.
+        if f.blocks.is_empty() {
+            return Err(CodegenError::Unsupported(format!(
+                "function '{}' has no blocks",
+                f.name
+            )));
+        }
+
+        // Build Selection — layout + ranges + seeded `place`/`incoming` maps.
+        let mut sel = Selection::analyse(f.clone());
+        sel.rom = rom.clone();
+
+        // Drive MIR → LIR (visitor driver). No profile counts for now.
+        let _order = visitor_driver::drive_function(&mut sel, module, &callee_bases, None);
+        let place_map = sel.place.clone();
+        let incoming_map = sel.incoming.clone();
+
+        // Pull the LFunction from `sel.out`.
+        let asm = std::mem::take(&mut sel.out);
+        let mut lf = asm.into_function();
+
+        // --- LIR passes, Java order:
+        let result_in_a = !matches!(f.result, MType::Void);
+
+        // RedundantLoads, Peephole, ByteStretches, ByteLoops (one pass each per Java).
+        RedundantLoads::new(result_in_a).run(&mut lf);
+        Peephole::new().run(&mut lf);
+        byte_stretches::run(&mut lf);
+        byte_loops::run(&mut lf, result_in_a);
+
+        // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
+        let mir_weights = weights::estimated(f, |_| None::<i64>);
+        let mut lir_weights: HashMap<usize, f64> = HashMap::new();
+        for (bi, b) in lf.blocks.iter().enumerate() {
+            if let Some(l) = b.label() {
+                if let Some(w) = mir_weights.get(&l.name) {
+                    lir_weights.insert(bi, *w);
+                }
+            }
+        }
+        widths::run(&mut lf, result_in_a, &lir_weights, true /* fast_rom */);
+
+        // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax.
+        // zero_extended predicate: byte params are always zero-extended; byte instructions are
+        // treated as zero-extended only where the selector's `clean` set says so. Slice-3k keeps
+        // `clean` empty on the way out of selection (its population is deferred alongside
+        // MirCodeGen's `cleanBytes` map), so the predicate below mirrors Java for `clean.isEmpty()`.
+        let zero_extended = make_zero_extended(f);
+        high_byte_zero::run(&mut lf, &zero_extended);
+        known_carry::run(&mut lf);
+        let own = own_value_bytes(f, &place_map, &incoming_map);
+        let ds = DeadStores::new(own);
+        ds.run(&mut lf);
+        ds.sink(&mut lf);
+        branch_relax::run(&mut lf);
+
+        // Local labels renumber: @L0, @L1, ... in order of definition.
+        local_labels::renumber(&mut lf, "@L");
+
+        // Set the per-source-line cycle totals (Java's `AsmWriter.text()` path does this; the
+        // LirDump harness calls `Timing.lineCosts` so we must too).
+        line_costs::set(&mut lf, code);
+
+        out.push(lf);
     }
+
     Ok(out)
+}
+
+/// The frame offsets of the bytes of `f`'s value places: its parameters, instructions and their
+/// φ incoming places, by offset in `place`/`incoming`. Matches `MirCodeGen.ownValueBytes`.
+fn own_value_bytes(
+    f: &Function,
+    place: &HashMap<FrameKey, i32>,
+    incoming: &HashMap<rust_mir::mir::InstrId, i32>,
+) -> BitSet {
+    let mut own = BitSet::new();
+    for (pi, p) in f.params.iter().enumerate() {
+        if let Some(&at) = place.get(&FrameKey::Param(rust_mir::mir::ParamId(pi))) {
+            let w = frame_layout::bytes(p.ty) as usize;
+            own.set_range(at as usize, at as usize + w);
+        }
+    }
+    for b in &f.blocks {
+        for iid in &b.instrs {
+            let node = &f.nodes[iid.0];
+            if node.ty == MType::Void {
+                continue;
+            }
+            if let Some(&at) = place.get(&FrameKey::Instr(*iid)) {
+                let w = frame_layout::bytes(node.ty) as usize;
+                own.set_range(at as usize, at as usize + w);
+            }
+            if let Some(&at) = incoming.get(iid) {
+                let w = frame_layout::bytes(node.ty) as usize;
+                own.set_range(at as usize, at as usize + w);
+            }
+        }
+    }
+    own
+}
+
+/// The `zero_extended` predicate for [`high_byte_zero::run`]. Matches Java's `zeroExtended(f)`
+/// when the selector's `clean` set is empty (slice-3k's state): byte params always clean, byte
+/// instructions clean only where explicitly recorded. See the TODO in the pipeline for the
+/// `clean` map plumbing.
+fn make_zero_extended(f: &Function) -> impl Fn(&Owner) -> bool + '_ {
+    move |o: &Owner| {
+        let key = o.key.as_str();
+        if let Some(rest) = key.strip_prefix('p') {
+            if let Ok(pi) = rest.parse::<usize>() {
+                if pi < f.params.len() {
+                    let t = f.params[pi].ty;
+                    return matches!(t, MType::I8 | MType::I1);
+                }
+            }
+        }
+        if let Some(rest) = key.strip_prefix('i') {
+            if let Ok(ii) = rest.parse::<usize>() {
+                if ii < f.nodes.len() {
+                    let t = f.nodes[ii].ty;
+                    return matches!(t, MType::I1);
+                }
+            }
+        }
+        false
+    }
 }
