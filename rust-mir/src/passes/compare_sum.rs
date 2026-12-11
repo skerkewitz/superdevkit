@@ -182,10 +182,12 @@ fn split(
     // Create a new block `fits` (name hint matches Java).
     let fits = f.new_block(Some("fits"));
 
-    // Repoint t_blk and e_blk's preds/phis from b → fits.
+    // Drop b from t_blk and e_blk's preds and repoint phis from b → fits. The `fits` entry is
+    // added back when we `f.add(fits, branch)` below (it updates successor preds), matching
+    // Java's `s.preds().remove(b)` + `fits.add(new Branch(..., t, e, ...))`.
     for s in [t_blk, e_blk] {
         if let Some(k) = f.blocks[s.0].preds.iter().position(|p| *p == b) {
-            f.blocks[s.0].preds[k] = fits;
+            f.blocks[s.0].preds.remove(k);
         }
         let phi_ids: Vec<InstrId> = f.blocks[s.0]
             .instrs

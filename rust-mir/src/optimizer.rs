@@ -90,8 +90,13 @@ pub fn run(m: &mut Module) {
     }
 
     // CompareSum on each function (outside the main loop; the loop passes read the compare).
+    // Rerun the inner function loop on any function CompareSum changed — matches Java's
+    // `if (r.pass("CompareSum", f, ...)) r.function(f);`, so the leftover 32-bit sext/add of
+    // the original compare are DCE'd and the SLE/SGE limit test is canonicalised to SLT/SGT.
     for i in 0..m.functions.len() {
-        compare_sum::run(&mut m.functions[i]);
+        if compare_sum::run(&mut m.functions[i]) {
+            function_rounds(m, i, &writes, true);
+        }
     }
 
     // Last: SinkCompares + Schedule on every function.
