@@ -1383,3 +1383,111 @@ Log
   exercise the arith → memory dispatch end to end.
 - `./gradlew build` green. `cargo test` green (242 tests). `wrap8.c` still blocks on
   RegisterChoice + the LIR pass pipeline for byte-identity on `rustLirDiff`.
+
+### 2026-12-11 — slice-3j
+
+Scope A of the brief (approved by the coordinator): port `RegisterChoice` standalone with unit
+tests. `generate()` orchestration, `KnownCarry`/`DeadStores`/`SwitchSelection`, and the wrap8.c
+byte-identity attempt stay deferred for a later slice.
+
+What slice-3j adds
+
+- **`backend::register_choice`** (~1730 LOC Rust production for Java reference of ~1670 LOC) —
+  the full `RegisterChoice` port:
+  - `Reg` enum (X/Y) with the Java constants: `name`, `load`, `store`, `inc`, `dec`, `to_a`,
+    `from_a`, `other`, `to_other`.
+  - `ReturnShape { returns_x, returns_a }` — function-level info Java keeps on `returnsX`/`returnsA`
+    statics; Rust passes it in explicitly (slice-3j is library code, no global state).
+  - `run(lf, an, tracked, weights, loops, shape)` — Java's main overload; iterates both
+    registers, builds `Plan`s greedily, applies them. Returns how many groups went.
+  - `rounds` — one register's choosing loop; inside, Java's `Analysis` is re-derived every
+    round, but the Rust port takes it as input (slice-3j's `analyse(LFunction, …)` is deferred).
+    The position/named/free/flags/live-out tables ARE rebuilt from the current `LFunction`
+    each round.
+  - `plan` — the ~140-LOC heart: walks every block backward, matches each named item against
+    the Java cases (fused step, load_form, LDX→LDA,X on the Y path, swappable ADC, LDA/STA
+    replacement, STZ, INC/DEC), tracks region, benefit, reads; computes loop/part edges where
+    `only` is set.
+  - `drop_flag_transfers` — the standalone TXA/TYA sweep at the end of `run`.
+  - `nz_after`, `nz_from_a`, `entry` — the NZ dataflow.
+  - `replacement`, `keep_flags`, `one` — per-item replacement selection and the
+    N/Z-preserving rewriter.
+  - `step`, `step_form`, `load_form`, `is_step`, `fused`, `fused_replace` — the multi-item
+    forms (`LDA p / CLC / ADC #n / STA p` → n×INX, `LDA p / CMP q` → `CPX q`, `LDA q / STA p`
+    → `LDX q`).
+  - `convertible`, `y_indexed` — the `LDX p / LDA tbl,X` → `LDA tbl,Y` path.
+  - `loop_edges`, `part_edges`, `at_end` — the loop- and part-of-loop variants: loads on the
+    ways in, stores on the ways out.
+  - `place_of`, `live_owner`, `named_groups`, `read_units`, `free_loads`, `a_live_out`,
+    `register_live_out`, `live_at_start`, `flags_at_start` — the analyses the plan consults.
+  - `writes`/`reads` (X/Y), `writes_a`/`reads_a`, `reads_x`/`writes_x`/`writes_y` — the
+    opcode tables, honouring `ReturnShape` for `RTL`/`RTS` and `JSL`/`JSR`.
+  - `apply` — rewrites `lf` from the plan, de-duping consecutive `TAX/TAY/TXA/TYA`.
+  - `follow` — rewrites `block_weights` and `block_loops` after an `apply` call, so the next
+    round sees them indexed by the new block structure.
+- **Extended `backend::place_colouring::Analysis`**: added `access: HashMap<ItemKey, Access>`,
+  `live_in: HashMap<usize, BitSet>`, `place_at_op: HashMap<String, (usize, i32)>`. The map
+  keys are documented at the field; the production `analyse` (deferred) will populate them
+  from the typed operand it builds. The slice-3j port and its tests fill them manually.
+- **Extended `BitSet`** with `clear(i)` and `intersects(&other)`, needed by the live-set
+  manipulations in `plan` and the edge builders.
+
+Why the operand lookup goes through operand text (`place_at_op: HashMap<String, (usize, i32)>`)
+instead of `Owner`: `LInstr` stores operands as text and `LInstr::op()` re-parses on demand,
+which does not restore the `Owner`. The Java path keeps `Owner` on `LOperand.Mem` /
+`LOperand.Imm`; the Rust path recovers the `(group, word)` pair by looking up the ca65 operand
+text in a side map. Tests build the map explicitly; the eventual production `analyse` will
+build it the same way alongside the typed operand it just constructed. This matches the
+existing `place_colouring.rs` module comment that says the typed operand path is deferred.
+
+What slice-3j did NOT port (deferred to later slices)
+
+- `generate()` orchestration — `colourPlaces`, biased signed-compare retry, the LIR pass
+  pipeline, `parameterNotes`, `assignPlaces`, `checkPlaces`, `banked` segmenting, `prelude`,
+  `globals`, `asmFrames`, `handlerExports`, `placeContexts`, `checkModule`.
+- `PlaceColouring.analyse(LFunction, tracked, Frame)` — the entry point that walks
+  post-selection LIR and builds `Analysis.access`/`.live_in`/`.place_at_op` from scratch. The
+  field shape is settled; only the entry point is open.
+- `KnownCarry` (102 LOC), `DeadStores` (304 LOC), `SwitchSelection` (299 LOC) — the next LIR
+  peephole passes and the switch dispatcher.
+- Part-of-loop (`runParts`) — slice-3j ships the plumbing (`part_edges`, `parts`) but does not
+  wire a second half with `partWeights` in `run`; that lands with `generate()` since it needs
+  the `worst` callback.
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 281 passed (242 pre-existing + 39 new in
+  `backend::register_choice::tests`).
+- `./gradlew build` green. Every existing diff harness stays green; `rustLirDiff` coverage at 1
+  (tiny.c only). No `wrap8.c` entry yet — it still needs the `generate()` orchestration to
+  wire the visitor driver + RegisterChoice + LIR passes into one pipeline for byte-identity.
+
+Measurements (Java LOC → Rust LOC incl. tests)
+
+- `RegisterChoice.java` (1673) → `backend/register_choice.rs` (~1730 production incl. doc
+  comments) + `backend/register_choice/tests.rs` (~650) — ~2.4 KLOC total. Ratio ~1.4× (prod)
+  / ~1.8× with tests. Lower than recent slices because most of the port is dispatch tables and
+  per-mnemonic match arms where Rust's pattern-matching is as compact as Java's switch.
+
+Log
+
+- Pulled the task; studied the whole of `RegisterChoice.java` end to end, noted the
+  dependencies on `PlaceColouring.Analysis` (needs `access` and `liveIn`) and `RedundantLoads`
+  (needs `flagsLiveOut`, `writes`/`reads`, `N`/`Z`). Asked the coordinator for scope A
+  (RegisterChoice standalone); approved.
+- Ran `./apmw install` to pick up the pinned `sker-pr` and `sker-adr` skills.
+- Extended `Analysis` with `access`, `live_in`, `place_at_op`; added `BitSet::clear`/`intersects`.
+- Wrote `register_choice.rs` section by section (`Reg` + flag constants → core data →
+  analyses → helpers → `replacement`/`keep_flags` → `step_form`/`load_form`/`fused` →
+  `convertible`/`y_indexed` → `loop_edges`/`part_edges`/`at_end` → `apply`/
+  `drop_flag_transfers` → `plan`/`rounds`/`run`).
+- First test run: 30 of 39 passed. The 9 failures all came from the owner-lookup difference:
+  `LInstr::op()` returns a `Mem` with `owner: None` because the parser does not restore it.
+  Replaced `owner_group` with `place_at_op: HashMap<String, (usize, i32)>` keyed by the ca65
+  operand text; all paths that looked at `m.owner.word()` now look up `(group, word)` by
+  text. Tests then dropped to 1 failure that was my own expectation bug: Java's `aHolds`
+  treats any unrelated STA as breaking the "A still holds g" chain (an STA of something else
+  is conservatively treated as end-of-chain, even though STA does not change A). Fixed the
+  test.
+- `./gradlew build` green. `cargo test` green (281 tests). `wrap8.c` still blocks on
+  `generate()` orchestration.

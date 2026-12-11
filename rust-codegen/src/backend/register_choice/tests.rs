@@ -1,0 +1,653 @@
+//! Unit tests for [`register_choice`](super) — the Rust port of
+//! `dampf.backend.RegisterChoice`. The fixtures build an [`Analysis`] and [`LFunction`] by hand:
+//! slice-3j is standalone, so no `PlaceColouring::analyse` entry point is called here.
+
+use super::*;
+use crate::backend::place_colouring::{Access, BitSet, Group, Place, PlaceKey};
+use crate::lir::{
+    Builder, DirectiveKind, LDirective, LLabel, LInstr, LItem, LOperand, Mem, Owner,
+};
+
+// ---------------------------------------------------------------- helpers
+
+fn dir_proc(name: &str) -> LItem {
+    LItem::Directive(LDirective {
+        kind: DirectiveKind::Proc, label: None, args: vec![name.to_string()], comment: None,
+        text: format!(".proc {name}"),
+    })
+}
+
+fn dir_endproc() -> LItem {
+    LItem::Directive(LDirective {
+        kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None,
+        text: ".endproc".to_string(),
+    })
+}
+
+fn label(name: &str) -> LItem {
+    LItem::Label(LLabel { name: name.to_string(), text: format!("{name}:") })
+}
+
+fn ins(mn: &str, op: Option<&str>) -> LInstr {
+    LInstr::new_full(mn, op.map(str::to_string), None, true, true, false)
+}
+
+fn ins_i(mn: &str, op: Option<&str>) -> LItem {
+    LItem::Instr(ins(mn, op))
+}
+
+/// Frame-place operand `z:dampf_frame+<off>` with an owner.
+fn frame_mem(key: &str, word: i32, off: i32) -> Mem {
+    Mem::new(crate::lir::Width::Dp, crate::lir::FRAME, off, crate::lir::Index::None, false)
+        .owned(Owner { key: key.to_string(), incoming: false, word })
+}
+
+fn frame_op(key: &str, word: i32, off: i32) -> String {
+    frame_mem(key, word, off).text()
+}
+
+/// Build a mnemonic+frame-place instruction tagged with the owner.
+fn ins_frame(mn: &str, key: &str, word: i32, off: i32) -> LItem {
+    // The operand text round-trips through `LOperand::parse`, but the parser does not restore
+    // the `owner`. So we attach the owner to the operand by parsing through `Mem` (round-trip
+    // is text-only) and handle the owner lookup via `Analysis.owner_group` + `has_group`-style
+    // tests. Simpler: set operand text, and have the test's Analysis map `(key, incoming)` to
+    // the group index. Owner on the Mem itself is not needed because the port looks up by
+    // `LInstr.op()` which re-parses — this is what the real selector produces too.
+    LItem::Instr(ins(mn, Some(&frame_op(key, word, off))))
+}
+
+fn fn_from(items: Vec<LItem>) -> LFunction {
+    let mut b = Builder::new();
+    b.add(dir_proc("f")).unwrap();
+    for it in items { b.add(it).unwrap(); }
+    b.add(dir_endproc()).unwrap();
+    let unit = b.finish().unwrap();
+    unit.functions().next().cloned().unwrap()
+}
+
+/// Build an [`Analysis`] with one 2-byte group whose frame operand text is `"z:dampf_frame+0"`
+/// (word 0). Tests pass `_key` unused for now — a future multi-group fixture can grow on this.
+/// Populates `access` for every frame operand that mentions `dampf_frame+0`.
+fn analysis_one_group(lf: &LFunction, _key: &str) -> Analysis {
+    let p0 = Place { key: PlaceKey(0), incoming: false };
+    let mut g = Group { members: vec![p0], bytes: 2, index: 0, ..Group::new() };
+    g.first = 0;
+    let mut group_of = std::collections::HashMap::new();
+    group_of.insert(p0, 0);
+    let mut place_at_op: std::collections::HashMap<String, (usize, i32)> = std::collections::HashMap::new();
+    // Treat `z:dampf_frame+0` as word 0 of group 0 (2-byte group).
+    place_at_op.insert("z:dampf_frame+0".to_string(), (0, 0));
+    let by_unit = vec![0, 0];
+    let mut access: std::collections::HashMap<usize, Access> = std::collections::HashMap::new();
+    let mut live_in: std::collections::HashMap<usize, BitSet> = std::collections::HashMap::new();
+    let mut flat = 0usize;
+    for (bi, b) in lf.blocks.iter().enumerate() {
+        live_in.insert(bi, BitSet::new());
+        for it in &b.items {
+            if let LItem::Instr(i) = it {
+                if let Some(LOperand::Mem(m)) = i.op() {
+                    if m.frame() && m.base == crate::lir::FRAME
+                        && m.index == crate::lir::Index::None && !m.indirect
+                        && m.offset == 0
+                    {
+                        let unit = 0usize;
+                        let (reads_v, writes_v): (Vec<usize>, Vec<usize>) = match i.mnemonic.as_str() {
+                            "lda" | "ldx" | "ldy" | "adc" | "sbc" | "and" | "ora" | "eor"
+                            | "cmp" | "cpx" | "cpy" => (vec![unit], vec![]),
+                            "inc" | "dec" => (vec![unit], vec![unit]),
+                            "sta" | "stx" | "sty" | "stz" => (vec![], vec![unit]),
+                            _ => (vec![], vec![]),
+                        };
+                        access.insert(flat, Access { reads: reads_v, writes: writes_v, copy_of: None });
+                    }
+                }
+            }
+            flat += 1;
+        }
+    }
+    Analysis {
+        group_of,
+        groups: vec![g],
+        by_unit,
+        access,
+        place_at_op,
+        live_in,
+    }
+}
+
+fn no_shape() -> ReturnShape { ReturnShape::default() }
+
+// ================================================================ Reg basics
+
+#[test]
+fn reg_x_names_x_registers() {
+    assert_eq!(Reg::X.name(), "x");
+    assert_eq!(Reg::X.load(), "ldx");
+    assert_eq!(Reg::X.store(), "stx");
+    assert_eq!(Reg::X.inc(), "inx");
+    assert_eq!(Reg::X.dec(), "dex");
+    assert_eq!(Reg::X.to_a(), "txa");
+    assert_eq!(Reg::X.from_a(), "tax");
+    assert_eq!(Reg::X.other(), Reg::Y);
+    assert_eq!(Reg::X.to_other(), "txy");
+}
+
+#[test]
+fn reg_y_names_y_registers() {
+    assert_eq!(Reg::Y.name(), "y");
+    assert_eq!(Reg::Y.load(), "ldy");
+    assert_eq!(Reg::Y.store(), "sty");
+    assert_eq!(Reg::Y.inc(), "iny");
+    assert_eq!(Reg::Y.dec(), "dey");
+    assert_eq!(Reg::Y.to_a(), "tya");
+    assert_eq!(Reg::Y.from_a(), "tay");
+    assert_eq!(Reg::Y.other(), Reg::X);
+    assert_eq!(Reg::Y.to_other(), "tyx");
+}
+
+// ================================================================ reads / writes tables
+
+#[test]
+fn reads_table_detects_indexed_mem_and_mnemonics() {
+    let i = ins("sta", Some("z:dampf_frame+0,x"));
+    assert!(reads(&i, Reg::X, no_shape()));
+    assert!(!reads(&i, Reg::Y, no_shape()));
+
+    let i = ins("txa", None);
+    assert!(reads(&i, Reg::X, no_shape()));
+
+    let i = ins("sty", Some("z:dampf_frame+0"));
+    assert!(reads(&i, Reg::Y, no_shape()));
+
+    // JSL does not read X or Y.
+    let i = ins("jsl", Some("foo"));
+    assert!(!reads(&i, Reg::X, no_shape()));
+    assert!(!reads(&i, Reg::Y, no_shape()));
+
+    // RTL reads X only when the function returns a high word in X.
+    let shape_x = ReturnShape { returns_x: true, returns_a: false };
+    assert!(reads(&ins("rtl", None), Reg::X, shape_x));
+    assert!(!reads(&ins("rtl", None), Reg::Y, shape_x));
+    assert!(!reads(&ins("rtl", None), Reg::X, no_shape()));
+}
+
+#[test]
+fn writes_table_detects_call_and_rep_sep() {
+    assert!(writes(&ins("jsl", Some("foo")), Reg::X, no_shape()));
+    assert!(writes(&ins("jsl", Some("foo")), Reg::Y, no_shape()));
+
+    // `rep #$10` toggles X width: writes X and Y.
+    assert!(writes(&ins("rep", Some("#$10")), Reg::X, no_shape()));
+    assert!(writes(&ins("rep", Some("#$10")), Reg::Y, no_shape()));
+    // `rep #$20` toggles only M: does NOT write X/Y.
+    assert!(!writes(&ins("rep", Some("#$20")), Reg::X, no_shape()));
+
+    // LDX writes X, not Y.
+    assert!(writes(&ins("ldx", Some("#$0001")), Reg::X, no_shape()));
+    assert!(!writes(&ins("ldx", Some("#$0001")), Reg::Y, no_shape()));
+}
+
+#[test]
+fn writes_a_and_reads_a_cover_the_main_cases() {
+    assert!(writes_a(&ins("lda", Some("#$0001"))));
+    assert!(!writes_a(&ins("ldx", Some("#$0001"))));
+    let i = LInstr::new_full("lda", Some("#$00".to_string()), None, false, true, false);
+    assert!(!writes_a(&i));
+
+    assert!(reads_a(&ins("sta", Some("_g")), no_shape()));
+    assert!(!reads_a(&ins("ldx", Some("#$0001")), no_shape()));
+    // RTL/RTS: depends on shape.
+    assert!(reads_a(&ins("rtl", None), ReturnShape { returns_a: true, returns_x: false }));
+    assert!(!reads_a(&ins("rtl", None), no_shape()));
+}
+
+#[test]
+fn reads_x_writes_x_writes_y() {
+    assert!(reads_x(&ins("txa", None)));
+    assert!(reads_x(&ins("sta", Some("z:dampf_frame+0,x"))));
+    assert!(!reads_x(&ins("lda", Some("z:dampf_frame+0"))));
+
+    assert!(writes_x(&ins("ldx", Some("#$0001"))));
+    assert!(writes_x(&ins("jsl", Some("foo"))));
+    assert!(!writes_x(&ins("ldy", Some("#$0001"))));
+
+    assert!(writes_y(&ins("ldy", Some("#$0001"))));
+    assert!(writes_y(&ins("txy", None)));
+    assert!(!writes_y(&ins("ldx", Some("#$0001"))));
+}
+
+// ================================================================ nz_after
+
+#[test]
+fn nz_after_ldx_sets_only_x() {
+    let i = ins("ldx", Some("#$0001"));
+    let st = nz_after(&i, NZ_A | NZ_X | NZ_Y);
+    assert_eq!(st, NZ_X);
+}
+
+#[test]
+fn nz_after_tax_sets_a_and_x() {
+    let i = ins("tax", None);
+    assert_eq!(nz_after(&i, 0), NZ_A | NZ_X);
+}
+
+#[test]
+fn nz_after_sta_keeps_flags() {
+    // STA does not touch NZ.
+    let before = NZ_A | NZ_X;
+    let after = nz_after(&ins("sta", Some("z:dampf_frame+0")), before);
+    assert_eq!(after, before);
+}
+
+#[test]
+fn nz_after_rep_resets_all() {
+    assert_eq!(nz_after(&ins("rep", Some("#$30")), NZ_A | NZ_X | NZ_Y), 0);
+    assert_eq!(nz_after(&ins("sep", Some("#$30")), NZ_A | NZ_X | NZ_Y), 0);
+}
+
+// ================================================================ drop_flag_transfers
+
+#[test]
+fn drop_flag_transfers_removes_txa_after_ldx_before_bne() {
+    // LDX #$0001 ; TXA ; BNE L  — the TXA just sets N/Z from X which LDX already did.
+    let mut lf = fn_from(vec![
+        label("entry"),
+        ins_i("ldx", Some("#$0001")),
+        ins_i("txa", None),
+        ins_i("bne", Some("L")),
+        ins_i("rtl", None),
+        label("L"),
+        ins_i("rtl", None),
+    ]);
+    let any = drop_flag_transfers(&mut lf, no_shape());
+    assert!(any, "expected the TXA to be dropped");
+    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+    assert_eq!(mnems, vec!["ldx", "bne", "rtl", "rtl"]);
+}
+
+#[test]
+fn drop_flag_transfers_keeps_txa_when_a_is_live_after() {
+    // LDX ; TXA ; STA — A is read after TXA (via STA), so keep it.
+    let mut lf = fn_from(vec![
+        label("entry"),
+        ins_i("ldx", Some("#$0001")),
+        ins_i("txa", None),
+        ins_i("sta", Some("_g")),
+        ins_i("rtl", None),
+    ]);
+    let any = drop_flag_transfers(&mut lf, no_shape());
+    assert!(!any);
+    assert!(lf.instrs().iter().any(|i| i.mnemonic == "txa"));
+}
+
+// ================================================================ cycles_of
+
+#[test]
+fn cycles_of_lda_immediate_16bit_is_three() {
+    // LDA #imm (M16): 3 master cycles per the 65816 table.
+    let i = ins("lda", Some("#$0001"));
+    assert_eq!(cycles_of(&i), 3);
+}
+
+#[test]
+fn cycles_of_unknown_is_zero() {
+    let i = ins("notanop", None);
+    assert_eq!(cycles_of(&i), 0);
+}
+
+// ================================================================ comparable / plain_of
+
+#[test]
+fn comparable_accepts_imm_and_plain_mem() {
+    assert!(comparable(Some(&LOperand::Imm(crate::lir::Imm::new("$0001")))));
+    assert!(comparable(Some(&LOperand::Mem(Mem::new(crate::lir::Width::None, "_g", 0, crate::lir::Index::None, false)))));
+    assert!(!comparable(Some(&LOperand::Mem(Mem::new(crate::lir::Width::None, "_g", 0, crate::lir::Index::X, false)))));
+    assert!(!comparable(Some(&LOperand::Mem(Mem::new(crate::lir::Width::Long, "_g", 0, crate::lir::Index::None, false)))));
+}
+
+#[test]
+fn plain_of_matches_frame_word_zero() {
+    let lf = fn_from(vec![label("entry"), ins_frame("lda", "g", 0, 0), ins_i("rtl", None)]);
+    let an = analysis_one_group(&lf, "g");
+    let ldai = ins("lda", Some(&frame_op("g", 0, 0)));
+    assert!(plain_of(&an, 0, &ldai, "lda"));
+    // Word != 0: no match.
+    let ldai2 = ins("lda", Some(&frame_op("g", 1, 2)));
+    assert!(!plain_of(&an, 0, &ldai2, "lda"));
+    // Different mnemonic: no match.
+    let staii = ins("sta", Some(&frame_op("g", 0, 0)));
+    assert!(!plain_of(&an, 0, &staii, "lda"));
+}
+
+// ================================================================ step / step_form
+
+#[test]
+fn step_detects_small_adc_with_clc() {
+    let a = ins("adc", Some("#$0002"));
+    let c = ins("clc", None);
+    assert_eq!(step(&a, &c), 2);
+}
+
+#[test]
+fn step_detects_small_sbc_with_sec() {
+    let a = ins("sbc", Some("#$0001"));
+    let c = ins("sec", None);
+    assert_eq!(step(&a, &c), -1);
+}
+
+#[test]
+fn step_detects_wraparound_subtract() {
+    // ADC #$FFFF with CLC: effectively -1
+    let a = ins("adc", Some("#$FFFF"));
+    let c = ins("clc", None);
+    assert_eq!(step(&a, &c), -1);
+}
+
+#[test]
+fn step_rejects_large_step() {
+    let a = ins("adc", Some("#$0004"));
+    let c = ins("clc", None);
+    assert_eq!(step(&a, &c), 0);
+}
+
+#[test]
+fn step_form_detects_lda_clc_adc_sta_sequence() {
+    // LDA g ; CLC ; ADC #1 ; STA g
+    let lf = fn_from(vec![
+        label("entry"),
+        ins_frame("lda", "g", 0, 0),
+        ins_i("clc", None),
+        ins_i("adc", Some("#$0001")),
+        ins_frame("sta", "g", 0, 0),
+        ins_i("rtl", None),
+    ]);
+    let an = analysis_one_group(&lf, "g");
+    let items = lf.blocks[0].items.clone();
+    // The STA is at some index; find it.
+    let sta_idx = items.iter().position(|it| matches!(it, LItem::Instr(i) if i.mnemonic == "sta")).unwrap();
+    let form = step_form(&an, 0, &items, sta_idx);
+    assert!(form.is_some(), "expected step_form to match");
+    let f = form.unwrap();
+    assert_eq!(f.len(), 4);
+}
+
+// ================================================================ replacement
+
+#[test]
+fn replacement_lda_to_txa_when_target_is_x() {
+    let lf = fn_from(vec![label("entry"), ins_frame("lda", "g", 0, 0), ins_i("rtl", None)]);
+    let an = analysis_one_group(&lf, "g");
+    let it = lf.blocks[0].items[1].clone(); // the LDA
+    let rp = replacement(&an, 0, Reg::X, &it, no_shape()).unwrap();
+    // Replacement is a TXA.
+    assert_eq!(rp.items.len(), 1);
+    let LItem::Instr(ri) = &rp.items[0] else { panic!("expected an instruction") };
+    assert_eq!(ri.mnemonic, "txa");
+}
+
+#[test]
+fn replacement_stz_becomes_ldx_imm_zero() {
+    let lf = fn_from(vec![label("entry"), ins_frame("stz", "g", 0, 0), ins_i("rtl", None)]);
+    let an = analysis_one_group(&lf, "g");
+    let it = lf.blocks[0].items[1].clone();
+    let rp = replacement(&an, 0, Reg::X, &it, no_shape()).unwrap();
+    assert_eq!(rp.items.len(), 1);
+    let LItem::Instr(ri) = &rp.items[0] else { panic!("expected an instruction") };
+    assert_eq!(ri.mnemonic, "ldx");
+    assert_eq!(ri.operand.as_deref(), Some("#$0000"));
+    assert!(rp.flags_changed);
+    assert!(rp.writes_reg);
+}
+
+#[test]
+fn replacement_ldx_target_is_x_keeps_empty() {
+    // LDX p with target X: becomes nothing (register already loaded).
+    let lf = fn_from(vec![label("entry"), ins_frame("ldx", "g", 0, 0), ins_i("rtl", None)]);
+    let an = analysis_one_group(&lf, "g");
+    let it = lf.blocks[0].items[1].clone();
+    let rp = replacement(&an, 0, Reg::X, &it, no_shape()).unwrap();
+    assert!(rp.items.is_empty());
+    assert!(rp.flags_changed);
+    assert!(!rp.writes_reg);
+}
+
+#[test]
+fn replacement_ldy_target_is_x_becomes_txy() {
+    // LDY p with target X: becomes TXY (the other's load).
+    let lf = fn_from(vec![label("entry"), ins_frame("ldy", "g", 0, 0), ins_i("rtl", None)]);
+    let an = analysis_one_group(&lf, "g");
+    let it = lf.blocks[0].items[1].clone();
+    let rp = replacement(&an, 0, Reg::X, &it, no_shape()).unwrap();
+    assert_eq!(rp.items.len(), 1);
+    let LItem::Instr(ri) = &rp.items[0] else { panic!("expected an instruction") };
+    assert_eq!(ri.mnemonic, "txy");
+}
+
+// ================================================================ apply
+
+#[test]
+fn apply_drops_items_with_empty_replacement() {
+    let mut lf = fn_from(vec![
+        label("entry"),
+        ins_frame("ldx", "g", 0, 0),
+        ins_i("rtl", None),
+    ]);
+    let flat = lf.items();
+    let ldx_idx = flat.iter().position(|it| matches!(it, LItem::Instr(i) if i.mnemonic == "ldx")).unwrap();
+    let mut replace: HashMap<usize, Vec<LItem>> = HashMap::new();
+    replace.insert(ldx_idx, vec![]);
+    apply(&mut lf, &replace);
+    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+    assert_eq!(mnems, vec!["rtl"]);
+}
+
+#[test]
+fn apply_dedupes_consecutive_transfers() {
+    // Two consecutive TAX instructions: the second one is dropped by `apply`.
+    let mut lf = fn_from(vec![
+        label("entry"),
+        ins_i("lda", Some("#$0001")),
+        ins_i("rtl", None),
+    ]);
+    let flat = lf.items();
+    let lda_idx = flat.iter().position(|it| matches!(it, LItem::Instr(i) if i.mnemonic == "lda")).unwrap();
+    let mut replace: HashMap<usize, Vec<LItem>> = HashMap::new();
+    // Replace the LDA with two TAX in a row.
+    replace.insert(lda_idx, vec![ins_i("tax", None), ins_i("tax", None)]);
+    apply(&mut lf, &replace);
+    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+    assert_eq!(mnems, vec!["tax", "rtl"]);
+}
+
+// ================================================================ convertible / y_indexed
+
+#[test]
+fn convertible_rejects_x_live_out() {
+    // LDX p ; LDA table,X ; (X live out = true)
+    let items = vec![
+        ins_frame("ldx", "g", 0, 0),
+        ins_i("lda", Some("a:_tbl,x")),
+    ];
+    assert!(convertible(&items, 0, true).is_none());
+}
+
+#[test]
+fn convertible_accepts_single_use_followed_by_writer() {
+    // LDX p ; LDA table,X ; LDX #0 (writes X: ends the candidate's live range)
+    // AND a flag-setting op before X is rewritten so flags_set becomes true.
+    let items = vec![
+        ins_frame("ldx", "g", 0, 0),
+        ins_i("lda", Some("a:_tbl,x")),  // reads X, sets N/Z
+        ins_i("ldx", Some("#$0000")),     // writes X
+    ];
+    let uses = convertible(&items, 0, true);
+    assert!(uses.is_some(), "expected convertible to find a single use");
+    assert_eq!(uses.unwrap(), vec![1]);
+}
+
+#[test]
+fn convertible_rejects_y_write() {
+    let items = vec![
+        ins_frame("ldx", "g", 0, 0),
+        ins_i("lda", Some("a:_tbl,x")),
+        ins_i("ldy", Some("#$0001")), // writes Y: fatal
+        ins_i("ldx", Some("#$0000")),
+    ];
+    assert!(convertible(&items, 0, true).is_none());
+}
+
+// ================================================================ keep_flags
+
+#[test]
+fn keep_flags_sta_after_lda_flips_flags_changed() {
+    // Items: LDA #imm ; STA g (k=1)
+    let items = vec![
+        ins_i("lda", Some("#$0001")),
+        ins_frame("sta", "g", 0, 0),
+    ];
+    let rp = Replacement { items: vec![ins_i("tax", None)], before: 4, flags_changed: true, writes_reg: true };
+    let kept = keep_flags(rp, Reg::X, &items, 1, N | Z);
+    assert!(kept.is_some());
+    assert!(!kept.unwrap().flags_changed);
+}
+
+#[test]
+fn keep_flags_stz_adds_cmp_zero() {
+    // Items: LDA #imm ; STZ g (k=1), flags N|Z live, no carry live.
+    let items = vec![
+        ins_i("lda", Some("#$0001")),
+        ins_frame("stz", "g", 0, 0),
+    ];
+    // STZ becomes LDX #$0000 then CMP #$0000 to keep flags.
+    let rp = Replacement {
+        items: vec![ins_i("ldx", Some("#$0000"))],
+        before: 4, flags_changed: true, writes_reg: true,
+    };
+    let kept = keep_flags(rp, Reg::X, &items, 1, N | Z);
+    assert!(kept.is_some());
+    let kept = kept.unwrap();
+    let mnems: Vec<_> = kept.items.iter().filter_map(|it| if let LItem::Instr(i) = it { Some(i.mnemonic.clone()) } else { None }).collect();
+    assert_eq!(mnems, vec!["ldx", "cmp"]);
+}
+
+#[test]
+fn keep_flags_rejects_when_carry_live() {
+    // STZ with carry live: cannot CMP (CMP sets C).
+    let items = vec![
+        ins_i("lda", Some("#$0001")),
+        ins_frame("stz", "g", 0, 0),
+    ];
+    let rp = Replacement {
+        items: vec![ins_i("ldx", Some("#$0000"))],
+        before: 4, flags_changed: true, writes_reg: true,
+    };
+    let kept = keep_flags(rp, Reg::X, &items, 1, N | Z | CARRY);
+    assert!(kept.is_none());
+}
+
+// ================================================================ nz_from_a
+
+#[test]
+fn nz_from_a_detects_lda_before_sta() {
+    let items = vec![
+        ins_i("lda", Some("#$0001")),
+        ins_frame("sta", "g", 0, 0),
+    ];
+    assert!(nz_from_a(&items, 1));
+}
+
+#[test]
+fn nz_from_a_false_after_ldx() {
+    let items = vec![
+        ins_i("ldx", Some("#$0001")),
+        ins_frame("sta", "g", 0, 0),
+    ];
+    assert!(!nz_from_a(&items, 1));
+}
+
+// ================================================================ a_holds
+
+#[test]
+fn a_holds_after_lda_of_the_place() {
+    let lf = fn_from(vec![
+        label("entry"),
+        ins_frame("lda", "g", 0, 0),
+        ins_frame("sta", "g", 0, 0),
+        ins_i("rtl", None),
+    ]);
+    let an = analysis_one_group(&lf, "g");
+    let items = lf.blocks[0].items.clone();
+    // STA g at index 2: before it, A holds g (loaded at index 1).
+    assert!(a_holds(&an, 0, &items, 2, false));
+}
+
+#[test]
+fn a_holds_false_after_unrelated_store() {
+    // Java's `aHolds` is conservative: an STA that is not of g breaks the chain of "A holds g"
+    // (even though the STA does not change A). Matches `RegisterChoice.aHolds`'s sta branch.
+    let lf = fn_from(vec![
+        label("entry"),
+        ins_frame("lda", "g", 0, 0),
+        ins_i("sta", Some("_other")),
+        ins_frame("sta", "g", 0, 0),
+        ins_i("rtl", None),
+    ]);
+    let an = analysis_one_group(&lf, "g");
+    let items = lf.blocks[0].items.clone();
+    assert!(!a_holds(&an, 0, &items, 3, false));
+}
+
+// ================================================================ end-to-end small run
+
+#[test]
+fn run_promotes_simple_lda_sta_sequence_to_x() {
+    // A function that loads g, stores g, loads g (twice): trivial, taking g to X saves cycles.
+    //
+    // Note: `run()` with no loops and no `partWeights` only checks the whole-function candidates.
+    // We hand-build an Analysis that marks the two frame ops as reads/writes of unit 0.
+    let lf_before = fn_from(vec![
+        label("entry"),
+        ins_frame("lda", "g", 0, 0),
+        ins_frame("sta", "g", 0, 0),
+        ins_frame("lda", "g", 0, 0),
+        ins_i("rtl", None),
+    ]);
+    let an = analysis_one_group(&lf_before, "g");
+    let mut lf = lf_before.clone();
+    let tracked = |_: &Owner| true;
+    let weights: HashMap<usize, f64> = HashMap::new();
+    let loops: Vec<HashSet<usize>> = Vec::new();
+    let n = run(&mut lf, &an, &tracked, &weights, &loops, no_shape());
+    assert!(n >= 1, "expected at least one group to go to a register (got {n})");
+    // After `run`, no plain LDA / STA of the frame slot should remain.
+    for i in lf.instrs() {
+        if let Some(LOperand::Mem(m)) = i.op() {
+            if m.frame() && m.index == crate::lir::Index::None && !m.indirect
+                && m.offset == 0 && matches!(i.mnemonic.as_str(), "lda" | "sta")
+            {
+                panic!("expected the frame place to leave the LDA/STA; kept {i:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn run_leaves_untracked_groups_alone() {
+    let lf_before = fn_from(vec![
+        label("entry"),
+        ins_frame("lda", "g", 0, 0),
+        ins_frame("sta", "g", 0, 0),
+        ins_i("rtl", None),
+    ]);
+    let an = analysis_one_group(&lf_before, "g");
+    let mut lf = lf_before.clone();
+    // `tracked` returns false → nothing goes.
+    let tracked = |_: &Owner| false;
+    let weights: HashMap<usize, f64> = HashMap::new();
+    let loops: Vec<HashSet<usize>> = Vec::new();
+    let n = run(&mut lf, &an, &tracked, &weights, &loops, no_shape());
+    assert_eq!(n, 0);
+    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+    assert_eq!(mnems, vec!["lda", "sta", "rtl"]);
+}

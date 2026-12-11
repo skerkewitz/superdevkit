@@ -93,15 +93,39 @@ pub struct Access {
     pub copy_of: Option<usize>,
 }
 
+/// Keys for addressing an item inside `Analysis.access`. The flat index into
+/// `LFunction::items()` (the function's items walked in block + item order); the register-choice
+/// port builds this on the fly from an `LFunction` because the Rust `LItem` is not identity-typed
+/// the way Java's is.
+pub type ItemKey = usize;
+
 /// What the colouring and the register choice know of lf's places: the groups (marked places as
-/// one, coalesced), and the bitmap structure used by the liveness analysis.
-#[derive(Debug)]
+/// one, coalesced), the bitmap structure used by the liveness analysis, plus the per-item access
+/// map and per-block live-in sets used by [`register_choice`](crate::backend::register_choice).
+///
+/// `access` and `live_in` carry the post-selection view a full `analyse(LFunction, tracked, Frame)`
+/// would compute. Until that entry point lands they are optional (empty by default); tests build
+/// them by hand.
+#[derive(Debug, Default)]
 pub struct Analysis {
     pub group_of: HashMap<Place, usize>,
     pub groups: Vec<Group>,
     /// Per-byte group assignment: `by_unit[i]` is the group index whose byte `i - group.first` this
     /// position in the liveness bitset belongs to.
     pub by_unit: Vec<usize>,
+    /// What each item reads and writes of the groups' bytes. Keyed by flat item index
+    /// into `LFunction::items()`.
+    pub access: HashMap<ItemKey, Access>,
+    /// The group and word an operand text names, when it names a frame place. Keyed by the ca65
+    /// operand text (e.g. `"z:dampf_frame+0"`). Value is `(group_rep_index, word)`.
+    ///
+    /// The Rust `LInstr` stores operands as text and `LInstr::op()` re-parses on demand, which
+    /// loses the `Owner` that Java carries. This map is the register-choice port's bridge: tests
+    /// fill it, and the production `analyse` entry point (when it lands) will fill it the same
+    /// way from the typed operand it just built.
+    pub place_at_op: HashMap<String, (usize, i32)>,
+    /// Bytes live at the start of each block. Keyed by block index.
+    pub live_in: HashMap<usize, BitSet>,
 }
 
 impl Analysis {
@@ -109,6 +133,18 @@ impl Analysis {
     pub fn of(&self, p: Place) -> Option<&Group> {
         let g = *self.group_of.get(&p)?;
         Some(&self.groups[rep(&self.groups, g)])
+    }
+
+    /// The bytes live at the end of block `bi`: union of `live_in` at every successor
+    /// (matches `PlaceColouring.Analysis.liveOut`). Returns an empty set if nothing is known.
+    pub fn live_out(&self, successors: &[usize]) -> BitSet {
+        let mut out = BitSet::new();
+        for &s in successors {
+            if let Some(li) = self.live_in.get(&s) {
+                out.or(li);
+            }
+        }
+        out
     }
 }
 
@@ -132,6 +168,18 @@ impl BitSet {
     pub fn or(&mut self, other: &BitSet) {
         while self.0.len() < other.0.len() { self.0.push(0); }
         for (a, b) in self.0.iter_mut().zip(other.0.iter()) { *a |= *b; }
+    }
+
+    /// Clears bit `i`.
+    pub fn clear(&mut self, i: usize) {
+        if let Some(w) = self.0.get_mut(i / 64) {
+            *w &= !(1u64 << (i % 64));
+        }
+    }
+
+    /// Whether any bit is set in both this set and `other`.
+    pub fn intersects(&self, other: &BitSet) -> bool {
+        self.0.iter().zip(other.0.iter()).any(|(a, b)| a & b != 0)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
@@ -346,7 +394,7 @@ mod tests {
         let mut group_of = HashMap::new();
         group_of.insert(p0, 0);
         group_of.insert(p1, 1);
-        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new() };
+        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default() };
         let addrs = colour(&mut an, 0x10, "t");
         assert_eq!(addrs.get(&p0), Some(&0x10));
         assert_eq!(addrs.get(&p1), Some(&0x10));
@@ -366,7 +414,7 @@ mod tests {
         let mut group_of = HashMap::new();
         group_of.insert(p0, 0);
         group_of.insert(p1, 1);
-        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new() };
+        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default() };
         let addrs = colour(&mut an, 0x10, "t");
         let a0 = addrs[&p0];
         let a1 = addrs[&p1];
@@ -383,7 +431,7 @@ mod tests {
         ];
         let mut group_of = HashMap::new();
         group_of.insert(p0, 0);
-        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new() };
+        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default() };
         let addrs = colour(&mut an, 0x10, "t");
         assert_eq!(addrs.get(&p0), Some(&0x4321));
     }
@@ -415,7 +463,7 @@ mod tests {
         ];
         let mut group_of = HashMap::new();
         group_of.insert(p0, 0);
-        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new() };
+        let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default() };
         let addrs = colour(&mut an, 0, "t");
         let a = addrs[&p0];
         assert!(in_direct_page(a), "{a} is not in the direct page");
