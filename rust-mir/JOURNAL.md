@@ -4,6 +4,52 @@ The honest log of what took how long and what hurt. Successor of `rust-spike/JOU
 the MIR track (Track C of the Java→Rust rewrite). Slice-1 ran under the slice-1 branch and is
 captured in PR #177; this file starts with slice-2.
 
+## What the compare_sum-opt slice ships
+
+Closes the last `rustMirOptDiff` gap: `compare_sum` now matches Java's post-optimiser MIR
+byte-for-byte. The list grows from 91 to 92 of 92. Two bugs, both in the CompareSum area of
+the Rust port:
+
+- `rust-mir/src/passes/compare_sum.rs` — `split()` repointed `b → fits` in the then/else
+  blocks' `preds`, but `f.add(fits, branch)` (which updates successors' preds for new
+  terminators, matching how the rest of the IR works) then added `fits` a second time. The
+  verifier flagged the duplicate (`predecessor list [b45_fits, b45_fits, …]`) and the
+  pipeline bailed out of optimise. The Java reference *removes* `b` from preds instead of
+  repointing — the subsequent `fits.add(new Branch(...))` adds it back as one entry. Changed
+  the one line to `preds.remove(k)` to match.
+- `rust-mir/src/optimizer.rs` — the inner per-function pass loop must rerun after
+  CompareSum changed a function, so the leftover 32-bit `sext`/`add` of the original compare
+  are DCE'd and the new SLE/SGE limit test is canonicalised to SLT/SGT. Java's
+  `if (r.pass("CompareSum", f, ...)) r.function(f);` does this; the Rust port called
+  `compare_sum::run(f)` and ignored the return value, so the clean-up never ran. Now the
+  return flag feeds a `function_rounds(m, i, &writes, true)` rerun.
+
+### Changes
+
+- `rust-mir/src/passes/compare_sum.rs` — `split()` drops `b` from the then/else preds
+  instead of repointing it to `fits`. One-line change plus a 3-line comment on *why* it
+  matches the Java reference.
+- `rust-mir/src/optimizer.rs` — the CompareSum post-pass now reruns `function_rounds` on any
+  function CompareSum changed, matching Java's `r.function(f)` in `Optimizer.run`.
+- `rust-mir/opt-known-passing.txt` — adds `compare_sum`. The entry already sat in the three
+  non-opt lists from earlier slices.
+
+### Port gotchas
+
+- **Pred-list bookkeeping convention.** Java keeps block preds in sync *through* `Block.add`
+  / `Block.remove` of the terminator: the branch's successor edges are what `preds` reflects,
+  so a transplant of a successor from `b` to `fits` is "remove the old pred, then add the new
+  terminator — which adds the new pred for you." rust-mir's `Function::add` follows the same
+  convention. The CompareSum port had repointed `preds[k] = fits` *and* let `f.add` add
+  `fits` again — belt and suspenders on the same step, which is the duplicate-pred bug.
+  Rule of thumb: when you're about to hand a successor block to a new terminator, only cut
+  the old edge; the add call will supply the new one.
+- **CompareSum needs its own clean-up round.** CompareSum splits a 32-bit compare into a
+  16-bit range test + a 16-bit compare and drops the old compare, but the sext/add that fed
+  the old compare stay behind — they're legal, just dead. Simplify's SLE→SLT canonicalisation
+  and DeadCode's purge of the orphaned sext/add are what turn CompareSum's output into the
+  byte-identical form Java emits; forget the rerun and both show up in the diff.
+
 ## What the Lower-rest slice ships
 
 Closes the one Lower-local gap the frontend-gap slice left on the table
