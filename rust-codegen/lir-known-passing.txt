@@ -32,6 +32,13 @@
 # simple multi-function or single-function-with-params shapes whose post-selection LIR needs
 # no RegisterChoice X-residency or PlaceColouring reordering (deferred to Cluster C in a
 # follow-up slice).
+#
+# Slice-3o: ported SwitchSelection (chain + table) and wired it into visitor_driver; also
+# threaded the `relaxable` flag from Selection::ins_relax through AsmWriter so BranchRelax
+# can turn `jmp` into `bra` where it reaches. The 11 Cluster-B tests that previously panicked
+# on `unimplemented!(SwitchSelection)` now produce LIR; one (`enums`) goes byte-identical,
+# the other ten still diverge on Cluster-C X-residency (RegisterChoice keeps a loop counter
+# or a shared zero in X; the chain or body then reads `txa` instead of a memory `lda`).
 tiny
 arith32
 bitops
@@ -47,6 +54,7 @@ c23_nodiscard
 c23_static_assert
 c23_typeof
 compare
+enums
 locals
 regress_local_array_index
 regress_pointer_index_sum
