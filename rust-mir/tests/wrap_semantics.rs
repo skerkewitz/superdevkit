@@ -60,6 +60,7 @@ fn stores_truncated_value() {
             statements: vec![assign(&x, c(300, U8))],
             pos: pos(), end: pos(),
         }),
+        interrupt: None,
     };
     let prog = a::Program {
         globals: vec![x.clone()],
@@ -101,6 +102,7 @@ fn signed_right_shift_sign_extends() {
             statements: vec![assign(&y, shifted)],
             pos: pos(), end: pos(),
         }),
+        interrupt: None,
     };
     let prog = a::Program {
         globals: vec![y.clone()],

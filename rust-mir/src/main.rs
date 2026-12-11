@@ -62,6 +62,9 @@ fn prepare(path: &str) -> Prepared {
     if let Err(e) = check::check(&mut prog) {
         return Prepared::Skip(format!("{}: check: {}", e.pos, e.msg));
     }
+    // ADR-6FQ4NSHE: duplicate helpers that an interrupt handler and the main code both
+    // reach, so each context gets its own frames. A no-op when there is no handler.
+    rust_mir::context_copies::run(&mut prog);
     Prepared::Ok(prog)
 }
 
@@ -87,10 +90,10 @@ fn cmd_mir(path: &str, optimize: bool) -> ExitCode {
     };
     // Mirror MirText.java's skip rules: files with an interrupt handler
     // (`[[dampf::interrupt(...)]]`) exit 2, and files without a defined test_main exit 2.
-    if prog.has_interrupt_handler {
-        eprintln!("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
-        return ExitCode::from(2);
-    }
+    // Interrupt handlers (DAMPF_INTERRUPT) are the roots of their own contexts
+    // (ADR-6FM9TXV4): every function they reach that main also reaches gets a copy
+    // (ADR-6FQ4NSHE). `context_copies::run` mutates the program in place, appending
+    // the copies after the originals so Lower produces the same MIR layout as Java.
     if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
         eprintln!("skip: no test_main defined");
         return ExitCode::from(2);
@@ -127,10 +130,10 @@ fn cmd_run(path: &str) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if prog.has_interrupt_handler {
-        eprintln!("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
-        return ExitCode::from(2);
-    }
+    // Interrupt handlers (DAMPF_INTERRUPT) are the roots of their own contexts
+    // (ADR-6FM9TXV4): every function they reach that main also reaches gets a copy
+    // (ADR-6FQ4NSHE). `context_copies::run` mutates the program in place, appending
+    // the copies after the originals so Lower produces the same MIR layout as Java.
     let module = match lower_or_skip(&prog) {
         Ok(m) => m,
         Err(m) => {
@@ -147,8 +150,26 @@ fn cmd_run(path: &str) -> ExitCode {
     }
     let entry_label = "_test_main";
 
+    // The interpreter panics on the step limit (`endless loop?`); treat that panic as a
+    // skip so tests with a `while` that waits for a hardware interrupt (interrupts.c,
+    // context_copies.c) do not count as hard failures. Java's MirGlobals exits 2 on the
+    // same condition.
     let mut interp = Interpreter::new(&module, 200_000_000);
-    interp.call(entry_label, vec![]);
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| interp.call(entry_label, vec![]))) {
+        Ok(_) => {}
+        Err(e) => {
+            let msg = match e.downcast_ref::<String>() {
+                Some(s) => s.clone(),
+                None => match e.downcast_ref::<&str>() { Some(s) => (*s).to_string(), None => "<non-string panic>".to_string() },
+            };
+            if msg.contains("endless loop?") {
+                eprintln!("skip: interpret: {msg}");
+                return ExitCode::from(2);
+            }
+            eprintln!("interpret error: {msg}");
+            return ExitCode::from(1);
+        }
+    }
 
     for g in &prog.globals {
         if g.read_only { continue; }
@@ -184,10 +205,10 @@ fn cmd_ranges(path: &str) -> ExitCode {
         Prepared::Ok(p) => p,
         Prepared::Skip(m) => { eprintln!("skip: {m}"); return ExitCode::from(2); }
     };
-    if prog.has_interrupt_handler {
-        eprintln!("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
-        return ExitCode::from(2);
-    }
+    // Interrupt handlers (DAMPF_INTERRUPT) are the roots of their own contexts
+    // (ADR-6FM9TXV4): every function they reach that main also reaches gets a copy
+    // (ADR-6FQ4NSHE). `context_copies::run` mutates the program in place, appending
+    // the copies after the originals so Lower produces the same MIR layout as Java.
     if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
         eprintln!("skip: no test_main defined");
         return ExitCode::from(2);

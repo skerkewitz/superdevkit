@@ -301,6 +301,34 @@ pub enum Stmt {
 
 // ---------- function and program ----------
 
+/// Which hardware interrupt a function handles (DAMPF_INTERRUPT(irq)/(nmi) from `<dampf.h>`).
+/// Mirror of `dampf.ast.Interrupt`. A handler is the root of its own context
+/// (ADR-6FM9TXV4): every function it reaches gets a copy per context that reaches it
+/// (ADR-6FQ4NSHE).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Interrupt {
+    /// The NMI, start of the vertical blank.
+    NMI,
+    /// The timer IRQ.
+    IRQ,
+}
+
+impl Interrupt {
+    /// The suffix in a copy's human name (`clamp@irq`) and the tail of a copy's label
+    /// (`__irq_clamp`). Matches Java's `Interrupt.key`.
+    pub fn key(self) -> &'static str {
+        match self { Interrupt::NMI => "nmi", Interrupt::IRQ => "irq" }
+    }
+    /// Parse the attribute argument of `[[dampf::interrupt(kind)]]`.
+    pub fn of(s: &str) -> Option<Self> {
+        match s {
+            "nmi" => Some(Interrupt::NMI),
+            "irq" => Some(Interrupt::IRQ),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Function {
     pub name: String,
@@ -311,6 +339,10 @@ pub struct Function {
     pub params: Vec<Rc<Variable>>,
     pub locals: Vec<Rc<Variable>>,
     pub body: Option<Stmt>,
+    /// The hardware interrupt this function handles, or `None` for an ordinary function.
+    /// Set by the parser when it sees `[[dampf::interrupt(kind)]]` in front of the
+    /// definition; mirror of `dampf.ast.Function.interrupt`.
+    pub interrupt: Option<Interrupt>,
 }
 
 #[derive(Debug, Default)]

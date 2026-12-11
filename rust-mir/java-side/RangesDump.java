@@ -58,14 +58,20 @@ public final class RangesDump {
             return;
         }
 
-        if (program.functions().stream().anyMatch(f -> f.interrupt() != null)) {
-            System.err.println("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
-            System.exit(2);
-        }
         Function entry = program.function("test_main");
         if (entry == null || !entry.isDefined()) {
             System.err.println("skip: no test_main");
             System.exit(2);
+        }
+
+        // Interrupt handlers get a per-context copy of every function main also reaches
+        // (ADR-6FQ4NSHE). Done here, before Lower, to mirror dampf.Compiler's flow.
+        try {
+            program = dampf.check.ContextCopies.of(program, entry).program();
+        } catch (CompileError e) {
+            for (var d : e.diagnostics()) System.err.println(d);
+            System.exit(1);
+            return;
         }
 
         MModule m;

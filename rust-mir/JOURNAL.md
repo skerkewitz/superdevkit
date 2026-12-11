@@ -1099,3 +1099,35 @@ Specifically deferred:
   `./gradlew rustMirRunDiff` was initially red because `cmd_run` printed `g.label`
   (`_g_u8a`) while the interpreter's symbol table keyed on `_u8a`; fixed by routing the
   label through `mir_label` in both places and re-using it for the printed name.
+
+### 2026-12-11 — rust-frontend-interrupts
+
+- Ported `dampf.check.ContextCopies` (ADR-6FQ4NSHE) as `rust_mir::context_copies`. Runs
+  in `prepare` before `lower`, mutating the AST: new `Rc<Variable>` nodes for every
+  reached helper's params/locals, `Expr::Call.label` rewritten per context, originals
+  owned by a handler (not reached by main) kept as-is. Copy labels match Java:
+  `__<kind>_<mir-label-without-prefix>` (`__irq_helper`), copy names are `f@<kind>`.
+- Picked up `[[dampf::interrupt(kind)]]` per-function: the parser's `skip_attributes`
+  now records the kind in `pending_interrupt`, which `function_def` attaches to the
+  `Function` it builds. The program-level `has_interrupt_handler` flag stays for
+  anything else that wants it.
+- Removed the "skip: interrupt handler" branch in `cmd_run` / `cmd_mir` / `cmd_ranges`
+  and in all four java-side drivers (`MirText`, `MirGlobals`, `MirOptText`,
+  `RangesDump`); the java-side drivers now also call `dampf.check.ContextCopies.of`
+  before `Lower.lower`, so both sides go through the same pre-lower pipeline.
+- The casted `(volatile uint8_t *)addr` pattern that interrupt code uses now reaches
+  Lower with `Pointer.volatile_target = true`. The old parser consumed the `volatile`
+  keyword inside the cast parens but never propagated it; the fix threads an initial
+  volatility state into `maybe_pointer_level_with_quals_initial`.
+- Both `interrupts.c` and `context_copies.c` match Java byte-for-byte on text, opt-text
+  and ranges diffs. On the run diff they hit the 200M-instruction interpret limit (on
+  both sides — the preprocessor defines `__DAMPF__`, taking the busy-wait branch), so
+  both the Rust panic and Java's `IllegalStateException` are now caught and turned
+  into exit 2; the run harness treats them as "both skipped". A dedicated
+  `rust-mir/run-known-passing.txt` keeps text/opt/ranges at 91/92 and run at 89/92
+  without listing the two there.
+- `published.c` is still in the "both skipped" bucket (needs more work on the
+  struct-via-pointer paths through Lower + its NMI expansion of `SDEVKIT_PUBLISH`);
+  deferred to a follow-up slice per the coordinator's scope decision.
+- `cargo test` green in both `rust/` and `rust-mir/`; four new ContextCopies unit
+  tests and three new interrupt-attribute parser tests cover the pass and the flag.

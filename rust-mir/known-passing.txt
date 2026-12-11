@@ -29,6 +29,7 @@ compare_zero
 compound_side_effects
 const_elements
 constexpr_objects
+context_copies
 control
 dead_loops
 divide_known_sign
@@ -43,6 +44,7 @@ indexed_pointer
 induction_tests_moved
 inlined_everywhere
 inlined_outer_loop
+interrupts
 licm_likely
 locals
 loop_bounds

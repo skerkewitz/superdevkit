@@ -372,6 +372,24 @@ exit 2 on that flag. Closing these three needs work in the Rust frontend, not in
 
 All of these belong together in a dedicated frontend+interrupts slice. Not in this one.
 
+### 2026-12-11 — interrupt attribute per-function, pointer-cast volatile
+
+- `ast::Function` grew `interrupt: Option<Interrupt>`; `ast::Interrupt` matches
+  `dampf.ast.Interrupt` (NMI, IRQ with the same `key()` strings). The program-level
+  `has_interrupt_handler` flag stays — downstream code still finds it useful.
+- The parser records the attribute per-function: `skip_attributes` stashes the parsed
+  kind in `pending_interrupt`, `function_def` picks it up before building the
+  `Function` and clears it so later `skip_attributes` calls (inside the body,
+  on-param) do not reattach it. New `rust/tests/interrupt_attr.rs` covers the three
+  cases (irq handler, nmi handler, nothing).
+- Fixed the `(volatile uint8_t *)addr` pattern in casts: the leading `volatile` keyword
+  used to be consumed before the type specifier and then discarded. Now it threads
+  through to `maybe_pointer_level_with_quals_initial` and marks the first pointer's
+  `volatile_target = true`, which Lower reads for volatile loads/stores (ADR-6FPV1EQV).
+  No AST-dump regression — matches Java byte-for-byte on every exec test.
+- The ContextCopies pass itself lives in `rust-mir/src/context_copies.rs` (the
+  equivalent of `dampf.check.ContextCopies`); see `rust-mir/JOURNAL.md`.
+
 ### Stopping point
 
 Each remaining C feature needs its own chunk and some of them are large:

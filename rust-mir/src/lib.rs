@@ -5,6 +5,7 @@
 
 pub mod analysis;
 pub mod cfg;
+pub mod context_copies;
 pub mod dead_code;
 pub mod interpret;
 pub mod loops;
