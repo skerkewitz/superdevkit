@@ -213,6 +213,10 @@ val rustMirRunDiff = registerRustMirDiff(
     javaDriver = "MirGlobals",
     outputDirName = "rustMirRunDiff",
     descriptionText = "Diffs rust-mir's final globals against dampf's MIR interpreter on every exec test",
+    // Tests that both sides lower + analyse identically but whose interpret loop busy-waits
+    // for a hardware interrupt (interrupts.c, context_copies.c) exit 2 on both sides; they
+    // stay listed in `known-passing.txt` (text/opt/ranges) but not here.
+    knownPassingFileName = "run-known-passing.txt",
 )
 
 // Post-optimizer MIR text. Compares `dampf.tools.Mir -O` (via MirOptText) against

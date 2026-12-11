@@ -47,6 +47,7 @@ pub fn parse_with_header_typedefs(
         pending_statics: Vec::new(),
         current_function_name: None,
         saw_interrupt: false,
+        pending_interrupt: None,
     };
     p.program()
 }
@@ -109,6 +110,11 @@ struct Parser {
     /// Exposed through `Program.has_interrupt_handler`; MIR lowering reads it to match
     /// Java's "skip interrupt handlers" rule.
     saw_interrupt: bool,
+    /// The `kind` from the most recent `[[dampf::interrupt(kind)]]` the parser saw at the
+    /// start of a top-level declaration; `function_def` picks it up and clears it so it
+    /// lands on the right `Function`. Matches Java's AstBuilder flow, which carries the
+    /// attribute from `top_decl` down to the function definition.
+    pending_interrupt: Option<Interrupt>,
 }
 
 impl Parser {
@@ -479,11 +485,13 @@ impl Parser {
             self.bump(); self.bump();
             // Scan until the matching ]]. Attributes can nest parentheses with argument lists
             // like [[deprecated("msg")]]; the lexer gives us those tokens. On the way, record
-            // `dampf::interrupt(kind)` as a file-level flag (the only attribute MIR lowering
-            // acts on today).
+            // `dampf::interrupt(kind)` on `pending_interrupt` so `function_def` can attach it
+            // to the right Function.
             let mut depth: usize = 0;
             let mut seen_dampf = false;
-            let mut seen_interrupt = false;
+            let mut after_interrupt = false;
+            let mut after_lparen = false;
+            let mut kind: Option<Interrupt> = None;
             loop {
                 match self.peek() {
                     TokKind::LBracket => { depth += 1; self.bump(); }
@@ -492,15 +500,24 @@ impl Parser {
                         self.bump(); self.bump(); break;
                     }
                     TokKind::Eof => return Err(self.err("unterminated attribute")),
+                    TokKind::LParen if after_interrupt => { after_lparen = true; self.bump(); }
                     TokKind::Ident(n) => {
                         if n == "dampf" { seen_dampf = true; }
-                        if n == "interrupt" && seen_dampf { seen_interrupt = true; }
+                        if n == "interrupt" && seen_dampf { after_interrupt = true; }
+                        if after_lparen && kind.is_none() {
+                            kind = Interrupt::of(n.as_str());
+                        }
                         self.bump();
                     }
                     _ => { self.bump(); }
                 }
             }
-            if seen_interrupt { self.saw_interrupt = true; }
+            if after_interrupt {
+                self.saw_interrupt = true;
+                if let Some(k) = kind {
+                    self.pending_interrupt = Some(k);
+                }
+            }
         }
         Ok(())
     }
@@ -874,6 +891,10 @@ impl Parser {
     }
 
     fn function_def(&mut self, prog: &mut Program, ret_ty: Type, name: String, pos: SourcePos) -> Result<(), ParseError> {
+        // Pick up the interrupt kind the top-level attribute parser stashed, if any; later
+        // `skip_attributes` calls (after the parameter list, inside the body) must not
+        // reattach it to the wrong thing.
+        let interrupt = self.pending_interrupt.take();
         self.expect(&TokKind::LParen, "(")?;
         // Record the function's return type up front so a recursive call can resolve it; the
         // parameter type list is patched in once the params have been parsed.
@@ -958,13 +979,16 @@ impl Parser {
                 existing.params = params;
                 existing.locals = locals;
             }
+            if interrupt.is_some() {
+                existing.interrupt = interrupt;
+            }
             self.current_function_name = prev_function_name;
             return Ok(());
         }
         let label = format!("_f_{name}");
         let f = Function {
             name, label, return_type: ret_ty, param_types, pos,
-            params, locals, body,
+            params, locals, body, interrupt,
         };
         prog.functions.push(f);
         // String literals materialised inside the function body are pushed after the
@@ -1877,15 +1901,21 @@ impl Parser {
             }
             TokKind::LParen if self.is_cast_ahead() => {
                 let pos = self.peek_pos().clone(); self.bump();
-                // Allow `const` / `volatile` inside the cast parens.
+                // Allow `const` / `volatile` inside the cast parens. A `volatile` before
+                // the type specifier marks the pointee of the next `*` as volatile, so
+                // casts like `(volatile uint8_t *)addr` reach Lower with
+                // `volatile_target = true` (ADR-6FPV1EQV).
+                let mut leading_vol = false;
                 loop {
                     match self.peek() {
-                        TokKind::Kw(Keyword::Const) | TokKind::Kw(Keyword::Volatile) => { self.bump(); }
+                        TokKind::Kw(Keyword::Volatile) => { self.bump(); leading_vol = true; }
+                        TokKind::Kw(Keyword::Const) => { self.bump(); }
                         _ => break,
                     }
                 }
                 let ty = self.type_specifier()?;
-                let ty = self.maybe_pointer_level_with_quals(ty);
+                let ty = if leading_vol { self.maybe_pointer_level_with_quals_initial(ty, true) }
+                         else { self.maybe_pointer_level_with_quals(ty) };
                 self.expect(&TokKind::RParen, ")")?;
                 let op = self.unary()?;
                 match ty {
@@ -1956,16 +1986,28 @@ impl Parser {
     }
 
     /// Like `maybe_pointer_level` but also accepts `const` / `volatile` qualifiers on the
-    /// pointee or on the pointer itself (`T * volatile`).
-    fn maybe_pointer_level_with_quals(&mut self, mut ty: Type) -> Type {
+    /// pointee or on the pointer itself (`T * volatile`). A `volatile` before a `*`
+    /// marks the resulting pointer's target as volatile (ADR-6FPV1EQV: used by Lower to
+    /// keep every load/store through an I/O register).
+    fn maybe_pointer_level_with_quals(&mut self, ty: Type) -> Type {
+        self.maybe_pointer_level_with_quals_initial(ty, false)
+    }
+
+    /// Same as `maybe_pointer_level_with_quals` but with an initial volatility state
+    /// that the caller already saw (e.g. `(volatile uint8_t *)...` where the cast parser
+    /// consumed the leading `volatile` before the type specifier).
+    fn maybe_pointer_level_with_quals_initial(&mut self, mut ty: Type, initial_vol: bool) -> Type {
+        let mut next_vol = initial_vol;
         loop {
             // qualifiers on the pointee (before `*`)
             match self.peek() {
-                TokKind::Kw(Keyword::Const) | TokKind::Kw(Keyword::Volatile) => { self.bump(); continue; }
+                TokKind::Kw(Keyword::Volatile) => { self.bump(); next_vol = true; continue; }
+                TokKind::Kw(Keyword::Const) => { self.bump(); continue; }
                 _ => {}
             }
             if !self.eat(&TokKind::Star) { break; }
-            ty = Type::Pointer { target: Box::new(ty), volatile_target: false };
+            ty = Type::Pointer { target: Box::new(ty), volatile_target: next_vol };
+            next_vol = false;
             // qualifiers after `*` (on the pointer value itself)
             loop {
                 match self.peek() {
