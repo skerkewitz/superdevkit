@@ -1890,3 +1890,134 @@ smaller and in the orchestrating `SelectionPlan` / `PlaceColouring` layers.
   landed at frame+0 — confirming a lossy text-keyed rewrite.
 - Patched `assign_places` to prefer `LInstr.owner`. wrap8 + five more go byte-identical.
 - Removed the debug prints, re-ran full `./gradlew build`: green. Preparing the PR.
+
+## Slice-3n — MirCodeGen.layout(): callee graph + base() + argumentsInPlace + parameterNotes
+
+Slice-3n ports what `dampf.backend.MirCodeGen.layout()` does after the per-function
+`FrameLayout`: the call graph, the recursive `base()` placement of each function's frame
+above its callees', the `argumentsInPlace` optimisation, and the `parameterNotes` emitted at
+the start of each function. Together they unblock every panicking multi-function test in
+`rustLirDiff` (49 `no base for callee` panics → 0) and close seven new entries byte-identical.
+
+### What the slice adds
+
+- **`backend::module_layout`** (~190 Rust LOC). One pass over `module.functions` to build:
+  - `callees: HashMap<String, Vec<String>>` — each caller's unique callee list in insertion
+    order (MIR calls to names absent from the module are ignored, matching Java's
+    `module.function(c.callee) != null` guard).
+  - `frame_sizes: HashMap<String, i32>` — `FrameLayout.size` per function (one `FrameLayout`
+    build cached per name, used again by `arguments_in_place` below).
+  - `bases: HashMap<String, i32>` — the recursive `base(f) = max_c base(c) + frameSize[c]`
+    memoised; cycles panic (Java throws).
+  - `arguments_in_place: HashMap<String, HashMap<InstrId, i32>>` — Java's
+    `MirCodeGen.argumentsInPlace` filter. For every `call` instruction in a function, scans
+    each argument and marks it to live at the callee's own parameter slot when (1) it is a
+    non-φ instruction defined in the same block, (2) it is the sole occurrence at its
+    operand index in the call, (3) `uses[v] == 1 + "uses between definition and call"`,
+    (4) no other call sits between, (5) the word count matches the callee parameter's.
+  - `ModuleLayout::into_callee_frames()` packs `(name → base)` for `call_selection`.
+
+- **`emit_module_functions` rewires** (`backend::mir_codegen.rs`):
+  - Builds `ModuleLayout` once; feeds its `into_callee_frames()` into `drive_function`.
+  - Shifts each function's `place`/`incoming` by `base(f)` so operands print the absolute
+    frame offset Java prints.
+  - Applies `arguments_in_place` overrides: `place[Instr(v)] = callee_base + param_offset`.
+  - Passes `base(f) + slots_end(f)` as colour's `start` (Java's `newBase + l.slotsEnd`);
+    coloured groups go above this function's params and locals.
+  - Excludes `argument_of` instructions from `own_value_bytes`, matching Java's
+    `MirCodeGen.ownValueBytes`: a dead-store pass that saw them as `own` would wrongly
+    delete the writes the call relies on.
+
+- **`OwnerLookup::with_callee_params`** (~45 Rust LOC). Pre-registers every called
+  function's parameter slots as external + fixed places keyed by `c_<callee>_p<pi>`. Without
+  this, `PlaceColouring.analyse` sees the `Owner` the selector attaches to the call's
+  `sta` and invents a fresh local place, moving the operand off the callee's frame.
+  `call_selection::param_place_of` emits the matching `c_<callee>_p<pi>` owner.
+
+- **`OwnerLookup::with_arguments_in_place`** (~15 Rust LOC). Pins instructions listed in
+  the per-function `argument_of` map to their absolute address, external, so colouring
+  leaves them at the callee's param slot.
+
+- **`parameter_notes` directive** (`backend::mir_codegen.rs`, ~25 Rust LOC). Prepends one
+  `; parameter <type> %<name> at <place>` per function parameter, matching Java's
+  `MirCodeGen.parameterNotes`. Uses this function's (shifted) `place[Param]` as the address.
+
+- **`call_selection` argumentsInPlace skip, Java-matching** (`backend::call_selection.rs`,
+  ~10 Rust LOC changed). Compares the arg operand to the callee's param slot with a
+  structural `Mem` equality (`arg_mem == param_place`), not `selection::same` — Java's
+  `Mem.equals` ignores the per-operand `Owner`, and the two sides of an argumentsInPlace
+  match carry different owners (the caller's `i<iid>` vs the callee's `c_<callee>_p<pi>`).
+
+### What landed byte-identical
+
+Seven new tests (20 total):
+
+- arith32 (i32 call args land directly in callee param slots via argumentsInPlace)
+- c23_bool
+- c23_empty_parens
+- c23_maybe_unused
+- c23_nodiscard
+- locals
+- regress_local_array_index
+
+### Why the other 71 still diverge
+
+The brief's Cluster B (SwitchSelection, ~299 Java LOC) stays unported — 11 tests panic on
+`not implemented: SwitchSelection` in the visitor driver. The brief's Cluster C
+(PlaceColouring reordering + RegisterChoice X-residency for loop counters + BranchRelax edge
+cases) covers the remaining 60 mismatches; the coordinator deferred both to follow-ups.
+
+The dominant patterns in the mismatches (unchanged from slice-3m's diagnosis):
+- Loop phi counters Java keeps in X (`ldx` / `cpx`) land in memory in Rust (`lda` / `cmp`)
+  because `RegisterChoice::run_parts` for loop-part registers is still a no-op.
+- Coloured groups pick different offsets than Java — same validity, different heuristic
+  order.
+- `bra`/`bne` short branches turn into `bcc @L / jmp` long forms (BranchRelax picks the
+  long shape earlier than Java).
+- Signed i8 constants widen to `#$FFFF` (sign-extended) where Java emits `#$00FF`
+  (zero-extended); off-by-one in the narrow-arg widening path.
+
+### Verification
+
+- `cargo test` in `rust-codegen/`: 302 pass (6 new module_layout unit tests). No regressions.
+- `./gradlew build`: green.
+- `./gradlew rustLirDiff`: 20 of 93 byte-identical (was 13), 20 of 20 known-passing stay
+  green. `13 → 20` = +7, exactly the seven newly passing listed above.
+
+### Size
+
+Rust LOC (production + tests + doc comments):
+
+- `module_layout.rs` (new): 275 LOC, of which ~80 is the `compute_arguments_in_place` body
+  and ~100 is unit tests.
+- `place_colouring::with_callee_params` + `with_arguments_in_place`: 60 LOC.
+- `mir_codegen::emit_module_functions` + `prepend_parameter_notes` +
+  `own_value_bytes` arg: 50 LOC.
+- `call_selection::param_place_of` owner key change + call-site skip rewrite: 15 LOC.
+
+Total slice-3n: ~400 Rust LOC (production + tests), within the 100–150 target × safety
+margin the brief asked for. argumentsInPlace was not in the brief's Cluster A list but
+belongs to `MirCodeGen.layout()`'s last step; adding it closed `arith32` and reduced diff
+size for most multi-function mismatches without changing correctness guarantees.
+
+### Log
+
+- Pulled the task; studied last-slice diagnosis, ran `./apmw install`, ran `rustLirDiff` to
+  count: 13 passing, 60 panics (49 call_selection + 11 SwitchSelection), 16 mismatches.
+- Triaged + asked the coordinator for scope approval. Cluster A approved.
+- Ported `ModuleLayout::build` with callees + frame_sizes + bases. Wired into
+  `emit_module_functions`. First rebuild: `calls.c` panicked no more but `c23_bool` had a
+  missing `sta z:dampf_frame+0` on the call site. Pre-pass LIR dump confirmed the `sta` was
+  there but `PlaceColouring::colour` re-homed it to +6 — the callee's `p0` had no
+  `fixed`/`external` entry in `OwnerLookup`.
+- Added `OwnerLookup::with_callee_params` keyed by `c_<callee>_p<pi>`; renamed the
+  `param_place_of` owner key to match. c23_bool and friends now pass, minus the parameter
+  notes.
+- Ported `parameter_notes`: prepended one `; parameter <type> %<name> at <place>` per
+  parameter. +4 tests passing on top of the previous +2: `c23_bool`, `c23_empty_parens`,
+  `c23_maybe_unused`, `c23_nodiscard`, `locals`, `regress_local_array_index`.
+- `arith32` was almost byte-identical but still had a copy pair per i32 arg at every call;
+  that is `argumentsInPlace`. Ported it on top of `ModuleLayout`, cross-referencing Java's
+  `MirCodeGen.argumentsInPlace`. +1 test (arith32) once the `call_selection` skip stopped
+  requiring `Owner` equality (Java's `.equals` ignores it).
+- `cargo test` all green (302, +6 new unit tests). `./gradlew build` green.

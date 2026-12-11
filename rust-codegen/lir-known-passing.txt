@@ -24,16 +24,31 @@
 # than one word, non-VOID and non-transparent, matching Java) and the PlaceColouring
 # assign_places owner-vs-text lookup (text-identical operands with distinct owners now rewrite
 # per-owner, not last-writer-wins). wrap8 + five more shapes go byte-identical.
+#
+# Slice-3n: ported MirCodeGen.layout()'s callee graph + base() computation + argumentsInPlace,
+# plus parameterNotes. CalleeFrames is now populated from the module. Owner keys for cross-
+# function references use `c_<callee>_p<pi>` so `PlaceColouring.analyse` sees distinct places
+# across the caller's own params and the callee's. Seven more tests go byte-identical, all
+# simple multi-function or single-function-with-params shapes whose post-selection LIR needs
+# no RegisterChoice X-residency or PlaceColouring reordering (deferred to Cluster C in a
+# follow-up slice).
 tiny
+arith32
 bitops
 c23_anon_struct
 c23_binary_literals
+c23_bool
 c23_digit_separators
+c23_empty_parens
 c23_enum_underlying
 c23_generic
+c23_maybe_unused
+c23_nodiscard
 c23_static_assert
 c23_typeof
 compare
+locals
+regress_local_array_index
 regress_pointer_index_sum
 sizeof_types
 wrap8

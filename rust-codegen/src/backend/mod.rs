@@ -22,6 +22,7 @@ pub mod frame_layout;
 pub mod line_costs;
 pub mod memory_selection;
 pub mod mir_codegen;
+pub mod module_layout;
 pub mod place_colouring;
 pub mod register_choice;
 pub mod selection;

@@ -23,8 +23,8 @@ use std::collections::{HashMap, HashSet};
 
 use rust_mir::mir::{Function, MType, Module};
 
-use crate::backend::call_selection::CalleeFrames;
 use crate::backend::frame_layout::{self, FrameKey};
+use crate::backend::module_layout::ModuleLayout;
 use crate::backend::place_colouring::{self, BitSet, OwnerLookup};
 use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::Selection;
@@ -33,7 +33,7 @@ use crate::lir::passes::{
     branch_relax, byte_loops, byte_stretches, dead_stores::DeadStores, high_byte_zero,
     known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
 };
-use crate::lir::{LFunction, Owner, FRAME};
+use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Owner, FRAME};
 use crate::target::master_cycles::Code;
 use crate::weights;
 
@@ -79,7 +79,11 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         .map(|g| g.symbol.clone())
         .collect();
 
-    let callee_bases = CalleeFrames::new();
+    // Module-level call graph + per-function base: callees first, caller's frame sits above
+    // the highest callee's frame. `callee_bases` names every MIR function's base for
+    // `call_selection` to pick up, independent of the order Rust iterates `module.functions`.
+    let module_layout = ModuleLayout::build(module);
+    let callee_bases = module_layout.into_callee_frames();
     let mut out: Vec<LFunction> = Vec::with_capacity(module.functions.len());
 
     for f in &module.functions {
@@ -92,8 +96,27 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
             )));
         }
 
-        // Build Selection — layout + ranges + seeded `place`/`incoming` maps.
+        let f_base = *module_layout.bases.get(&f.name).unwrap_or(&0);
+
+        // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
+        // function's frame base so operands print with their absolute frame offset.
         let mut sel = Selection::analyse(f.clone());
+        if f_base != 0 {
+            for v in sel.place.values_mut() { *v += f_base; }
+            for v in sel.incoming.values_mut() { *v += f_base; }
+        }
+        // `argumentsInPlace`: a value computed directly into the callee's parameter place.
+        // Override this function's `place[Instr(v)]` to the callee's own parameter slot so the
+        // selector emits the store there; `call_selection` then skips the arg copy via its
+        // `stored && same` check, matching Java.
+        let empty = HashMap::new();
+        let arg_in_place = module_layout
+            .arguments_in_place
+            .get(&f.name)
+            .unwrap_or(&empty);
+        for (&iid, &abs) in arg_in_place {
+            sel.place.insert(FrameKey::Instr(iid), abs);
+        }
         sel.rom = rom.clone();
 
         // Drive MIR → LIR (visitor driver). No profile counts for now.
@@ -104,6 +127,10 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         // Pull the LFunction from `sel.out`.
         let asm = std::mem::take(&mut sel.out);
         let mut lf = asm.into_function();
+
+        // Parameter notes: one `; parameter <type> <name> at <place>` line at the start of
+        // every function, matching Java's `MirCodeGen.parameterNotes`.
+        prepend_parameter_notes(&mut lf, f, &sel);
 
         // --- LIR passes, Java order:
         let result_in_a = !matches!(f.result, MType::Void);
@@ -126,7 +153,9 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         // `colourPlaces` for a single-function module: the Frame has no callees to colour first,
         // `newBase = 0`, slots+params are fixed at their layout offset, and the colouring base
         // is `slots_end`. For wrap8 that's 0.
-        let lookup = OwnerLookup::from_mir(f, &place_map, &incoming_map);
+        let lookup = OwnerLookup::from_mir(f, &place_map, &incoming_map)
+            .with_callee_params(f, module, &module_layout)
+            .with_arguments_in_place(arg_in_place);
         let own_keys: HashSet<String> = own_key_set(f);
         let own_for_tracked = own_keys.clone();
         let tracked_cb = move |k: &str, _incoming: bool| own_for_tracked.contains(k);
@@ -143,7 +172,9 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
 
         // Re-analyse after RegisterChoice (the LIR shape changed) and colour.
         let mut an_post = place_colouring::analyse(&lf, &tracked_cb, &lookup);
-        let start = 0i32; // single-function module, no callees, no slots in wrap8
+        // colour() places coloured groups starting at `base(f) + slots_end(f)` — above this
+        // function's params and locals, matching Java's `newBase + l.slotsEnd`.
+        let start = f_base + sel.layout.slots_end;
         place_colouring::colour(&mut an_post, start, f.name.as_str());
         place_colouring::assign_places(&mut lf, &an_post, FRAME);
 
@@ -165,7 +196,7 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         let zero_extended = make_zero_extended(f);
         high_byte_zero::run(&mut lf, &zero_extended);
         known_carry::run(&mut lf);
-        let own = own_value_bytes(f, &place_map, &incoming_map);
+        let own = own_value_bytes(f, &place_map, &incoming_map, arg_in_place);
         let ds = DeadStores::new(own);
         ds.run(&mut lf);
         ds.sink(&mut lf);
@@ -200,11 +231,14 @@ fn own_key_set(f: &Function) -> HashSet<String> {
 }
 
 /// The frame offsets of the bytes of `f`'s value places: its parameters, instructions and their
-/// φ incoming places, by offset in `place`/`incoming`. Matches `MirCodeGen.ownValueBytes`.
+/// φ incoming places, by offset in `place`/`incoming`. Matches `MirCodeGen.ownValueBytes`:
+/// instructions whose value lives in a callee's parameter slot (`argumentOf`) are excluded
+/// — a dead-store pass that saw them as `own` would wrongly delete the writes a call relies on.
 fn own_value_bytes(
     f: &Function,
     place: &HashMap<FrameKey, i32>,
     incoming: &HashMap<rust_mir::mir::InstrId, i32>,
+    argument_of: &HashMap<rust_mir::mir::InstrId, i32>,
 ) -> BitSet {
     let mut own = BitSet::new();
     for (pi, p) in f.params.iter().enumerate() {
@@ -217,6 +251,9 @@ fn own_value_bytes(
         for iid in &b.instrs {
             let node = &f.nodes[iid.0];
             if node.ty == MType::Void {
+                continue;
+            }
+            if argument_of.contains_key(iid) {
                 continue;
             }
             if let Some(&at) = place.get(&FrameKey::Instr(*iid)) {
@@ -257,4 +294,35 @@ fn make_zero_extended(f: &Function) -> impl Fn(&Owner) -> bool + '_ {
         }
         false
     }
+}
+
+/// Prepend one `; parameter <ty> %<name> at <place>` directive per parameter of `f`.
+///
+/// Matches Java's `MirCodeGen.parameterNotes` (prepended before `assignPlaces` runs). Rust's
+/// Selection already shifts `place[Param(…)]` by `base(f)` in [`emit_module_functions`]; the
+/// note therefore reads the absolute frame address Java prints.
+fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection) {
+    if f.params.is_empty() {
+        return;
+    }
+    let mut notes: Vec<LItem> = Vec::with_capacity(f.params.len());
+    for (pi, p) in f.params.iter().enumerate() {
+        let off = *sel
+            .place
+            .get(&frame_layout::FrameKey::Param(rust_mir::mir::ParamId(pi)))
+            .unwrap_or_else(|| panic!("no place for parameter {} of {}", p.name, f.name));
+        let text = sel.at(off).text();
+        let line = format!("{:36}; parameter {} %{} at {}", "", p.ty, p.name, text);
+        notes.push(LItem::Directive(LDirective {
+            kind: DirectiveKind::Note,
+            label: None,
+            args: Vec::new(),
+            comment: Some(format!("parameter {} %{} at {}", p.ty, p.name, text)),
+            text: line,
+        }));
+    }
+    let items = lf.items();
+    let mut new_items: Vec<LItem> = notes;
+    new_items.extend(items);
+    lf.rebuild(new_items);
 }
