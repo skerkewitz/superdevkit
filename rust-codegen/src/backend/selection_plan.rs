@@ -50,7 +50,7 @@ pub fn find_forwards(sel: &mut Selection) {
         for k in 0..written.len().saturating_sub(1) {
             let i = written[k];
             let u = written[k + 1];
-            if !produces_in_a(&f.nodes[i.0].op) {
+            if !produces_in_a(f, i) {
                 continue;
             }
             if uses.get(&i).copied().unwrap_or(0) != 1 {
@@ -76,9 +76,15 @@ pub fn find_forwards(sel: &mut Selection) {
     }
 }
 
-/// i's code ends with A holding its 1-word result, stored with Selection.result().
-fn produces_in_a(op: &Op) -> bool {
-    matches!(op, Op::Bin(_) | Op::Load { .. } | Op::Cast(_) | Op::Call { .. } | Op::Cmp(_))
+/// i's code ends with A holding its 1-word result, stored with Selection.result(). Matches
+/// Java `SelectionPlan.producesInA`: must not be VOID, must fit in 1 word, must not be a
+/// transparent cast (zext / trunc-to-i16 / int↔ptr; those have no code of their own).
+fn produces_in_a(f: &Function, i: InstrId) -> bool {
+    let n = &f.nodes[i.0];
+    if n.ty == MType::Void || words(n.ty) != 1 || frame_layout::transparent(f, i) {
+        return false;
+    }
+    matches!(n.op, Op::Bin(_) | Op::Load { .. } | Op::Cast(_) | Op::Call { .. } | Op::Cmp(_))
 }
 
 fn reads_first(sel: &Selection, u: InstrId, v: InstrId, b: BlockId) -> bool {

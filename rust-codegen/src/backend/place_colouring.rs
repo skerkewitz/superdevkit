@@ -886,7 +886,16 @@ pub fn assign_places(lf: &mut LFunction, an: &Analysis, abs_frame: &str) {
         for it in &mut b.items {
             let LItem::Instr(i) = it else { continue; };
             let Some(text) = i.operand.clone() else { continue; };
-            let Some(&(gi, word)) = an.place_at_op.get(&text) else { continue; };
+            // Prefer the LInstr.owner (precise, per-operand): text-identical operands from
+            // different values get distinct groups. Fall back to the text-indexed
+            // `place_at_op` for operands the selector did not stamp with an owner.
+            let (gi, word) = match owner_group(an, i.owner.as_ref()) {
+                Some((g, w)) => (g, w),
+                None => match an.place_at_op.get(&text) {
+                    Some(&(g, w)) => (g, w),
+                    None => continue,
+                },
+            };
             let rep_gi = rep(&an.groups, gi);
             let at = an.groups[rep_gi].at;
             if at < 0 { continue; }
@@ -896,6 +905,23 @@ pub fn assign_places(lf: &mut LFunction, an: &Analysis, abs_frame: &str) {
             }
         }
     }
+}
+
+/// Look up `(group index, byte offset within owner)` from an `Owner`, scanning groups by
+/// their interned place. Mirrors the owner-preferred path of `register_choice::place_at`.
+fn owner_group(an: &Analysis, owner: Option<&crate::lir::Owner>) -> Option<(usize, i32)> {
+    let owner = owner?;
+    for (gi, g) in an.groups.iter().enumerate() {
+        if g.into.is_some() { continue; }
+        if let Some(m) = g.members.first() {
+            if let Some((k, inc)) = an.place_info.get(m.key.0) {
+                if k == &owner.key && *inc == owner.incoming {
+                    return Some((gi, owner.word));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Rewrites a frame-place operand text to use byte address `new_off`. Preserves the operand's
