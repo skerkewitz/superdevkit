@@ -930,6 +930,12 @@ impl Parser {
                 self.skip_attributes()?;
                 let ppos = self.peek_pos().clone();
                 let (pty, pname) = self.declarator_tail(pty)?;
+                // An array parameter is a pointer in C (AstBuilder decays `T a[N]` to `T *a`).
+                let pty = match pty {
+                    Type::Array { element, .. } =>
+                        Type::Pointer { target: element, volatile_target: false },
+                    other => other,
+                };
                 param_types.push(pty.clone());
                 let label = format!("_p_{name}_{pname}");
                 let var = Rc::new(Variable {
