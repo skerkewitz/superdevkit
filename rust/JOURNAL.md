@@ -339,10 +339,38 @@ Verified:
 - `./gradlew rustFrontendDiff`: 92 of 92, no regression.
 - `./gradlew rustMirOptDiff`: 88 of 92 (newly: `compound_side_effects`, `licm_likely`).
 - `./gradlew rustMirTextDiff` / `rustMirRunDiff` / `rustMirAnalysisDiff`: no regression,
-  known-passing stays green. `compound_side_effects` now newly matches on run; it still
-  has a `mul i32 0, 2` vs. `mul i32 %const, 2` difference in Lower for a uint8_t 0 index
-  (not in this slice's scope).
+  known-passing stays green. `compound_side_effects` now newly matches on run; the one
+  remaining Lower-side divergence (`zext i8 0 to i32` on a tracked Const index) is
+  closed in the follow-up Lower-rest slice (see `rust-mir/JOURNAL.md`).
 - `cargo test` (rust/ + rust-mir/): green.
+
+### 2026-12-10 — three tests deferred to a future frontend+interrupts slice
+
+After the Lower-rest slice (see `rust-mir/JOURNAL.md`) lands `compound_side_effects`,
+all four MIR diff harnesses sit at 89 of 92. The three remaining — `context_copies`,
+`interrupts`, `published` — are both-skipped on every harness: the parser sets
+`Program.has_interrupt_handler = true` for any file carrying `DAMPF_INTERRUPT(...)`,
+and both rust-mir's CLI and the Java-side drivers (`rust-mir/java-side/Mir{Text,Globals}.java`)
+exit 2 on that flag. Closing these three needs work in the Rust frontend, not in rust-mir:
+
+- Parse `[[dampf::interrupt(irq)]]` / `[[dampf::interrupt(nmi)]]` per-function and record
+  the kind on `ast::Function` (Java `Function.interrupt()` of type `Interrupt{IRQ,NMI}`).
+- A context-copy pass (Java: driven by `check/CallGraph.java`, see ADR-6FQ4NSHE): every
+  helper reachable from an IRQ or NMI handler is compiled once per context with frames of
+  its own, so `work`, `count`, `scale`, `mix2` each end up as three MIR functions in
+  `context_copies`.
+- Interrupt prologue/epilogue. Java leaves this to the backend, so for `rust-mir` Lower
+  alone the handler is a regular MIR function and the kind is only metadata the harness
+  no longer skips on.
+- Drop the two driver skips (`rust/src/main.rs` + both java-side drivers) once the first
+  two land. `rust-mir`'s interpreter needs no change for a handler that only runs when
+  `test_main` calls it on the PC path (the `#ifndef __DAMPF__` branches every interrupt
+  test has).
+- `published` additionally depends on `sdevkit/easy/publish.h`'s `SDEVKIT_PUBLISH`
+  macro (which synthesises both a storage `_published` buffer and an NMI handler) — the
+  preprocessor needs to expand this before the interrupt machinery takes over.
+
+All of these belong together in a dedicated frontend+interrupts slice. Not in this one.
 
 ### Stopping point
 
