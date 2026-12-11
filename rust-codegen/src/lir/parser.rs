@@ -214,6 +214,7 @@ fn parse_instr(body: &str, m16: bool) -> Result<LInstr, String> {
         // 16-bit index registers). The LParser never flips it either.
         x16: true,
         relaxable: false,
+        owner: None,
     })
 }
 

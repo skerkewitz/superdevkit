@@ -572,7 +572,12 @@ impl Selection {
 
     fn emit_direct_relax(&mut self, mnemonic: &str, operand: Option<LOperand>, _relax: bool) {
         let text = operand.as_ref().map(|o| o.text());
-        self.out.ins(mnemonic, text.as_deref(), None);
+        let owner = operand.as_ref().and_then(|o| match o {
+            LOperand::Mem(m) => m.owner.clone(),
+            LOperand::Imm(i) => i.owner.clone(),
+            _ => None,
+        });
+        self.out.ins_with_owner(mnemonic, text.as_deref(), None, owner);
     }
 
     /// Update the tracker state after an instruction has been emitted. Mirrors Java's
