@@ -61,6 +61,7 @@ pointer_offsets
 pointer_to_array
 pointer_to_int
 pointers
+published
 regress_branch_phis
 regress_branch_reads_phi
 regress_byte_dec

@@ -60,6 +60,7 @@ pointer_offsets
 pointers
 pointer_to_array
 pointer_to_int
+published
 register_part_of_loop
 regress_branch_phis
 regress_branch_reads_phi

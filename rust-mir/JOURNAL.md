@@ -1131,3 +1131,24 @@ Specifically deferred:
   deferred to a follow-up slice per the coordinator's scope decision.
 - `cargo test` green in both `rust/` and `rust-mir/`; four new ContextCopies unit
   tests and three new interrupt-attribute parser tests cover the pass and the flag.
+
+### 2026-12-11 — rust-frontend-published
+
+- Audit of `published.c` turned up one gap: array-shaped function parameters
+  (`const uint16_t pad[SDEVKIT_PADS]`) did not decay to pointers in the Rust parser,
+  so Lower panicked with `mtype_of: uint16_t[2] has no MIR value type`. Fix landed
+  in the frontend (see `rust/JOURNAL.md`); nothing else on the Lower, opt, or
+  analysis side needed changes — the SDEVKIT_PUBLISH macro already expands to the
+  struct copies / interrupt-handler shapes that the interrupts + ContextCopies
+  slices covered.
+- All four Rust-MIR diffs match Java byte-for-byte on `published.c`: text (92/92),
+  opt (91/91 on opt-known-passing, with 1 both-side skip), analysis (92/92), and
+  run both-side-skipped (the test busy-waits for a hardware NMI on `__DAMPF__`,
+  so both runners hit the 200M-instruction interpret guard and exit 2, same as
+  `interrupts.c` and `context_copies.c`).
+- `published` added to `rust-mir/known-passing.txt`,
+  `rust-mir/opt-known-passing.txt`, and `rust-mir/analysis-known-passing.txt`;
+  left out of `rust-mir/run-known-passing.txt` the same way as the other two
+  interrupt-dependent tests.
+- Lower coverage lands at 92 of 92; opt-text at 91 of 91; analysis at 92 of 92;
+  run at 89 of 92 (the three interrupt-dependent tests both-side-skipped).

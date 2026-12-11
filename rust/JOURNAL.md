@@ -372,6 +372,22 @@ exit 2 on that flag. Closing these three needs work in the Rust frontend, not in
 
 All of these belong together in a dedicated frontend+interrupts slice. Not in this one.
 
+### 2026-12-11 — array-parameter decay, published matches
+
+- `const uint16_t pad[SDEVKIT_PADS]` and other array-shaped function parameters now
+  decay to pointers at parse time, matching `AstBuilder.params` (compiler/src/main/java
+  /dampf/frontend/AstBuilder.java:882: "an array parameter is a pointer"). The old
+  parser kept the array type on the `Variable`, so Lower hit `mtype_of: uint16_t[2] has
+  no MIR value type` on the first function that used the pattern. The SDEVKIT_PUBLISH
+  macro expands to `game_tick(const uint16_t pad[SDEVKIT_PADS])` and to a `tick`
+  prototype of the same shape, which is why `published.c` was the one test left over
+  after the interrupts slice.
+- No AST-dump regression: the parameter type was already `uint16_t *` in the Java
+  dump (array-to-pointer decay happens in `AstBuilder.params` before dump time), so
+  the Rust side matches byte-for-byte on all 92 tests.
+- `rustFrontendDiff` stays at 92 of 92; `published` was already in
+  `rust/known-passing.txt` from the frontend slice.
+
 ### 2026-12-11 — interrupt attribute per-function, pointer-cast volatile
 
 - `ast::Function` grew `interrupt: Option<Interrupt>`; `ast::Interrupt` matches
