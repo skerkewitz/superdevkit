@@ -1285,3 +1285,101 @@ Log
   from the call graph; unit tests fill it directly.
 - `./gradlew build` green. `cargo test` green (218 tests). No new exec tests on
   `rustLirDiff` — wrap8.c still blocks on MirCodeGen driver + RegisterChoice.
+
+### 2026-12-11 — slice-3i
+
+Scope A of the brief (approved by the coordinator): port the `MirCodeGen` visitor driver
+standalone. Covers `function(f, writer)` + its instruction dispatcher + `phiCopies` +
+`layoutOrder` + `rotateLoops` + `sourceLine`. Does NOT port the surrounding `generate()`
+orchestration (place colouring, register choice, the LIR pass pipeline), and `SwitchSelection`
+stays unported — the dispatcher panics with `unimplemented!` on `Op::Switch`. `wrap8.c` has
+no switches.
+
+What slice-3i adds
+
+- **`rust-codegen/src/backend/visitor_driver.rs`** — ~1030 LOC of Rust (production + tests)
+  for a Java reference of ~480 LOC (`MirCodeGen.function`, `instr`, `phiCopies`,
+  `layoutOrder`, `rotateLoops`, `onlyTest`, `sourceLine`). The ratio is ~2.1×; the tests do
+  the Selection seeding Java carries on `MirCodeGen` fields.
+  - `layout_order(f)` / `layout_order_with(f, counts)` — the Java walker ported verbatim:
+    successor ranking by latch/single-predecessor without a profile, by block count with
+    one; cold blocks shuffled to the end; `rotate_loops` places a small-loop head right
+    after its latch so the branch skips one jump per round.
+  - `drive_function(sel, module, callee_bases, block_counts) -> Vec<BlockId>` — the main
+    driver: resets per-function tracker state, writes the function header (`.proc` +
+    segment comment + `; ----` line), seeds `fused`/`folded` from the frame layout, runs
+    `find_masks` + `find_x_counters` + `find_y_indexes` + `find_forwards` (then prunes
+    `forward` of X-step and X-bound entries), walks the blocks in `layout_order`, and
+    closes with `.endproc`. Returns the block order for the caller to thread into later
+    passes (timing, PlaceColouring).
+  - `instr(sel, iid, next, module, callee_bases)` — the Java `instr` switch verbatim,
+    exposed `pub(crate)` for a test that hand-marks an X-step without letting
+    `find_x_counters` clear it. Delegates to:
+    - `arith_selection::bin` / `::cast` for `Op::Bin` + `Op::Cast` (and the inline X-step
+      inx/dex/txa path);
+    - `ptr_add` (same file; matches Java's inline body in `instr()`);
+    - `memory_selection::load` / `::store` / `::copy` for memory ops;
+    - `branch_selection::cmp` for `Op::Cmp`; `jump_to` for `Op::Jump`;
+      `compare_and_branch` or `load_always + jump_on` for `Op::Branch`;
+    - `call_selection::call` for `Op::Call`;
+    - `rtl` with an optional `lda` (and `tax` for i32/ptr) for `Op::Ret`;
+    - `unimplemented!("SwitchSelection")` for `Op::Switch`.
+  - `phi_copies(sel, b, terminator, load_x)` — the Java copy expander at a block's jump:
+    `stz` where the incoming is zero and A does not already hold it; `Selection::copy` for
+    a frame-place source A does not hold (so a later `LCopy` can shrink both sides where
+    PlaceColouring maps them to the same address); `lda`/`sta` otherwise. Holds back the
+    X-init for an X-resident φ until all other copies are done.
+  - `source_line(sel, file, line)` — blank line + `"; file:line   text"` source header +
+    `.dbg line` directive. Re-reads the C source on each call (simple; `MirCodeGen.sourceLines`
+    cache can land later if profiling shows it matters).
+
+Verification numbers
+
+- `cargo test` in `rust-codegen/`: 242 passed (218 pre-existing + 24 new in
+  `backend::visitor_driver::tests`).
+- `./gradlew build`: green. Every existing diff harness stays green; `rustLirDiff` coverage
+  at 1 (tiny.c only). No `wrap8.c` entry yet — the driver writes the right LIR shape, but
+  wrap8.c still needs RegisterChoice + the LIR pass pipeline + `assignPlaces` to byte-match
+  Java. That is slice-3j+.
+
+What slice-3i did NOT port (deferred)
+
+- **`generate()` orchestration** — `colourPlaces`, biased signed-compare retry, the LIR
+  pass pipeline (RedundantLoads, Peephole, Widths, HighByteZero, KnownCarry, DeadStores,
+  BranchRelax, LocalLabels), `parameterNotes`, `assignPlaces`, `checkPlaces`,
+  `finishedWorst`, `worstWithCalls`, the `banked` segmenting, `prelude`, `globals`,
+  `asmFrames`, `handlerExports`, `placeContexts`, `checkModule`. The driver here just
+  writes a single function's selector output.
+- **RegisterChoice** (1673 LOC). Its own slice.
+- **SwitchSelection** (299 LOC) — the dispatcher panics on `Op::Switch`.
+- **KnownCarry + DeadStores** LIR passes.
+- **Source-line cache** — the Java `MirCodeGen.sourceLines` map is not ported; the Rust
+  `line_text` re-reads the C source on every miss. Correct; slow only on huge functions.
+
+Measurements (Java LOC → Rust LOC incl. tests)
+
+- `MirCodeGen.function` (95) + `instr` (80) + `phiCopies` (35) + `layoutOrder` (70) +
+  `rotateLoops` (20) + `onlyTest` (10) + `sourceLine` (10) → `visitor_driver.rs` (~1030
+  incl. 24 unit tests).
+
+Total slice-3i: ~1 KLOC of Rust. Tighter ratio than slice-3h because the ported logic is
+mostly dispatch (every arm is one line calling an existing selector).
+
+Log
+
+- Pulled the task; studied the visitor driver, dispatcher, phiCopies, layoutOrder and
+  rotateLoops in Java's `MirCodeGen`. Proposed Scope A (visitor driver standalone) to the
+  coordinator; approved.
+- Ran `./apmw install` to pick up the pinned `sker-pr` and `sker-adr` skills.
+- Wrote `visitor_driver.rs` end to end: layout_order, rotate_loops, only_test,
+  drive_function, instr, ptr_add, phi_copies, source_line, code_segment. Wired the module
+  into `backend/mod.rs`.
+- Two x_step tests failed on the first run because `drive_function` calls
+  `find_x_counters` which clears `x_steps` — the test set it beforehand. Switched those
+  tests to call the (now `pub(crate)`) `instr()` dispatcher directly: that path stays
+  focused on the inx/dex/txa code it tests, instead of fighting SelectionPlan.
+- Added a loop-head rotate test (`layout_order_rotates_small_loop_head_after_latch`) and a
+  wrap8-like sequence test (`drive_function_wrap8_like_sequence_runs_end_to_end`) to
+  exercise the arith → memory dispatch end to end.
+- `./gradlew build` green. `cargo test` green (242 tests). `wrap8.c` still blocks on
+  RegisterChoice + the LIR pass pipeline for byte-identity on `rustLirDiff`.
