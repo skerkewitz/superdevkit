@@ -1,11 +1,16 @@
-//! Rust port of `MirCodeGen.layout()` call-graph + frame-base computation.
+//! Rust port of `MirCodeGen.layout()` (call graph and *proposed* frame bases) and of the order and
+//! arithmetic by which `MirCodeGen.colourPlaces` gives the frames their final ones.
 //!
 //! Java walks every function once to collect `callees[f] = [g, …]` (each g a callee named by
 //! a `call` instruction in f's body, deduplicated by identity in insertion order). It then
 //! builds `FrameLayout` for each f, stores `frameSize[f] = layout.size`, and computes
 //! `base(f) = max_{c in callees[f]} base(c) + frameSize[c]` memoised, with 0 for leaves.
 //!
-//! The Rust port exposes the three maps as [`ModuleLayout`], plus a convenience
+//! These bases only serve selection's decisions. The colouring then makes a frame smaller or larger
+//! than `FrameLayout` proposed, so the addresses in the code come from [`PlacedFrames`]: callees
+//! first ([`ModuleLayout::callees_first`]), each frame above those of its callees *as coloured*.
+//!
+//! The Rust port exposes the maps as [`ModuleLayout`], plus a convenience
 //! [`ModuleLayout::into_callee_frames`] that packs `(name → base)` into the form
 //! [`crate::backend::call_selection::CalleeFrames`] expects.
 
@@ -19,21 +24,69 @@ use crate::backend::frame_layout::{FrameKey, FrameLayout};
 use crate::backend::selection::words;
 
 /// Call-graph and frame-base result for one MIR module.
-#[derive(Debug, Clone)]
 pub struct ModuleLayout {
     /// `f.name → [callee name, …]`, in insertion order, deduplicated. A function whose body
     /// contains no `call` instructions is absent from the map.
     pub callees: HashMap<String, Vec<String>>,
     /// `f.name → FrameLayout.size` for every MIR function in the module.
     pub frame_sizes: HashMap<String, i32>,
-    /// `f.name → base(f)` for every MIR function in the module.
+    /// `f.name → FrameLayout` for every MIR function in the module.
+    pub layouts: HashMap<String, FrameLayout>,
+    /// `f.name → base(f)` as proposed for selection, for every MIR function in the module.
     pub bases: HashMap<String, i32>,
-    /// `f.name → { caller-instr-id → absolute-frame-offset-of-callee-param }` — values
+    /// `f.name → { caller-instr-id → the callee's parameter }` — values
     /// computed directly into the callee's parameter slot. Java's `argumentsInPlace`
     /// (`MirCodeGen.layout()`): a value used as one argument of one later call in the same
     /// block, with no other call on the way, lives at the callee's own parameter place; the
     /// call needs not copy it.
-    pub arguments_in_place: HashMap<String, HashMap<InstrId, i32>>,
+    pub arguments_in_place: HashMap<String, HashMap<InstrId, CalleeParam>>,
+}
+
+/// A parameter of a called function (Java: the `Value.Param` in `argumentOf`). Its address depends
+/// on where the callee's frame is: proposed for selection, placed for the code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalleeParam {
+    pub callee: String,
+    pub param: ParamId,
+}
+
+/// Where each function's frame lies after the colouring (Java: `placedBase`, `placedSize` and
+/// `frameTotal`). Filled callees first.
+#[derive(Debug, Clone, Default)]
+pub struct PlacedFrames {
+    frames: HashMap<String, PlacedFrame>,
+    /// The end of the highest frame placed so far.
+    pub total: i32,
+}
+
+/// One function's frame after the colouring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlacedFrame {
+    pub base: i32,
+    pub size: i32,
+}
+
+impl PlacedFrame {
+    pub fn end(&self) -> i32 { self.base + self.size }
+}
+
+impl PlacedFrames {
+    /// Where `name`'s frame begins: where the highest frame of the functions it calls ends (0 for
+    /// a leaf). Panics if a callee is not placed yet.
+    pub fn base_above_callees(&self, name: &str, layout: &ModuleLayout) -> i32 {
+        layout.callees.get(name).into_iter().flatten().map(|c| self.of(c).end()).max().unwrap_or(0)
+    }
+
+    /// Records that `name`'s frame takes `[base, end)`.
+    pub fn place(&mut self, name: &str, base: i32, end: i32) {
+        self.frames.insert(name.to_string(), PlacedFrame { base, size: end - base });
+        self.total = self.total.max(end);
+    }
+
+    /// `name`'s frame. Panics if it is not placed yet.
+    pub fn of(&self, name: &str) -> PlacedFrame {
+        *self.frames.get(name).unwrap_or_else(|| panic!("the frame of {name} is not placed yet"))
+    }
 }
 
 impl ModuleLayout {
@@ -73,8 +126,52 @@ impl ModuleLayout {
             base_of(&f.name, &callees, &frame_sizes, &mut bases, &mut path);
         }
 
-        let arguments_in_place = compute_arguments_in_place(module, &layouts, &bases);
-        ModuleLayout { callees, frame_sizes, bases, arguments_in_place }
+        let arguments_in_place = compute_arguments_in_place(module, &layouts);
+        ModuleLayout { callees, frame_sizes, layouts, bases, arguments_in_place }
+    }
+
+    /// The end of the highest proposed frame (Java: `frameTotal` after `Selection.layout`).
+    pub fn proposed_total(&self) -> i32 {
+        self.bases.iter().map(|(name, base)| base + self.frame_sizes[name]).max().unwrap_or(0)
+    }
+
+    /// The proposed address of a callee's parameter.
+    pub fn proposed_param(&self, p: &CalleeParam) -> i32 {
+        self.bases[&p.callee] + self.param_offset(p)
+    }
+
+    /// A parameter's offset in its function's frame.
+    pub fn param_offset(&self, p: &CalleeParam) -> i32 {
+        self.layouts[&p.callee].offset[&FrameKey::Param(p.param)]
+    }
+
+    /// The indexes of the module's functions in the order Java's `colourPlaces` places them:
+    /// `module.functions` in order, each after all the functions it calls.
+    pub fn callees_first(&self, module: &Module) -> Vec<usize> {
+        fn visit(
+            name: &str,
+            index: &HashMap<&str, usize>,
+            callees: &HashMap<String, Vec<String>>,
+            done: &mut HashSet<usize>,
+            out: &mut Vec<usize>,
+        ) {
+            let i = index[name];
+            if !done.insert(i) {
+                return;
+            }
+            for c in callees.get(name).into_iter().flatten() {
+                visit(c, index, callees, done, out);
+            }
+            out.push(i);
+        }
+        let index: HashMap<&str, usize> =
+            module.functions.iter().enumerate().map(|(i, f)| (f.name.as_str(), i)).collect();
+        let mut done = HashSet::new();
+        let mut out = Vec::with_capacity(module.functions.len());
+        for f in &module.functions {
+            visit(&f.name, &index, &self.callees, &mut done, &mut out);
+        }
+        out
     }
 
     /// Pack this layout's `name → base` into a [`CalleeFrames`] for [`CallSelection`].
@@ -98,13 +195,12 @@ impl ModuleLayout {
 /// (5) no other call sits between `v`'s definition and `C`, (6) `v`'s word count matches
 /// the callee parameter's.
 ///
-/// Returns `f.name → { v.iid → abs_param_offset }`.
+/// Returns `f.name → { v.iid → the callee's parameter }`.
 fn compute_arguments_in_place(
     module: &Module,
     layouts: &HashMap<String, FrameLayout>,
-    bases: &HashMap<String, i32>,
-) -> HashMap<String, HashMap<InstrId, i32>> {
-    let mut out: HashMap<String, HashMap<InstrId, i32>> = HashMap::new();
+) -> HashMap<String, HashMap<InstrId, CalleeParam>> {
+    let mut out: HashMap<String, HashMap<InstrId, CalleeParam>> = HashMap::new();
     for f in &module.functions {
         // uses[d] = total number of operand references to instr d across the function.
         let mut uses: HashMap<InstrId, usize> = HashMap::new();
@@ -129,11 +225,12 @@ fn compute_arguments_in_place(
                 };
                 let Some(callee) = module.function(&callee_name) else { continue };
                 let Some(callee_layout) = layouts.get(&callee_name) else { continue };
-                let callee_base = *bases.get(&callee_name).unwrap_or(&0);
                 for (k, operand) in call_node.ops.iter().enumerate() {
                     let Value::Instr(v_iid) = operand else { continue };
                     let v_node = &f.nodes[v_iid.0];
                     if matches!(v_node.op, Op::Phi { .. }) { continue; }
+                    // v has a place of its own to give up
+                    if !layouts[&f.name].offset.contains_key(&FrameKey::Instr(*v_iid)) { continue; }
                     // v must live in this block
                     if v_node.block != Some(block_id) { continue; }
                     // exactly one occurrence in the call's ops
@@ -155,9 +252,9 @@ fn compute_arguments_in_place(
                     if k >= callee.params.len() { continue; }
                     let p = &callee.params[k];
                     if words(p.ty) != words(v_node.ty) { continue; }
-                    let Some(&inside) = callee_layout.offset.get(&FrameKey::Param(ParamId(k))) else { continue };
-                    let abs = callee_base + inside;
-                    out.entry(f.name.clone()).or_default().insert(*v_iid, abs);
+                    if !callee_layout.offset.contains_key(&FrameKey::Param(ParamId(k))) { continue; }
+                    out.entry(f.name.clone()).or_default()
+                        .insert(*v_iid, CalleeParam { callee: callee_name.clone(), param: ParamId(k) });
                 }
             }
         }
