@@ -2615,3 +2615,20 @@ Not caused by the frames, not fixed here; both are **wrong code**, not only diff
   parameter arrives as 300. The MIR has it already, so the cause is in `rust/` or `rust-mir/`.
 
 The other tests are as listed under slice 3r.
+
+## The 2 wrong results of slice 3s-frames are fixed, in the MIR (61→62 LIR green, raw MIR)
+
+Both started before code generation; `rust-mir/JOURNAL.md` (2026-12-12) has the causes.
+
+- A constant is wrapped to its type when it is made (`Value::constant`), so `low(-1)` loads
+  `#$00FF`. The constants' readers in this crate were compared with Java's; none relied on the
+  sign extension.
+- A call after a prototype converts its arguments. The new exec test `prototypes` covers it, and
+  is in the lists of `rustWeightsDiff`, `rustFrameLayoutDiff` and `rustTimingDiff`.
+
+`rustLirDiff`, measured on the MIR without the optimizer: 62 of 94 identical. `calls` is new.
+`control`, `loop_bounds` and `regress_phi_copy_flags` had the wrong constant too; they load the
+right one now and still differ in the order of blocks and in duplicated returns. 28 tests differ,
+as before: `calls` left, `prototypes` came. In `prototypes`, 14 of 16 functions are identical,
+among them `test_main` with all its calls; `is_null` and `magnitude` differ in block order and a
+duplicated return, and compute the same.
