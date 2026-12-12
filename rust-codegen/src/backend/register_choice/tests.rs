@@ -438,7 +438,8 @@ fn apply_drops_items_with_empty_replacement() {
     let ldx_idx = flat.iter().position(|it| matches!(it, LItem::Instr(i) if i.mnemonic == "ldx")).unwrap();
     let mut replace: HashMap<usize, Vec<LItem>> = HashMap::new();
     replace.insert(ldx_idx, vec![]);
-    apply(&mut lf, &replace);
+    let block_of = blocks_of_items(&lf);
+    apply(&mut lf, &replace, &block_of);
     let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
     assert_eq!(mnems, vec!["rtl"]);
 }
@@ -456,7 +457,8 @@ fn apply_dedupes_consecutive_transfers() {
     let mut replace: HashMap<usize, Vec<LItem>> = HashMap::new();
     // Replace the LDA with two TAX in a row.
     replace.insert(lda_idx, vec![ins_i("tax", None), ins_i("tax", None)]);
-    apply(&mut lf, &replace);
+    let block_of = blocks_of_items(&lf);
+    apply(&mut lf, &replace, &block_of);
     let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
     assert_eq!(mnems, vec!["tax", "rtl"]);
 }
@@ -614,12 +616,12 @@ fn run_promotes_simple_lda_sta_sequence_to_x() {
         ins_frame("lda", "g", 0, 0),
         ins_i("rtl", None),
     ]);
-    let an = analysis_one_group(&lf_before, "g");
+    let analyse = |lf: &LFunction| analysis_one_group(lf, "g");
     let mut lf = lf_before.clone();
     let tracked = |_: &Owner| true;
     let weights: HashMap<usize, f64> = HashMap::new();
     let loops: Vec<HashSet<usize>> = Vec::new();
-    let n = run(&mut lf, &an, &tracked, &weights, &loops, no_shape());
+    let n = run(&mut lf, &analyse, &tracked, &weights, &loops, no_shape());
     assert!(n >= 1, "expected at least one group to go to a register (got {n})");
     // After `run`, no plain LDA / STA of the frame slot should remain.
     for i in lf.instrs() {
@@ -641,14 +643,146 @@ fn run_leaves_untracked_groups_alone() {
         ins_frame("sta", "g", 0, 0),
         ins_i("rtl", None),
     ]);
-    let an = analysis_one_group(&lf_before, "g");
+    let analyse = |lf: &LFunction| analysis_one_group(lf, "g");
     let mut lf = lf_before.clone();
     // `tracked` returns false → nothing goes.
     let tracked = |_: &Owner| false;
     let weights: HashMap<usize, f64> = HashMap::new();
     let loops: Vec<HashSet<usize>> = Vec::new();
-    let n = run(&mut lf, &an, &tracked, &weights, &loops, no_shape());
+    let n = run(&mut lf, &analyse, &tracked, &weights, &loops, no_shape());
     assert_eq!(n, 0);
     let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
     assert_eq!(mnems, vec!["lda", "sta", "rtl"]);
+}
+
+// ================================================================ places by owner (real analysis)
+
+/// `mn z:dampf_frame+<off>` that names word 0 of the value `key`.
+fn ins_own(mn: &str, key: &str, incoming: bool, off: i32) -> LInstr {
+    ins(mn, Some(&frame_op(key, 0, off)))
+        .with_owner(Some(Owner { key: key.to_string(), incoming, word: 0 }))
+}
+
+/// The two halves of a φ copy as `Selection::copy` writes them.
+fn copy_items(to: (&str, bool, i32), from: (&str, bool, i32)) -> Vec<LItem> {
+    let mut ld = ins_own("lda", from.0, from.1, from.2);
+    let mut st = ins_own("sta", to.0, to.1, to.2);
+    ld.from_copy = true;
+    st.from_copy = true;
+    vec![LItem::Instr(ld), LItem::Instr(st)]
+}
+
+/// `PlaceColouring::analyse` for two-byte values, none of them fixed.
+fn analyse_values(lf: &LFunction, keys: &[(&str, bool)]) -> Analysis {
+    let lookup = crate::backend::place_colouring::OwnerLookup {
+        by_offset: HashMap::new(),
+        bytes: keys.iter().map(|(k, i)| ((k.to_string(), *i), 2)).collect(),
+        fixed: HashMap::new(),
+        external: HashSet::new(),
+    };
+    crate::backend::place_colouring::analyse(lf, &|_, _| true, &lookup)
+}
+
+fn mnemonics(lf: &LFunction) -> Vec<String> {
+    lf.instrs().iter().map(|i| i.mnemonic.clone()).collect()
+}
+
+#[test]
+fn place_at_tells_values_with_the_same_text_apart() {
+    // Before the colouring two values may share a frame offset; the owner says which one is meant.
+    let lf = fn_from(vec![
+        label("entry"),
+        LItem::Instr(ins_own("sta", "i1", false, 4)),
+        LItem::Instr(ins_own("sta", "i2", false, 4)),
+        ins_i("rtl", None),
+    ]);
+    let an = analyse_values(&lf, &[("i1", false), ("i2", false)]);
+    let code = lf.instrs();
+    let a = place_at(&an, &code[0]).unwrap().0;
+    let b = place_at(&an, &code[1]).unwrap().0;
+    assert_ne!(a, b);
+    // no owner, no place: the text is not asked
+    assert_eq!(place_at(&an, &ins("lda", Some(&frame_op("i1", 0, 4)))), None);
+}
+
+#[test]
+fn follow_moves_weights_and_loops_with_their_code() {
+    // Two items go from the first block: every later position shifts, the blocks' weights do not.
+    let mut lf = fn_from(vec![
+        label("entry"),
+        ins_i("lda", Some("#$0001")),
+        ins_i("sta", Some("_x")),
+        label("loop"),
+        ins_i("lda", Some("_x")),
+        ins_i("bne", Some("loop")),
+        label("end"),
+        ins_i("rtl", None),
+    ]);
+    let names = |lf: &LFunction| -> Vec<Option<String>> {
+        lf.blocks.iter().map(|b| b.label().map(|l| l.name.clone())).collect()
+    };
+    let before = names(&lf);
+    let mut weights: HashMap<usize, f64> = (0..lf.blocks.len()).map(|k| (k, k as f64 * 10.0)).collect();
+    let in_loop = before.iter().position(|n| n.as_deref() == Some("loop")).unwrap();
+    let mut loops = vec![HashSet::from([in_loop])];
+    let expected = weights.clone();
+    let block_of = blocks_of_items(&lf);
+    let gone: HashMap<usize, Vec<LItem>> = lf.items().iter().enumerate()
+        .filter(|(_, it)| matches!(it, LItem::Instr(i) if i.operand.as_deref() == Some("#$0001") || i.mnemonic == "sta"))
+        .map(|(k, _)| (k, vec![]))
+        .collect();
+    assert_eq!(gone.len(), 2);
+    let origin = apply(&mut lf, &gone, &block_of);
+    follow(&lf, &origin, &mut weights, &mut loops);
+    assert_eq!(names(&lf), before);
+    assert_eq!(weights, expected);
+    assert_eq!(loops, vec![HashSet::from([in_loop])]);
+}
+
+#[test]
+fn a_copy_from_a_value_in_x_is_one_stx() {
+    // %2 := %1 with %1 in X is STX (as Java's LCopy), not TXA / STA; %2 cannot go to X itself:
+    // the call takes the register while %2 is live.
+    let mut items = vec![label("entry"), LItem::Instr(ins("ldx", Some("_p"))), LItem::Instr(ins_own("stx", "i1", false, 0))];
+    items.extend([LItem::Instr(ins_own("lda", "i1", false, 0)), ins_i("sta", Some("_a"))]);
+    items.extend(copy_items(("i2", true, 2), ("i1", false, 0)));
+    items.extend([ins_i("jsl", Some("_f")), LItem::Instr(ins_own("lda", "i2", true, 2)), ins_i("sta", Some("_b")), ins_i("rtl", None)]);
+    // (%1 is live over a second use, so the copy's two places are not one)
+    let mut lf = fn_from(items);
+    let analyse = |lf: &LFunction| {
+        let mut an = analyse_values(lf, &[("i1", false), ("i2", true)]);
+        for g in &mut an.groups { g.into = None; } // judged as two places
+        an
+    };
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape());
+    assert_eq!(n, 1);
+    assert_eq!(mnemonics(&lf), ["ldx", "txa", "sta", "stx", "jsl", "lda", "sta", "rtl"]);
+    // the store keeps its owner: the colouring gives it its address by it
+    let stx = lf.instrs().into_iter().find(|i| i.mnemonic == "stx").unwrap().clone();
+    assert_eq!(stx.owner, Some(Owner { key: "i2".to_string(), incoming: true, word: 0 }));
+}
+
+#[test]
+fn loads_on_the_way_into_a_loop_name_their_place() {
+    // %1 is read in the loop only, and the call before it takes X: X gets %1 for the loop, by a
+    // load before its head. Without an owner the load would keep an address from before the
+    // colouring.
+    let mut lf = fn_from(vec![
+        label("entry"),
+        LItem::Instr(ins_own("sta", "i1", false, 0)),
+        ins_i("jsl", Some("_f")),
+        label("loop"),
+        LItem::Instr(ins_own("lda", "i1", false, 0)),
+        ins_i("eor", Some("_c")),
+        ins_i("bne", Some("loop")),
+        label("end"),
+        ins_i("rtl", None),
+    ]);
+    let in_loop = lf.blocks.iter().position(|b| b.label().is_some_and(|l| l.name == "loop")).unwrap();
+    let weights = HashMap::from([(in_loop, 64.0)]);
+    let analyse = |lf: &LFunction| analyse_values(lf, &[("i1", false)]);
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &weights, &[HashSet::from([in_loop])], no_shape());
+    assert_eq!(n, 1);
+    let ldx = lf.instrs().into_iter().find(|i| i.mnemonic == "ldx").expect("a load before the loop").clone();
+    assert_eq!(ldx.owner, Some(Owner { key: "i1".to_string(), incoming: false, word: 0 }));
 }

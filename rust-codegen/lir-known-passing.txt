@@ -75,16 +75,22 @@
 # write in place. Closes c23_nullptr, mul_by_256, regress_do_conditional (31/92 green). The
 # matching Java call is `MirCodeGen.ownValueBytes`, which reads from the up-to-date placeAt
 # at the point `DeadStores` is built (both in `generate()` and in `finishedWorst`).
+#
+# Slice-3r: RegisterChoice judged each round on the analysis of the code before the first one,
+# moved weights and loops to other blocks, found places by text, and wrote loads and stores at
+# loop edges without an owner; a phi copy was two instructions to it instead of Java's one LCopy.
+# With these fixed, loop counters go to X and Y as in Java: 16 more tests (47 green).
 tiny
 arith32
 bank_7f
-bitops
 bit_select
+bitops
+byte_loops
 c23_anon_struct
 c23_binary_literals
 c23_bool
-c23_embed
 c23_digit_separators
+c23_embed
 c23_empty_parens
 c23_enum_underlying
 c23_generic
@@ -94,15 +100,30 @@ c23_nullptr
 c23_static_assert
 c23_typeof
 compare
+compare_sum
 compound_side_effects
+constexpr_objects
+dead_loops
 enums
 flags_after
+indexed_pointer
+licm_likely
 locals
+loop_test_moved
 mul_by_256
+multiply_runtime
+pointer_to_array
+pointer_to_int
+regress_byte_dec
 regress_do_conditional
 regress_local_array_index
+regress_phi_through_cast
 regress_pointer_index_sum
+regress_x_step_address
 regress_x_two_entries
 shift_constant
 sizeof_types
+switch_narrow
 wrap8
+x_counters
+x_stepped

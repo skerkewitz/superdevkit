@@ -638,13 +638,11 @@ fn resolve_touches(i: &LInstr, tracked: &dyn Fn(&str, bool) -> bool) -> Option<T
 /// `LInstr` path). The Rust LIR does not model `LMark`/`LCopy`.
 fn operand_owner(i: &LInstr) -> Option<(String, bool, i32)> {
     let owner = i.owner.as_ref()?;
-    // Only return owner for operands that reference the frame (Mem.frame() or `.loword(FRAME..)`
-    // immediates); indexed non-indirect operands don't count (Java's `owners` rule).
+    // Only operands that reference the frame: Mem.frame(), indexed or not, or `.loword(FRAME..)`.
     let op = i.op()?;
     match &op {
         LOperand::Mem(m) => {
             if !m.frame() { return None; }
-            if m.index != crate::lir::Index::None && !m.indirect { return None; }
         }
         LOperand::Imm(k) => {
             if !k.expr.contains(FRAME) { return None; }
@@ -675,7 +673,15 @@ pub fn analyse(
 
     // Pass 1: walk every instruction, create a group for each distinct Place the code names,
     // in the order the code names it. Also build place_at_op from operand text.
-    for it in lf.items() {
+    // Java's LCopy names the place it writes before the one it reads, so a φ copy's `sta` goes
+    // before its `lda` here.
+    let mut named = lf.items();
+    for k in 1..named.len() {
+        if is_copy_pair(&named[k - 1], &named[k]) {
+            named.swap(k - 1, k);
+        }
+    }
+    for it in named {
         if let LItem::Instr(i) = &it {
             let Some((key, incoming, word)) = operand_owner(i) else { continue; };
             let place = interner.intern(&key, incoming);
@@ -821,6 +827,9 @@ fn interfere(
                     "stx" | "sty" | "stz" | "ldx" | "ldy" | "cpx" | "cpy" | "cmp" | "clc" | "sec"
                     | "inx" | "dex" | "iny" | "dey" | "tax" | "tay" | "txy" | "tyx" | "nop" => { }
                     _ => { a_from = None; }
+                }
+                if i.from_copy && i.m16 && i.mnemonic == "sta" {
+                    a_from = None; // the copy may become no code: what A holds is not known
                 }
             }
             flat += 1;
@@ -1003,12 +1012,15 @@ fn next_instr(items: &[LItem], from: usize) -> Option<usize> {
     (from..items.len()).find(|&k| matches!(items[k], LItem::Instr(_)))
 }
 
+/// Whether `a` and `b` are the two halves of one φ copy (`Selection::copy`, 16 bits).
+fn is_copy_pair(a: &LItem, b: &LItem) -> bool {
+    let (LItem::Instr(ai), LItem::Instr(bi)) = (a, b) else { return false };
+    ai.from_copy && bi.from_copy && ai.m16 && bi.m16 && ai.mnemonic == "lda" && bi.mnemonic == "sta"
+}
+
 fn is_coalesced_copy_pair(a: &LItem, b: &LItem) -> bool {
     let (LItem::Instr(ai), LItem::Instr(bi)) = (a, b) else { return false };
-    if !ai.from_copy || !bi.from_copy { return false; }
-    if ai.mnemonic != "lda" || bi.mnemonic != "sta" { return false; }
-    if ai.m16 != bi.m16 || ai.x16 != bi.x16 { return false; }
-    ai.operand.is_some() && ai.operand == bi.operand
+    is_copy_pair(a, b) && ai.operand.is_some() && ai.operand == bi.operand
 }
 
 /// Look up `(group index, byte offset within owner)` from an `Owner`. Resolves the owner's
@@ -1016,7 +1028,7 @@ fn is_coalesced_copy_pair(a: &LItem, b: &LItem) -> bool {
 /// place whose group was coalesced into another (its `into` is `Some`) still maps to its
 /// original (coalesced) group. `assign_places` then calls [`rep`] on that index to get the
 /// placement representative.
-fn owner_group(an: &Analysis, owner: Option<&crate::lir::Owner>) -> Option<(usize, i32)> {
+pub(crate) fn owner_group(an: &Analysis, owner: Option<&crate::lir::Owner>) -> Option<(usize, i32)> {
     let owner = owner?;
     let pk = an
         .place_info
