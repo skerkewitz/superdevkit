@@ -967,23 +967,64 @@ pub fn assign_places(lf: &mut LFunction, an: &Analysis, abs_frame: &str) {
             }
         }
     }
+    drop_coalesced_copies(lf);
 }
 
-/// Look up `(group index, byte offset within owner)` from an `Owner`, scanning groups by
-/// their interned place. Mirrors the owner-preferred path of `register_choice::place_at`.
-fn owner_group(an: &Analysis, owner: Option<&crate::lir::Owner>) -> Option<(usize, i32)> {
-    let owner = owner?;
-    for (gi, g) in an.groups.iter().enumerate() {
-        if g.into.is_some() { continue; }
-        if let Some(m) = g.members.first() {
-            if let Some((k, inc)) = an.place_info.get(m.key.0) {
-                if k == &owner.key && *inc == owner.incoming {
-                    return Some((gi, owner.word));
-                }
+/// Drops the `lda X / sta X` pairs [`crate::backend::selection::Selection::copy`] emits for
+/// a φ copy when colouring placed both sides at the same address. Java models those as a
+/// single `dampf.lir.LCopy` node, expanded during `MirCodeGen.assignPlaces` to `lda from /
+/// sta to` only where the two sides differ; the Rust LIR has no `LCopy` node, so
+/// `Selection::copy` writes both halves pre-flagged with `from_copy`, and this pass drops
+/// each pair where the rewritten operand text is now identical.
+fn drop_coalesced_copies(lf: &mut LFunction) {
+    for b in &mut lf.blocks {
+        let items = &mut b.items;
+        let mut drop_at: Vec<usize> = Vec::new();
+        let mut k = 0usize;
+        while k < items.len() {
+            let Some(j) = next_instr(items, k) else { break };
+            let Some(l) = next_instr(items, j + 1) else { break };
+            if is_coalesced_copy_pair(&items[j], &items[l]) {
+                drop_at.push(j);
+                drop_at.push(l);
+                k = l + 1;
+            } else {
+                k = j + 1;
             }
         }
+        for idx in drop_at.into_iter().rev() {
+            items.remove(idx);
+        }
     }
-    None
+}
+
+/// Index of the next `LItem::Instr` at or after `from`, or `None`.
+fn next_instr(items: &[LItem], from: usize) -> Option<usize> {
+    (from..items.len()).find(|&k| matches!(items[k], LItem::Instr(_)))
+}
+
+fn is_coalesced_copy_pair(a: &LItem, b: &LItem) -> bool {
+    let (LItem::Instr(ai), LItem::Instr(bi)) = (a, b) else { return false };
+    if !ai.from_copy || !bi.from_copy { return false; }
+    if ai.mnemonic != "lda" || bi.mnemonic != "sta" { return false; }
+    if ai.m16 != bi.m16 || ai.x16 != bi.x16 { return false; }
+    ai.operand.is_some() && ai.operand == bi.operand
+}
+
+/// Look up `(group index, byte offset within owner)` from an `Owner`. Resolves the owner's
+/// `(key, incoming)` to its interned [`PlaceKey`], then follows the `group_of` map — so a
+/// place whose group was coalesced into another (its `into` is `Some`) still maps to its
+/// original (coalesced) group. `assign_places` then calls [`rep`] on that index to get the
+/// placement representative.
+fn owner_group(an: &Analysis, owner: Option<&crate::lir::Owner>) -> Option<(usize, i32)> {
+    let owner = owner?;
+    let pk = an
+        .place_info
+        .iter()
+        .position(|(k, i)| k == &owner.key && *i == owner.incoming)?;
+    let place = Place { key: PlaceKey(pk), incoming: owner.incoming };
+    let &gi = an.group_of.get(&place)?;
+    Some((gi, owner.word))
 }
 
 /// Rewrites a frame-place operand text to use byte address `new_off`. Preserves the operand's

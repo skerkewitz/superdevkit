@@ -215,6 +215,7 @@ fn parse_instr(body: &str, m16: bool) -> Result<LInstr, String> {
         x16: true,
         relaxable: false,
         owner: None,
+        from_copy: false,
     })
 }
 

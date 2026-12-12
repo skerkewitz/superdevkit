@@ -706,24 +706,19 @@ impl Selection {
 
     /// A word copy between two frame places — matches Java `Selection.copy` (may emit `LCopy`
     /// in 16-bit mode; in 8-bit mode uses lda/sta).
+    ///
+    /// Both halves are flagged `from_copy`, so
+    /// [`crate::backend::place_colouring::assign_places`] can drop the pair once colouring
+    /// has placed the two sides at the same address (Java's `LCopy` expands to nothing in
+    /// that case; the Rust LIR has no `LCopy`, so the pair stays until the elision pass).
     pub fn copy(&mut self, to: Mem, from: Mem) {
         self.flush_held();
-        if self.m8 {
-            let f = LOperand::Mem(from);
-            let t = LOperand::Mem(to);
-            self.ins("lda", Some(f));
-            self.ins("sta", Some(t));
-            return;
-        }
-        // No LCopy node yet in the Rust LIR; emit lda/sta but carry the operands' owners
-        // through so `PlaceColouring.analyse` sees a copy edge between the two places and
-        // can coalesce them (Java's LCopy carries both Mem.owner tags).
         let f_owner = from.owner.clone();
         let t_owner = to.owner.clone();
         let f_text = LOperand::Mem(from).text();
         let t_text = LOperand::Mem(to).text();
-        self.out.ins_with_owner("lda", Some(&f_text), None, f_owner, false);
-        self.out.ins_with_owner("sta", Some(&t_text), None, t_owner, false);
+        self.out.ins_full("lda", Some(&f_text), None, f_owner, false, true);
+        self.out.ins_full("sta", Some(&t_text), None, t_owner, false, true);
         self.a_holds.clear();
         self.nz_from_a = false;
         self.last_transfer = false;

@@ -2212,7 +2212,7 @@ in this slice; the pieces this slice lands are prerequisites that the next slice
 - Wire `register_choice::run_parts` into `emit_module_functions` after both pieces land, add
   the four tests to `lir-known-passing.txt`, verify no existing test regresses.
 
-## Slice-3p — Weights.estimated use + worst-case undo guard + run_parts wiring
+## Slice-3p (run_parts) — Weights.estimated use + worst-case undo guard + run_parts wiring
 
 The second half of sub-theme 2's prerequisites: land the pieces slice-3o Cluster C said were
 missing, so `run_parts` can run inside the real pipeline. Weights.estimate itself was
@@ -2314,3 +2314,111 @@ Three orthogonal blockers, each a follow-up slice's worth of work:
   plan's `ldx frame+0` reads it.
 - Fix (3): check owner-group identity in `assign_places` (not just owner text) and drop
   the corresponding `lda; sta` pair anywhere it appears, including across block labels.
+
+## Slice-3p (phi): PlaceColouring owner lookup + phi-copy pair elision — 21→27 LIR green
+
+Cluster-C sub-theme 1 from the slice-3n triage: Rust and Java diverged on the slot the phi
+emits its initial store to. The triage blamed a coalesce-ordering gap in `PlaceColouring`;
+reading the code showed the bug was one layer later in the pipeline. This slice fixes it and
+shipped the phi-copy pair elision that Java's `LCopy` structurally provides and the Rust LIR
+had been missing.
+
+### The bug
+
+`PlaceColouring.coalesce` already merged a phi's `(i<iid>, incoming=false)` group into its
+`(i<iid>, incoming=true)` group whenever the interference graph let it: the coalesced group
+carried `into = Some(incoming_group_index)`, and `rep()` through that chain returned the
+incoming group. The groups' addresses after `colour` were right.
+
+`assign_places` then rewrote each operand's text from its pre-colouring offset to the final
+colour-picked offset via two lookups: first `owner_group`, then (on None) a text-indexed
+`place_at_op` fallback. `owner_group` walked the groups and, for each, checked only
+`members.first()`:
+
+```rust
+if let Some((k, inc)) = an.place_info.get(m.key.0) {
+    if k == &owner.key && *inc == owner.incoming {
+        return Some((gi, owner.word));
+    }
+}
+```
+
+For a phi's `(i<iid>, incoming=false)` operand, no group's first member matched: the
+coalesced group's first member is the incoming place, not the own place, and the own group
+was skipped on `into.is_some()`. The fallback took `place_at_op[text]`, and in the pass-1
+walk that map was overwritten by every instruction that shared the operand text — a value
+much later in the function. The phi's own place ended up assigned to that unrelated value's
+slot: `+10` instead of `+4` in `regress_byte_high_byte`, `+22` instead of `+8` in
+`compare_sum`.
+
+### The fix
+
+Two parts in `src/backend/place_colouring.rs` and one in `src/backend/selection.rs`.
+
+- **`owner_group` now uses the interned place index** (~15 Rust LOC). Looks `(owner.key,
+  owner.incoming)` up in `place_info` to get a `PlaceKey`, builds the `Place`, and goes
+  through `group_of` — the map that every place (coalesced or not) lives in. `assign_places`
+  follows `rep()` on the returned index, so the placement representative is reached whether
+  the group was coalesced into another or still stands on its own.
+
+- **`Selection::copy` flags both halves with `from_copy = true`** (~5 Rust LOC + one new
+  field on `LInstr`). Java models the lda/sta pair as a single `LCopy` node and
+  `MirCodeGen.assignPlaces` expands it only where the two sides differ. The Rust LIR has no
+  `LCopy` — `Selection::copy` emitted both halves unconditionally and nothing dropped them
+  when colouring brought them to the same address.
+
+- **`drop_coalesced_copies`** (~30 Rust LOC, called at the tail of `assign_places`). Walks
+  each block, drops every adjacent `lda / sta` pair where both halves carry `from_copy = true`
+  and the rewritten operand text is identical. The phi's intra-block copy resolves to a
+  no-op after coalescing picks one slot; phi_copies' predecessor-side copy does the same
+  when the source value shares the phi's slot.
+
+The `from_copy` field also required threading the new flag through `AsmWriter.ins_full` (a
+sibling of `ins_with_owner` that takes it; `ins_with_owner` delegates to `ins_full` with
+`from_copy = false`), plus the usual default-false in the two `LInstr` literals Rust has
+elsewhere (`src/lir/parser.rs`, `src/lir/printer.rs`, `src/backend/timing.rs`). Total
+~80 Rust LOC changed, no file outside `rust-codegen/` touched.
+
+### What stays green
+
+- `./gradlew rustLirDiff`: **28** of 93 byte-identical (was 21), 27/27 known-passing stay
+  green, 7 new tests added to the gate (`bank_7f`, `bit_select`, `c23_embed`,
+  `compound_side_effects`, `flags_after`, `regress_x_two_entries`, `shift_constant`).
+  `c23_embed` was listed as a deferred target of the sibling slice-3p (run_parts); the phi
+  fix closes it incidentally after rebase onto develop.
+- `./gradlew build`: green.
+- `cargo test` in `rust-codegen/`: all existing tests pass (no new tests this slice —
+  behaviour is covered by the harness).
+
+### What this slice does NOT ship
+
+The five tests the slice-3n triage named for Cluster-C sub-theme 1 (`compare_sum`,
+`mul_by_256`, `multiply_runtime`, `regress_byte_high_byte`, `regress_signed_compare_value`)
+still mismatch. Their remaining diffs after this slice are not the phi slot. Follow-ups:
+
+- **Sign-extended high-word `sta` for a fused signed i32 compare** (blocks `compare_sum`,
+  `mul_by_256`). Java's `branch.compareAndBranch` on `cmp slt i32` consumes the high word
+  of the computed operand from A (`txa / adc #$0000` leaves it there, the next `eor #$8000`
+  reads it), so `result(i, 1)`'s `sta` is dead and `DeadStores` removes it. The Rust pipeline
+  stores the high word to the operand's place at `result(i, 1)` and then reads it from
+  memory in the fused compare — `DeadStores` keeps the `sta` because it is live, and the
+  diff gains an extra `sta +N` per fused compare. Fixing it is either forwarding the high
+  word out of `result(i, 1)` when the next use is a fused compare, or reading the compare's
+  high word from A in `branch_selection`; roughly one slice.
+
+- **`rep #$20` ordering around `HighByteZero`** (blocks `regress_byte_high_byte`). Java
+  emits an 8-bit `lda +10` followed by `rep #$20`; Rust emits `rep #$20` then a 16-bit
+  `lda +10`. Both are correct but the cycle column differs (20 vs 28). This is a
+  `HighByteZero` / `Widths` interaction, not a selector issue — one slice.
+
+- **Loop counter in X** (blocks `multiply_runtime`, `regress_signed_compare_value`).
+  Cluster-C sub-theme 2, explicitly deferred: needs `Weights.estimate` + `Timing.maxCycles`
+  from the slice-3o follow-up list above and `register_choice::run_parts` wired into
+  `emit_module_functions`.
+
+### Follow-up
+
+- The sign-extended high-word `sta` fix for the fused signed i32 compare (one slice,
+  closes `compare_sum`, `mul_by_256`, likely others).
+- `HighByteZero` / `Widths` ordering around 8-bit loads before `rep #$20` (one slice,
+  closes `regress_byte_high_byte`).
