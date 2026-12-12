@@ -43,3 +43,7 @@ sizeof_types
 typedef_struct_tag
 wrap8
 x_counters
+
+# Slice-3t-small: hardware registers addressed long, HighByteZero, Widths, jump tables.
+c23_unreachable
+compare

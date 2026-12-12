@@ -79,9 +79,10 @@ pub fn imm(v: i64) -> Imm {
     Imm::new(format!("${:04X}", (v & 0xFFFF) as u32))
 }
 
-/// Memory operand for an address given as a number (a hardware register).
+/// The operand for an address given as a number (a hardware register): long, since the data bank
+/// is work RAM and an absolute `$2100` would reach `$7E:2100`. Java: `Selection.number`.
 pub fn number_mem(address: i64) -> Mem {
-    Mem::new(Width::None, format!("${:06X}", (address & 0xFFFFFF) as u64), 0, Index::None, false)
+    Mem::new(width_for(snes::number_reach()), format!("${:06X}", (address & 0xFFFFFF) as u64), 0, Index::None, false)
 }
 
 /// A register of the runtime in the direct page (`z:R0`).
@@ -1077,5 +1078,15 @@ mod tests {
         let s = mk(f);
         let m = s.fixed(&Value::GlobalAddr("_g".to_string()), 0).unwrap();
         assert_eq!(m.width, Width::None);
+    }
+
+    #[test]
+    fn a_number_is_addressed_long() {
+        // through the data bank ($7E) a hardware register's address reaches work RAM
+        let s = mk(fresh_fn("t"));
+        let register = Value::Const { ty: MType::Ptr, bits: 0x2100 };
+        assert_eq!(s.fixed(&register, 0).unwrap().text(), "f:$002100");
+        assert_eq!(s.fixed(&register, 0x15).unwrap().text(), "f:$002115");
+        assert_eq!(number_mem(0x80_4216).text(), "f:$804216");
     }
 }
