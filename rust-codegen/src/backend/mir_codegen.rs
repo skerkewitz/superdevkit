@@ -22,6 +22,7 @@ use rust_mir::analysis::Ranges;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId};
 
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
+use crate::backend::mir_prelude;
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
 use crate::backend::register_choice::{self, ReturnShape};
@@ -56,19 +57,6 @@ impl std::fmt::Display for CodegenError {
     }
 }
 
-/// Whole-function MIR → LIR driver. Kept for backward compatibility with callers that build a
-/// single function's LIR directly; now delegates to [`generate_function`] and strips the pipeline
-/// passes down to the module-wide version that `rustLirDiff` exercises.
-pub fn emit_function(f: &Function, code: &Code) -> Result<LFunction, CodegenError> {
-    // Build a one-function module on the fly so the same orchestration handles the single-function
-    // path. Globals and callee bases are empty (the single-function path has no calls into other
-    // MIR functions).
-    let mut module = Module::default();
-    module.push_function(f.clone());
-    let mut lfs = emit_module_functions(&module, code)?;
-    Ok(lfs.remove(0))
-}
-
 /// What selection made of one function: its code, places not coloured yet.
 struct Selected {
     sel: Selection,
@@ -80,8 +68,11 @@ struct Selected {
 }
 
 /// Emit the LIR for every function in `module`, in `module.functions` order.
+/// The variables in `code.ram_long` are the ones in WRAM's second bank.
 pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFunction>, CodegenError> {
-    emit_placed(module, code).map(|(code, _)| code)
+    let mut module = module.clone();
+    let ranges = mir_prelude::run(&mut module);
+    emit_placed(&module, &ranges, code).map(|(code, _)| code)
 }
 
 /// The frames must fit between the start of `dampf_frame` and the stack.
@@ -93,8 +84,9 @@ fn check_frame_total(total: i32) -> Result<(), CodegenError> {
     Ok(())
 }
 
-/// [`emit_module_functions`], and where each function's frame was placed.
-fn emit_placed(module: &Module, code: &Code) -> Result<(Vec<LFunction>, PlacedFrames), CodegenError> {
+/// The LIR of `module` after [`mir_prelude::run`], which gave the functions' `ranges`, and where
+/// each function's frame was placed.
+fn emit_placed(module: &Module, ranges: &[Ranges], code: &Code) -> Result<(Vec<LFunction>, PlacedFrames), CodegenError> {
     // Skip asm-only functions (no MIR code to generate). The Rust frontend does not yet
     // produce asm functions; check defensively.
     if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
@@ -109,16 +101,17 @@ fn emit_placed(module: &Module, code: &Code) -> Result<(Vec<LFunction>, PlacedFr
         .map(|g| g.symbol.clone())
         .collect();
 
-    let module_layout = ModuleLayout::build(module);
+    let module_layout = ModuleLayout::build(module, ranges);
     check_frame_total(module_layout.proposed_total())?;
     let empty = HashMap::new();
 
     let mut selected: Vec<Option<Selected>> = module
         .functions
         .iter()
-        .map(|f| {
+        .zip(ranges)
+        .map(|(f, ranges)| {
             let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
-            Some(select(f, module, &module_layout, arg_in_place, &rom))
+            Some(select(f, ranges, module, &module_layout, arg_in_place, &rom, code))
         })
         .collect();
 
@@ -129,7 +122,7 @@ fn emit_placed(module: &Module, code: &Code) -> Result<(Vec<LFunction>, PlacedFr
         let f = &module.functions[fi];
         let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
         let s = selected[fi].take().expect("each function is placed once");
-        out[fi] = Some(place_and_finish(f, s, module, &module_layout, arg_in_place, &mut placed, code));
+        out[fi] = Some(place_and_finish(f, &ranges[fi], s, module, &module_layout, arg_in_place, &mut placed, code));
     }
     check_frame_total(placed.total)?;
     Ok((out.into_iter().map(|lf| lf.expect("every function is placed")).collect(), placed))
@@ -138,15 +131,17 @@ fn emit_placed(module: &Module, code: &Code) -> Result<(Vec<LFunction>, PlacedFr
 /// MIR → LIR of one function, with the proposed frame bases.
 fn select(
     f: &Function,
+    ranges: &Ranges,
     module: &Module,
     module_layout: &ModuleLayout,
     arg_in_place: &HashMap<InstrId, CalleeParam>,
     rom: &HashSet<String>,
+    code: &Code,
 ) -> Selected {
     // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
     // function's frame base so operands print with their absolute frame offset.
     let f_base = module_layout.bases[&f.name];
-    let mut sel = Selection::analyse(f.clone());
+    let mut sel = Selection::analyse(f.clone(), ranges.clone());
     for v in sel.place.values_mut() { *v += f_base; }
     for v in sel.incoming.values_mut() { *v += f_base; }
     // `argumentsInPlace`: a value computed directly into the callee's parameter place.
@@ -157,6 +152,7 @@ fn select(
         sel.place.insert(FrameKey::Instr(iid), module_layout.proposed_param(p));
     }
     sel.rom = rom.clone();
+    sel.second_bank = code.ram_long.iter().cloned().collect();
 
     // Drive MIR → LIR (visitor driver). No profile counts for now.
     let order = visitor_driver::drive_function(&mut sel, module, &module_layout.into_callee_frames(), None);
@@ -170,6 +166,7 @@ fn select(
 /// passes.
 fn place_and_finish(
     f: &Function,
+    ranges: &Ranges,
     selected: Selected,
     module: &Module,
     module_layout: &ModuleLayout,
@@ -180,9 +177,6 @@ fn place_and_finish(
     let Selected { sel, mut lf, order, loop_bounds } = selected;
     let layout = &module_layout.layouts[&f.name];
     let base = placed.base_above_callees(&f.name, module_layout);
-
-    // Value ranges for `timing::of` (counted-loops oracle).
-    let ranges = Ranges::analyze(f);
 
     // --- LIR passes, Java order:
     let result_in_a = !matches!(f.result, MType::Void);
@@ -229,7 +223,7 @@ fn place_and_finish(
             snapshot,
             f,
             &order,
-            &ranges,
+            ranges,
             &loop_bounds,
             &code_model,
             &tracked_cb,

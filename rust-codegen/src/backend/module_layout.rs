@@ -92,8 +92,9 @@ impl PlacedFrames {
 impl ModuleLayout {
     /// Build the layout for `module`. Each function's `FrameLayout` is computed once; the
     /// recursion walking `callees` is memoised. Panics on cycles (Java throws
-    /// `IllegalStateException`).
-    pub fn build(module: &Module) -> Self {
+    /// `IllegalStateException`). `ranges` are the functions' ranges from
+    /// [`crate::backend::mir_prelude::run`], in the order of `module.functions`.
+    pub fn build(module: &Module, ranges: &[Ranges]) -> Self {
         let mut callees: HashMap<String, Vec<String>> = HashMap::new();
         for f in &module.functions {
             let mut seen: HashSet<String> = HashSet::new();
@@ -113,9 +114,8 @@ impl ModuleLayout {
 
         let mut frame_sizes: HashMap<String, i32> = HashMap::new();
         let mut layouts: HashMap<String, FrameLayout> = HashMap::new();
-        for f in &module.functions {
-            let ranges = Ranges::analyze(f);
-            let layout = FrameLayout::new(f, &ranges);
+        for (f, ranges) in module.functions.iter().zip(ranges) {
+            let layout = FrameLayout::new(f, ranges);
             frame_sizes.insert(f.name.clone(), layout.size);
             layouts.insert(f.name.clone(), layout);
         }
@@ -299,6 +299,11 @@ mod tests {
         SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)
     }
 
+    fn build(m: &Module) -> ModuleLayout {
+        let ranges: Vec<Ranges> = m.functions.iter().map(Ranges::analyze).collect();
+        ModuleLayout::build(m, &ranges)
+    }
+
     fn fresh_fn(name: &str) -> Function {
         let mut f = Function::new(name.to_string(), MType::Void, Some(pos()));
         f.new_block(Some("entry"));
@@ -310,7 +315,7 @@ mod tests {
         let f = fresh_fn("leaf");
         let mut m = Module::default();
         m.push_function(f);
-        let ml = ModuleLayout::build(&m);
+        let ml = build(&m);
         assert_eq!(ml.bases.get("leaf"), Some(&0));
         assert!(ml.callees.get("leaf").is_none());
     }
@@ -328,7 +333,7 @@ mod tests {
         let mut m = Module::default();
         m.push_function(leaf);
         m.push_function(caller);
-        let ml = ModuleLayout::build(&m);
+        let ml = build(&m);
         assert_eq!(ml.bases.get("leaf"), Some(&0));
         assert_eq!(ml.bases.get("caller"), Some(&4));
         assert_eq!(ml.frame_sizes.get("leaf"), Some(&4));
@@ -354,7 +359,7 @@ mod tests {
         m.push_function(a);
         m.push_function(b);
         m.push_function(caller);
-        let ml = ModuleLayout::build(&m);
+        let ml = build(&m);
         assert_eq!(ml.bases.get("caller"), Some(&6));
     }
 
@@ -378,7 +383,7 @@ mod tests {
         m.push_function(a);
         m.push_function(b);
         m.push_function(c);
-        let ml = ModuleLayout::build(&m);
+        let ml = build(&m);
         assert_eq!(ml.bases.get("a"), Some(&0));
         assert_eq!(ml.bases.get("b"), Some(&2));
         assert_eq!(ml.bases.get("c"), Some(&6));
@@ -401,7 +406,7 @@ mod tests {
         m.push_function(leaf_a);
         m.push_function(leaf_b);
         m.push_function(caller);
-        let ml = ModuleLayout::build(&m);
+        let ml = build(&m);
         assert_eq!(ml.callees.get("caller").unwrap(), &vec!["leaf_b".to_string(), "leaf_a".to_string()]);
     }
 
@@ -416,7 +421,7 @@ mod tests {
         });
         let mut m = Module::default();
         m.push_function(f);
-        let ml = ModuleLayout::build(&m);
+        let ml = build(&m);
         assert_eq!(ml.bases.get("f"), Some(&0));
         assert!(ml.callees.get("f").is_none());
     }

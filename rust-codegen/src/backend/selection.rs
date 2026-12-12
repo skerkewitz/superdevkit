@@ -259,9 +259,9 @@ impl Selection {
         }
     }
 
-    /// Convenience: build from a Function, computing Ranges and FrameLayout internally.
-    pub fn analyse(function: Function) -> Self {
-        let ranges = Ranges::analyze(&function);
+    /// Build from a Function and its ranges (those of [`crate::backend::mir_prelude::run`]: they
+    /// know what the removed hint checks said), computing FrameLayout internally.
+    pub fn analyse(function: Function, ranges: Ranges) -> Self {
         let layout = FrameLayout::new(&function, &ranges);
         // Caller is responsible for seeding `place`/`incoming` and `rom`/`second_bank` afterward.
         let mut sel = Selection::new(function, ranges, layout);

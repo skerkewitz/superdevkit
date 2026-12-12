@@ -144,6 +144,7 @@ fn key_of(v: &Value) -> Key {
 
 // ---------------------------------------------------------------- Ranges
 
+#[derive(Clone)]
 pub struct Ranges {
     range: HashMap<Key, Both>,
     refine: HashMap<BlockId, HashMap<Key, Both>>,
@@ -217,6 +218,20 @@ impl Ranges {
     /// The unsigned range of `v` as seen in block `b`.
     pub fn at_unsigned(&self, f: &Function, v: &Value, b: BlockId) -> Option<Range> {
         self.both_at(f, v, b).map(|r| r.u)
+    }
+
+    /// Follows a change of the function's block ids (what was known in a block that is gone
+    /// goes): `new_ids` is the result of [`cfg::remove_unreachable_renumbering`]. Java's maps
+    /// are keyed by the block objects, which keep their identity.
+    pub fn renumber_blocks(&mut self, new_ids: &HashMap<BlockId, BlockId>) {
+        fn renumber<T>(m: &mut HashMap<BlockId, T>, new_ids: &HashMap<BlockId, BlockId>) {
+            *m = std::mem::take(m).into_iter().filter_map(|(b, t)| Some((*new_ids.get(&b)?, t))).collect();
+        }
+        renumber(&mut self.refine, new_ids);
+        renumber(&mut self.not_equal, new_ids);
+        // only the solver reads the loops, and their blocks have the old ids
+        self.loops_.clear();
+        self.counters.clear();
     }
 
     // ------------------------------------------------- queries

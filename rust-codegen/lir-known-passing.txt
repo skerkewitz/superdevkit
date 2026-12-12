@@ -1,97 +1,19 @@
-# rust-codegen/lir-known-passing.txt: exec tests + fixtures whose rust-codegen LIR output
-# (post-MirCodeGen) must match Java's `dampf.lir.LPrinter` byte-for-byte (via rustLirDiff).
+# rust-codegen/lir-known-passing.txt: the gate of rustLirDiff, the count that matters.
 #
-# Each line names a C test (file in compiler/src/test/resources/exec/<name>.c or in
-# rust-codegen/fixtures/<name>.c). A listed test that mismatches or fails is a regression and
-# fails the Gradle build; a test that passes but is not listed is reported informationally.
+# The C tests (compiler/src/test/resources/exec/<name>.c, rust-codegen/fixtures/<name>.c) whose
+# LIR must match Java's byte-for-byte on the pipeline dampf compiles with: Reachable, the MIR
+# optimizer, the MIR steps just before selection, selection, the LIR passes. A listed test that
+# differs fails the build; one that matches and is not listed is reported.
 #
-# Namespace note: this file is separate from rust-codegen/known-passing.txt (which gates
-# rustLirTextDiff on `.s` samples and rustRomDiff on `.c` tests). A `.c` name may appear in
-# both — `tiny` is in known-passing.txt (ROM byte-identity) and here (LIR text byte-identity).
+# Not to be confused with lir-raw-mir-known-passing.txt (rustLirRawMirDiff), the same comparison
+# with the MIR optimizer off. Until slice 3r this file held that list.
 #
-# Slice-3c seed (floor option D of the brief): only `tiny`. The real MIR→LIR selector —
-# ArithSelection + MemorySelection + BranchSelection + CallSelection + Selection + SelectionPlan
-# + RegisterChoice — and the LIR peephole passes (RedundantLoads, Peephole, Widths, …) that
-# post-selection byte-stability needs on realistic inputs land in slice-3d. Until then the exec
-# corpus and wrap8.c skip or mismatch, as expected.
-#
-# Slice-3k: generate() orchestration + KnownCarry + DeadStores wired. Six simple-shape tests
-# whose post-selection LIR needs no RegisterChoice or PlaceColouring compression now go
-# byte-identical and are added to the gate. wrap8.c and everything that needs RegisterChoice
-# (TAX/TXA patterns) + PlaceColouring frame-offset compression is still deferred to slice-3l.
-#
-# Slice-3m: fixed the i32 forward bug (SelectionPlan.produces_in_a now rejects results wider
-# than one word, non-VOID and non-transparent, matching Java) and the PlaceColouring
-# assign_places owner-vs-text lookup (text-identical operands with distinct owners now rewrite
-# per-owner, not last-writer-wins). wrap8 + five more shapes go byte-identical.
-#
-# Slice-3n: ported MirCodeGen.layout()'s callee graph + base() computation + argumentsInPlace,
-# plus parameterNotes. CalleeFrames is now populated from the module. Owner keys for cross-
-# function references use `c_<callee>_p<pi>` so `PlaceColouring.analyse` sees distinct places
-# across the caller's own params and the callee's. Seven more tests go byte-identical, all
-# simple multi-function or single-function-with-params shapes whose post-selection LIR needs
-# no RegisterChoice X-residency or PlaceColouring reordering (deferred to Cluster C in a
-# follow-up slice).
-#
-# Slice-3o: ported SwitchSelection (chain + table) and wired it into visitor_driver; also
-# threaded the `relaxable` flag from Selection::ins_relax through AsmWriter so BranchRelax
-# can turn `jmp` into `bra` where it reaches. The 11 Cluster-B tests that previously panicked
-# on `unimplemented!(SwitchSelection)` now produce LIR; one (`enums`) goes byte-identical,
-# the other ten still diverge on Cluster-C X-residency (RegisterChoice keeps a loop counter
-# or a shared zero in X; the chain or body then reads `txa` instead of a memory `lda`).
-#
-# Slice-3p (run_parts): wired `RegisterChoice.run_parts` + its worst-case undo guard into
-# the pipeline (the `Weights.estimated`-driven second RC phase) and added the phi-copy
-# identity elision that `RegisterChoice.apply` needs when the pair is turned into a register
-# swap. No new byte-identical tests — the four sub-theme-2 targets (indexed_pointer,
-# loop_test_moved, regress_x_step_address, c23_embed) still mismatch on three orthogonal
-# issues the slice brief did not close (plan selection gap, frame-layout order, cross-block
-# identity-copy elision — see JOURNAL.md). 21/21 green.
-#
-# Slice-3p (phi): fixed two things in the colouring/assign pipeline. (1) owner_group used to
-# scan only `members[0]` of each group — a place whose group had been coalesced into another
-# group (its first member bearing the flipped `incoming`) missed its own coalesced group and
-# dropped through to a text-indexed last-writer-wins fallback, landing the operand on the
-# wrong slot. owner_group now interns the Owner into a PlaceKey and walks `group_of` +
-# `rep`, so every place finds its coalesced group. (2) Selection::copy now flags both halves
-# of the lda/sta it emits with `from_copy = true`, and assign_places drops the pair where
-# colouring collapsed the two operands to the same address (Java models this as a single
-# LCopy; the Rust LIR has no LCopy node). Six new shapes go byte-identical with this: six
-# phi-copy patterns whose own place was coalescing with its incoming place already but the
-# assign couldn't find the coalesced group, plus simpler phi-free cases whose only mismatch
-# was a redundant copy emitted by PtrAdd's bank-word sel.copy path. The five tests the brief
-# originally named stay red on other bugs that this slice does not address — compare_sum
-# and mul_by_256 still emit a redundant `sta +N` for the high word of a sign-extended value
-# that Java keeps in A for the fused signed i32 compare; regress_byte_high_byte still has a
-# rep #$20 / 8-bit load ordering around HighByteZero; multiply_runtime and
-# regress_signed_compare_value are blocked by Cluster-C X-residency (sub-theme 2).
-#
-# Slice-3q: compute the own-byte set for DeadStores from the POST-colouring address map, not
-# the pre-colouring one. Java's `ownValueBytes` reads from `placeAt`, which the pipeline keeps
-# up-to-date through `colourPlaces`; the Rust port built `own_bits` from the (pre-colouring)
-# `place`/`incoming` snapshots recorded at the end of selection. The ranges those cover are
-# the groups' pre-colouring slots, so a sta to a coalesced high word's final slot was
-# invisible to `DeadStores::def` (the `all bytes in own` guard rejected it), leaving the
-# write in place. Closes c23_nullptr, mul_by_256, regress_do_conditional (31/92 green). The
-# matching Java call is `MirCodeGen.ownValueBytes`, which reads from the up-to-date placeAt
-# at the point `DeadStores` is built (both in `generate()` and in `finishedWorst`).
-#
-# Slice-3r: RegisterChoice judged each round on the analysis of the code before the first one,
-# moved weights and loops to other blocks, found places by text, and wrote loads and stores at
-# loop edges without an owner; a phi copy was two instructions to it instead of Java's one LCopy.
-# With these fixed, loop counters go to X and Y as in Java: 16 more tests (47 green).
-#
-# Slice-3s (frames): a caller's frame lies above its callees' frames as the colouring left them
-# (Java's `colourPlaces`), not as `FrameLayout` proposed them: 14 more tests (61 green, measured
-# without the MIR optimizer).
-calls
+# Slice-3s (pipeline): the first list on optimised MIR, 34 of 93.
+# Wrapped constants, converted arguments: the new test prototypes, 35 of 94.
+prototypes
 tiny
 arith32
-bank_7f
-bank_7f_pointers
-bit_select
-bitops
-byte_loops
+banks
 c23_anon_struct
 c23_binary_literals
 c23_bool
@@ -99,50 +21,27 @@ c23_digit_separators
 c23_embed
 c23_empty_parens
 c23_enum_underlying
+c23_fallthrough
 c23_generic
+c23_generic_dispatch
 c23_maybe_unused
 c23_nodiscard
 c23_nullptr
 c23_static_assert
 c23_typeof
-compare
+calls
 compare_sum
-compare_zero
-compound_side_effects
-const_elements
 constexpr_objects
-dead_loops
-enums
-flags_after
-indexed_pointer
-induction_tests_moved
-inlined_everywhere
-licm_likely
+divide_known_sign
+fixed_point
 locals
-loop_collapse
-loop_test_moved
-mul_by_256
-multiply_runtime
-pointer_index
-pointer_offsets
-pointer_to_array
 pointer_to_int
-pointers
-regress_branch_phis
-regress_branch_reads_phi
-regress_byte_dec
-regress_do_conditional
+regress_byte_high_byte
 regress_local_array_index
 regress_phi_through_cast
 regress_pointer_index_sum
-regress_x_step_address
-regress_x_two_entries
-romdata
 shift_constant
 sizeof_types
-switch_narrow
-tables
 typedef_struct_tag
 wrap8
 x_counters
-x_stepped

@@ -7,7 +7,8 @@ fn lir(src: &str) -> String {
     let toks = dampf_rs::lex::lex(src, Rc::new("t.c".to_string())).expect("lex");
     let mut prog = dampf_rs::parse::parse(toks).expect("parse");
     dampf_rs::check::check(&mut prog).expect("check");
-    rust_codegen::codegen::emit_module_lir_text(&rust_mir::lower::lower(&prog)).expect("code")
+    let speeds = rust_codegen::target::master_cycles::Code::fast();
+    rust_codegen::codegen::emit_module_lir_text(&rust_mir::lower::lower(&prog), &speeds).expect("code")
 }
 
 #[test]

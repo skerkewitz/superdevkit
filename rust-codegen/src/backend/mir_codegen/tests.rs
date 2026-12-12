@@ -4,19 +4,22 @@
 use super::*;
 use crate::lir::LOperand;
 
-fn lower(src: &str) -> Module {
+/// The module of `src` as code is made from it (the MIR optimizer left out), and its ranges.
+fn lower(src: &str) -> (Module, Vec<Ranges>) {
     let file = std::rc::Rc::new("t.c".to_string());
     let tokens = dampf_rs::lex::lex(src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
     let mut program = dampf_rs::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
     dampf_rs::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
-    rust_mir::lower::lower(&program)
+    let mut module = rust_mir::lower::lower(&program);
+    let ranges = mir_prelude::run(&mut module);
+    (module, ranges)
 }
 
 /// The code of `src` and its placed frames, after [`check_disjoint`].
 fn compile(src: &str) -> (Module, ModuleLayout, PlacedFrames) {
-    let module = lower(src);
-    let layout = ModuleLayout::build(&module);
-    let (code, placed) = emit_placed(&module, &Code::fast()).expect("compiles");
+    let (module, ranges) = lower(src);
+    let layout = ModuleLayout::build(&module, &ranges);
+    let (code, placed) = emit_placed(&module, &ranges, &Code::fast()).expect("compiles");
     check_disjoint(&module, &layout, &placed, &code);
     (module, layout, placed)
 }
@@ -147,7 +150,7 @@ fn value_computed_in_a_callees_parameter_follows_the_callees_frame() {
 }
 
 /// A program whose frames end at 7648 bytes ([`snes::MAX_FRAME`]) for an array of 7624.
-fn large_frame(array: i32) -> Module {
+fn large_frame(array: i32) -> (Module, Vec<Ranges>) {
     lower(&format!("
         typedef unsigned char uint8_t;
         uint8_t g; const char *names[2];
@@ -157,14 +160,16 @@ fn large_frame(array: i32) -> Module {
 
 #[test]
 fn frames_may_reach_the_stack_but_not_into_it() {
-    let (_, placed) = emit_placed(&large_frame(7624), &Code::fast()).expect("fits");
+    let (module, ranges) = large_frame(7624);
+    let (_, placed) = emit_placed(&module, &ranges, &Code::fast()).expect("fits");
     assert_eq!(placed.total, snes::MAX_FRAME);
 
     // Proposed 7648 bytes, which fit; `length` comes out 2 bytes larger.
-    let module = large_frame(7626);
-    assert_eq!(ModuleLayout::build(&module).proposed_total(), snes::MAX_FRAME);
+    let (module, ranges) = large_frame(7626);
+    assert_eq!(ModuleLayout::build(&module, &ranges).proposed_total(), snes::MAX_FRAME);
     for (array, total) in [(7626, 7650), (7628, 7650)] {
-        match emit_placed(&large_frame(array), &Code::fast()) {
+        let (module, ranges) = large_frame(array);
+        match emit_placed(&module, &ranges, &Code::fast()) {
             Err(CodegenError::Fail(m)) => assert_eq!(m, format!("the frames need {total} bytes, more than 7648")),
             Err(e) => panic!("{e}"),
             Ok(_) => panic!("{array} bytes must not fit"),
