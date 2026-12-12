@@ -1111,18 +1111,23 @@ val rustTimingDiff = tasks.register("rustTimingDiff") {
     }
 }
 
-// rustLirDiff: for every exec test and every rust-codegen/fixtures/*.c, run Java's LirDump
-// (frontend + MIR + MirCodeGen → LPrinter) and Rust's `rust-codegen lir-dump`, and diff the LIR
-// text byte-for-byte. Gated by rust-codegen/lir-known-passing.txt. The gate is disjoint from
-// rust-codegen/known-passing.txt (which only names `rustLirTextDiff` samples + `rustRomDiff` C
-// tests); a `.c` name listed here is a test whose Rust-side LIR must match Java's. Slice-3c seeds
-// the gate with `tiny` only (floor option D of the brief). The rest of the exec corpus is
-// reported informationally; wrap8.c and friends land in slice-3d when ArithSelection + the
-// needed LIR peephole passes are ported.
-val rustCodegenLirKnownPassing = rustCodegenDir.file("lir-known-passing.txt").asFile
-val rustLirDiff = tasks.register("rustLirDiff") {
+// rustLirDiff and rustLirRawMirDiff: for every exec test and every rust-codegen/fixtures/*.c, run
+// Java's LirDump (frontend + MIR + MirCodeGen → LPrinter) and Rust's `rust-codegen lir-dump`, and
+// diff the LIR text byte-for-byte. Each is gated by a list of its own: a `.c` name in it is a test
+// whose Rust-side LIR must match Java's; the rest of the corpus is reported informationally.
+//
+// rustLirDiff is the one that counts: both sides select code from optimised MIR, as dampf.Compiler
+// does. rustLirRawMirDiff switches the MIR optimizer off on both sides. dampf never generates
+// that code; the comparison only shows selection more shapes of MIR.
+fun registerRustLirDiff(
+    taskName: String,
+    pipeline: String,
+    knownPassingFileName: String,
+    flags: List<String> = listOf(),
+) = tasks.register(taskName) {
+    val rustCodegenLirKnownPassing = rustCodegenDir.file(knownPassingFileName).asFile
     group = "verification"
-    description = "Diffs rust-codegen's LIR (post-MirCodeGen) against dampf.lir.LPrinter on every exec test and fixture"
+    description = "Diffs rust-codegen's LIR ($pipeline) against dampf's on every exec test and fixture"
     inputs.dir(rustCodegenDir.dir("src"))
     inputs.file(rustCodegenDir.file("Cargo.toml"))
     inputs.file(rustCodegenDir.file("java-side/LirDump.java"))
@@ -1131,7 +1136,7 @@ val rustLirDiff = tasks.register("rustLirDiff") {
     if (rustCodegenFixturesDir.exists()) {
         inputs.files(rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") })
     }
-    outputs.dir(layout.buildDirectory.dir("rustLirDiff"))
+    outputs.dir(layout.buildDirectory.dir(taskName))
     dependsOn(":compiler:compileJava", ":compiler:processResources")
     onlyIf { cargoAvailable() }
     doLast {
@@ -1174,7 +1179,7 @@ val rustLirDiff = tasks.register("rustLirDiff") {
         val execFiles = (execDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
         val fixtureFiles = (rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
         val cTests = (execFiles + fixtureFiles).sortedBy { it.name }
-        val outDir = layout.buildDirectory.dir("rustLirDiff").get().asFile
+        val outDir = layout.buildDirectory.dir(taskName).get().asFile
         outDir.mkdirs()
 
         val passed = mutableListOf<String>()
@@ -1196,7 +1201,8 @@ val rustLirDiff = tasks.register("rustLirDiff") {
             }
 
             val (jc, jerr) = run(
-                listOf("java", "-cp", runCp, "dampf.backend.LirDump", c.absolutePath),
+                listOf("java", "-cp", runCp, "dampf.backend.LirDump") + flags
+                    + listOf(c.absolutePath, rootProject.file("lib/include").absolutePath),
                 javaOut,
             )
             if (jc == 2) {
@@ -1210,7 +1216,7 @@ val rustLirDiff = tasks.register("rustLirDiff") {
                 continue
             }
 
-            val (rc, rerr) = run(listOf(rustBin.absolutePath, "lir-dump", c.absolutePath), rustOut)
+            val (rc, rerr) = run(listOf(rustBin.absolutePath, "lir-dump") + flags + c.absolutePath, rustOut)
             if (rc == 2) {
                 skipped += name
                 if (name in known) failedKnown += name to "rust-codegen skipped (${rerr.lines().firstOrNull()?.take(200) ?: ""})"
@@ -1228,35 +1234,46 @@ val rustLirDiff = tasks.register("rustLirDiff") {
                 val diff = ProcessBuilder("diff", "-u", javaOut.absolutePath, rustOut.absolutePath)
                     .redirectOutput(outDir.resolve("$name.diff.txt")).redirectErrorStream(true).start()
                 diff.waitFor()
-                val msg = "mismatch (see build/rustLirDiff/$name.diff.txt)"
+                val msg = "mismatch (see build/$taskName/$name.diff.txt)"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
             }
         }
 
         println()
-        println("rustLirDiff: ${cTests.size} C tests scanned, ${passed.size} byte-identical, ${skipped.size} skipped.")
+        println("$taskName ($pipeline): ${cTests.size} C tests scanned, ${passed.size} byte-identical, ${skipped.size} skipped.")
         println("  known-passing (must stay green): ${passed.count { it in known }} of ${known.size}")
         if (newlyPassing.isNotEmpty()) {
-            println("  newly passing (candidates for lir-known-passing.txt): ${newlyPassing.size}")
+            println("  newly passing (candidates for $knownPassingFileName): ${newlyPassing.size}")
             newlyPassing.sorted().forEach { println("    + $it") }
         }
         if (failedOther.isNotEmpty()) {
             println("  not yet passing (${failedOther.size}):")
-            failedOther.sortedBy { it.first }.take(20).forEach { (n, m) -> println("    - $n  $m") }
-            if (failedOther.size > 20) println("    ... (${failedOther.size - 20} more)")
+            failedOther.sortedBy { it.first }.forEach { (n, m) -> println("    - $n  $m") }
         }
         if (failedKnown.isNotEmpty()) {
             println()
             println("REGRESSED known-passing tests (${failedKnown.size}):")
             failedKnown.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
-            throw GradleException("rustLirDiff: ${failedKnown.size} regression(s) in known-passing tests")
+            throw GradleException("$taskName: ${failedKnown.size} regression(s) in known-passing tests")
         }
         val missing = known - passed.toSet()
         if (missing.isNotEmpty()) {
-            throw GradleException("rustLirDiff: known-passing tests not found or passed: ${missing.sorted()}")
+            throw GradleException("$taskName: known-passing tests not found or passed: ${missing.sorted()}")
         }
     }
 }
+
+val rustLirDiff = registerRustLirDiff(
+    taskName = "rustLirDiff",
+    pipeline = "optimised MIR, as dampf compiles",
+    knownPassingFileName = "lir-known-passing.txt",
+)
+val rustLirRawMirDiff = registerRustLirDiff(
+    taskName = "rustLirRawMirDiff",
+    pipeline = "RAW MIR, the optimizer off: not what dampf compiles",
+    knownPassingFileName = "lir-raw-mir-known-passing.txt",
+    flags = listOf("--raw-mir"),
+)
 
 // Wire all into `check` so a regression on a known-passing sample fails the build.
 subprojects {
@@ -1268,6 +1285,7 @@ subprojects {
             dependsOn(rustFrameLayoutDiff)
             dependsOn(rustTimingDiff)
             dependsOn(rustLirDiff)
+            dependsOn(rustLirRawMirDiff)
         }
     }
 }

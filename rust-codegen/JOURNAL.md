@@ -6,6 +6,14 @@ builder. The full backend is ~15 KLOC of Java across `dampf.lir`, `dampf.backend
 `dampf.target`, `dampf.asm` and `dampf.snes.RomBuilder`; the full port is estimated at 2–4
 focused weeks.
 
+> **Correction (slice 3s): every `rustLirDiff` count up to slice 3r, from 1 to 47 of 93, was
+> measured on RAW MIR.** Both dump programs left out the MIR optimizer and the MIR steps just
+> before selection, so they compared code dampf never generates. Java's dump also laid the
+> blocks out as with an empty profile. On the pipeline dampf compiles with, the first count is
+> **34 of 93** (slice 3s). The raw comparison goes on as `rustLirRawMirDiff`; `rustLirDiff` is
+> the optimised one from now on. The old sections are left as they were written, with "(raw
+> MIR)" put after the task's name where they give a count.
+
 ## What slice-1 ships
 
 - **rust-codegen/ crate**, next to `rust/`, `rust-mir/` and `rust-emu/`. No path dependency on
@@ -530,7 +538,7 @@ Verification numbers
 
 - `cargo test` in `rust-codegen/`: 76 passed, 0 failed (same count as 3b; no new unit tests —
   the new modules are tested end-to-end by `rustLirDiff`).
-- `./gradlew rustLirDiff`: 1/1 byte-identical on `lir-known-passing.txt` (`tiny`). 88 skipped
+- `./gradlew rustLirDiff` (raw MIR): 1/1 byte-identical on `lir-known-passing.txt` (`tiny`). 88 skipped
   (exec corpus outside slice scope; expected). 4 informational mismatches (`c23_generic` and
   `c23_static_assert` where the tiny MirCodeGen's shape accepts the MIR but the LIR differs
   from Java's more complete output; `fixed_point` and `published` where `LirDump`'s include
@@ -676,7 +684,7 @@ Verification numbers
   `lir::operand`, 1 `lir::layout`, 5 `lir::reg_contents`, 4 `lir::passes::redundant_loads`,
   5 `lir::passes::branch_relax`, 11 `backend::arith_selection`, 4 others uncovered now
   through added pathways).
-- `./gradlew rustLirDiff`: 1/1 byte-identical on `lir-known-passing.txt` (`tiny`). No new
+- `./gradlew rustLirDiff` (raw MIR): 1/1 byte-identical on `lir-known-passing.txt` (`tiny`). No new
   entries; wrap8.c requires the selector plumbing deferred to slice-3e.
 - `./gradlew rustRomDiff`: `tiny` still byte-identical to Java.
 - `./gradlew rustWeightsDiff`, `rustFrameLayoutDiff`, `rustTimingDiff`: green.
@@ -1603,7 +1611,7 @@ Verification numbers
 
 - `cargo test` in `rust-codegen/`: 296 passed (281 pre-existing + 15 new: 9 KnownCarry +
   6 DeadStores). No regressions.
-- `./gradlew build` green. `./gradlew rustLirDiff`: 1/1 known-passing stays green;
+- `./gradlew build` green. `./gradlew rustLirDiff` (raw MIR): 1/1 known-passing stays green;
   7 total byte-identical (6 newly passing listed above added to the gate). 84 tests still
   mismatch, diagnosis in this entry.
 
@@ -1775,7 +1783,7 @@ clobber-through-A patterns the visitor driver has.
   is covered through `rustLirDiff` + the register_choice production use, and adding
   isolated unit tests would duplicate the existing group/colour/coalesce coverage).
 - `./gradlew build`: green.
-- `./gradlew rustLirDiff`: 7 of 93 byte-identical (same count as slice-3k), 7 of 7
+- `./gradlew rustLirDiff` (raw MIR): 7 of 93 byte-identical (same count as slice-3k), 7 of 7
   known-passing stay green.
 
 ### Measurements (Java LOC → Rust LOC)
@@ -1867,7 +1875,7 @@ Six new tests (13 total):
 - `cargo test` in `rust-codegen/`: 296 pass (no new unit tests this slice — the fixes are
   covered end-to-end by rustLirDiff's wrap8 and companions).
 - `./gradlew build`: green.
-- `./gradlew rustLirDiff`: 13 of 93 byte-identical (was 7), 13 of 13 known-passing stay
+- `./gradlew rustLirDiff` (raw MIR): 13 of 93 byte-identical (was 7), 13 of 13 known-passing stay
   green. `7 → 13` = +6, exactly the six newly passing listed above.
 
 ### Size
@@ -1981,7 +1989,7 @@ The dominant patterns in the mismatches (unchanged from slice-3m's diagnosis):
 
 - `cargo test` in `rust-codegen/`: 302 pass (6 new module_layout unit tests). No regressions.
 - `./gradlew build`: green.
-- `./gradlew rustLirDiff`: 20 of 93 byte-identical (was 13), 20 of 20 known-passing stay
+- `./gradlew rustLirDiff` (raw MIR): 20 of 93 byte-identical (was 13), 20 of 20 known-passing stay
   green. `13 → 20` = +7, exactly the seven newly passing listed above.
 
 ### Size
@@ -2104,7 +2112,7 @@ remaining gap is RegisterChoice, not SwitchSelection.
 
 - `cargo test` in `rust-codegen/`: 309 pass (+7 new `switch_selection` unit tests).
 - `./gradlew build`: green.
-- `./gradlew rustLirDiff`: 21 of 93 byte-identical (was 20), 21 of 21 known-passing stay
+- `./gradlew rustLirDiff` (raw MIR): 21 of 93 byte-identical (was 20), 21 of 21 known-passing stay
   green. `20 → 21` = +1 (`enums`).
 - 0 of 93 tests panic on `unimplemented!` (was 11 on Switch).
 
@@ -2199,7 +2207,7 @@ in this slice; the pieces this slice lands are prerequisites that the next slice
 
 ### What stays green
 
-- `./gradlew rustLirDiff`: 21 of 93 byte-identical (unchanged from slice-3o
+- `./gradlew rustLirDiff` (raw MIR): 21 of 93 byte-identical (unchanged from slice-3o
   SwitchSelection's floor), 21/21 known-passing green.
 - `./gradlew build`: green.
 - `cargo test`: 302 passing (unchanged).
@@ -2270,7 +2278,7 @@ because three orthogonal issues (listed below) still block the four sub-theme-2 
 
 ### What stays green
 
-- `./gradlew rustLirDiff`: 21 of 93 byte-identical (unchanged), 21/21 known-passing green.
+- `./gradlew rustLirDiff` (raw MIR): 21 of 93 byte-identical (unchanged), 21/21 known-passing green.
 - `./gradlew build`: green.
 - `cargo test`: 309 passing (+7 from slice 3o; new tests from other crates, no new tests here).
 
@@ -2381,7 +2389,7 @@ elsewhere (`src/lir/parser.rs`, `src/lir/printer.rs`, `src/backend/timing.rs`). 
 
 ### What stays green
 
-- `./gradlew rustLirDiff`: **28** of 93 byte-identical (was 21), 27/27 known-passing stay
+- `./gradlew rustLirDiff` (raw MIR): **28** of 93 byte-identical (was 21), 27/27 known-passing stay
   green, 7 new tests added to the gate (`bank_7f`, `bit_select`, `c23_embed`,
   `compound_side_effects`, `flags_after`, `regress_x_two_entries`, `shift_constant`).
   `c23_embed` was listed as a deferred target of the sibling slice-3p (run_parts); the phi
@@ -2461,7 +2469,7 @@ other file touched.
 
 ### What stays green
 
-- `./gradlew rustLirDiff`: **31** of 93 byte-identical (was 28), 31/31 known-passing stay
+- `./gradlew rustLirDiff` (raw MIR): **31** of 93 byte-identical (was 28), 31/31 known-passing stay
   green. Three new tests added to the gate (`c23_nullptr`, `mul_by_256`,
   `regress_do_conditional`).
 - `./gradlew build`: green.
@@ -2523,7 +2531,7 @@ selection itself was ported correctly. What it was told about the code was wrong
 
 ### Verified
 
-- `rustLirDiff`: 47 of 93 identical (was 31), none of the 31 lost. New: `byte_loops`,
+- `rustLirDiff` (raw MIR): 47 of 93 identical (was 31), none of the 31 lost. New: `byte_loops`,
   `compare_sum`, `constexpr_objects`, `dead_loops`, `indexed_pointer`, `licm_likely`,
   `loop_test_moved`, `multiply_runtime`, `pointer_to_array`, `pointer_to_int`,
   `regress_byte_dec`, `regress_phi_through_cast`, `regress_x_step_address`, `switch_narrow`,
@@ -2544,7 +2552,8 @@ selection itself was ported correctly. What it was told about the code was wrong
 - **The load before `rep #$20` (2 tests, 2 lines each).** `regress_byte_high_byte`,
   `regress_signed_compare_value`: Java loads 8 bits and then switches, Rust the other way round
   (`HighByteZero` / `Widths`).
-- **The MIR in the comments differs already (23 tests).** For example a branch Java has folded
+- **The MIR in the comments differs already (23 tests).** (Solved in slice 3s: the dumps
+  lacked the MIR steps before selection, and Java's used another block order.) For example a branch Java has folded
   (`c23_unreachable`, `divide_known_sign`) or a return it has duplicated
   (`c23_generic_dispatch`). The cause lies before selection and is not traced yet; codegen work
   on these tests cannot close them alone.
@@ -2553,3 +2562,136 @@ selection itself was ported correctly. What it was told about the code was wrong
 - Not ported, no test above is known to need it: the second selection with biased signed
   comparisons (`biasedCodes`), and keeping a function's width switches where `Widths` makes its
   worst case larger.
+
+## Slice-3s (pipeline): the MIR dampf really selects from (optimised: 34 of 93)
+
+### What was wrong with the comparison
+
+- **No optimizer.** `LirDump.java` went from `Lower` to `MirCodeGen`, `cmd_lir_dump` and
+  `compile` likewise. `dampf.Compiler` runs `Reachable` and the MIR optimizer in between.
+- **Steps before selection missing in Rust.** Java's `Selection.layout` runs `ExitEdges.split`,
+  `Returns.duplicate` and `PointerRemat.run` on each function and `Hints.strip` on the module.
+  Rust did not. This and the next point are why the MIR comments of 23 tests differed.
+- **A profile that was not there.** `LirDump.java` gave `MirCodeGen` the block counts
+  `(f, b) -> null` since slice 3c. `Compiler` passes `null` without a profile. With a function
+  Java takes the layout for profiled code, with every count unknown. It passes `null` now.
+  `TimingDump.java` still has the same argument: it compares the bounds of Java's own LIR, so
+  its result holds, but for another block order than dampf's.
+- **No include directory** for the Java dump: `fixed_point` and `published` failed there.
+  `fixed_point` is identical now. `published` has an interrupt handler and is skipped, see below.
+
+### What the slice adds
+
+- `rust-mir`: `passes/exit_edges.rs`, `passes/pointer_remat.rs`, `reachable.rs` (`run` and
+  `need_code`). `Hints.strip` removes unreachable blocks, which renumbers Rust's `BlockId`s, so
+  it renumbers the ranges too (Java keys them by the `Block` object).
+- `rust-codegen`: `backend/mir_prelude.rs` runs the four steps in Java's order. The ranges that
+  come out of `Hints.strip` go to `Selection`, `ModuleLayout` and `Timing` (in the register
+  choice's worst-case guard).
+  `backend/variable_banks.rs` is the second bank of `VariableBanks`.
+- `lir-dump` and `compile`: `Reachable`, the optimizer, the second bank; `compile` leaves out
+  functions inlined at every call (`needCode` / `withoutCode`). `lir-dump --raw-mir` is the old
+  comparison, plus the four steps.
+- Two gates, each with its own list: `rustLirDiff` (`lir-known-passing.txt`, optimised) and
+  `rustLirRawMirDiff` (`lir-raw-mir-known-passing.txt`, optimizer off).
+
+### Counts
+
+| Gate | Pipeline | Identical | Differ | Skipped |
+|---|---|---|---|---|
+| `rustLirDiff` | optimised MIR, as dampf compiles | **34 of 93** | 56 | 3 |
+| `rustLirRawMirDiff` | raw MIR | 57 of 93 (47 before) | 33 | 3 |
+
+Skipped: `interrupts`, `context_copies`, `published` (interrupt handlers). The MIR comments are
+the same in every test that is compared, on both pipelines.
+
+`rustRomDiff` (the whole `compile` command, optimised) gives 16 of 93 identical ROMs, 73 skipped.
+Its list still names only `tiny`; the other 15 are for a slice that looks at the ROM side.
+
+### Rust's LIR computes wrong results in 36 of 88 exec tests
+
+This is on optimised MIR, and these are miscompilations, not differences in style. They were
+found by running the code: each `.proc` of a program dampf had built was replaced by Rust's, the
+ROM linked again and run in dampf's emulator, and the globals compared with those of dampf's own
+ROM. As a control, the same exchange with Java's LIR gives 88 of 88 right. Not run: the three
+skipped tests, `asm_functions` (assembly functions are not ported), and raw MIR.
+
+`bank_7f`, `bit_select`, `byte_loops`, `compare`, `compare_zero`, `compound_side_effects`,
+`control`, `eight_bit_stretches`, `hint_range`, `induction_tests_moved`, `inlined_everywhere`,
+`inlined_outer_loop`, `licm_likely`, `loop_bounds`, `loop_collapse`, `loop_test_moved`,
+`multiply_runtime`, `pair_loops`, `pointer_index`, `pointer_offsets`, `pointers`,
+`pointer_to_array`, `register_part_of_loop`, `regress_branch_reads_phi`, `regress_byte_dec`,
+`regress_phi_copy_flags`, `regress_signed_compare_value`, `regress_x_step_address`,
+`regress_x_two_entries`, `regress_y_index_range`, `returns`, `romdata`, `signed_compare`,
+`string_h`, `tables`, `x_stepped`. `regress_phi_copy_flags` and `regress_y_index_range` do not
+end at all.
+
+Three bugs cause all of them. A rough fix of each was tried, one on top of the other, and taken
+out again (the fixes are the next slices' work):
+
+1. **Marks are dropped.** (36 wrong → 5) A value stepped in place (`inc p`) has the place of the
+   value it steps. Java records that with an `LMark`, a copy without code, and the colouring puts
+   both values in one group. `Selection::mark_copy` in Rust does nothing, so the two are coloured
+   apart and the `inc` works on a place nobody wrote.
+2. **The multiplier is addressed in the wrong bank.** (5 → 1) `arith_selection::number` writes
+   `sta $4202`; Java writes `sta f:$004202`. The data bank is $7E, so Rust's code writes and
+   reads work RAM and the product is wrong. Alone to blame in `compare`.
+3. **Constants are not wrapped to their type.** (1 → 0) Java's `Value.Const` wraps its bits when
+   it is made, Rust's `Value::Const` is a plain variant and `lower.rs` puts the value in as it
+   is. An i8 -128 is loaded as `#$FF80` instead of `#$0080`, and a 16-bit compare of the byte
+   fails. Seen in `regress_phi_copy_flags`, and as `#$FFFF` for `return -1` in `control` and
+   `loop_bounds`.
+
+### Triage of the 56 that differ (optimised MIR)
+
+By the trial fix that made a test identical, in the order they were stacked. The trials were
+rough, so the counts say where to look, not what a proper port will give.
+
+| Cause | Tests closed | Which |
+|---|---|---|
+| Marks (bug 1) | 23 (34 → 57) | `asm_functions`, `bank_7f`, `bank_7f_pointers`, `bit_select`, `byte_loops`, `compound_side_effects`, `const_elements`, `dead_loops`, `flags_after`, `hint_range`, `indexed_pointer`, `induction_tests_moved`, `pointer_offsets`, `pointer_to_array`, `pointers`, `regress_branch_phis`, `regress_branch_reads_phi`, `regress_x_step_address`, `returns`, `signed_compare`, `split_words`, `strings`, `switch_narrow` |
+| Multiplier's bank (bug 2) | 2 (→ 59) | `c23_unreachable`, `compare` |
+| Constants (bug 3) | 1 (→ 60) | `control` |
+| `Widths` kept although the worst case grows: Java compares and keeps the old switches (ADR-6FXZQXQB), Rust's last run of `Widths` does not | 1 (→ 61) | `enums` |
+| `HighByteZero` never learns that a place is zero-extended: `LInstr::op()` parses the operand's text, which has no owner, and `make_zero_extended` ignores `Selection::clean` | 4 (→ 65) | `bitops`, `eight_bit_stretches`, `enum_objects`, `regress_x_two_entries` |
+
+The tries for bug 3 and for `Widths` went in together; which closed which is read from the diffs.
+What still differs with all of them in:
+
+- **Frame addresses only (13):** `global_index_offset`, `inlined_everywhere`,
+  `inlined_outer_loop`, `loop_collapse`, `loop_test_moved`, `multiply_runtime`,
+  `regress_byte_dec`, `regress_signed_compare_value`, `romdata`, `string_h`, `tables`,
+  `unstored`, `x_stepped`. Slice 3s-frames works on when the frame bases are fixed; some may
+  also come from the order in which the trial made its groups.
+- **Register choice (10):** another value in X or Y, or in a register instead of the frame.
+  `compare_zero`, `licm_likely`, `loop_bounds`, `mul_by_256`, `pair_loops`, `pointer_index`,
+  `register_part_of_loop`, `regress_do_conditional`, `regress_phi_copy_flags`,
+  `regress_y_index_range`. Not traced. Look again once the marks are ported.
+- **Signed compares in the biased form (1):** `regress_phi_overlap`. Java selects a function
+  with a signed compare twice and keeps the form with the smaller worst case. Not ported.
+- **Branches of a jump table (1):** `switch_table`. Rust leaves `bcc @L0 / bra default / @L0:`
+  where Java has `bcs default`, the second form of `BranchRelax`. Not traced.
+
+On raw MIR 33 differ: 21 only in frame addresses, 8 in two to four lines (the load before
+`rep #$20`, `#$00FF` against `#$FFFF`), and `eight_bit_stretches`, `inlined_outer_loop`,
+`string_h`, `strings` in more.
+
+### What of `Compiler.java` the Rust drivers still do not do
+
+- `ContextCopies` and everything for interrupts in code generation (frames per context, the
+  entry stubs). The pass is in `rust-mir`; without handlers it does nothing, and programs with
+  handlers are skipped.
+- Assembly functions (`DAMPF_ASM`): pinned variables, their symbols as roots of `Reachable`, the
+  check against the C body. Both LIR dumps compile the C body.
+- Block counts from a profile, SlowROM, the timing report and `DAMPF_BUDGET`.
+- `emit_global` in `compile` knows RAM globals of 1 and 2 bytes only.
+- The dumps for `Weights`, `FrameLayout` and `Timing` still work on raw MIR, without the four
+  steps and without an include directory.
+
+### Next slices, in this order
+
+1. The three bugs above. The marks first: they are 31 of the 36 wrong results and 23 tests.
+2. The exec tests run on Rust's LIR as a gate of its own. A text comparison shows that code
+   differs, not that it is wrong.
+3. `HighByteZero`'s owners and the worst case after `Widths`.
+4. Register choice and frame addresses, triaged again after 1 and 3.

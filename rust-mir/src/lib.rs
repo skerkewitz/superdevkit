@@ -16,5 +16,6 @@ pub mod parser;
 pub mod passes;
 pub mod printer;
 pub mod range;
+pub mod reachable;
 pub mod snes_target;
 pub mod verifier;

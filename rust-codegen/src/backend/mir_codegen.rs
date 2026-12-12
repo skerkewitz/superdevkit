@@ -25,6 +25,7 @@ use rust_mir::analysis::Ranges;
 use rust_mir::mir::{BlockId, Function, MType, Module};
 
 use crate::backend::frame_layout::{self, FrameKey};
+use crate::backend::mir_prelude;
 use crate::backend::module_layout::ModuleLayout;
 use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
 use crate::backend::register_choice::{self, ReturnShape};
@@ -58,21 +59,13 @@ impl std::fmt::Display for CodegenError {
     }
 }
 
-/// Whole-function MIR → LIR driver. Kept for backward compatibility with callers that build a
-/// single function's LIR directly; now delegates to [`generate_function`] and strips the pipeline
-/// passes down to the module-wide version that `rustLirDiff` exercises.
-pub fn emit_function(f: &Function, code: &Code) -> Result<LFunction, CodegenError> {
-    // Build a one-function module on the fly so the same orchestration handles the single-function
-    // path. Globals and callee bases are empty (the single-function path has no calls into other
-    // MIR functions).
-    let mut module = Module::default();
-    module.push_function(f.clone());
-    let mut lfs = emit_module_functions(&module, code)?;
-    Ok(lfs.remove(0))
-}
-
 /// Emit the LIR for every function in `module`, in `module.functions` order.
+/// The variables in `code.ram_long` are the ones in WRAM's second bank.
 pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFunction>, CodegenError> {
+    let mut module = module.clone();
+    let module_ranges = mir_prelude::run(&mut module);
+    let module = &module;
+
     // Globals: the ROM symbols go into Selection.rom for every function.
     let rom: std::collections::HashSet<String> = module
         .globals
@@ -84,11 +77,11 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
     // Module-level call graph + per-function base: callees first, caller's frame sits above
     // the highest callee's frame. `callee_bases` names every MIR function's base for
     // `call_selection` to pick up, independent of the order Rust iterates `module.functions`.
-    let module_layout = ModuleLayout::build(module);
+    let module_layout = ModuleLayout::build(module, &module_ranges);
     let callee_bases = module_layout.into_callee_frames();
     let mut out: Vec<LFunction> = Vec::with_capacity(module.functions.len());
 
-    for f in &module.functions {
+    for (f, ranges) in module.functions.iter().zip(&module_ranges) {
         // Skip asm-only functions (no MIR code to generate). The Rust frontend does not yet
         // produce asm functions; check defensively.
         if f.blocks.is_empty() {
@@ -102,7 +95,7 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
 
         // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
         // function's frame base so operands print with their absolute frame offset.
-        let mut sel = Selection::analyse(f.clone());
+        let mut sel = Selection::analyse(f.clone(), ranges.clone());
         if f_base != 0 {
             for v in sel.place.values_mut() { *v += f_base; }
             for v in sel.incoming.values_mut() { *v += f_base; }
@@ -120,6 +113,7 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
             sel.place.insert(FrameKey::Instr(iid), abs);
         }
         sel.rom = rom.clone();
+        sel.second_bank = code.ram_long.iter().cloned().collect();
 
         // Drive MIR → LIR (visitor driver). No profile counts for now.
         let order: Vec<BlockId> = visitor_driver::drive_function(&mut sel, module, &callee_bases, None);
@@ -132,9 +126,6 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         let loop_bounds: HashMap<String, i64> = asm.loop_bounds.iter()
             .map(|(k, &v)| (k.clone(), v as i64)).collect();
         let mut lf = asm.into_function();
-
-        // Value ranges for `timing::of` (counted-loops oracle).
-        let ranges = Ranges::analyze(f);
 
         // Parameter notes: one `; parameter <type> <name> at <place>` line at the start of
         // every function, matching Java's `MirCodeGen.parameterNotes`.
@@ -186,7 +177,7 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
                 snapshot,
                 f,
                 &order,
-                &ranges,
+                ranges,
                 &loop_bounds,
                 &code_model,
                 &tracked_cb,
