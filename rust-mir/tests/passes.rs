@@ -560,7 +560,7 @@ entry:
     rust_mir::dead_code::run(&mut m.functions[0]);
     let f = &m.functions[0];
     let last = *f.blocks[0].instrs.last().unwrap();
-    assert!(matches!(&f.nodes[last.0].ops[0], Value::Const { ty: MType::I1, bits: 1 }));
+    assert!(matches!(&f.nodes[last.0].ops[0], Value::Const { ty: MType::I1, bits: 1, .. }));
 }
 
 #[test]

@@ -31,7 +31,7 @@ impl<F: Fn(&Value, BlockId, bool) -> Option<Range>> Oracle for FnOracle<F> {
 pub struct Constants;
 impl Oracle for Constants {
     fn at(&self, v: &Value, _b: BlockId, unsigned: bool) -> Option<Range> {
-        if let Value::Const { ty, bits } = v {
+        if let Value::Const { ty, bits, .. } = v {
             if ranges::is_int(*ty) && *ty != MType::I1 {
                 let x = if unsigned {
                     (*bits as u64 & ((1u64 << ty.bits()) - 1)) as i64
@@ -66,7 +66,7 @@ impl Counter {
         let Op::Bin(BinOp::Add) = n.op else { return false };
         let Value::Instr(a) = &n.ops[0] else { return false };
         if *a != self.phi { return false; }
-        let Value::Const { ty, bits } = &n.ops[1] else { return false };
+        let Value::Const { ty, bits, .. } = &n.ops[1] else { return false };
         *ty == f.nodes[self.phi.0].ty && ty.signed(*bits) == self.c
     }
 }

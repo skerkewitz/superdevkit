@@ -102,7 +102,7 @@ pub fn run(f: &mut Function) -> bool {
                     });
                     let high_ptr = f.insert_before(iid, Instr {
                         op: Op::PtrAdd, ty: MType::Ptr,
-                        ops: vec![ptr, Value::Const { ty: MType::I16, bits: 2 }],
+                        ops: vec![ptr, Value::constant(MType::I16, 2)],
                         pos: pos.clone(), block: None,
                     });
                     let hi = f.insert_before(iid, Instr {
@@ -179,7 +179,7 @@ pub fn run(f: &mut Function) -> bool {
                     });
                     let high_ptr = f.insert_before(u, Instr {
                         op: Op::PtrAdd, ty: MType::Ptr,
-                        ops: vec![ptr, Value::Const { ty: MType::I16, bits: 2 }],
+                        ops: vec![ptr, Value::constant(MType::I16, 2)],
                         pos: u_pos.clone(), block: None,
                     });
                     f.insert_before(u, Instr {
@@ -258,7 +258,7 @@ fn equality(
     };
     let new_cmp = f.insert_before(c, Instr {
         op: Op::Cmp(pred), ty: MType::I1,
-        ops: vec![any, Value::Const { ty: MType::I16, bits: 0 }], pos, block: None,
+        ops: vec![any, Value::constant(MType::I16, 0)], pos, block: None,
     });
     Value::Instr(new_cmp)
 }
@@ -390,7 +390,7 @@ fn half(
     match v {
         Value::Const { bits, .. } => {
             let shifted = (*bits as u64) >> (16 * w);
-            Value::Const { ty: MType::I16, bits: (shifted & 0xFFFF) as i64 }
+            Value::constant(MType::I16, (shifted & 0xFFFF) as i64)
         }
         Value::Instr(iid) => {
             if let Some((lo, hi)) = halves.get(iid) {
@@ -401,7 +401,7 @@ fn half(
                 if w == 0 {
                     return f.nodes[iid.0].ops[0].clone();
                 } else {
-                    return Value::Const { ty: MType::I16, bits: 0 };
+                    return Value::constant(MType::I16, 0);
                 }
             }
             panic!("half: no halves for instr {:?}", iid);

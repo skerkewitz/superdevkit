@@ -53,7 +53,7 @@ fn folded(f: &Function, m: &Module, consts: &HashMap<String, usize>, load: Instr
         if !matches!(node.op, Op::PtrAdd) {
             break;
         }
-        let Value::Const { ty, bits } = &node.ops[1] else { return None };
+        let Value::Const { ty, bits, .. } = &node.ops[1] else { return None };
         offset = offset.wrapping_add(ty.signed(*bits));
         a = node.ops[0].clone();
     }
@@ -65,7 +65,7 @@ fn folded(f: &Function, m: &Module, consts: &HashMap<String, usize>, load: Instr
         return None;
     }
     let bits = bytes(&global.init, offset as i32, load_ty.size())?;
-    Some(Value::Const { ty: load_ty, bits })
+    Some(Value::constant(load_ty, bits))
 }
 
 /// `size` bytes at `offset` of an object with these initial contents, little endian, as the

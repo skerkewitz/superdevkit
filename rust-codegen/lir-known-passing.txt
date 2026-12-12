@@ -84,6 +84,7 @@
 # Slice-3s (frames): a caller's frame lies above its callees' frames as the colouring left them
 # (Java's `colourPlaces`), not as `FrameLayout` proposed them: 14 more tests (61 green, measured
 # without the MIR optimizer).
+calls
 tiny
 arith32
 bank_7f

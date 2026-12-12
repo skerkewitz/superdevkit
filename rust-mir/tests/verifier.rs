@@ -47,7 +47,7 @@ fn return_type_mismatch() {
     let e = f.new_block(Some("entry"));
     f.add(e, Instr {
         op: Op::Ret, ty: MType::Void,
-        ops: vec![Value::Const { ty: MType::I8, bits: 0 }],
+        ops: vec![Value::constant(MType::I8, 0)],
         pos: pos(), block: None,
     });
     m.push_function(f);
@@ -66,8 +66,8 @@ fn phi_after_other() {
     let add_id = f.add(e, Instr {
         op: Op::Bin(BinOp::Add), ty: MType::I8,
         ops: vec![
-            Value::Const { ty: MType::I8, bits: 1 },
-            Value::Const { ty: MType::I8, bits: 2 },
+            Value::constant(MType::I8, 1),
+            Value::constant(MType::I8, 2),
         ],
         pos: pos(), block: None,
     });
@@ -96,8 +96,8 @@ fn bin_operand_type_mismatch() {
     f.add(e, Instr {
         op: Op::Bin(BinOp::Add), ty: MType::I16,
         ops: vec![
-            Value::Const { ty: MType::I16, bits: 1 },
-            Value::Const { ty: MType::I8, bits: 2 }, // mismatched operand
+            Value::constant(MType::I16, 1),
+            Value::constant(MType::I8, 2), // mismatched operand
         ],
         pos: pos(), block: None,
     });
@@ -118,7 +118,7 @@ fn branch_cond_not_i1() {
     f.add(e, Instr {
         op: Op::Branch { if_true: t, if_false: el, hint: BranchHint::None },
         ty: MType::Void,
-        ops: vec![Value::Const { ty: MType::I8, bits: 1 }], // wrong: must be i1
+        ops: vec![Value::constant(MType::I8, 1)], // wrong: must be i1
         pos: pos(), block: None,
     });
     ret_void(&mut f, t);
@@ -156,13 +156,13 @@ fn use_before_def_same_block() {
     let one = f.add(e, Instr {
         op: Op::Bin(BinOp::Add), ty: MType::I32,
         ops: vec![
-            Value::Const { ty: MType::I32, bits: 1 },
-            Value::Const { ty: MType::I32, bits: 2 },
+            Value::constant(MType::I32, 1),
+            Value::constant(MType::I32, 2),
         ], pos: pos(), block: None,
     });
     let two = f.add(e, Instr {
         op: Op::Bin(BinOp::Add), ty: MType::I32,
-        ops: vec![Value::Instr(one), Value::Const { ty: MType::I32, bits: 3 }],
+        ops: vec![Value::Instr(one), Value::constant(MType::I32, 3)],
         pos: pos(), block: None,
     });
     // Return `two` so the function is well-typed.

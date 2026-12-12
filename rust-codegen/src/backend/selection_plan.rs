@@ -548,7 +548,7 @@ pub fn find_x_counters(sel: &mut Selection) {
 
 fn same_value(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Const { bits: x, ty: ta }, Value::Const { bits: y, ty: tb }) => x == y && ta == tb,
+        (Value::Const { bits: x, ty: ta, .. }, Value::Const { bits: y, ty: tb, .. }) => x == y && ta == tb,
         _ => Value::same(a, b),
     }
 }
@@ -866,7 +866,7 @@ mod tests {
         let p = f.add_param("p".into(), MType::I16);
         let add = f.add(BlockId(0), Instr {
             op: Op::Bin(BinOp::Add), ty: MType::I16,
-            ops: vec![Value::Param(p), Value::Const { ty: MType::I16, bits: 1 }],
+            ops: vec![Value::Param(p), Value::constant(MType::I16, 1)],
             pos: pos(), block: Some(BlockId(0)),
         });
         // store @g, add

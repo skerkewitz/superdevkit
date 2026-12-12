@@ -133,7 +133,7 @@ enum Key {
 
 fn key_of(v: &Value) -> Key {
     match v {
-        Value::Const { ty, bits } => Key::Const(*ty, *bits),
+        Value::Const { ty, bits, .. } => Key::Const(*ty, *bits),
         Value::Param(p) => Key::Param(*p),
         Value::GlobalAddr(s) => Key::Global(s.clone()),
         Value::SlotAddr(s) => Key::Slot(*s),
@@ -223,7 +223,7 @@ impl Ranges {
 
     fn both(&self, f: &Function, v: &Value) -> Option<Both> {
         match v {
-            Value::Const { ty, bits } => if is_int(*ty) { Some(point_of_const(*ty, *bits)) } else { None },
+            Value::Const { ty, bits, .. } => if is_int(*ty) { Some(point_of_const(*ty, *bits)) } else { None },
             Value::Instr(i) => self.range.get(&Key::Instr(*i)).copied(),
             Value::Param(p) => {
                 let t = v.ty(f);
@@ -279,7 +279,7 @@ impl Ranges {
 
     fn prior_of(&self, f: &Function, v: &Value) -> Option<Both> {
         match v {
-            Value::Const { ty, bits } => if is_int(*ty) { Some(point_of_const(*ty, *bits)) } else { None },
+            Value::Const { ty, bits, .. } => if is_int(*ty) { Some(point_of_const(*ty, *bits)) } else { None },
             Value::Instr(i) => self.prior.as_ref().and_then(|p| p.get(&Key::Instr(*i)).copied()),
             Value::Param(p) => {
                 if let Some(k) = f.param_known.get(p).copied() {
@@ -416,9 +416,9 @@ impl Ranges {
                 ne.insert(key_of(&y), *bits);
             }
         }
-        if let Value::Const { ty, bits } = &y {
+        if let Value::Const { ty, bits, .. } = &y {
             constrain(m, &x, pred, *ty, *bits, xt);
-        } else if let Value::Const { ty, bits } = &x {
+        } else if let Value::Const { ty, bits, .. } = &x {
             let yt = y.ty(f);
             constrain(m, &y, swap(pred), *ty, *bits, yt);
         } else if is_int(xt) && xt != MType::I1 {
@@ -520,9 +520,9 @@ impl Ranges {
             if let Value::Const { bits, .. } = &y { ne.insert(key_of(&x), *bits); }
             else if let Value::Const { bits, .. } = &x { ne.insert(key_of(&y), *bits); }
         }
-        if let Value::Const { ty, bits } = &y {
+        if let Value::Const { ty, bits, .. } = &y {
             constrain(m, &x, pred, *ty, *bits, xt);
-        } else if let Value::Const { ty, bits } = &x {
+        } else if let Value::Const { ty, bits, .. } = &x {
             let yt = y.ty(f);
             constrain(m, &y, swap(pred), *ty, *bits, yt);
         } else if is_int(xt) && xt != MType::I1 {
