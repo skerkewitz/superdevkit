@@ -107,7 +107,7 @@ enum HashedValue {
 impl HashedValue {
     fn from(v: &Value) -> Self {
         match v {
-            Value::Const { ty, bits } => HashedValue::Const(*ty, *bits),
+            Value::Const { ty, bits, .. } => HashedValue::Const(*ty, *bits),
             Value::Param(p) => HashedValue::Param(*p),
             Value::GlobalAddr(s) => HashedValue::GlobalAddr(s.clone()),
             Value::SlotAddr(s) => HashedValue::SlotAddr(*s),
@@ -119,7 +119,7 @@ impl HashedValue {
     fn is_const(&self) -> bool { matches!(self, HashedValue::Const(..)) }
     fn to_value(&self) -> Value {
         match self {
-            HashedValue::Const(t, b) => Value::Const { ty: *t, bits: *b },
+            HashedValue::Const(t, b) => Value::constant(*t, *b),
             HashedValue::Param(p) => Value::Param(*p),
             HashedValue::GlobalAddr(s) => Value::GlobalAddr(s.clone()),
             HashedValue::SlotAddr(s) => Value::SlotAddr(*s),
@@ -345,7 +345,7 @@ fn locate_impl(f: &Function, address: &Value) -> AliasLocation {
                 let n = &f.nodes[iid.0];
                 if matches!(n.op, Op::PtrAdd) {
                     match &n.ops[1] {
-                        Value::Const { ty, bits } => { offset += ty.signed(*bits); }
+                        Value::Const { ty, bits, .. } => { offset += ty.signed(*bits); }
                         _ => { exact = false; }
                     }
                     v = n.ops[0].clone();

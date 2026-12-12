@@ -8,7 +8,7 @@
 # Right is not the same as identical: lir-known-passing.txt lists the tests whose LIR is Java's
 # byte for byte. A test may be here and not there, never the other way round.
 #
-# Slice 3t-run: the first list, 52 of the 89 tests that run.
+# Slice 3t-run: the first list, 53 of the 90 tests that run.
 arith32
 bank_7f_pointers
 banks
@@ -44,6 +44,7 @@ indexed_pointer
 locals
 mul_by_256
 pointer_to_int
+prototypes
 regress_branch_phis
 regress_byte_high_byte
 regress_do_conditional

@@ -81,12 +81,12 @@ fn collapse(f: &mut Function, outer: &Loop, inner: &Loop) -> bool {
         return false;
     }
     let (kc_ty, kc_bits) = match &e_rhs {
-        Value::Const { ty, bits } => (*ty, *bits),
+        Value::Const { ty, bits, .. } => (*ty, *bits),
         _ => return false,
     };
     // S: oe.bound must be a constant.
     let (bc_ty, bc_bits) = match &oe.bound {
-        Value::Const { ty, bits } => (*ty, *bits),
+        Value::Const { ty, bits, .. } => (*ty, *bits),
         _ => return false,
     };
     if f.nodes[o_phi.0].ty != f.nodes[x_phi.0].ty {
@@ -135,7 +135,7 @@ fn collapse(f: &mut Function, outer: &Loop, inner: &Loop) -> bool {
     }
     let Some(s_val) = s_val else { return false };
     let (sc_ty, sc_bits) = match &s_val {
-        Value::Const { ty, bits } => (*ty, *bits),
+        Value::Const { ty, bits, .. } => (*ty, *bits),
         _ => return false,
     };
     let _ = sc_ty;
@@ -315,10 +315,7 @@ fn collapse(f: &mut Function, outer: &Loop, inner: &Loop) -> bool {
         for op in cmp_node.ops.iter_mut() {
             if let Value::Instr(iid) = op {
                 if *iid == e_iid {
-                    *op = Value::Const {
-                        ty: t,
-                        bits: t.wrap(end),
-                    };
+                    *op = Value::constant(t, end);
                 }
             }
         }

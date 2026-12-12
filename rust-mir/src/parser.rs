@@ -566,11 +566,11 @@ impl Parser {
             return Value::SlotAddr(sid);
         }
         match token {
-            "true" => Value::Const { ty: MType::I1, bits: 1 },
-            "false" => Value::Const { ty: MType::I1, bits: 0 },
+            "true" => Value::constant(MType::I1, 1),
+            "false" => Value::constant(MType::I1, 0),
             "undef" => Value::Undef(ty),
             other => match other.parse::<i64>() {
-                Ok(n) => Value::Const { ty, bits: ty.wrap(n) },
+                Ok(n) => Value::constant(ty, n),
                 Err(_) => self.error(&format!("not a value: '{other}'")),
             },
         }

@@ -2767,7 +2767,33 @@ On raw MIR 12 differ, none only in frame addresses: `calls`, `control`, `loop_bo
 4. Register choice and the places inside a frame, triaged again after 1 and 3.
 5. The unconverted arguments slice 3s-frames found (a function only declared before the call).
 
-## Slice-3t-run: a gate that runs Rust's code (optimised: 52 of 89 right)
+## Wrapped constants and converted arguments, in the MIR (optimised: 35 of 94, raw: 83 of 94)
+
+The two wrong results slice 3s-frames found, which are bug 3 and item 5 of the next slices above.
+Both started before code generation; `rust-mir/JOURNAL.md` (2026-12-12) has the causes.
+
+- A constant is wrapped to its type when it is made (`Value::constant`), so `low(-1)` loads
+  `#$00FF`. The constants' readers in this crate were compared with Java's; none relied on the
+  sign extension.
+- A call after a prototype converts its arguments. The new exec test `prototypes` covers it, and
+  is in the lists of `rustWeightsDiff`, `rustFrameLayoutDiff` and `rustTimingDiff` too. It raises
+  every total by one.
+
+| Gate | Pipeline | Before | After | New |
+|---|---|---|---|---|
+| `rustLirDiff` | optimised MIR, as dampf compiles | 34 of 93 | **35 of 94** | `prototypes` |
+| `rustLirRawMirDiff` | raw MIR | 78 of 93 | 83 of 94 | `calls`, `control`, `loop_bounds`, `prototypes`, `regress_phi_copy_flags` |
+
+On optimised MIR 56 tests differ and 3 are skipped, as before. `control`, `loop_bounds` and
+`regress_phi_copy_flags` are among the 56: the triage above has their other causes (marks,
+register choice). On raw MIR 8 differ and 3 are skipped: `eight_bit_stretches`,
+`inlined_outer_loop`, `pair_loops`, `register_part_of_loop`, `regress_byte_high_byte`,
+`regress_signed_compare_value`, `string_h`, `strings`.
+
+The exec tests were not run again on Rust's LIR, so the list of 36 with wrong results above is
+not measured anew. Bugs 1 and 2 are still in.
+
+## Slice-3t-run: a gate that runs Rust's code (optimised: 53 of 90 right)
 
 `rustLirRunDiff` does what `RunRustLir.java` did by hand for slice 3s, as a part of `check`.
 `java-side/LirRun.java` takes the modules of dampf's ROM, replaces every `.proc` by Rust's, links,
@@ -2793,11 +2819,13 @@ with the LIR, so both come from the same run of `MirCodeGen`. No code generation
 
 | Task | Pipeline | Right | Wrong | Skipped | Control |
 |---|---|---|---|---|---|
-| `rustLirRunDiff`, gated | optimised MIR, as dampf compiles | **52 of 89** | 37 | 3 | 89 of 89 |
-| `rustLirRawMirRunDiff`, reported only | raw MIR | 85 of 86 | 1 | 6 | 86 of 86 |
+| `rustLirRunDiff`, gated | optimised MIR, as dampf compiles | **53 of 90** | 37 | 3 | 90 of 90 |
+| `rustLirRawMirRunDiff`, reported only | raw MIR | 87 of 87 | 0 | 6 | 87 of 87 |
 
-Measured on `develop` at 3764bf5 (#232). The 92 exec tests; the fixture `tiny` is not among them.
-The 52 are in `lir-run-known-passing.txt`, every exec test of `lir-known-passing.txt` among them.
+Measured on `develop` at c49bfb4 (#233, the wrapped constants). The 93 exec tests; the fixture
+`tiny` is not among them. Before #233 it was 52 of 89 and 85 of 86: the new test `prototypes` is
+right on both, and the one wrong result on raw MIR is gone. No test on optimised MIR became right
+through the constants alone; the 37 are the 36 of slice 3s and `asm_functions`. The 53 are in `lir-run-known-passing.txt`, every exec test of `lir-known-passing.txt` among them.
 
 Skipped on both: `context_copies`, `interrupts`, `published` (interrupt handlers, not ported).
 Skipped on raw MIR only, because dampf's own code does not link there either: `bank_7f` and
@@ -2812,12 +2840,13 @@ Skipped on raw MIR only, because dampf's own code does not link there either: `b
   counter `%0` at `dampf_frame+0` and steps it with `inc z:dampf_frame+12`, and the counter of the
   inlined `bits16` is stepped at `dampf_frame+10` while it lives in X. Traced by reading the code,
   not by a trial fix.
-- **`regress_phi_copy_flags`, raw MIR** (3 values, `a0[8]` is 0 instead of 128). Bug 3, the constants
-  that are not wrapped: its LIR differs from Java's in one line, `lda #$FF80` for `lda #$0080`, where
-  an i8 loop starts at -128. On optimised MIR the same test does not end.
+- **`regress_phi_copy_flags`, raw MIR, before #233** (3 values, `a0[8]` was 0 instead of 128). Bug 3,
+  the constants that were not wrapped: its LIR differed from Java's in one line, `lda #$FF80` for
+  `lda #$0080`, where an i8 loop starts at -128. It is right since #233. On optimised MIR the same
+  test still does not end.
 
-So raw MIR hides the marks: 78 tests have identical LIR there and 85 are right, while the code
-dampf ships is wrong in 37.
+So raw MIR hides the bugs that are left: every test that runs is right there, while the optimised
+code, which is what dampf ships, is wrong in 37.
 
 ### Why raw MIR is not part of `check`
 

@@ -32,7 +32,7 @@ fn simple_function_text() {
     let add = Instr {
         op: Op::Bin(BinOp::Add),
         ty: MType::I32,
-        ops: vec![Value::Param(a), Value::Const { ty: MType::I32, bits: 1 }],
+        ops: vec![Value::Param(a), Value::constant(MType::I32, 1)],
         pos: pos(2),
         block: None,
     };

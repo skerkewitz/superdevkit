@@ -298,7 +298,7 @@ fn move_test(
                 ty: MType::I1,
                 ops: vec![
                     Value::Instr(o_phi),
-                    Value::Const { ty: MType::I16, bits: n_bits * factor },
+                    Value::constant(MType::I16, n_bits * factor),
                 ],
                 pos,
                 block: None,
@@ -664,17 +664,11 @@ impl Affine {
             let t = if wide && iid == self.step { MType::I16 } else { bty };
             if wide && iid == self.step {
                 if let Value::Const { bits, .. } = y {
-                    y = Value::Const {
-                        ty: MType::I16,
-                        bits: MType::I16.wrap(t.signed(bty.signed(bits))),
-                    };
+                    y = Value::constant(MType::I16, t.signed(bty.signed(bits)));
                 }
             }
             let folded: Option<Value> = match (&x, &y) {
-                (Value::Const { bits: xb, .. }, Value::Const { bits: yb, .. }) => Some(Value::Const {
-                    ty: t,
-                    bits: t.wrap(fold_bin(bop, *xb, *yb)),
-                }),
+                (Value::Const { bits: xb, .. }, Value::Const { bits: yb, .. }) => Some(Value::constant(t, fold_bin(bop, *xb, *yb))),
                 _ => None,
             };
             if let Some(f_val) = folded {
@@ -731,7 +725,7 @@ impl Affine {
             }
         }
         if !self.affine_v(v) {
-            if let Value::Const { ty, bits } = v {
+            if let Value::Const { ty, bits, .. } = v {
                 let x = ty.signed(*bits);
                 return Some(Range { lo: x, hi: x });
             }
@@ -774,7 +768,7 @@ fn ins_before_term(f: &mut Function, b: BlockId, instr: Instr) -> InstrId {
 
 fn zext_at(f: &mut Function, v: &Value, at: BlockId, pos: &SourcePos) -> Value {
     if let Value::Const { bits, .. } = v {
-        return Value::Const { ty: MType::I16, bits: *bits & 0xFF };
+        return Value::constant(MType::I16, *bits & 0xFF);
     }
     let instr = Instr {
         op: Op::Cast(CastKind::Zext),
@@ -922,7 +916,7 @@ fn reduce(
                         let sum = Instr {
                             op: Op::Bin(BinOp::Add),
                             ty: MType::I16,
-                            ops: vec![Value::Instr(base), Value::Const { ty: MType::I16, bits: delta }],
+                            ops: vec![Value::Instr(base), Value::constant(MType::I16, delta)],
                             pos,
                             block: None,
                         };
@@ -995,7 +989,7 @@ fn variable(f: &mut Function, af: &Affine, h: BlockId, c: i64, l: InstrId) -> In
         ty: MType::I16,
         ops: vec![
             Value::Instr(o),
-            Value::Const { ty: MType::I16, bits: MType::I16.wrap(c * af.factor_v(&Value::Instr(l))) },
+            Value::constant(MType::I16, c * af.factor_v(&Value::Instr(l))),
         ],
         pos: pos.clone(),
         block: None,
@@ -1273,12 +1267,12 @@ fn move_to(
     let add = a * m.delta + if m.plus_one { 1 } else { 0 };
     if add != 0 {
         nb = match nb {
-            Value::Const { bits, .. } => Value::Const { ty: MType::I16, bits: MType::I16.wrap(bits + add) },
+            Value::Const { bits, .. } => Value::constant(MType::I16, bits + add),
             other => {
                 let instr = Instr {
                     op: Op::Bin(BinOp::Add),
                     ty: MType::I16,
-                    ops: vec![other, Value::Const { ty: MType::I16, bits: MType::I16.wrap(add) }],
+                    ops: vec![other, Value::constant(MType::I16, add)],
                     pos: pos.clone(),
                     block: None,
                 };
@@ -1405,7 +1399,7 @@ fn sibling(
         let mut n = bound.clone();
         if i_ty == MType::I8 && !widened {
             n = match n {
-                Value::Const { bits, .. } => Value::Const { ty: MType::I16, bits: bits & 0xFF },
+                Value::Const { bits, .. } => Value::constant(MType::I16, bits & 0xFF),
                 other => {
                     let instr = Instr {
                         op: Op::Cast(CastKind::Zext),
@@ -1419,15 +1413,12 @@ fn sibling(
             };
         }
         let nb: Value = match &n {
-            Value::Const { bits, .. } => Value::Const {
-                ty: MType::I16,
-                bits: MType::I16.wrap(bits * a + b_val),
-            },
+            Value::Const { bits, .. } => Value::constant(MType::I16, bits * a + b_val),
             _ => {
                 let mul = Instr {
                     op: Op::Bin(BinOp::Mul),
                     ty: MType::I16,
-                    ops: vec![n.clone(), Value::Const { ty: MType::I16, bits: MType::I16.wrap(a) }],
+                    ops: vec![n.clone(), Value::constant(MType::I16, a)],
                     pos: pos.clone(),
                     block: None,
                 };
@@ -1435,7 +1426,7 @@ fn sibling(
                 let add = Instr {
                     op: Op::Bin(BinOp::Add),
                     ty: MType::I16,
-                    ops: vec![Value::Instr(mul_id), Value::Const { ty: MType::I16, bits: b_val }],
+                    ops: vec![Value::Instr(mul_id), Value::constant(MType::I16, b_val)],
                     pos: pos.clone(),
                     block: None,
                 };
@@ -1447,7 +1438,7 @@ fn sibling(
             let add = Instr {
                 op: Op::Bin(BinOp::Add),
                 ty: MType::I16,
-                ops: vec![Value::Instr(s_phi), Value::Const { ty: MType::I16, bits: MType::I16.wrap(s_c) }],
+                ops: vec![Value::Instr(s_phi), Value::constant(MType::I16, s_c)],
                 pos: pos.clone(),
                 block: None,
             };
