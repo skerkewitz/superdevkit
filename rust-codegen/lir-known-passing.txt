@@ -9,6 +9,7 @@
 # with the MIR optimizer off. Until slice 3r this file held that list.
 #
 # Slice-3s (pipeline): the first list on optimised MIR, 34 of 93.
+# Wrapped constants, converted arguments: the new test prototypes, 35 of 94.
 tiny
 arith32
 banks
@@ -34,6 +35,7 @@ divide_known_sign
 fixed_point
 locals
 pointer_to_int
+prototypes
 regress_byte_high_byte
 regress_local_array_index
 regress_phi_through_cast

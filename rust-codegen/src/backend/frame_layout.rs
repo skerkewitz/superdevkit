@@ -193,7 +193,7 @@ impl FrameLayout {
                 let p = &f.nodes[pid.0];
                 base = p.ops[0].clone();
                 let k = &p.ops[1];
-                if let Value::Const { ty, bits } = k {
+                if let Value::Const { ty, bits, .. } = k {
                     off = ty.signed(*bits) as i32;
                 }
             }
@@ -218,12 +218,12 @@ impl FrameLayout {
                 if let Some(sum_id) = c.sum {
                     if !self.folded.contains(&sum_id) {
                         // the sum is computed: X holds it; its index may have been forwarded in A
-                        return Address { base: Value::Const { ty: MType::I32, bits: 0 }, offset: off, index: Some(Value::Instr(sum_id)) };
+                        return Address { base: Value::constant(MType::I32, 0), offset: off, index: Some(Value::Instr(sum_id)) };
                     }
                 }
-                return Address { base: Value::Const { ty: MType::I32, bits: c.address }, offset: off, index: Some(idx) };
+                return Address { base: Value::constant(MType::I32, c.address), offset: off, index: Some(idx) };
             }
-            return Address { base: Value::Const { ty: MType::I32, bits: c.address }, offset: off, index: None };
+            return Address { base: Value::constant(MType::I32, c.address), offset: off, index: None };
         }
         Address { base, offset: off, index: None }
     }
@@ -690,7 +690,7 @@ fn is_ptradd(f: &Function, iid: InstrId) -> bool {
 pub fn foldable(f: &Function, pid: InstrId) -> bool {
     let p = &f.nodes[pid.0];
     if !matches!(p.op, Op::PtrAdd) { return false; }
-    let Value::Const { ty, bits } = &p.ops[1] else { return false };
+    let Value::Const { ty, bits, .. } = &p.ops[1] else { return false };
     let o = ty.signed(*bits);
     o >= 0 && o < 0x8000
 }
@@ -714,8 +714,8 @@ fn offset_sum(f: &Function, ranges: &Ranges, qid: InstrId) -> Option<OffsetIndex
     if b.ty != MType::I16 { return None; }
     let (k_val, i_val) = match (&b.ops[0], &b.ops[1]) {
         (Value::Const { .. }, Value::Const { .. }) => return None,
-        (Value::Const { ty, bits }, other) => (MType::I16.signed(ty.signed(*bits)), other.clone()),
-        (other, Value::Const { ty, bits }) => (MType::I16.signed(ty.signed(*bits)), other.clone()),
+        (Value::Const { ty, bits, .. }, other) => (MType::I16.signed(ty.signed(*bits)), other.clone()),
+        (other, Value::Const { ty, bits, .. }) => (MType::I16.signed(ty.signed(*bits)), other.clone()),
         _ => return None,
     };
     if k_val <= 0 || i_val.ty(f) != MType::I16 { return None; }
@@ -755,7 +755,7 @@ fn only_accessed_rec(
         let is_direct_access = access(f, u, q);
         let is_folded_access = is_ptradd(f, u) && {
             match (&un.ops[0], &un.ops[1]) {
-                (Value::Instr(a), Value::Const { ty, bits }) if *a == q => {
+                (Value::Instr(a), Value::Const { ty, bits, .. }) if *a == q => {
                     ty.signed(*bits) <= 0 && {
                         let sub = users.get(&u).unwrap_or(&empty);
                         sub.iter().all(|w| access(f, *w, u))
@@ -865,14 +865,14 @@ mod tests {
         // c = zext i8 const to i16; the cast has no place of its own.
         let mut f = mk_fn("f");
         let b0 = f.new_block(Some("entry"));
-        let src = Value::Const { ty: MType::I8, bits: 7 };
+        let src = Value::constant(MType::I8, 7);
         let cast = f.add(b0, Instr {
             op: Op::Cast(CastKind::Zext), ty: MType::I16, ops: vec![src], pos: pos(), block: None,
         });
         // Use cast once so it is not dead-code eliminated later.
         let _add = f.add(b0, Instr {
             op: Op::Bin(BinOp::Add), ty: MType::I16,
-            ops: vec![Value::Instr(cast), Value::Const { ty: MType::I16, bits: 1 }],
+            ops: vec![Value::Instr(cast), Value::constant(MType::I16, 1)],
             pos: pos(), block: None,
         });
         f.add(b0, Instr { op: Op::Ret, ty: MType::Void, ops: Vec::new(), pos: pos(), block: None });
@@ -888,8 +888,8 @@ mod tests {
         let b0 = f.new_block(Some("entry"));
         let b_then = f.new_block(Some("t"));
         let b_else = f.new_block(Some("e"));
-        let a = Value::Const { ty: MType::I16, bits: 1 };
-        let b = Value::Const { ty: MType::I16, bits: 2 };
+        let a = Value::constant(MType::I16, 1);
+        let b = Value::constant(MType::I16, 2);
         let cmp = f.add(b0, Instr {
             op: Op::Cmp(rust_mir::mir::Pred::Eq), ty: MType::I1,
             ops: vec![a, b], pos: pos(), block: None,

@@ -181,7 +181,7 @@ mod tests {
         let mut caller = fresh_fn("main", MType::Void);
         let iid = caller.add(BlockId(0), Instr {
             op: Op::Call { callee: "callee".into() }, ty: MType::Void,
-            ops: vec![Value::Const { ty: MType::I16, bits: 42 }],
+            ops: vec![Value::constant(MType::I16, 42)],
             pos: pos(), block: Some(BlockId(0)),
         });
         let mut s = mk(caller);
@@ -200,7 +200,7 @@ mod tests {
         let mut caller = fresh_fn("main", MType::Void);
         let iid = caller.add(BlockId(0), Instr {
             op: Op::Call { callee: "callee".into() }, ty: MType::Void,
-            ops: vec![Value::Const { ty: MType::I32, bits: 0x10203040 }],
+            ops: vec![Value::constant(MType::I32, 0x10203040)],
             pos: pos(), block: Some(BlockId(0)),
         });
         let mut s = mk(caller);

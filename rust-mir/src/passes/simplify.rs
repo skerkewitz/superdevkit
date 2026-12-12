@@ -105,7 +105,7 @@ fn bin(f: &mut Function, iid: InstrId) -> Option<Value> {
         if is_div_or_rem(op) && *ky == 0 {
             return None; // C says undefined; leave as is.
         }
-        return Some(Value::Const { ty, bits: interpret::bin(op, ty, *kx, *ky) });
+        return Some(Value::constant(ty, interpret::bin(op, ty, *kx, *ky)));
     }
 
     let ones = ty.wrap(-1);
@@ -147,7 +147,7 @@ fn bin(f: &mut Function, iid: InstrId) -> Option<Value> {
                                 let r_x = f.nodes[r_iid.0].ops[0].clone();
                                 let new_id = f.insert_before(iid, Instr {
                                     op: Op::Bin(BinOp::And), ty,
-                                    ops: vec![r_x, Value::Const { ty, bits: mask }],
+                                    ops: vec![r_x, Value::constant(ty, mask)],
                                     pos: pos.clone(), block: None,
                                 });
                                 return Some(Value::Instr(new_id));
@@ -185,7 +185,7 @@ fn bin(f: &mut Function, iid: InstrId) -> Option<Value> {
             let neg = ty.wrap(-(*k));
             let new_id = f.insert_before(iid, Instr {
                 op: Op::Bin(BinOp::Add), ty,
-                ops: vec![x, Value::Const { ty, bits: neg }],
+                ops: vec![x, Value::constant(ty, neg)],
                 pos, block: None,
             });
             return Some(Value::Instr(new_id));
@@ -205,7 +205,7 @@ fn bin(f: &mut Function, iid: InstrId) -> Option<Value> {
     // x op x (not for undef): sub/xor → 0; and/or → x.
     if Value::same(&x, &y) && !matches!(x, Value::Undef(_)) {
         match op {
-            BinOp::Sub | BinOp::Xor => return Some(Value::Const { ty, bits: 0 }),
+            BinOp::Sub | BinOp::Xor => return Some(Value::constant(ty, 0)),
             BinOp::And | BinOp::Or => return Some(x),
             _ => {}
         }
@@ -264,17 +264,17 @@ fn ptr_add(f: &mut Function, iid: InstrId) -> Option<Value> {
         }
     }
     // Case: both offsets are constants in the same type: fold.
-    if let (Value::Const { ty: kt, bits: k_bits }, Value::Instr(inner_iid)) = (&p1, &p0) {
+    if let (Value::Const { ty: kt, bits: k_bits, .. }, Value::Instr(inner_iid)) = (&p1, &p0) {
         if let Op::PtrAdd = &f.nodes[inner_iid.0].op {
             let inner_base = f.nodes[inner_iid.0].ops[0].clone();
             let inner_off = f.nodes[inner_iid.0].ops[1].clone();
-            if let Value::Const { ty: jt, bits: j_bits } = &inner_off {
+            if let Value::Const { ty: jt, bits: j_bits, .. } = &inner_off {
                 if kt == jt {
                     let sum = kt.signed(*k_bits) + jt.signed(*j_bits);
                     if *kt == MType::I32 || (-0x8000..0x8000).contains(&sum) {
                         let new_id = f.insert_before(iid, Instr {
                             op: Op::PtrAdd, ty: MType::Ptr,
-                            ops: vec![inner_base, Value::Const { ty: *kt, bits: *k_bits + *j_bits }],
+                            ops: vec![inner_base, Value::constant(*kt, *k_bits + *j_bits)],
                             pos, block: None,
                         });
                         return Some(Value::Instr(new_id));
@@ -315,7 +315,7 @@ fn cmp_rule(f: &mut Function, iid: InstrId) -> Option<Value> {
 }
 
 fn truth(b: bool) -> Value {
-    Value::Const { ty: MType::I1, bits: if b { 1 } else { 0 } }
+    Value::constant(MType::I1, if b { 1 } else { 0 })
 }
 
 fn swap_pred(p: Pred) -> Pred {
@@ -341,7 +341,7 @@ fn canonical(f: &mut Function, iid: InstrId) -> Option<Value> {
         pred = swap_pred(pred);
     }
     let (y_ty, y_bits) = match &y {
-        Value::Const { ty, bits } => (*ty, *bits),
+        Value::Const { ty, bits, .. } => (*ty, *bits),
         _ => {
             if Value::same(&x, &orig_x) {
                 return None;
@@ -401,7 +401,7 @@ fn canonical(f: &mut Function, iid: InstrId) -> Option<Value> {
         _ => {}
     }
 
-    let nk = Value::Const { ty: t, bits: t.wrap(v) };
+    let nk = Value::constant(t, v);
     let same_as_orig = Value::same(&x, &orig_x)
         && pred == match &f.nodes[iid.0].op { Op::Cmp(p) => *p, _ => unreachable!() }
         && match &nk {
@@ -475,7 +475,7 @@ fn sum(f: &mut Function, offsets: &[Value], at: InstrId) -> Value {
             });
         }
     }
-    let kc = Value::Const { ty: MType::I16, bits: MType::I16.wrap(k) };
+    let kc = Value::constant(MType::I16, k);
     match s {
         None => kc,
         Some(prev) if MType::I16.wrap(k) == 0 => prev,
@@ -508,14 +508,11 @@ fn fold_terminator(f: &mut Function, bid: BlockId) -> bool {
         }
         Op::Switch { cases, targets, otherwise } => {
             let op0 = f.nodes[tid.0].ops[0].clone();
-            if let Value::Const { ty, bits } = &op0 {
+            if let Value::Const { ty, bits, .. } = &op0 {
                 let mut target = otherwise;
-                // Wrap both sides: Java stores Const bits already wrapped to the type, so its
-                // compare `type.wrap(case) == const.bits` is wrapped-vs-wrapped. Rust stores
-                // literals unwrapped, so the value could be a signed i64 — wrap it too.
-                let b = ty.wrap(*bits);
+                // The cases are plain numbers, a constant's bits are wrapped to its type.
                 for (k, c) in cases.iter().enumerate() {
-                    if ty.wrap(*c) == b {
+                    if ty.wrap(*c) == *bits {
                         target = targets[k];
                         break;
                     }

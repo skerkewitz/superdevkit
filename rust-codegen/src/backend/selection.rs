@@ -326,7 +326,7 @@ impl Selection {
             }
         }
         match v {
-            Value::Const { ty, bits } => {
+            Value::Const { ty, bits, .. } => {
                 let shifted = if w == 0 {
                     *bits & 0xFFFF
                 } else {
@@ -853,7 +853,7 @@ mod tests {
     fn imm_operand_for_const_low_word() {
         let f = fresh_fn("t");
         let s = mk(f);
-        let v = Value::Const { ty: MType::I32, bits: 0x1234_5678 };
+        let v = Value::constant(MType::I32, 0x1234_5678);
         assert_eq!(s.operand_of(&v, 0), LOperand::Imm(imm(0x5678)));
         assert_eq!(s.operand_of(&v, 1), LOperand::Imm(imm(0x1234)));
     }
@@ -1008,7 +1008,7 @@ mod tests {
         let mut f = fresh_fn("t");
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cast(rust_mir::mir::CastKind::Zext), ty: MType::I1,
-            ops: vec![Value::Const { ty: MType::I8, bits: 0 }],
+            ops: vec![Value::constant(MType::I8, 0)],
             pos: pos(), block: Some(BlockId(0)),
         });
         let mut s = mk(f);
@@ -1026,7 +1026,7 @@ mod tests {
         let mut f = fresh_fn("t");
         let iid = f.add(BlockId(0), Instr {
             op: Op::Bin(rust_mir::mir::BinOp::Add), ty: MType::I16,
-            ops: vec![Value::Const { ty: MType::I16, bits: 1 }, Value::Const { ty: MType::I16, bits: 1 }],
+            ops: vec![Value::constant(MType::I16, 1), Value::constant(MType::I16, 1)],
             pos: pos(), block: Some(BlockId(0)),
         });
         let mut s = mk(f);
@@ -1045,8 +1045,8 @@ mod tests {
     fn selectionctx_arith_add_const() {
         // sanity that Selection implements SelectionCtx and ArithSelection sees it
         let mut f = fresh_fn("t");
-        let x = Value::Const { ty: MType::I16, bits: 3 };
-        let y = Value::Const { ty: MType::I16, bits: 5 };
+        let x = Value::constant(MType::I16, 3);
+        let y = Value::constant(MType::I16, 5);
         let iid = f.add(BlockId(0), Instr {
             op: Op::Bin(rust_mir::mir::BinOp::Add), ty: MType::I16,
             ops: vec![x, y], pos: pos(), block: Some(BlockId(0)),
@@ -1082,7 +1082,7 @@ mod tests {
     fn a_number_is_addressed_long() {
         // through the data bank ($7E) a hardware register's address reaches work RAM
         let s = mk(fresh_fn("t"));
-        let register = Value::Const { ty: MType::Ptr, bits: 0x2100 };
+        let register = Value::constant(MType::Ptr, 0x2100);
         assert_eq!(s.fixed(&register, 0).unwrap().text(), "f:$002100");
         assert_eq!(s.fixed(&register, 0x15).unwrap().text(), "f:$002115");
         assert_eq!(number_mem(0x80_4216).text(), "f:$804216");

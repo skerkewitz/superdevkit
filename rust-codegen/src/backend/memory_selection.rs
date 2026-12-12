@@ -484,7 +484,7 @@ mod tests {
         // Make an index instr so `a.index` is not None.
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cast(rust_mir::mir::CastKind::Zext), ty: MType::I16,
-            ops: vec![Value::Const { ty: MType::I8, bits: 0 }],
+            ops: vec![Value::constant(MType::I8, 0)],
             pos: pos(), block: Some(BlockId(0)),
         });
         let mut s = mk(f);
@@ -504,7 +504,7 @@ mod tests {
             op: Op::Store { is_volatile: false }, ty: MType::Void,
             ops: vec![
                 Value::GlobalAddr("_g".into()),
-                Value::Const { ty: MType::I16, bits: 0 },
+                Value::constant(MType::I16, 0),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -523,7 +523,7 @@ mod tests {
             op: Op::Store { is_volatile: false }, ty: MType::Void,
             ops: vec![
                 Value::GlobalAddr("_g".into()),
-                Value::Const { ty: MType::I8, bits: 7 },
+                Value::constant(MType::I8, 7),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -541,7 +541,7 @@ mod tests {
             op: Op::Store { is_volatile: false }, ty: MType::Void,
             ops: vec![
                 Value::GlobalAddr("_g".into()),
-                Value::Const { ty: MType::I8, bits: 0 },
+                Value::constant(MType::I8, 0),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -559,7 +559,7 @@ mod tests {
             op: Op::Store { is_volatile: false }, ty: MType::Void,
             ops: vec![
                 Value::GlobalAddr("_g".into()),
-                Value::Const { ty: MType::I32, bits: 0 },
+                Value::constant(MType::I32, 0),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -688,7 +688,7 @@ mod tests {
         let mut f = fresh_fn("t");
         let add = f.add(BlockId(0), Instr {
             op: Op::PtrAdd, ty: MType::Ptr,
-            ops: vec![Value::GlobalAddr("_g".into()), Value::Const { ty: MType::I16, bits: 4 }],
+            ops: vec![Value::GlobalAddr("_g".into()), Value::constant(MType::I16, 4)],
             pos: pos(), block: Some(BlockId(0)),
         });
         let s = mk(f);

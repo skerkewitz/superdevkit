@@ -2767,7 +2767,33 @@ On raw MIR 12 differ, none only in frame addresses: `calls`, `control`, `loop_bo
 4. Register choice and the places inside a frame, triaged again after 1 and 3.
 5. The unconverted arguments slice 3s-frames found (a function only declared before the call).
 
-## Slice-3t-small: hardware registers, HighByteZero, Widths, jump tables (optimised: 38 of 93)
+## Wrapped constants and converted arguments, in the MIR (optimised: 35 of 94, raw: 83 of 94)
+
+The two wrong results slice 3s-frames found, which are bug 3 and item 5 of the next slices above.
+Both started before code generation; `rust-mir/JOURNAL.md` (2026-12-12) has the causes.
+
+- A constant is wrapped to its type when it is made (`Value::constant`), so `low(-1)` loads
+  `#$00FF`. The constants' readers in this crate were compared with Java's; none relied on the
+  sign extension.
+- A call after a prototype converts its arguments. The new exec test `prototypes` covers it, and
+  is in the lists of `rustWeightsDiff`, `rustFrameLayoutDiff` and `rustTimingDiff` too. It raises
+  every total by one.
+
+| Gate | Pipeline | Before | After | New |
+|---|---|---|---|---|
+| `rustLirDiff` | optimised MIR, as dampf compiles | 34 of 93 | **35 of 94** | `prototypes` |
+| `rustLirRawMirDiff` | raw MIR | 78 of 93 | 83 of 94 | `calls`, `control`, `loop_bounds`, `prototypes`, `regress_phi_copy_flags` |
+
+On optimised MIR 56 tests differ and 3 are skipped, as before. `control`, `loop_bounds` and
+`regress_phi_copy_flags` are among the 56: the triage above has their other causes (marks,
+register choice). On raw MIR 8 differ and 3 are skipped: `eight_bit_stretches`,
+`inlined_outer_loop`, `pair_loops`, `register_part_of_loop`, `regress_byte_high_byte`,
+`regress_signed_compare_value`, `string_h`, `strings`.
+
+The exec tests were not run again on Rust's LIR, so the list of 36 with wrong results above is
+not measured anew. Bugs 1 and 2 are still in.
+
+## Slice-3t-small: hardware registers, HighByteZero, Widths, jump tables (optimised: 39 of 94, raw: 89 of 94)
 
 ### What was wrong
 
@@ -2799,29 +2825,32 @@ On raw MIR 12 differ, none only in frame addresses: `calls`, `control`, `loop_bo
 
 ### Counts
 
-| | before (#232) | after |
-|---|---|---|
-| `rustLirDiff` (optimised MIR) identical | 34 of 93 | **38 of 93** |
-| `rustLirRawMirDiff` (raw MIR) identical | 78 of 93 | 84 of 93 |
-| exec tests that compute right on Rust's LIR (optimised MIR) | 52 of 88 | 53 of 88 |
+Measured with #233 (wrapped constants, the test `prototypes`) merged; "before" is `develop` with it.
 
-Three of the 93 are skipped in both (interrupt handlers). New on optimised MIR: `bitops`,
+| | before (#233) | after |
+|---|---|---|
+| `rustLirDiff` (optimised MIR) identical | 35 of 94 | **39 of 94** |
+| `rustLirRawMirDiff` (raw MIR) identical | 83 of 94 | 89 of 94 |
+| exec tests that compute right on Rust's LIR (optimised MIR) | 53 of 89 | 54 of 89 |
+
+Three of the 94 are skipped in both (interrupt handlers). New on optimised MIR: `bitops`,
 `c23_unreachable`, `compare`, `enums`. New on raw MIR: `eight_bit_stretches`,
 `inlined_outer_loop`, `pair_loops`, `register_part_of_loop`, `regress_byte_high_byte`,
-`regress_signed_compare_value`. The exec test that became right is `compare`.
+`regress_signed_compare_value`; only `string_h` and `strings` still differ there. The exec test
+that became right is `compare`.
 
-**35 exec tests still compute wrong results**, all 36 of the former list but `compare`. Their
-other cause is the marks, with the constants on top in `regress_phi_copy_flags`.
+**35 exec tests still compute wrong results**: the 36 that slice 3s lists, without `compare`. The
+wrapped constants alone repaired none of them. All 35 are right with the trial below.
 
 ### Tests of this slice that wait for the marks
 
 `eight_bit_stretches`, `enum_objects`, `inlined_outer_loop`, `regress_x_two_entries` and
-`switch_table` still differ. That the rest is not this slice's was checked with rough versions of
-the marks and of the wrapped constants on top of it, not committed: 68 of 93 identical (optimised),
-88 of 93 (raw), and all 88 exec tests right. Of the five, the first four are identical then;
-`switch_table` differs in 12 lines, two places of the frame swapped. Without the trial its
-difference went from 399 lines to 135, and no branch of a dispatch is among them.
+`switch_table` still differ. That the rest is the marks was checked with a rough version of them on
+top of this slice, not committed: 69 of 94 identical (optimised), 89 of 94 (raw), and all 89 exec
+tests right. Of the five, the first four are identical then; `switch_table` differs in 12 lines,
+two places of the frame swapped. Without the trial its difference went from 399 lines to 135, and
+no branch of a dispatch is among them.
 
 `HighByteZero` takes a byte's place as clean where `Selection::clean` says so. That needs
-constants wrapped to their type (an i8 -128 stored as `#$FF80` is not clean), which is the work
-of `rust-mir-const-and-prototypes`.
+constants wrapped to their type (an i8 -128 stored as `#$FF80` is not clean), as they are since
+#233.

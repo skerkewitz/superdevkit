@@ -139,10 +139,7 @@ fn narrow(f: &Function, v: &Value) -> Option<Value> {
     if let Value::Const { bits, .. } = v {
         let c = MType::I32.signed(*bits);
         if c >= -0x8000 && c <= 0x7FFF {
-            return Some(Value::Const {
-                ty: MType::I16,
-                bits: MType::I16.wrap(c),
-            });
+            return Some(Value::constant(MType::I16, c));
         }
     }
     None
@@ -206,10 +203,7 @@ fn split(
     }
 
     // In `fits`: sum = add(b, K16), test = cmp(pred, a, sum), branch(test, t, e).
-    let sum_v = Value::Const {
-        ty: MType::I16,
-        bits: MType::I16.wrap(form.k),
-    };
+    let sum_v = Value::constant(MType::I16, form.k);
     let sum_instr = Instr {
         op: Op::Bin(BinOp::Add),
         ty: MType::I16,
@@ -255,10 +249,7 @@ fn split(
         ty: MType::I1,
         ops: vec![
             form.b.clone(),
-            Value::Const {
-                ty: MType::I16,
-                bits: MType::I16.wrap(limit_i),
-            },
+            Value::constant(MType::I16, limit_i),
         ],
         pos: cmp_pos.clone(),
         block: None,

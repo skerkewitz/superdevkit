@@ -216,7 +216,7 @@ fn fixed(f: &Function, address: &Value) -> Option<(String, i64)> {
             if let Op::PtrAdd = &node.op {
                 let base = &node.ops[0];
                 let off = &node.ops[1];
-                if let (Value::GlobalAddr(s), Value::Const { ty, bits }) = (base, off) {
+                if let (Value::GlobalAddr(s), Value::Const { ty, bits, .. }) = (base, off) {
                     return Some((s.clone(), ty.signed(*bits)));
                 }
             }

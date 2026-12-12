@@ -59,8 +59,8 @@ struct Parser {
     globals: HashMap<String, Rc<Variable>>,
     /// Stack of local scopes within the current function; empty at file scope.
     scopes: Vec<HashMap<String, Rc<Variable>>>,
-    /// Functions seen so far: name → return type (for call type resolution).
-    /// Function name → (return type, parameter types). Parameter types let a direct Call
+    /// Functions declared so far: name → (return type, parameter types), recorded where the
+    /// parameter list ends, for a prototype as for a definition. Parameter types let a direct Call
     /// convert its arguments to the function's declared parameter type, so Lower sees a tree
     /// shape (and thus MIR) that matches Java dampf byte-for-byte.
     functions: HashMap<String, (Type, Vec<Type>)>,
@@ -896,14 +896,12 @@ impl Parser {
         // reattach it to the wrong thing.
         let interrupt = self.pending_interrupt.take();
         self.expect(&TokKind::LParen, "(")?;
-        // Record the function's return type up front so a recursive call can resolve it; the
-        // parameter type list is patched in once the params have been parsed.
-        self.functions.insert(name.clone(), (ret_ty.clone(), Vec::new()));
         // Remember the function name so local-variable labels can include it.
         let prev_function_name = std::mem::replace(&mut self.current_function_name, Some(name.clone()));
 
         // Parse parameter list. `(void)` is a parameterless function.
         let mut param_types: Vec<Type> = Vec::new();
+        let mut unnamed: Option<SourcePos> = None;
         self.current_locals.clear();
         self.current_params.clear();
         self.scopes.push(HashMap::new());
@@ -929,6 +927,13 @@ impl Parser {
                 }
                 self.skip_attributes()?;
                 let ppos = self.peek_pos().clone();
+                // A prototype may leave the name out: `int32_t wide(int32_t);`.
+                if matches!(self.peek(), TokKind::Comma | TokKind::RParen) {
+                    param_types.push(pty);
+                    unnamed.get_or_insert(ppos);
+                    if !self.eat(&TokKind::Comma) { break; }
+                    continue;
+                }
                 let (pty, pname) = self.declarator_tail(pty)?;
                 // An array parameter is a pointer in C (AstBuilder decays `T a[N]` to `T *a`).
                 let pty = match pty {
@@ -948,6 +953,9 @@ impl Parser {
             }
         }
         self.expect(&TokKind::RParen, ")")?;
+        // The signature is known here, whether a body or a `;` follows: a call after a prototype
+        // converts its arguments to the parameter types as one after the body does.
+        self.functions.insert(name.clone(), (ret_ty.clone(), param_types.clone()));
         // Attributes after the parameter list: `[[nodiscard]]`, `[[dampf::asm("…")]]`, etc.
         self.skip_attributes()?;
 
@@ -960,6 +968,9 @@ impl Parser {
             self.scopes.pop();
             (None, Vec::new(), std::mem::take(&mut self.current_params))
         } else {
+            if let Some(pos) = unnamed {
+                return Err(ParseError { pos, msg: format!("a parameter of '{name}' has no name") });
+            }
             let body = self.block()?;
             let locals = std::mem::take(&mut self.current_locals);
             let params = std::mem::take(&mut self.current_params);
@@ -972,8 +983,6 @@ impl Parser {
                 }
                 prog.globals.push(var);
             }
-            // Patch the recorded signature with the parameter types now that we have them.
-            self.functions.insert(name.clone(), (ret_ty.clone(), param_types.clone()));
             (Some(body), locals, params)
         };
 
