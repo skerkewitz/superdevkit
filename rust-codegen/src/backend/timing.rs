@@ -15,9 +15,9 @@
 
 use crate::lir::{LFunction, LInstr, LItem, LLabel};
 use crate::target::master_cycles::{self, Code};
-use rust_mir::analysis::counted_loops::Constants;
+use rust_mir::analysis::counted_loops::{FnOracle, Oracle};
 use rust_mir::analysis::{CountedLoops, Ranges};
-use rust_mir::mir::{BlockId, Function};
+use rust_mir::mir::{BlockId, Function, Value};
 use std::collections::HashMap;
 
 /// No bound (worst case: unbounded). Matches Java's `Timing.UNBOUNDED`.
@@ -95,7 +95,6 @@ pub fn of(
     fast_rom: &Code,
     callees: &dyn Fn(&str) -> Bound,
 ) -> Bound {
-    let _ = ranges; // used by future helpers; CountedLoops::find reads loops directly
     let mut by_name: HashMap<String, BlockId> = HashMap::new();
     for (i, b) in f.blocks.iter().enumerate() {
         by_name.insert(b.name.clone(), BlockId(i));
@@ -145,7 +144,9 @@ pub fn of(
         nodes.push(Node { entry: bid, out });
     }
 
-    let oracle = Constants;
+    let oracle = FnOracle(|v: &Value, b: BlockId, unsigned: bool| {
+        if unsigned { ranges.at_unsigned(f, v, b) } else { ranges.at(f, v, b) }
+    });
     let loops = CountedLoops::find(f);
     for loop_ in &loops {
         let head = loop_.head();
@@ -297,9 +298,11 @@ fn visit(
 
 // --------------------------------------------------- head_runs and block()
 
+/// How often the loop's head runs at most, from the tests that end it and from its counters'
+/// ranges; [`UNBOUNDED`] without a bound.
 fn head_runs(
     loop_: &rust_mir::analysis::counted_loops::Loop,
-    oracle: &Constants,
+    oracle: &impl Oracle,
     f: &Function,
 ) -> i64 {
     let r = loop_.head_runs(oracle, f);

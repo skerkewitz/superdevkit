@@ -12,7 +12,7 @@
 //! out smaller or larger than proposed, so a caller placed on the proposed sizes could overlap it.
 //!
 //! What this orchestration does **not** cover (deferred to later slices):
-//! * The biased signed-compare retry and the `Widths` retry on worsened worst-case.
+//! * The biased signed-compare retry.
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
 //! * `SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`.
 
@@ -117,12 +117,13 @@ fn emit_placed(module: &Module, ranges: &[Ranges], code: &Code) -> Result<(Vec<L
 
     // The places, on the code: a function's frame lies above the frames of all it calls.
     let mut placed = PlacedFrames::default();
+    let mut bounds = timing::runtime(code.fast_rom);
     let mut out: Vec<Option<LFunction>> = module.functions.iter().map(|_| None).collect();
     for fi in module_layout.callees_first(module) {
         let f = &module.functions[fi];
         let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
         let s = selected[fi].take().expect("each function is placed once");
-        out[fi] = Some(place_and_finish(f, &ranges[fi], s, module, &module_layout, arg_in_place, &mut placed, code));
+        out[fi] = Some(place_and_finish(f, &ranges[fi], s, module, &module_layout, arg_in_place, &mut placed, &mut bounds, code));
     }
     check_frame_total(placed.total)?;
     Ok((out.into_iter().map(|lf| lf.expect("every function is placed")).collect(), placed))
@@ -163,7 +164,9 @@ fn select(
 
 /// Chooses the registers of `f`, gives its places their addresses above the frames of all it calls
 /// (Java's `colourPlaces`; the callees must be in `placed`, `f` is added to it) and runs the LIR
-/// passes.
+/// passes. `bounds`: the best and worst case of the runtime's routines and of every function
+/// finished so far, `f`'s callees among them; `f`'s are added.
+#[allow(clippy::too_many_arguments)]
 fn place_and_finish(
     f: &Function,
     ranges: &Ranges,
@@ -172,6 +175,7 @@ fn place_and_finish(
     module_layout: &ModuleLayout,
     arg_in_place: &HashMap<InstrId, CalleeParam>,
     placed: &mut PlacedFrames,
+    bounds: &mut HashMap<String, Bound>,
     code: &Code,
 ) -> LFunction {
     let Selected { sel, mut lf, order, loop_bounds } = selected;
@@ -277,18 +281,38 @@ fn place_and_finish(
 
     // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
     let widths_weights = lir_weights(&lf, &mir_weights_early);
-    widths::run(&mut lf, result_in_a, &widths_weights, true /* fast_rom */);
+    let mut without = lf.clone();
+    let changed = widths::run(&mut lf, result_in_a, &widths_weights, code.fast_rom) > 0;
 
-    // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax.
-    high_byte_zero::run(&mut lf, &zero_extended_fn);
-    known_carry::run(&mut lf);
+    // Java's `finish`: the passes after the widths, then the branches' forms.
     let ds = DeadStores::new(own_bits);
-    ds.run(&mut lf);
-    ds.sink(&mut lf);
-    branch_relax::run(&mut lf);
+    let finish = |lf: &mut LFunction| {
+        after_widths(lf, &zero_extended_fn, &ds);
+        branch_relax::run(lf);
+    };
+    finish(&mut lf);
+    let bound = |lf: &LFunction, loop_bounds: &HashMap<String, i64>| {
+        timing::of(f, lf, loop_bounds, &order, ranges, code, &|callee| {
+            bounds.get(callee).copied().unwrap_or(Bound::new(0, TIMING_UNBOUNDED))
+        })
+    };
+    if changed {
+        // where the widths make the function's worst case, with its calls, larger, it keeps its
+        // switches as they were (ADR-6FXZQXQB)
+        finish(&mut without);
+        let worst = |lf: &LFunction| worst_or_max(|| bound(lf, &loop_bounds));
+        if worst(&lf) > worst(&without) {
+            lf = without;
+        }
+    }
 
     // Local labels renumber: @L0, @L1, ... in order of definition.
-    local_labels::renumber(&mut lf, "@L");
+    let renamed = local_labels::renumber(&mut lf, "@L");
+    let loop_bounds = loop_bounds.into_iter()
+        .map(|(label, rounds)| (renamed.get(&label).cloned().unwrap_or(label), rounds))
+        .collect();
+    let own_bound = bound(&lf, &loop_bounds);
+    bounds.insert(f.name.clone(), own_bound);
 
     // Set the per-source-line cycle totals (Java's `AsmWriter.text()` path does this; the
     // LirDump harness calls `Timing.lineCosts` so we must too).
@@ -485,6 +509,24 @@ fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection, la
     lf.rebuild(new_items);
 }
 
+/// The passes after the widths, except for the branches' forms: what is known of A's high byte and
+/// of the carry, dead and sunk stores.
+fn after_widths(lf: &mut LFunction, zero_extended: &impl Fn(&Owner) -> bool, stores: &DeadStores) {
+    high_byte_zero::run(lf, zero_extended);
+    known_carry::run(lf);
+    stores.run(lf);
+    stores.sink(lf);
+}
+
+/// The worst case `bound` gives, `i64::MAX` where there is none or it panics (Java:
+/// `catch (RuntimeException e) { return Long.MAX_VALUE; }`).
+fn worst_or_max(bound: impl FnOnce() -> Bound) -> i64 {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(bound)) {
+        Ok(b) if b.bounded() => b.worst,
+        _ => i64::MAX,
+    }
+}
+
 /// The worst case of `f` in master cycles with the code of `snapshot` finished as the pipeline
 /// finishes it (places coloured, LIR passes applied), calls counted as zero cycles. Returns
 /// `i64::MAX` where the function has no bounded worst case or a pass panics — matches Java's
@@ -583,13 +625,10 @@ where
     // two worst cases counts: the function keeps its switches where Widths would make it larger.
     let mut without = code_lf.clone();
     let widths_weights = lir_weights(&code_lf, mir_weights_early);
-    let changed = widths::run(&mut code_lf, result_in_a, &widths_weights, true) > 0;
+    let changed = widths::run(&mut code_lf, result_in_a, &widths_weights, code.fast_rom) > 0;
     let ds = DeadStores::new(own_bits);
     let worst_of = |lf: &mut LFunction| -> i64 {
-        high_byte_zero::run(lf, zero_extended_fn);
-        known_carry::run(lf);
-        ds.run(lf);
-        ds.sink(lf);
+        after_widths(lf, zero_extended_fn, &ds);
         // every callee counts as zero cycles (Java's `callee -> new Timing.Bound(0, 0)`)
         let bound: Bound = timing::of(f, lf, loop_bounds, order, ranges, code, &|_| Bound::zero());
         if bound.worst < TIMING_UNBOUNDED { bound.worst } else { i64::MAX }

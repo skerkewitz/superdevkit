@@ -179,3 +179,4 @@ pair_loops
 register_part_of_loop
 regress_byte_high_byte
 regress_signed_compare_value
+inlined_outer_loop
