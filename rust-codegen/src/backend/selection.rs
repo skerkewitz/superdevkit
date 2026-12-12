@@ -821,9 +821,7 @@ impl SelectionCtx for Selection {
     fn mark_copy(&mut self, _to_key: &str, _from_key: &str, _size: i32) {
         // AsmWriter.markCopy deferred: slice 3g's AsmWriter has no mark-copy support.
     }
-    fn loop_bound(&mut self, _loop_label: &str, _bound: u32) {
-        // AsmWriter.loopBound deferred.
-    }
+    fn loop_bound(&mut self, loop_label: &str, bound: u32) { self.out.loop_bound(loop_label, bound); }
 }
 
 // --------------------------------------------- tests
@@ -1088,5 +1086,18 @@ mod tests {
         assert_eq!(s.fixed(&register, 0).unwrap().text(), "f:$002100");
         assert_eq!(s.fixed(&register, 0x15).unwrap().text(), "f:$002115");
         assert_eq!(number_mem(0x80_4216).text(), "f:$804216");
+    }
+
+    #[test]
+    fn loop_of_a_shift_by_a_variable_has_a_bound() {
+        // without it the function has no worst case, and Widths nothing to compare
+        let mut f = fresh_fn("t");
+        let (p, q) = (f.add_param("p".into(), MType::I16), f.add_param("q".into(), MType::I16));
+        let shift = f.add(BlockId(0), Instr {
+            op: Op::Bin(rust_mir::mir::BinOp::Shl), ty: MType::I16, ops: vec![Value::Param(p), Value::Param(q)], pos: pos(), block: Some(BlockId(0)),
+        });
+        let mut s = mk(f);
+        crate::backend::arith_selection::shift(&mut s, shift);
+        assert_eq!(s.out.loop_bounds.values().copied().collect::<Vec<_>>(), [16]);
     }
 }
