@@ -128,7 +128,7 @@ pub fn run(
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, an, tracked, r, &mut block_weights, false, &mut block_loops, shape);
+        n += rounds(lf, an, tracked, r, &mut block_weights, false, &mut block_loops, shape, None);
     }
     if n > 0 && drop_flag_transfers(lf, shape) {
         // one more application: the sweep that removes TXA / TYA that only set N and Z.
@@ -141,15 +141,16 @@ pub fn run(
 /// nothing else), loaded on every way in and stored on every way out. One group per round so the
 /// finish passes see each decision before the next part decision depends on it.
 ///
-/// Rust simplification: Java's `worst` guard (undo if the finished code's worst case grows) is
-/// not ported yet — parts are applied unconditionally. The pattern sub-theme 2 targets (phi
-/// counters in X around a jsl-clobbered body) does not regress the test corpus; if a future test
-/// shows a part plan that post-passes cannot recover, port the guard too.
+/// With `worst = Some(f)`: the worst-case undo guard. After every applied part plan, `worst(lf)`
+/// gives the finished code's worst case; a plan whose application makes the worst case grow is
+/// reverted (the group stays off `r`). Mirrors Java's `runParts(..., worst, ...)`.
+/// With `worst = None`: parts are applied unconditionally (kept for tests).
 pub fn run_parts(
     lf: &mut LFunction,
     an: &Analysis,
     tracked: &dyn Fn(&Owner) -> bool,
     part_weights: &HashMap<usize, f64>,
+    worst: Option<&dyn Fn(&LFunction) -> i64>,
     loops: &[HashSet<usize>],
     shape: ReturnShape,
 ) -> usize {
@@ -157,7 +158,7 @@ pub fn run_parts(
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, an, tracked, r, &mut block_weights, true, &mut block_loops, shape);
+        n += rounds(lf, an, tracked, r, &mut block_weights, true, &mut block_loops, shape, worst);
     }
     if n > 0 && drop_flag_transfers(lf, shape) {
         // one more application: the sweep that removes TXA / TYA that only set N and Z.
@@ -168,8 +169,9 @@ pub fn run_parts(
 /// One round of choosing for register `r` until nothing goes. The weights/loops maps are mutated
 /// to follow the new block structure after each `apply`. With `parts_only` the whole-function
 /// and whole-loop plans are skipped; each round tries one *part* of a loop (a subset of its
-/// blocks that leaves `r` alone), one group at a time, matching Java's `runParts` behaviour
-/// (minus the worst-case undo — see [`run_parts`]).
+/// blocks that leaves `r` alone), one group at a time, matching Java's `runParts` behaviour.
+/// With `worst = Some(f)`: after each apply, `worst(lf)` is compared to the previous worst case;
+/// a plan that makes it grow is reverted. Matches Java's undo in `rounds` when `partsOnly`.
 fn rounds(
     lf: &mut LFunction,
     an: &Analysis,
@@ -179,8 +181,13 @@ fn rounds(
     parts_only: bool,
     block_loops: &mut Vec<HashSet<usize>>,
     shape: ReturnShape,
+    worst: Option<&dyn Fn(&LFunction) -> i64>,
 ) -> usize {
     let mut n = 0usize;
+    let mut worst_now: i64 = match worst {
+        Some(w) if parts_only => w(lf),
+        _ => 0,
+    };
     // Groups already taken as a part this phase: Java's `inPart`. A part plan whose replacements
     // are applied still names its group on the entry/exit loads/stores, so analysis sees it as
     // live; without this guard the group would be considered again every round and keep stealing
@@ -264,9 +271,29 @@ fn rounds(
         }
 
         let origin = origins(lf, &replace);
+        let before: Option<Vec<LItem>> = if parts_only && worst.is_some() {
+            Some(lf.items())
+        } else {
+            None
+        };
         apply(lf, &replace);
+        // parts_only undo: if the finished code's worst case grew, revert. Matches Java's
+        // `rounds` block `if (partsOnly) { long now = worst.applyAsLong(lf); ... }` — `n--`
+        // cancels the `n += chosen` below since `chosen == 1` in parts-only mode.
+        let mut undone = 0usize;
+        if parts_only {
+            if let (Some(w), Some(before)) = (worst, before) {
+                let now = w(lf);
+                if now > worst_now {
+                    lf.rebuild(before);
+                    undone = 1;
+                } else {
+                    worst_now = now;
+                }
+            }
+        }
         follow(lf, &origin, block_weights, block_loops);
-        n += chosen;
+        n += chosen - undone;
     }
 }
 
@@ -536,8 +563,11 @@ fn all_tracked(g: &Group, tracked: &dyn Fn(&Owner) -> bool, an: &Analysis) -> bo
 fn apply(lf: &mut LFunction, replace: &HashMap<usize, Vec<LItem>>) {
     let items = lf.items();
     let mut out: Vec<LItem> = Vec::with_capacity(items.len());
+    // Tracks whether `out[k]` came from a register-choice replacement (not a pass-through).
+    let mut from_replace: Vec<bool> = Vec::new();
     for (k, it) in items.into_iter().enumerate() {
         let rp = replace.get(&k);
+        let is_rep = rp.is_some();
         let new_items: Vec<LItem> = rp.cloned().unwrap_or_else(|| vec![it.clone()]);
         for n in new_items {
             if let LItem::Instr(ni) = &n {
@@ -548,8 +578,33 @@ fn apply(lf: &mut LFunction, replace: &HashMap<usize, Vec<LItem>>) {
                         }
                     }
                 }
+                // Elide identity phi-copy pairs that register_choice's replacement rewrote to
+                // a dead register swap. Mirrors Java's `LCopy` identity branch
+                // (`RegisterChoice.replacement` returns an empty list when `to == from == g`);
+                // Rust has no LCopy, so the `lda owner; sta owner` phi-copy survives selection
+                // and the single-item replacement produces `txa; tax` (or `tya; tay`) with no
+                // intervening instruction. Both items came from `replace`, so A/N/Z were never
+                // live between them: safe to drop the pair.
+                if is_rep {
+                    if let Some(last_i) = last_instr_index(&out) {
+                        if from_replace.get(last_i).copied().unwrap_or(false) {
+                            if let LItem::Instr(p) = &out[last_i] {
+                                let swap = (p.mnemonic == "txa" && ni.mnemonic == "tax")
+                                    || (p.mnemonic == "tya" && ni.mnemonic == "tay")
+                                    || (p.mnemonic == "tax" && ni.mnemonic == "txa")
+                                    || (p.mnemonic == "tay" && ni.mnemonic == "tya");
+                                if swap && p.m16 == ni.m16 {
+                                    out.remove(last_i);
+                                    from_replace.remove(last_i);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
             }
             out.push(n);
+            from_replace.push(is_rep);
         }
     }
     lf.rebuild(out);
@@ -563,6 +618,19 @@ fn last_instr(out: &[LItem]) -> Option<&LItem> {
     for it in out.iter().rev() {
         match it {
             LItem::Instr(_) => return Some(it),
+            LItem::Label(_) => return None,
+            _ => continue,
+        }
+    }
+    None
+}
+
+/// As [`last_instr`], but returns the index into `out`. Needed by `apply`'s phi-copy identity
+/// elision: it has to remove the previous instruction, not just inspect it.
+fn last_instr_index(out: &[LItem]) -> Option<usize> {
+    for k in (0..out.len()).rev() {
+        match &out[k] {
+            LItem::Instr(_) => return Some(k),
             LItem::Label(_) => return None,
             _ => continue,
         }

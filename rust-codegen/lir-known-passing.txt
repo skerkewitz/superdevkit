@@ -39,6 +39,14 @@
 # on `unimplemented!(SwitchSelection)` now produce LIR; one (`enums`) goes byte-identical,
 # the other ten still diverge on Cluster-C X-residency (RegisterChoice keeps a loop counter
 # or a shared zero in X; the chain or body then reads `txa` instead of a memory `lda`).
+#
+# Slice-3p: wired `RegisterChoice.run_parts` + its worst-case undo guard into the pipeline
+# (the `Weights.estimated`-driven second RC phase) and added the phi-copy identity elision
+# that `RegisterChoice.apply` needs when the pair is turned into a register swap. No new
+# byte-identical tests — the four sub-theme-2 targets (indexed_pointer, loop_test_moved,
+# regress_x_step_address, c23_embed) still mismatch on three orthogonal issues the slice
+# brief did not close (plan selection gap, frame-layout order, cross-block identity-copy
+# elision — see JOURNAL.md). 21/21 green.
 tiny
 arith32
 bitops
