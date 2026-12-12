@@ -26,7 +26,7 @@ use rust_mir::mir::{BlockId, Function, MType, Module};
 
 use crate::backend::frame_layout::{self, FrameKey};
 use crate::backend::module_layout::ModuleLayout;
-use crate::backend::place_colouring::{self, BitSet, OwnerLookup};
+use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
 use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::Selection;
 use crate::backend::timing::{self, Bound, UNBOUNDED as TIMING_UNBOUNDED};
@@ -187,7 +187,6 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         // 777-790, with the `finishedWorst` callback that re-colours and re-runs the LIR passes
         // on a cloned function before calling `timing::of`.
         let start = f_base + sel.layout.slots_end;
-        let own_bits = own_value_bytes(f, &place_map, &incoming_map, arg_in_place);
         let zero_extended_fn = make_zero_extended(f);
         let code_model = code.clone();
         let fn_name_for_err = f.name.clone();
@@ -204,7 +203,7 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
                 start,
                 result_in_a,
                 &zero_extended_fn,
-                &own_bits,
+                arg_in_place,
                 &fn_name_for_err,
                 &mir_weights_early,
             )
@@ -228,6 +227,12 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         place_colouring::colour(&mut an_post, start, f.name.as_str());
         place_colouring::assign_places(&mut lf, &an_post, FRAME);
 
+        // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
+        // `placeAt`, which is kept up-to-date through `colourPlaces`). Using the pre-colouring
+        // offsets here would leave `sta` to a coalesced high word's final slot invisible to
+        // `DeadStores` because the slot's offset in `own` would be the pre-colouring one.
+        let own_bits = own_value_bytes(f, &an_post, arg_in_place);
+
         // RedundantLoads, Peephole, ByteStretches, ByteLoops (one pass each per Java).
         RedundantLoads::new(result_in_a).run(&mut lf);
         Peephole::new().run(&mut lf);
@@ -245,7 +250,7 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         // MirCodeGen's `cleanBytes` map), so the predicate below mirrors Java for `clean.isEmpty()`.
         high_byte_zero::run(&mut lf, &zero_extended_fn);
         known_carry::run(&mut lf);
-        let ds = DeadStores::new(own_bits.clone());
+        let ds = DeadStores::new(own_bits);
         ds.run(&mut lf);
         ds.sink(&mut lf);
         branch_relax::run(&mut lf);
@@ -314,19 +319,31 @@ fn own_key_set(f: &Function) -> HashSet<String> {
     out
 }
 
-/// The frame offsets of the bytes of `f`'s value places: its parameters, instructions and their
-/// φ incoming places, by offset in `place`/`incoming`. Matches `MirCodeGen.ownValueBytes`:
-/// instructions whose value lives in a callee's parameter slot (`argumentOf`) are excluded
-/// — a dead-store pass that saw them as `own` would wrongly delete the writes a call relies on.
+/// The frame offsets of the bytes of `f`'s value places after colouring: its parameters,
+/// instructions and their φ incoming places. Matches `MirCodeGen.ownValueBytes`, which reads
+/// from `placeAt` — the post-colouring map — so a sta to a high word whose final slot was
+/// moved by coalescing still appears as an own write. Instructions whose value lives in a
+/// callee's parameter slot (`argumentOf`) are excluded — a dead-store pass that saw them as
+/// own would wrongly delete the writes a call relies on.
 fn own_value_bytes(
     f: &Function,
-    place: &HashMap<FrameKey, i32>,
-    incoming: &HashMap<rust_mir::mir::InstrId, i32>,
+    an: &Analysis,
     argument_of: &HashMap<rust_mir::mir::InstrId, i32>,
 ) -> BitSet {
     let mut own = BitSet::new();
+    let addr_of = |key: &str, incoming: bool| -> Option<i32> {
+        let pk = an
+            .place_info
+            .iter()
+            .position(|(k, i)| k == key && *i == incoming)?;
+        let p = Place { key: PlaceKey(pk), incoming };
+        let gi = *an.group_of.get(&p)?;
+        let at = an.groups[rep(&an.groups, gi)].at;
+        if at < 0 { None } else { Some(at) }
+    };
     for (pi, p) in f.params.iter().enumerate() {
-        if let Some(&at) = place.get(&FrameKey::Param(rust_mir::mir::ParamId(pi))) {
+        let key = format!("p{}", pi);
+        if let Some(at) = addr_of(&key, false) {
             let w = frame_layout::bytes(p.ty) as usize;
             own.set_range(at as usize, at as usize + w);
         }
@@ -334,19 +351,14 @@ fn own_value_bytes(
     for b in &f.blocks {
         for iid in &b.instrs {
             let node = &f.nodes[iid.0];
-            if node.ty == MType::Void {
-                continue;
-            }
-            if argument_of.contains_key(iid) {
-                continue;
-            }
-            if let Some(&at) = place.get(&FrameKey::Instr(*iid)) {
-                let w = frame_layout::bytes(node.ty) as usize;
-                own.set_range(at as usize, at as usize + w);
-            }
-            if let Some(&at) = incoming.get(iid) {
-                let w = frame_layout::bytes(node.ty) as usize;
-                own.set_range(at as usize, at as usize + w);
+            if node.ty == MType::Void { continue; }
+            if argument_of.contains_key(iid) { continue; }
+            let key = format!("i{}", iid.0);
+            for incoming in [false, true] {
+                if let Some(at) = addr_of(&key, incoming) {
+                    let w = frame_layout::bytes(node.ty) as usize;
+                    own.set_range(at as usize, at as usize + w);
+                }
             }
         }
     }
@@ -434,7 +446,7 @@ fn finished_worst<T, Z>(
     start: i32,
     result_in_a: bool,
     zero_extended_fn: &Z,
-    own_bits: &BitSet,
+    argument_of: &HashMap<rust_mir::mir::InstrId, i32>,
     fn_name: &str,
     mir_weights_early: &HashMap<String, f64>,
 ) -> i64
@@ -461,7 +473,7 @@ where
             start,
             result_in_a,
             zero_extended_fn,
-            own_bits,
+            argument_of,
             fn_name,
             mir_weights_early,
         )
@@ -482,7 +494,7 @@ fn finished_worst_inner<T, Z>(
     start: i32,
     result_in_a: bool,
     zero_extended_fn: &Z,
-    own_bits: &BitSet,
+    argument_of: &HashMap<rust_mir::mir::InstrId, i32>,
     fn_name: &str,
     mir_weights_early: &HashMap<String, f64>,
 ) -> i64
@@ -498,6 +510,9 @@ where
     let mut an = place_colouring::analyse(&code_lf, tracked_cb, lookup);
     place_colouring::colour(&mut an, start, fn_name);
     place_colouring::assign_places(&mut code_lf, &an, FRAME);
+
+    // Own-byte set from the post-colouring analysis (see the main pipeline's comment).
+    let own_bits = own_value_bytes(f, &an, argument_of);
 
     // Pre-widths passes.
     RedundantLoads::new(result_in_a).run(&mut code_lf);
@@ -519,7 +534,7 @@ where
     // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink.
     high_byte_zero::run(&mut code_lf, zero_extended_fn);
     known_carry::run(&mut code_lf);
-    let ds = DeadStores::new(own_bits.clone());
+    let ds = DeadStores::new(own_bits);
     ds.run(&mut code_lf);
     ds.sink(&mut code_lf);
 
