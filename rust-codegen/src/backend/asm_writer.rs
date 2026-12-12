@@ -47,6 +47,14 @@ impl AsmWriter {
     /// `Selection::place_of` / `Selection::incoming_of`. `relaxable`: a jump or branch whose
     /// form [`crate::lir::passes::branch_relax`] may shorten.
     pub fn ins_with_owner(&mut self, mnemonic: &str, operand: Option<&str>, comment: Option<&str>, owner: Option<crate::lir::Owner>, relaxable: bool) {
+        self.ins_full(mnemonic, operand, comment, owner, relaxable, false);
+    }
+
+    /// Like [`Self::ins_with_owner`] plus the `from_copy` flag that marks the two halves of a
+    /// [`crate::backend::selection::Selection::copy`] pair for
+    /// [`crate::backend::place_colouring::assign_places`] to elide where colouring collapsed
+    /// them to the same address.
+    pub fn ins_full(&mut self, mnemonic: &str, operand: Option<&str>, comment: Option<&str>, owner: Option<crate::lir::Owner>, relaxable: bool, from_copy: bool) {
         let instr = LInstr {
             mnemonic: mnemonic.to_string(),
             operand: operand.map(str::to_string),
@@ -55,6 +63,7 @@ impl AsmWriter {
             x16: true,
             relaxable,
             owner,
+            from_copy,
         };
         self.unit.items.push(LItem::Instr(instr));
         if (mnemonic == "sep" || mnemonic == "rep") && operand == Some("#$20") {

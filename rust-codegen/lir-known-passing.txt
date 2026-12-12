@@ -40,19 +40,40 @@
 # the other ten still diverge on Cluster-C X-residency (RegisterChoice keeps a loop counter
 # or a shared zero in X; the chain or body then reads `txa` instead of a memory `lda`).
 #
-# Slice-3p: wired `RegisterChoice.run_parts` + its worst-case undo guard into the pipeline
-# (the `Weights.estimated`-driven second RC phase) and added the phi-copy identity elision
-# that `RegisterChoice.apply` needs when the pair is turned into a register swap. No new
-# byte-identical tests — the four sub-theme-2 targets (indexed_pointer, loop_test_moved,
-# regress_x_step_address, c23_embed) still mismatch on three orthogonal issues the slice
-# brief did not close (plan selection gap, frame-layout order, cross-block identity-copy
-# elision — see JOURNAL.md). 21/21 green.
+# Slice-3p (run_parts): wired `RegisterChoice.run_parts` + its worst-case undo guard into
+# the pipeline (the `Weights.estimated`-driven second RC phase) and added the phi-copy
+# identity elision that `RegisterChoice.apply` needs when the pair is turned into a register
+# swap. No new byte-identical tests — the four sub-theme-2 targets (indexed_pointer,
+# loop_test_moved, regress_x_step_address, c23_embed) still mismatch on three orthogonal
+# issues the slice brief did not close (plan selection gap, frame-layout order, cross-block
+# identity-copy elision — see JOURNAL.md). 21/21 green.
+#
+# Slice-3p (phi): fixed two things in the colouring/assign pipeline. (1) owner_group used to
+# scan only `members[0]` of each group — a place whose group had been coalesced into another
+# group (its first member bearing the flipped `incoming`) missed its own coalesced group and
+# dropped through to a text-indexed last-writer-wins fallback, landing the operand on the
+# wrong slot. owner_group now interns the Owner into a PlaceKey and walks `group_of` +
+# `rep`, so every place finds its coalesced group. (2) Selection::copy now flags both halves
+# of the lda/sta it emits with `from_copy = true`, and assign_places drops the pair where
+# colouring collapsed the two operands to the same address (Java models this as a single
+# LCopy; the Rust LIR has no LCopy node). Six new shapes go byte-identical with this: six
+# phi-copy patterns whose own place was coalescing with its incoming place already but the
+# assign couldn't find the coalesced group, plus simpler phi-free cases whose only mismatch
+# was a redundant copy emitted by PtrAdd's bank-word sel.copy path. The five tests the brief
+# originally named stay red on other bugs that this slice does not address — compare_sum
+# and mul_by_256 still emit a redundant `sta +N` for the high word of a sign-extended value
+# that Java keeps in A for the fused signed i32 compare; regress_byte_high_byte still has a
+# rep #$20 / 8-bit load ordering around HighByteZero; multiply_runtime and
+# regress_signed_compare_value are blocked by Cluster-C X-residency (sub-theme 2).
 tiny
 arith32
+bank_7f
 bitops
+bit_select
 c23_anon_struct
 c23_binary_literals
 c23_bool
+c23_embed
 c23_digit_separators
 c23_empty_parens
 c23_enum_underlying
@@ -62,9 +83,13 @@ c23_nodiscard
 c23_static_assert
 c23_typeof
 compare
+compound_side_effects
 enums
+flags_after
 locals
 regress_local_array_index
 regress_pointer_index_sum
+regress_x_two_entries
+shift_constant
 sizeof_types
 wrap8

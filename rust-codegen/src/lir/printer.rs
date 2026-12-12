@@ -167,6 +167,7 @@ mod tests {
             x16: true,
             relaxable: false,
             owner: None,
+            from_copy: false,
         }
     }
 

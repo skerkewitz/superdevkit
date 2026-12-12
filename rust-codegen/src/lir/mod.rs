@@ -48,6 +48,13 @@ pub struct LInstr {
     /// apart from text-identical operands of other MIR values. Not part of structural equality
     /// (two instructions with identical text name the same memory cell at run time).
     pub owner: Option<Owner>,
+    /// Marks the `lda` or `sta` half of the pair
+    /// [`crate::backend::selection::Selection::copy`] emits for a φ copy. The Rust LIR has no
+    /// `LCopy` node (Java models these as a single expand-later item); this flag is the port's
+    /// bridge, so [`crate::backend::place_colouring::assign_places`] can drop the pair when
+    /// colouring placed the two sides at the same address. Cleared after `assign_places`
+    /// runs; no LIR pass needs to preserve it.
+    pub from_copy: bool,
 }
 
 impl PartialEq for LInstr {
@@ -82,7 +89,7 @@ impl LInstr {
         x16: bool,
         relaxable: bool,
     ) -> Self {
-        Self { mnemonic: mnemonic.into(), operand, comment, m16, x16, relaxable, owner: None }
+        Self { mnemonic: mnemonic.into(), operand, comment, m16, x16, relaxable, owner: None, from_copy: false }
     }
 
     /// Attach a frame-place owner to this instruction's operand (returns a new LInstr).
