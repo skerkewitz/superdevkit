@@ -26,7 +26,7 @@ enum Key {
 
 fn key_of(v: &Value) -> Key {
     match v {
-        Value::Const { ty, bits } => Key::Const(*ty, *bits),
+        Value::Const { ty, bits, .. } => Key::Const(*ty, *bits),
         Value::Param(p) => Key::Param(*p),
         Value::GlobalAddr(s) => Key::Global(s.clone()),
         Value::SlotAddr(s) => Key::Slot(*s),
@@ -210,14 +210,8 @@ fn offset_of(
         return off.clone();
     }
     let result: Value = match v {
-        Value::GlobalAddr(_) => Value::Const {
-            ty: MType::I16,
-            bits: 0,
-        },
-        Value::SlotAddr(_) => Value::Const {
-            ty: MType::I16,
-            bits: 0,
-        },
+        Value::GlobalAddr(_) => Value::constant(MType::I16, 0),
+        Value::SlotAddr(_) => Value::constant(MType::I16, 0),
         Value::Undef(_) => Value::Undef(MType::I16),
         Value::Instr(iid) => {
             let (op, pos, is_phi, block) = {
@@ -236,10 +230,7 @@ fn offset_of(
                     let base_off = offset_of(f, m, &base, r, roots, offsets);
                     if kk.ty(f) == MType::I32 {
                         kk = match kk {
-                            Value::Const { bits, .. } => Value::Const {
-                                ty: MType::I16,
-                                bits,
-                            },
+                            Value::Const { bits, .. } => Value::constant(MType::I16, bits),
                             other => {
                                 let cast = Instr {
                                     op: Op::Cast(CastKind::Trunc),

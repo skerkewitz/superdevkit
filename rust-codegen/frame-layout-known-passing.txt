@@ -30,6 +30,7 @@ calls
 compare
 control
 locals
+prototypes
 regress_local_array_index
 regress_phi_overlap
 regress_phi_through_cast

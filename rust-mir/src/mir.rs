@@ -96,7 +96,10 @@ pub enum BranchHint { None, True, False }
 /// A reference to a value (an instruction, a param, a constant, an address, or undef).
 #[derive(Clone, Debug)]
 pub enum Value {
-    Const { ty: MType, bits: i64 },
+    /// A constant. `bits` is wrapped to `ty`: an i8 -1 is held as 0xFF (Java's `Value.Const`
+    /// wraps in its constructor). Made only by [`Value::constant`]; read the number it stands
+    /// for with `ty.signed(*bits)` where its sign matters.
+    Const { ty: MType, bits: i64, wrapped: Wrapped },
     Param(ParamId),
     GlobalAddr(String),
     SlotAddr(SlotId),
@@ -104,7 +107,32 @@ pub enum Value {
     Instr(InstrId),
 }
 
+/// The proof that a constant's bits are wrapped to its type. Its field is private, so a
+/// `Value::Const { .. }` literal compiles only in this module and every other place has to go
+/// through [`Value::constant`]. Patterns name it with `..`.
+///
+/// ```
+/// use rust_mir::mir::{MType, Value};
+/// let Value::Const { bits, .. } = Value::constant(MType::I8, -1) else { unreachable!() };
+/// assert_eq!(bits, 0xFF);
+/// ```
+/// ```compile_fail,E0063
+/// use rust_mir::mir::{MType, Value};
+/// let v = Value::Const { ty: MType::I8, bits: -1 };
+/// ```
+/// ```compile_fail,E0423
+/// use rust_mir::mir::{MType, Value, Wrapped};
+/// let v = Value::Const { ty: MType::I8, bits: -1, wrapped: Wrapped(()) };
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct Wrapped(());
+
 impl Value {
+    /// The constant `v` of type `ty`, wrapped to the type's bits.
+    pub fn constant(ty: MType, v: i64) -> Value {
+        Value::Const { ty, bits: ty.wrap(v), wrapped: Wrapped(()) }
+    }
+
     pub fn ty<'a>(&self, f: &'a Function) -> MType {
         match self {
             Value::Const { ty, .. } => *ty,
@@ -119,7 +147,7 @@ impl Value {
     /// same `InstrId` — matches Java's object-identity comparison between `Value.Instr` nodes.
     pub fn same(a: &Value, b: &Value) -> bool {
         match (a, b) {
-            (Value::Const { ty: t1, bits: b1 }, Value::Const { ty: t2, bits: b2 }) => t1 == t2 && b1 == b2,
+            (Value::Const { ty: t1, bits: b1, .. }, Value::Const { ty: t2, bits: b2, .. }) => t1 == t2 && b1 == b2,
             (Value::Param(x), Value::Param(y)) => x == y,
             (Value::GlobalAddr(x), Value::GlobalAddr(y)) => x == y,
             (Value::SlotAddr(x), Value::SlotAddr(y)) => x == y,

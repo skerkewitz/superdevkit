@@ -2767,10 +2767,37 @@ On raw MIR 12 differ, none only in frame addresses: `calls`, `control`, `loop_bo
 4. Register choice and the places inside a frame, triaged again after 1 and 3.
 5. The unconverted arguments slice 3s-frames found (a function only declared before the call).
 
+## Wrapped constants and converted arguments, in the MIR (optimised: 35 of 94, raw: 83 of 94)
+
+The two wrong results slice 3s-frames found, which are bug 3 and item 5 of the next slices above.
+Both started before code generation; `rust-mir/JOURNAL.md` (2026-12-12) has the causes.
+
+- A constant is wrapped to its type when it is made (`Value::constant`), so `low(-1)` loads
+  `#$00FF`. The constants' readers in this crate were compared with Java's; none relied on the
+  sign extension.
+- A call after a prototype converts its arguments. The new exec test `prototypes` covers it, and
+  is in the lists of `rustWeightsDiff`, `rustFrameLayoutDiff` and `rustTimingDiff` too. It raises
+  every total by one.
+
+| Gate | Pipeline | Before | After | New |
+|---|---|---|---|---|
+| `rustLirDiff` | optimised MIR, as dampf compiles | 34 of 93 | **35 of 94** | `prototypes` |
+| `rustLirRawMirDiff` | raw MIR | 78 of 93 | 83 of 94 | `calls`, `control`, `loop_bounds`, `prototypes`, `regress_phi_copy_flags` |
+
+On optimised MIR 56 tests differ and 3 are skipped, as before. `control`, `loop_bounds` and
+`regress_phi_copy_flags` are among the 56: the triage above has their other causes (marks,
+register choice). On raw MIR 8 differ and 3 are skipped: `eight_bit_stretches`,
+`inlined_outer_loop`, `pair_loops`, `register_part_of_loop`, `regress_byte_high_byte`,
+`regress_signed_compare_value`, `string_h`, `strings`.
+
+The exec tests were not run again on Rust's LIR, so the list of 36 with wrong results above is
+not measured anew. Bugs 1 and 2 are still in.
+
 ## Slice-3t-rom: `compile` gets every program without interrupts or assembly to a ROM
 
-All counts are for the **optimised** pipeline (`compile` has no other), measured on `develop` at
-3764bf5 (#232).
+All counts are for the **optimised** pipeline (`compile` has no other). "Before" and the reasons of
+the skips were measured on `develop` at 3764bf5 (#232), "now" with c49bfb4 (#233) merged, which
+brought the 94th test, `prototypes`.
 
 ### Why 73 of 93 were skipped
 
@@ -2813,14 +2840,14 @@ The assembler, the linker and the ROM builder of slice 2 needed no change.
 
 | `rustRomDiff`, optimised | Before | Now |
 |---|---|---|
-| identical | 16 of 93 (1 in the list) | **35 of 93**, all in the list |
+| identical | 16 of 93 (1 in the list) | **36 of 94**, all in the list |
 | only the code of functions differs | 4 differ, cause not known | 54 |
 | data, layout, header or link differ | not known | **0** |
 | skipped | 73 | 4 |
 
-The task counts 96 programs: these 93 and the three new fixtures, which are identical too.
+Without #233 it was 35 of 93, the rest the same. The task counts 97 programs: these 94 and the three new fixtures, which are identical too.
 
-The 35 are the 34 of `rustLirDiff` and `c23_unreachable`. Its LIR differs only in a function that is
+The 36 are the 35 of `rustLirDiff` and `c23_unreachable`. Its LIR differs only in a function that is
 inlined at every call and has no code in the ROM.
 
 **How the task tells the code from the rest.** Where the ROMs differ, it compares the assembly of
@@ -2833,11 +2860,12 @@ test is in the list or not.
 ### 36 of the 54 ROMs compute wrong results
 
 The programs now come out as ROMs, so this is no longer only a matter of text: **`compile` writes 36
-ROMs that compute something else than dampf's**, without a warning. Each of the 89 ROMs of `compile`
+ROMs that compute something else than dampf's**, without a warning. Each of the 90 ROMs of `compile`
 was run in dampf's emulator and its variables (both banks of WRAM from `$2000`) compared with those of
-Java's ROM: 53 equal, 34 different, 2 do not end (`regress_phi_copy_flags`,
-`regress_y_index_range`). They are the 36 programs slice 3s (pipeline) lists, no more and no fewer, and
-its three causes are in the code of the functions. The other 18 that differ compute the right values.
+Java's ROM: 54 equal, 34 different, 2 do not end (`regress_phi_copy_flags`,
+`regress_y_index_range`). They are the 36 programs slice 3s (pipeline) lists, before and after #233:
+that fixed the constants, one of the three causes named there, but each of the 36 has another one
+as well. The other 18 that differ compute the right values.
 
 ### What the 4 skipped programs need
 

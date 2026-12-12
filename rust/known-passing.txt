@@ -58,6 +58,7 @@ pointer_offsets
 pointers
 pointer_to_array
 pointer_to_int
+prototypes
 published
 register_part_of_loop
 regress_branch_phis

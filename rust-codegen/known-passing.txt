@@ -43,6 +43,7 @@ fixed_point
 locals
 many_objects
 pointer_to_int
+prototypes
 regress_byte_high_byte
 regress_local_array_index
 regress_phi_through_cast

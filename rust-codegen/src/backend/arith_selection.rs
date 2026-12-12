@@ -811,8 +811,8 @@ mod tests {
     fn add_i16_emits_clc_lda_adc_sta() {
         // %0 = const i16 10; %1 = const i16 20; %2 = add i16 %0, %1
         let mut f = fresh_fn();
-        let x = Value::Const { ty: MType::I16, bits: 10 };
-        let y = Value::Const { ty: MType::I16, bits: 20 };
+        let x = Value::constant(MType::I16, 10);
+        let y = Value::constant(MType::I16, 20);
         let iid = f.add(BlockId(0), Instr {
             op: Op::Bin(BinOp::Add), ty: MType::I16, ops: vec![x, y], pos: pos(), block: Some(BlockId(0)),
         });
@@ -825,8 +825,8 @@ mod tests {
     #[test]
     fn sub_i32_emits_sec_sbc_twice() {
         let mut f = fresh_fn();
-        let x = Value::Const { ty: MType::I32, bits: 0x1000 };
-        let y = Value::Const { ty: MType::I32, bits: 0x0010 };
+        let x = Value::constant(MType::I32, 0x1000);
+        let y = Value::constant(MType::I32, 0x0010);
         let iid = f.add(BlockId(0), Instr {
             op: Op::Bin(BinOp::Sub), ty: MType::I32, ops: vec![x, y], pos: pos(), block: Some(BlockId(0)),
         });
@@ -839,8 +839,8 @@ mod tests {
     #[test]
     fn and_swaps_when_a_holds_y() {
         let mut f = fresh_fn();
-        let x = Value::Const { ty: MType::I16, bits: 0x00FF };
-        let y = Value::Const { ty: MType::I16, bits: 0x0010 };
+        let x = Value::constant(MType::I16, 0x00FF);
+        let y = Value::constant(MType::I16, 0x0010);
         let iid = f.add(BlockId(0), Instr {
             op: Op::Bin(BinOp::And), ty: MType::I16, ops: vec![x.clone(), y.clone()], pos: pos(), block: Some(BlockId(0)),
         });
@@ -911,7 +911,7 @@ mod tests {
         let p = f.add_param("p".into(), MType::I16);
         let iid = f.add(BlockId(0), Instr {
             op: Op::Bin(BinOp::Shl), ty: MType::I16,
-            ops: vec![Value::Param(p), Value::Const { ty: MType::I16, bits: 3 }],
+            ops: vec![Value::Param(p), Value::constant(MType::I16, 3)],
             pos: pos(), block: Some(BlockId(0)),
         });
         let mut ctx = MockCtx::new(f);

@@ -1198,3 +1198,34 @@ Specifically deferred:
   interrupt-dependent tests.
 - Lower coverage lands at 92 of 92; opt-text at 91 of 91; analysis at 92 of 92;
   run at 89 of 92 (the three interrupt-dependent tests both-side-skipped).
+
+### 2026-12-12 — constants wrapped to their type, arguments converted after a prototype
+
+Two wrong results, found while comparing generated code, that were already in the MIR.
+
+- **Constants.** Java's `Value.Const` wraps its bits when it is made; `Value::Const` held whatever
+  was put in. An i8 -1 became `lda #$FFFF`, and a callee takes the high byte of a byte parameter
+  to be 0: `uint16_t low(int8_t x) { return (uint8_t)x; }` returned $FFFF for `low(-1)`. The text
+  gates could not see it, since the printer writes the signed number on both sides.
+  `Value::constant(ty, v)` now wraps and is the only way to make one: the variant has a field of
+  a type only `mir.rs` can construct, so a literal elsewhere does not compile (two
+  `compile_fail` doctests). Patterns read `Value::Const { ty, bits, .. }` as before.
+- **The readers.** Each place that reads a constant's bits, in `rust-mir` and in `rust-codegen`,
+  was compared with its Java counterpart. All that need the sign already use `ty.signed(bits)`
+  where Java does, so none had to change; two that wrapped again themselves (`Narrow`,
+  `Simplify::fold_terminator`) read the bits directly now. A switch's cases stay plain numbers
+  that their readers wrap, as in Java.
+- **Prototypes.** The parser recorded a function's parameter types only after its body, so a call
+  between a prototype and the body passed its arguments as they were: no sign extension, 300 for
+  a `uint8_t`. It records the signature where the parameter list ends. The return type was
+  right. `_Generic(...)(x)` looks in the same table and had the same fault; calls through a
+  function pointer do not exist in dampf.
+- **Enum and pointer parameters** were not converted in any call, after a body either: a
+  conditional went to an enum parameter as an i32, a 0 to a pointer parameter as an i32, which
+  the verifier rejects after the optimizer. Assignment, return and argument now share
+  `assign_convert` (Java's `assignConvert`).
+- A prototype may leave a parameter's name out; a definition may not.
+- New exec test `prototypes` (25 results). Java dampf, clang and gcc agree on all of them. The
+  old parser gets 6 of them wrong in the MIR interpreter, with the names written out.
+- Left as it is: an enum with a fixed 16-bit type converts to `int16_t` over i32 (`sext`, then
+  `trunc`), where Java emits nothing. Same value, and the optimizer removes both.

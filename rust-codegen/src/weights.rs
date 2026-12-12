@@ -307,7 +307,7 @@ mod tests {
         let head = f.new_block(Some("head"));
         let body = f.new_block(Some("body"));
         let exit = f.new_block(Some("exit"));
-        let cond = Value::Const { ty: MType::I1, bits: 1 };
+        let cond = Value::constant(MType::I1, 1);
         f.add(entry, jump(head));
         f.add(head, branch(body, exit, cond));
         f.add(body, jump(head));
@@ -350,7 +350,7 @@ mod tests {
         let yes = f.new_block(None);
         let no = f.new_block(None);
         let join = f.new_block(None);
-        let cond = Value::Const { ty: MType::I1, bits: 1 };
+        let cond = Value::constant(MType::I1, 1);
         f.add(entry, branch(yes, no, cond));
         f.add(yes, jump(join));
         f.add(no, jump(join));
@@ -370,7 +370,7 @@ mod tests {
         let head = f.new_block(None);
         let body = f.new_block(None);
         let exit = f.new_block(None);
-        let cond = Value::Const { ty: MType::I1, bits: 1 };
+        let cond = Value::constant(MType::I1, 1);
         f.add(entry, jump(head));
         f.add(head, branch(body, exit, cond));
         f.add(body, jump(head));

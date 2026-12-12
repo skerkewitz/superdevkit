@@ -169,10 +169,7 @@ fn root_of(f: &Function, v: &Value, m: &Module) -> Option<String> {
 /// The 16-bit offset of `v` (a chain of ptradds from the object), computed just before `at`.
 fn offset_of_at(f: &mut Function, v: &Value, at: InstrId) -> Value {
     match v {
-        Value::GlobalAddr(_) => Value::Const {
-            ty: MType::I16,
-            bits: 0,
-        },
+        Value::GlobalAddr(_) => Value::constant(MType::I16, 0),
         Value::Instr(iid) => {
             let (base, kk, pos) = {
                 let n = &f.nodes[iid.0];
@@ -182,10 +179,7 @@ fn offset_of_at(f: &mut Function, v: &Value, at: InstrId) -> Value {
             let base_off = offset_of_at(f, &base, at);
             let kk_cur = if kk.ty(f) == MType::I32 {
                 match kk {
-                    Value::Const { bits, .. } => Value::Const {
-                        ty: MType::I16,
-                        bits,
-                    },
+                    Value::Const { bits, .. } => Value::constant(MType::I16, bits),
                     other => {
                         let cast = Instr {
                             op: Op::Cast(CastKind::Trunc),

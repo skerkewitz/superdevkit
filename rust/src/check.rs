@@ -44,32 +44,7 @@ fn check_stmt(s: Stmt, ret: &Type) -> Result<Stmt, CheckError> {
                 None => None,
                 Some(v) => {
                     let v = check_expr(v)?;
-                    let v = match ret {
-                        Type::Int(it) => convert_to(v, it.clone(), false),
-                        Type::Pointer { .. } => {
-                            if matches!(v.ty(), Type::Int(_)) {
-                                let vpos = v.pos().clone();
-                                let cv = fold_int(&v);
-                                Expr::Unsupported { name: "PointerCast", ty: ret.clone(), pos: vpos, side_effects: false, const_value: cv, operands: Vec::new(), label: None }
-                            } else { v }
-                        }
-                        Type::Enum { display, signed_values } => {
-                            // Return from an enum-typed function: wrap any non-enum value
-                            // (int from a Conditional, Const from an EnumConst fold) in
-                            // `Convert to <enum display>`, matching AstBuilder.
-                            if !matches!(v.ty(), Type::Enum { .. }) {
-                                let vpos = v.pos().clone();
-                                Expr::ToEnum {
-                                    operand: Box::new(v),
-                                    display: display.clone(),
-                                    signed_values: *signed_values,
-                                    pos: vpos,
-                                }
-                            } else { v }
-                        }
-                        _ => v,
-                    };
-                    Some(v)
+                    Some(assign_convert(v, ret))
                 }
             };
             Ok(Stmt::Return { value, pos })
@@ -349,46 +324,11 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         Expr::Assign { target, value, pos } => {
             let target = check_expr(*target)?;
             let value = check_expr(*value)?;
-            let value = match target.ty() {
-                Type::Int(it) => convert_to(value, it, false),
-                Type::Void => return Err(CheckError { pos, msg: "cannot assign to void".into() }),
-                Type::Enum { display, signed_values } => {
-                    // Assigning an int or EnumConst to an enum variable: wrap as Convert.
-                    if !matches!(value.ty(), Type::Enum { .. }) {
-                        let vpos = value.pos().clone();
-                        Expr::ToEnum {
-                            operand: Box::new(value),
-                            display: display.clone(),
-                            signed_values,
-                            pos: vpos,
-                        }
-                    } else { value }
-                }
-                Type::Pointer { .. } => {
-                    let vpos = value.pos().clone();
-                    match value.ty() {
-                        // Array-to-pointer decay: `UNSUPPORTED Expr: Decay`.
-                        Type::Array { .. } => Expr::Decay {
-                            array: Box::new(value), ty: target.ty(), pos: vpos,
-                        },
-                        // nullptr (or any integer) → pointer: wrap in PointerCast. Carry
-                        // the folded value if the operand is a constant, so MIR lowering
-                        // emits the right pointer constant (null pointer, I/O register, …).
-                        Type::Int(_) => {
-                            let v = fold_int(&value);
-                            let se = has_side_effects(&value);
-                            Expr::Unsupported {
-                                name: "PointerCast", ty: target.ty(), pos: vpos,
-                                side_effects: se, const_value: v,
-                                operands: vec![value],
-                                label: None,
-                            }
-                        }
-                        _ => value,
-                    }
-                }
-                _ => value,
-            };
+            let target_ty = target.ty();
+            if target_ty == Type::Void {
+                return Err(CheckError { pos, msg: "cannot assign to void".into() });
+            }
+            let value = assign_convert(value, &target_ty);
             Ok(Expr::Assign { target: Box::new(target), value: Box::new(value), pos })
         }
 
@@ -403,16 +343,14 @@ fn check_expr(e: Expr) -> Result<Expr, CheckError> {
         Expr::Call { callee, args, label, param_types, ty, pos } => {
             let callee = check_expr(*callee)?;
             let args: Vec<Expr> = args.into_iter().map(check_expr).collect::<Result<_, _>>()?;
-            // Implicit conversion to each parameter's declared type. Matches Java
-            // AstBuilder's insertion of a Convert on each actual argument.
-            let args = if let Some(ptypes) = &param_types {
-                args.into_iter().enumerate().map(|(i, a)| {
-                    match ptypes.get(i) {
-                        Some(Type::Int(t)) => convert_to(a, t.clone(), false),
-                        _ => a,
-                    }
-                }).collect()
-            } else { args };
+            // Each argument is converted to its parameter's type as by assignment.
+            let args = match &param_types {
+                Some(ptypes) => args.into_iter().enumerate().map(|(i, a)| match ptypes.get(i) {
+                    Some(t) => assign_convert(a, t),
+                    None => a,
+                }).collect(),
+                None => args,
+            };
             Ok(Expr::Call { callee: Box::new(callee), args, label, param_types, ty, pos })
         }
         // Index / Member / Deref / AddressOf / Decay / PointerAdd all have children that
@@ -577,6 +515,29 @@ fn common_int(a: &IntType, b: &IntType) -> IntType {
     let pa = promote_int(a);
     let pb = promote_int(b);
     if !pa.signed || !pb.signed { U32 } else { I32 }
+}
+
+/// Converts `value` to `target` as an assignment does; also for an argument and a return value
+/// (Java's `AstBuilder.assignConvert`).
+fn assign_convert(value: Expr, target: &Type) -> Expr {
+    let pos = value.pos().clone();
+    match (target, value.ty()) {
+        (Type::Int(it), _) => convert_to(value, it.clone(), false),
+        (Type::Enum { .. }, Type::Enum { .. }) => value,
+        (Type::Enum { display, signed_values }, _) => Expr::ToEnum {
+            operand: Box::new(value), display: display.clone(), signed_values: *signed_values, pos,
+        },
+        (Type::Pointer { .. }, Type::Array { .. }) =>
+            Expr::Decay { array: Box::new(value), ty: target.clone(), pos },
+        // The constant 0 (or nullptr). The folded value travels along, so that MIR lowering
+        // makes the pointer constant from it.
+        (Type::Pointer { .. }, Type::Int(_)) => Expr::Unsupported {
+            name: "PointerCast", ty: target.clone(), pos,
+            side_effects: has_side_effects(&value), const_value: fold_int(&value),
+            operands: vec![value], label: None,
+        },
+        _ => value,
+    }
 }
 
 /// Insert a `Convert` unless the operand already has the target type. Folds Const operands

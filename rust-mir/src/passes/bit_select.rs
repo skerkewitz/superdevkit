@@ -158,7 +158,7 @@ fn select(f: &mut Function, p_id: InstrId, j: BlockId, d: Option<BlockId>) -> Op
     if inverted {
         let xor_id = f.insert_before(at, Instr {
             op: Op::Bin(BinOp::Xor), ty: tm,
-            ops: vec![v, Value::Const { ty: tm, bits: mask_bits }],
+            ops: vec![v, Value::constant(tm, mask_bits)],
             pos: p_pos.clone(), block: None,
         });
         v = Value::Instr(xor_id);
@@ -173,14 +173,14 @@ fn select(f: &mut Function, p_id: InstrId, j: BlockId, d: Option<BlockId>) -> Op
     if to_bit > from_bit {
         let shl_id = f.insert_before(at, Instr {
             op: Op::Bin(BinOp::Shl), ty: wide,
-            ops: vec![v, Value::Const { ty: wide, bits: to_bit - from_bit }],
+            ops: vec![v, Value::constant(wide, to_bit - from_bit)],
             pos: p_pos.clone(), block: None,
         });
         v = Value::Instr(shl_id);
     } else if to_bit < from_bit {
         let lshr_id = f.insert_before(at, Instr {
             op: Op::Bin(BinOp::Lshr), ty: wide,
-            ops: vec![v, Value::Const { ty: wide, bits: from_bit - to_bit }],
+            ops: vec![v, Value::constant(wide, from_bit - to_bit)],
             pos: p_pos.clone(), block: None,
         });
         v = Value::Instr(lshr_id);
