@@ -2488,3 +2488,68 @@ Remaining Cluster-A targets have other blockers that this slice does not touch:
   `indexed_pointer`, `loop_test_moved`, `regress_byte_dec`, `pointer_to_int`,
   `regress_x_step_address`, `constexpr_objects`, `pointer_to_array`, parts of
   `multiply_runtime` / `regress_signed_compare_value`.
+
+## Slice-3r: RegisterChoice on up-to-date analyses, φ copies as one item (31→47 LIR green)
+
+Cluster C sub-theme 2 (loop counters in X), called cluster E in the slice's brief. The plan
+selection itself was ported correctly. What it was told about the code was wrong, in these places:
+
+- **One analysis for all rounds.** Java calls `PlaceColouring.analyse` at the start of every
+  round. Rust was handed one `Analysis`, whose `access` is keyed by flat item index, and kept it
+  after a plan had moved the items. `run` and `run_parts` now take the function that makes it.
+- **Weights and loops moved to other blocks.** `follow` looked up the new positions of the items
+  among the old ones. `apply` now returns the former block of every item it writes. `run_parts`
+  also got the loops as they were before `run` had cut the code into new blocks.
+- **Places found by text.** `place_at` knew only a group's first member, skipped coalesced
+  groups, and then asked for the operand text. Before the colouring two values can have the same
+  text. It now uses `place_colouring::owner_group` (slice 3p).
+- **No owner on new instructions.** The `ldx` / `stx` on the ways into and out of a loop, and
+  `ldx q` / `cpx q` made from `lda q` / `cmp q`, had none, so later rounds did not see them and
+  the colouring gave them an address by text: `ldx dampf_frame+4` where nothing had been stored,
+  in `regress_x_step_address`.
+- **The wrong weights for the first phase.** `run` weighs by loop depth (`Weights.of`); only
+  `run_parts` and `Widths` take the estimate. Every LIR block has a weight now, that of the last
+  MIR label above it, also when its own label is a local one.
+- **φ copies as two instructions.** Java has one `LCopy` until the places have addresses. The
+  choice of registers replaces it as a whole (`LDX from`, `STX to` or nothing), and looks for
+  steps, flags and free loads past it. Rust has an `lda` / `sta` pair flagged `from_copy`, which
+  `register_choice` and `place_colouring::analyse` now treat as that one item (the place it
+  writes is named first, and A holds nothing known after it). The swap elision in `apply`
+  (slice 3p) is gone: it stood in for this.
+- **Smaller ones.** The gain of `TXA / ADC q` for `LDA q / ADC p` counts the `TXA`; `parts` knows
+  the registers the function returns in; the owner at a loop edge is the place that is live
+  there, not the group it was coalesced into; the undo guard takes the smaller worst case of the
+  code with and without `Widths`.
+
+### Verified
+
+- `rustLirDiff`: 47 of 93 identical (was 31), none of the 31 lost. New: `byte_loops`,
+  `compare_sum`, `constexpr_objects`, `dead_loops`, `indexed_pointer`, `licm_likely`,
+  `loop_test_moved`, `multiply_runtime`, `pointer_to_array`, `pointer_to_int`,
+  `regress_byte_dec`, `regress_phi_through_cast`, `regress_x_step_address`, `switch_narrow`,
+  `x_counters`, `x_stepped`.
+- `cargo test`: 4 new tests (313 in the library), one for each of: places by owner, weights that
+  follow the code, the owner at a loop edge, a φ copy as one `stx`. Each fails when its bug is
+  put back.
+
+### What is left: 42 tests that differ
+
+- **Frame addresses (12 tests differ in nothing else).** `bank_7f_pointers`, `compare_zero`,
+  `const_elements`, `induction_tests_moved`, `loop_collapse`, `pointer_index`, `pointer_offsets`,
+  `pointers`, `regress_branch_phis`, `romdata`, `tables`, `typedef_struct_tag`; also part of
+  `calls`, `inlined_everywhere` and perhaps `strings`. A likely cause, not yet checked: Java's
+  `colourPlaces` puts a caller's frame above its callees' frames as they are *after* colouring
+  (`placedBase` + `placedSize`), Rust's `ModuleLayout` fixes the bases before. The best next
+  slice.
+- **The load before `rep #$20` (2 tests, 2 lines each).** `regress_byte_high_byte`,
+  `regress_signed_compare_value`: Java loads 8 bits and then switches, Rust the other way round
+  (`HighByteZero` / `Widths`).
+- **The MIR in the comments differs already (23 tests).** For example a branch Java has folded
+  (`c23_unreachable`, `divide_known_sign`) or a return it has duplicated
+  (`c23_generic_dispatch`). The cause lies before selection and is not traced yet; codegen work
+  on these tests cannot close them alone.
+- **Not looked at:** `string_h`, `regress_branch_reads_phi`, the rest of `strings`, and
+  `#$00FF` against `#$FFFF` for an i8 argument of -1 in `calls`.
+- Not ported, no test above is known to need it: the second selection with biased signed
+  comparisons (`biasedCodes`), and keeping a function's width switches where `Widths` makes its
+  worst case larger.

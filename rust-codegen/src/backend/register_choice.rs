@@ -14,14 +14,13 @@
 //!
 //! Candidates are taken greedily by the cycles they save, X first, then Y.
 //!
-//! The Rust LIR models no `LCopy` or `LMark` (the Java pipeline removes both before printing);
-//! the port's branches for them are kept but will not fire until those nodes are modelled. For
-//! slice-3j the port is standalone: unit tests exercise every branch that the current LIR shape
-//! supports; wiring it into `generate()` lands in a later slice.
+//! Java's `LCopy` (a φ copy, one item until the places have addresses) is an `lda` / `sta` pair
+//! flagged `from_copy` here; [`is_copy`] and [`plan`] treat the pair as that one item. `LMark` is
+//! not modelled.
 
 use std::collections::{HashMap, HashSet};
 
-use crate::backend::place_colouring::{Analysis, BitSet, Group};
+use crate::backend::place_colouring::{owner_group, Analysis, BitSet, Group};
 use crate::lir::reg_contents;
 use crate::lir::{LBlock, LFunction, LInstr, LItem, LOperand, Mem, Owner};
 use crate::lir::passes::redundant_loads::{self, reads as flag_reads, writes as flag_writes};
@@ -101,9 +100,6 @@ struct Round {
     flags_out: HashMap<usize, u32>,
     r_live_out: HashMap<usize, bool>,
     read: BitSet,
-    /// Flat item index → position in that order (identity map here, kept to mirror Java).
-    #[allow(dead_code)]
-    position: HashMap<usize, usize>,
     /// Groups each block's items name (by rep index).
     named: HashMap<usize, HashSet<usize>>,
     /// Loads of A that RedundantLoads will take anyway (flat item indexes).
@@ -115,10 +111,12 @@ struct Round {
 // ---------------------------------------------------------------- run
 
 /// Puts places in registers where it pays; returns how many groups went. Equivalent to the
-/// simplest `RegisterChoice.run` overload in Java (no part-of-loop pass).
+/// simplest `RegisterChoice.run` overload in Java (no part-of-loop pass). `analyse` derives the
+/// places of the code as it is: it runs again before every round, because `Analysis.access` and
+/// `Analysis.live_in` are keyed by positions that each applied plan moves.
 pub fn run(
     lf: &mut LFunction,
-    an: &Analysis,
+    analyse: &dyn Fn(&LFunction) -> Analysis,
     tracked: &dyn Fn(&Owner) -> bool,
     weights: &HashMap<usize, f64>,
     loops: &[HashSet<usize>],
@@ -128,7 +126,7 @@ pub fn run(
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, an, tracked, r, &mut block_weights, false, &mut block_loops, shape, None);
+        n += rounds(lf, analyse, tracked, r, &mut block_weights, false, &mut block_loops, shape, None);
     }
     if n > 0 && drop_flag_transfers(lf, shape) {
         // one more application: the sweep that removes TXA / TYA that only set N and Z.
@@ -147,7 +145,7 @@ pub fn run(
 /// With `worst = None`: parts are applied unconditionally (kept for tests).
 pub fn run_parts(
     lf: &mut LFunction,
-    an: &Analysis,
+    analyse: &dyn Fn(&LFunction) -> Analysis,
     tracked: &dyn Fn(&Owner) -> bool,
     part_weights: &HashMap<usize, f64>,
     worst: Option<&dyn Fn(&LFunction) -> i64>,
@@ -158,7 +156,7 @@ pub fn run_parts(
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, an, tracked, r, &mut block_weights, true, &mut block_loops, shape, worst);
+        n += rounds(lf, analyse, tracked, r, &mut block_weights, true, &mut block_loops, shape, worst);
     }
     if n > 0 && drop_flag_transfers(lf, shape) {
         // one more application: the sweep that removes TXA / TYA that only set N and Z.
@@ -174,7 +172,7 @@ pub fn run_parts(
 /// a plan that makes it grow is reverted. Matches Java's undo in `rounds` when `partsOnly`.
 fn rounds(
     lf: &mut LFunction,
-    an: &Analysis,
+    analyse: &dyn Fn(&LFunction) -> Analysis,
     tracked: &dyn Fn(&Owner) -> bool,
     r: Reg,
     block_weights: &mut HashMap<usize, f64>,
@@ -192,19 +190,17 @@ fn rounds(
     // are applied still names its group on the entry/exit loads/stores, so analysis sees it as
     // live; without this guard the group would be considered again every round and keep stealing
     // Y after X on the same code.
-    let mut in_part: HashSet<usize> = HashSet::new();
+    // Keyed by the members (Java's `key(g)`): the groups are found again in every round.
+    let mut in_part: HashSet<Vec<(String, bool)>> = HashSet::new();
     loop {
-        // In Java `Analysis` gets re-derived each round; here it is caller-owned and does not
-        // need rebuilding (tests build it; the full `analyse` entry point is deferred). We still
-        // compute everything else (position, named, flags) from the current LFunction state.
-        let position = position_map(lf);
+        let an = &analyse(lf);
+        let code = without_copies(lf);
         let round = Round {
-            flags_out: flags_live_out(lf, shape),
+            flags_out: flags_live_out(&code, shape),
             r_live_out: register_live_out(lf, r, shape),
             read: read_units(an),
-            position: position.clone(),
             named: named_groups(lf, an),
-            free: free_loads(lf),
+            free: free_loads(lf, &code),
             a_live_out: a_live_out(lf, shape),
             other_live_out: register_live_out(lf, r.other(), shape),
         };
@@ -227,9 +223,9 @@ fn rounds(
                         }
                     }
                 }
-            } else if !in_part.contains(&gi) {
+            } else if !in_part.contains(&member_key(an, gi)) {
                 for loop_set in block_loops.iter() {
-                    for part in parts(lf, an, &round, gi, r, block_weights, loop_set) {
+                    for part in parts(lf, an, &round, gi, r, block_weights, loop_set, shape) {
                         if let Some(q) = plan(lf, an, &round, gi, r, block_weights, Some(&part), true, shape) {
                             if best.as_ref().map(|b| q.benefit > b.benefit).unwrap_or(true) {
                                 best = Some(q);
@@ -260,7 +256,7 @@ fn rounds(
             if !p.region.intersects(&taken) {
                 taken.or(&p.region);
                 if parts_only {
-                    in_part.insert(p.group);
+                    in_part.insert(member_key(an, p.group));
                 }
                 replace.extend(p.replace);
                 chosen += 1;
@@ -270,13 +266,13 @@ fn rounds(
             return n;
         }
 
-        let origin = origins(lf, &replace);
+        let was_block = blocks_of_items(lf);
         let before: Option<Vec<LItem>> = if parts_only && worst.is_some() {
             Some(lf.items())
         } else {
             None
         };
-        apply(lf, &replace);
+        let mut origin = apply(lf, &replace, &was_block);
         // parts_only undo: if the finished code's worst case grew, revert. Matches Java's
         // `rounds` block `if (partsOnly) { long now = worst.applyAsLong(lf); ... }` — `n--`
         // cancels the `n += chosen` below since `chosen == 1` in parts-only mode.
@@ -286,6 +282,7 @@ fn rounds(
                 let now = w(lf);
                 if now > worst_now {
                     lf.rebuild(before);
+                    origin = was_block;
                     undone = 1;
                 } else {
                     worst_now = now;
@@ -299,56 +296,51 @@ fn rounds(
 
 // ---------------------------------------------------------------- bookkeeping
 
-/// Flat item index → position in `lf.items()`. Identity map in the Rust port (we already use the
-/// flat index as the position key).
-fn position_map(lf: &LFunction) -> HashMap<usize, usize> {
-    let mut out = HashMap::new();
-    for i in 0..lf.items().len() {
-        out.insert(i, i);
-    }
-    out
+/// The block of every item, by flat index.
+fn blocks_of_items(lf: &LFunction) -> Vec<usize> {
+    lf.blocks.iter().enumerate().flat_map(|(bi, b)| std::iter::repeat(bi).take(b.items.len())).collect()
 }
 
-/// The block each flat item index comes from, for every item (old and new) in `replace`.
-/// Matches Java's `origins`.
-fn origins(lf: &LFunction, replace: &HashMap<usize, Vec<LItem>>) -> HashMap<usize, usize> {
-    let mut out = HashMap::new();
-    let mut flat = 0usize;
-    for (bi, b) in lf.blocks.iter().enumerate() {
-        for _ in &b.items {
-            out.insert(flat, bi);
-            flat += 1;
-        }
+/// The members of group `gi` by name: the same in every round (Java's `key`).
+fn member_key(an: &Analysis, gi: usize) -> Vec<(String, bool)> {
+    let mut k: Vec<(String, bool)> = an.groups[gi].members.iter()
+        .map(|p| an.place_info.get(p.key.0).cloned().unwrap_or_else(|| (format!("#{}", p.key.0), p.incoming)))
+        .collect();
+    k.sort();
+    k
+}
+
+/// Whether `it` is half of a φ copy: the `lda` / `sta` pair `Selection::copy` writes where Java
+/// has one `LCopy` item. The pair is judged and replaced as one, and what looks at instructions
+/// only (Java's `LBlock.instrs()`) passes over it.
+fn is_copy(it: &LItem) -> bool {
+    matches!(it, LItem::Instr(i) if i.from_copy && i.m16)
+}
+
+/// The code without its φ copies, the blocks as they are (Java's `LBlock.instrs()`).
+fn without_copies(lf: &LFunction) -> LFunction {
+    let mut out = lf.clone();
+    for b in &mut out.blocks {
+        b.items.retain(|it| !is_copy(it));
     }
-    // Replacement items inherit the old item's block (the replacement is applied inside the block
-    // of the anchor); we do not need a stable per-new-item index here because `follow` only needs
-    // to map the next block's items back to a predecessor block.
-    let _ = replace;
     out
 }
 
 /// Gives the blocks of the code as it is now the weights and loops of the blocks they came from.
+/// `origin`: the former block of every item of `lf`, by its flat index now.
 fn follow(
     lf: &LFunction,
-    origin: &HashMap<usize, usize>,
+    origin: &[usize],
     weights: &mut HashMap<usize, f64>,
     loops: &mut [HashSet<usize>],
 ) {
     let mut was: HashMap<usize, usize> = HashMap::new();
     let mut flat = 0usize;
     for (bi, b) in lf.blocks.iter().enumerate() {
-        let mut found: Option<usize> = None;
-        for _ in &b.items {
-            if let Some(&old_block) = origin.get(&flat) {
-                if found.is_none() {
-                    found = Some(old_block);
-                }
-            }
-            flat += 1;
+        if !b.items.is_empty() {
+            was.insert(bi, origin[flat]);
         }
-        if let Some(old_bi) = found {
-            was.insert(bi, old_bi);
-        }
+        flat += b.items.len();
     }
     let mut new_weights: HashMap<usize, f64> = HashMap::new();
     for (&b, &old) in &was {
@@ -386,27 +378,15 @@ fn named_groups(lf: &LFunction, an: &Analysis) -> HashMap<usize, HashSet<usize>>
     out
 }
 
-/// The `(group, word)` an instruction's operand names, if it is a frame place `Analysis` knows.
-/// Prefers the instruction's attached [`crate::lir::Owner`] (preserved from selection) to the
-/// text-indexed `place_at_op` fallback — the Owner uniquely identifies the MIR value, while two
-/// values with text-identical operands (FrameLayout coalesced their offsets) collide in
-/// `place_at_op`.
+/// The `(group, word)` an instruction's operand names, if it is a frame place `Analysis` knows,
+/// by the instruction's [`crate::lir::Owner`]. Before the colouring, places of different values
+/// can have the same operand text, so the text says nothing. Only a hand-built analysis without
+/// `place_info` (the unit tests) is asked by text.
 fn place_at(an: &Analysis, i: &LInstr) -> Option<(usize, i32)> {
-    if let Some(owner) = &i.owner {
-        // Find the group whose first member matches this owner's (key, incoming).
-        for (gi, g) in an.groups.iter().enumerate() {
-            if g.into.is_some() { continue; }
-            if let Some(m) = g.members.first() {
-                if let Some((k, inc)) = an.place_info.get(m.key.0) {
-                    if k == &owner.key && *inc == owner.incoming {
-                        return Some((gi, owner.word));
-                    }
-                }
-            }
-        }
+    if an.place_info.is_empty() {
+        return an.place_at_op.get(i.operand.as_deref()?).copied();
     }
-    let text = i.operand.as_deref()?;
-    an.place_at_op.get(text).copied()
+    owner_group(an, i.owner.as_ref())
 }
 
 /// The bytes any item in the function reads (matches Java's `readUnits`).
@@ -421,15 +401,16 @@ fn read_units(an: &Analysis) -> BitSet {
 }
 
 /// Loads of A that `RedundantLoads` will take anyway (A holds what they load on every way in).
-/// Matches Java's `freeLoads`. Returns a set of flat item indices.
-fn free_loads(lf: &LFunction) -> HashSet<usize> {
+/// Matches Java's `freeLoads`, which passes over the φ copies: `code` is `lf` without them.
+/// Returns a set of flat item indices of `lf`.
+fn free_loads(lf: &LFunction, code: &LFunction) -> HashSet<usize> {
     let mut out: HashSet<usize> = HashSet::new();
-    let entries = reg_contents::entries(lf);
+    let entries = reg_contents::entries(code);
     let mut flat = 0usize;
     for (bi, b) in lf.blocks.iter().enumerate() {
         let mut st_opt = entries.get(&bi).cloned();
         for it in &b.items {
-            if let LItem::Instr(i) = it {
+            if let (LItem::Instr(i), false) = (it, is_copy(it)) {
                 if let Some(st) = &st_opt {
                     if i.mnemonic == "lda" && i.m16 {
                         if let Some(op) = i.op() {
@@ -530,7 +511,7 @@ fn live_at_start(b: &LBlock, live_out: bool, r: Reg, shape: ReturnShape) -> bool
 fn flags_at_start(b: &LBlock, live_out: u32, shape: ReturnShape) -> u32 {
     let mut live = live_out;
     let code = b.instrs();
-    for i in code.into_iter().rev() {
+    for i in code.into_iter().rev().filter(|i| !(i.from_copy && i.m16)) {
         live = (live & !flag_writes(i)) | flag_reads(i, shape.returns_a);
     }
     live
@@ -559,78 +540,38 @@ fn all_tracked(g: &Group, tracked: &dyn Fn(&Owner) -> bool, an: &Analysis) -> bo
 // ---------------------------------------------------------------- apply
 
 /// Rewrites `lf` with `replace`: every flat item index in the map is replaced by the vec of new
-/// items; anything missing stays. Matches Java's `apply` (TRANSFERS de-duplication).
-fn apply(lf: &mut LFunction, replace: &HashMap<usize, Vec<LItem>>) {
+/// items; anything missing stays. Matches Java's `apply` (TRANSFERS de-duplication). `block_of`:
+/// the block of every item before; returns the same for the items as they are now.
+fn apply(lf: &mut LFunction, replace: &HashMap<usize, Vec<LItem>>, block_of: &[usize]) -> Vec<usize> {
     let items = lf.items();
     let mut out: Vec<LItem> = Vec::with_capacity(items.len());
-    // Tracks whether `out[k]` came from a register-choice replacement (not a pass-through).
-    let mut from_replace: Vec<bool> = Vec::new();
+    let mut origin: Vec<usize> = Vec::with_capacity(items.len());
     for (k, it) in items.into_iter().enumerate() {
-        let rp = replace.get(&k);
-        let is_rep = rp.is_some();
-        let new_items: Vec<LItem> = rp.cloned().unwrap_or_else(|| vec![it.clone()]);
+        let new_items = replace.get(&k).cloned().unwrap_or_else(|| vec![it]);
         for n in new_items {
-            if let LItem::Instr(ni) = &n {
-                if TRANSFERS.contains(&ni.mnemonic.as_str()) {
-                    if let Some(LItem::Instr(p)) = last_instr(&out) {
-                        if p.mnemonic == ni.mnemonic && p.m16 == ni.m16 {
-                            continue;
-                        }
-                    }
-                }
-                // Elide identity phi-copy pairs that register_choice's replacement rewrote to
-                // a dead register swap. Mirrors Java's `LCopy` identity branch
-                // (`RegisterChoice.replacement` returns an empty list when `to == from == g`);
-                // Rust has no LCopy, so the `lda owner; sta owner` phi-copy survives selection
-                // and the single-item replacement produces `txa; tax` (or `tya; tay`) with no
-                // intervening instruction. Both items came from `replace`, so A/N/Z were never
-                // live between them: safe to drop the pair.
-                if is_rep {
-                    if let Some(last_i) = last_instr_index(&out) {
-                        if from_replace.get(last_i).copied().unwrap_or(false) {
-                            if let LItem::Instr(p) = &out[last_i] {
-                                let swap = (p.mnemonic == "txa" && ni.mnemonic == "tax")
-                                    || (p.mnemonic == "tya" && ni.mnemonic == "tay")
-                                    || (p.mnemonic == "tax" && ni.mnemonic == "txa")
-                                    || (p.mnemonic == "tay" && ni.mnemonic == "tya");
-                                if swap && p.m16 == ni.m16 {
-                                    out.remove(last_i);
-                                    from_replace.remove(last_i);
-                                    continue;
-                                }
-                            }
-                        }
-                    }
+            // TAX right after TAX (two stores of the same place, now one register): one is enough
+            if let (LItem::Instr(ni), Some(LItem::Instr(p))) = (&n, last_instr(&out)) {
+                if TRANSFERS.contains(&ni.mnemonic.as_str()) && p.mnemonic == ni.mnemonic && p.m16 == ni.m16 {
+                    continue;
                 }
             }
             out.push(n);
-            from_replace.push(is_rep);
+            origin.push(block_of[k]);
         }
     }
     lf.rebuild(out);
+    origin
 }
 
 const TRANSFERS: &[&str] = &["tax", "tay", "txa", "tya"];
 
-/// The last instruction in `out`, or `None` if a label or nothing comes after it. Matches Java's
-/// `last` in `apply`.
+/// The last instruction in `out`, or `None` if a label, a φ copy or nothing comes after it.
+/// Matches Java's `last` in `apply`.
 fn last_instr(out: &[LItem]) -> Option<&LItem> {
     for it in out.iter().rev() {
         match it {
+            LItem::Instr(_) if is_copy(it) => return None,
             LItem::Instr(_) => return Some(it),
-            LItem::Label(_) => return None,
-            _ => continue,
-        }
-    }
-    None
-}
-
-/// As [`last_instr`], but returns the index into `out`. Needed by `apply`'s phi-copy identity
-/// elision: it has to remove the previous instruction, not just inspect it.
-fn last_instr_index(out: &[LItem]) -> Option<usize> {
-    for k in (0..out.len()).rev() {
-        match &out[k] {
-            LItem::Instr(_) => return Some(k),
             LItem::Label(_) => return None,
             _ => continue,
         }
@@ -653,7 +594,8 @@ pub fn drop_flag_transfers(lf: &mut LFunction, shape: ReturnShape) -> bool {
             let mut st = entry(bi, lf, &preds, &out);
             for it in &lf.blocks[bi].items {
                 if let LItem::Instr(i) = it {
-                    st = nz_after(i, st);
+                    // (a φ copy: what it leaves in N and Z is not known here)
+                    st = if is_copy(it) { 0 } else { nz_after(i, st) };
                 }
             }
             if out.get(&bi).copied() != Some(st) {
@@ -672,6 +614,7 @@ pub fn drop_flag_transfers(lf: &mut LFunction, shape: ReturnShape) -> bool {
         let mut live = *a_live.get(&bi).unwrap_or(&true);
         for k in (0..items.len()).rev() {
             a_after[k] = live;
+            if is_copy(&items[k]) { continue; }
             if let LItem::Instr(i) = &items[k] {
                 if writes_a(i) { live = false; }
                 if reads_a(i, shape) { live = true; }
@@ -681,6 +624,11 @@ pub fn drop_flag_transfers(lf: &mut LFunction, shape: ReturnShape) -> bool {
         let mut keep: Vec<bool> = vec![true; items.len()];
         let mut k = 0usize;
         while k < items.len() {
+            if is_copy(&items[k]) {
+                st = 0;
+                k += 1;
+                continue;
+            }
             if let LItem::Instr(i) = &items[k] {
                 let described = match i.mnemonic.as_str() {
                     "txa" => NZ_X,
@@ -776,6 +724,7 @@ fn parts(
     r: Reg,
     weights: &HashMap<usize, f64>,
     loop_set: &HashSet<usize>,
+    shape: ReturnShape,
 ) -> Vec<HashSet<usize>> {
     let mut free: HashSet<usize> = HashSet::new();
     let mut most: f64 = 0.0;
@@ -786,11 +735,11 @@ fn parts(
             &lf.blocks[bi],
             round.r_live_out.get(&bi).copied().unwrap_or(false),
             r,
-            ReturnShape::default(),
+            shape,
         );
         for it in &lf.blocks[bi].items {
             if let LItem::Instr(i) = it {
-                if writes(i, r, ReturnShape::default()) && !touches(an, gi, it) {
+                if writes(i, r, shape) && !touches(an, gi, it) {
                     other = true;
                     break;
                 }
@@ -877,6 +826,43 @@ fn plan(
         for k in (0..items.len()).rev() {
             let flat_k = block_flat_start + k;
             let it = &items[k];
+            if is_copy(it) && k > 0 && matches!(it, LItem::Instr(i) if i.mnemonic == "sta") {
+                // a φ copy, `lda from` at k - 1 and `sta to` here, as one item (Java's LCopy)
+                let (to, from) = (touches(an, gi, it), touches(an, gi, &items[k - 1]));
+                if live.intersects(&units) || to || from {
+                    region.set(flat_k);
+                    region.set(flat_k - 1);
+                }
+                if to || from {
+                    let (LItem::Instr(st), LItem::Instr(ld)) = (it, &items[k - 1]) else { unreachable!() };
+                    if to && !from && ((flags & (N | Z)) != 0 || r_live) {
+                        return None; // LDX writes flags that are read, or r holds something else read later
+                    }
+                    let (new, before) = match (to, from) {
+                        (true, true) => (vec![], 0),
+                        (true, false) => (vec![with_op_of(r.load(), ld, None)], cycles_of(ld) + cycles_of(st)),
+                        _ => (vec![with_op_of(r.store(), st, None)], cycles_of(ld) + cycles_of(st)),
+                    };
+                    let new: Vec<LItem> = new.into_iter().map(LItem::Instr).collect();
+                    benefit += w * (before as f64 - cycles_of_list(&new) as f64);
+                    if from {
+                        reads_count += 1;
+                    }
+                    replace.insert(flat_k - 1, new);
+                    replace.insert(flat_k, vec![]);
+                }
+                for x in [flat_k, flat_k - 1] {
+                    if let Some(acc) = an.access.get(&x) {
+                        for &u in &acc.writes { live.clear(u); }
+                        for &u in &acc.reads { live.set(u); }
+                    }
+                }
+                a_live = false; // LDA, STA (or nothing): A is written before it is read
+                continue;
+            }
+            if is_copy(it) {
+                continue; // the copy's load: done with its store
+            }
             a_live_after.insert(k, a_live);
             let g_live_after = live.intersects(&units);
             let named = touches(an, gi, it);
@@ -957,9 +943,9 @@ fn plan(
                 let load_idx = if rp.is_none() { swappable(an, gi, &items, k) } else { -1i32 };
                 if load_idx >= 0 {
                     if let (LItem::Instr(op_i), LItem::Instr(q_i)) = (&items[k], &items[load_idx as usize]) {
-                        let before = cycles_of(q_i) + cycles_of(op_i);
                         let transfer = LInstr::new_full(r.to_a(), None, q_i.comment.clone(), true, true, false);
-                        let swapped = LInstr::new_full(op_i.mnemonic.clone(), q_i.operand.clone(), op_i.comment.clone(), true, true, false);
+                        let before = cycles_of(q_i) + cycles_of(op_i) - cycles_of(&transfer);
+                        let swapped = with_op_of(&op_i.mnemonic, q_i, op_i.comment.clone());
                         replace.insert(block_flat_start + load_idx as usize, vec![LItem::Instr(transfer.clone())]);
                         rp = Some(Replacement {
                             items: vec![LItem::Instr(swapped)],
@@ -1066,7 +1052,7 @@ fn comparable(op: Option<&LOperand>) -> bool {
 }
 
 fn plain_of(an: &Analysis, gi: usize, i: &LInstr, mnemonic: &str) -> bool {
-    if i.mnemonic != mnemonic || !i.m16 || !i.x16 {
+    if i.mnemonic != mnemonic || !i.m16 || !i.x16 || i.from_copy {
         return false;
     }
     let Some((og, word)) = place_at(an, i) else { return false; };
@@ -1106,6 +1092,7 @@ fn step(i: &LInstr, carry: &LInstr) -> i32 {
 fn prev_instr(items: &[LItem], k: usize) -> i32 {
     for j in (0..k).rev() {
         match &items[j] {
+            it if is_copy(it) => return -1,
             LItem::Instr(_) => return j as i32,
             _ => continue,
         }
@@ -1116,6 +1103,7 @@ fn prev_instr(items: &[LItem], k: usize) -> i32 {
 fn next_instr(items: &[LItem], k: usize) -> i32 {
     for j in (k + 1)..items.len() {
         match &items[j] {
+            it if is_copy(it) => return -1,
             LItem::Instr(_) => return j as i32,
             _ => continue,
         }
@@ -1216,6 +1204,7 @@ fn is_step(items: &[LItem], k: usize) -> bool {
 fn a_holds(an: &Analysis, gi: usize, items: &[LItem], k: usize, estimate: bool) -> bool {
     for j in (0..k).rev() {
         let LItem::Instr(i) = &items[j] else { continue; };
+        if is_copy(&items[j]) { return false; }
         let mine = touches(an, gi, &items[j])
             && place_at(an, i).map(|(_, w)| w == 0).unwrap_or(false)
             && match i.op() {
@@ -1271,7 +1260,7 @@ fn swappable(an: &Analysis, gi: usize, items: &[LItem], k: usize) -> i32 {
     }
     for j in (0..k).rev() {
         let LItem::Instr(i) = &items[j] else { continue; };
-        if i.mnemonic == "clc" || i.mnemonic == "sec" { continue; }
+        if i.mnemonic == "clc" || i.mnemonic == "sec" || is_copy(&items[j]) { continue; }
         if i.mnemonic == "lda" && i.m16 {
             if let Some(iop) = i.op() {
                 if !touches(an, gi, &items[j]) {
@@ -1287,6 +1276,19 @@ fn swappable(an: &Analysis, gi: usize, items: &[LItem], k: usize) -> i32 {
         return -1;
     }
     -1
+}
+
+// ---------------------------------------------------------------- new instructions
+
+/// `mnemonic` (16 bits) with the operand of `old`, and its owner: later rounds and the colouring
+/// find the place by the owner.
+fn with_op_of(mnemonic: &str, old: &LInstr, comment: Option<String>) -> LInstr {
+    LInstr::new_full(mnemonic, old.operand.clone(), comment, true, true, false).with_owner(old.owner.clone())
+}
+
+/// `mnemonic` (16 bits) on a frame place, with the place's owner.
+fn on_place(mnemonic: &str, place: &Mem) -> LInstr {
+    LInstr::new_full(mnemonic, Some(place.text()), None, true, true, false).with_owner(place.owner.clone())
 }
 
 // ---------------------------------------------------------------- replacement / keep_flags
@@ -1364,6 +1366,7 @@ fn keep_flags(rp: Replacement, r: Reg, items: &[LItem], k: usize, flags_after: u
 fn nz_from_a(items: &[LItem], k: usize) -> bool {
     for j in (0..k).rev() {
         let LItem::Instr(p) = &items[j] else { continue; };
+        if is_copy(&items[j]) { return false; }
         if (flag_writes(p) & (N | Z)) == 0 {
             continue;
         }
@@ -1409,7 +1412,7 @@ fn fused(
         if let Some(form) = load_form(an, gi, items, k) {
             let before: u32 = form.iter().filter_map(|&x| if let LItem::Instr(in_) = &items[x] { Some(cycles_of(in_)) } else { None }).sum();
             if let LItem::Instr(q) = &items[form[0]] {
-                let newi = LInstr::new_full(r.load(), q.operand.clone(), None, true, true, false);
+                let newi = with_op_of(r.load(), q, None);
                 return Some(before as f64 - cycles_of(&newi) as f64);
             }
         }
@@ -1425,7 +1428,7 @@ fn fused(
                         && !a_live_after.get(&(n as usize)).copied().unwrap_or(true)
                     {
                         let cp = if r == Reg::X { "cpx" } else { "cpy" };
-                        let cpx = LInstr::new_full(cp, cmp.operand.clone(), cmp.comment.clone(), true, true, false);
+                        let cpx = with_op_of(cp, cmp, None);
                         let before = (if free.contains(&(block_flat_start + k)) { 0 } else { cycles_of(i) }) + cycles_of(cmp);
                         return Some((before as i32 - cycles_of(&cpx) as i32) as f64);
                     }
@@ -1453,7 +1456,7 @@ fn fused_replace(
         let mut touched = Vec::new();
         for (idx, &x) in load.iter().enumerate() {
             let rep: Vec<LItem> = if idx == 0 {
-                vec![LItem::Instr(LInstr::new_full(r.load(), q.operand.clone(), q.comment.clone(), true, true, false))]
+                vec![LItem::Instr(with_op_of(r.load(), &q, q.comment.clone()))]
             } else {
                 vec![]
             };
@@ -1488,7 +1491,7 @@ fn fused_replace(
     let cmp = match &items[n] { LItem::Instr(c) => c.clone(), _ => return vec![] };
     replace.insert(block_flat_start + k, vec![]);
     let cp = if r == Reg::X { "cpx" } else { "cpy" };
-    replace.insert(block_flat_start + n, vec![LItem::Instr(LInstr::new_full(cp, cmp.operand.clone(), cmp.comment.clone(), true, true, false))]);
+    replace.insert(block_flat_start + n, vec![LItem::Instr(with_op_of(cp, &cmp, cmp.comment.clone()))]);
     done.insert(n);
     vec![k, n]
 }
@@ -1502,6 +1505,7 @@ fn convertible(items: &[LItem], k: usize, live_out: bool) -> Option<Vec<usize>> 
     let mut flags_set = false;
     for j in (k + 1)..items.len() {
         let LItem::Instr(in_) = &items[j] else { continue; };
+        if is_copy(&items[j]) { continue; }
         if !flags_set && (flag_reads(in_, false) & (N | Z)) != 0 {
             return None;
         }
@@ -1607,7 +1611,7 @@ fn loop_edges(
             if replace.contains_key(&anchor_flat) {
                 return None;
             }
-            let load_instr = LInstr::new_full(r.load(), Some(place.text()), None, true, true, false);
+            let load_instr = on_place(r.load(), &place);
             let anchor_item = lf.blocks[p].items[anchor_k].clone();
             let seq = if jumps {
                 vec![LItem::Instr(load_instr.clone()), anchor_item]
@@ -1643,7 +1647,7 @@ fn loop_edges(
                 let place = live_owner(an, &live_in_t, units, &any_place);
                 let Some(place) = place else { return None; };
                 if replace.contains_key(&anchor_flat) { return None; }
-                let store_instr = LInstr::new_full(r.store(), Some(place.text()), None, true, true, false);
+                let store_instr = on_place(r.store(), &place);
                 let anchor_item = lf.blocks[t].items[anchor_k].clone();
                 let seq = if matches!(anchor_item, LItem::Label(_)) {
                     vec![anchor_item, LItem::Instr(store_instr.clone())]
@@ -1701,7 +1705,7 @@ fn part_edges(
                 {
                     return None;
                 }
-                let c = at_end(lf, &successors_all, p, LInstr::new_full(r.load(), Some(place.text()), None, true, true, false),
+                let c = at_end(lf, &successors_all, p, on_place(r.load(), &place),
                     replace, region, weights, &flat_start)?;
                 cost += c;
             }
@@ -1712,7 +1716,7 @@ fn part_edges(
             let live_in_t = an.live_in.get(&t).cloned().unwrap_or_default();
             if !live_in_t.intersects(units) || stored.contains(&t) { continue; }
             let place = live_owner(an, &live_in_t, units, &any_place)?;
-            let store_instr = LInstr::new_full(r.store(), Some(place.text()), None, true, true, false);
+            let store_instr = on_place(r.store(), &place);
             let all_in = preds.get(&t).cloned().unwrap_or_default().iter().all(|p| part.contains(p));
             if all_in {
                 stored.insert(t);
@@ -1787,6 +1791,7 @@ fn place_of(lf: &LFunction, an: &Analysis, gi: usize) -> Option<Mem> {
     for b in &lf.blocks {
         for it in &b.items {
             let LItem::Instr(i) = it else { continue; };
+            if is_copy(it) { continue; }
             let Some((og, word)) = place_at(an, i) else { continue; };
             if crate::backend::place_colouring::rep(&an.groups, og) != gi || word != 0 { continue; }
             let Some(LOperand::Mem(m)) = i.op() else { continue; };
@@ -1797,26 +1802,25 @@ fn place_of(lf: &LFunction, an: &Analysis, gi: usize) -> Option<Mem> {
     None
 }
 
+/// g's place named by the one owner whose bytes are live here (a load before the loop must read
+/// the value that comes in, a store after it write the one read there); `None` if it is not one
+/// plain place. The owner is that of the group as the code names it, not of the group it was
+/// coalesced into.
 fn live_owner(an: &Analysis, live: &BitSet, units: &BitSet, any_place: &Mem) -> Option<Mem> {
-    // Pick the one group that `units & live` names (and only names) with exactly one member;
-    // return the `any_place` Mem since the Rust LIR identifies a frame place by its text, and
-    // the caller-chosen text (an operand of g from the function) already matches that place.
     let mut owner: Option<usize> = None;
-    let mut any = false;
     for u in live.iter() {
         if !units.get(u) { continue; }
-        any = true;
-        let g0 = crate::backend::place_colouring::rep(&an.groups, an.by_unit[u]);
-        if let Some(o) = owner {
-            if o != g0 { return None; }
-        } else {
-            owner = Some(g0);
+        let g0 = an.by_unit[u];
+        if owner.is_some_and(|o| o != g0) || an.groups[g0].members.len() != 1 {
+            return None;
         }
-        let members = &an.groups[g0].members;
-        if members.len() != 1 { return None; }
+        owner = Some(g0);
     }
-    if !any { return None; }
-    Some(any_place.clone())
+    let p = an.groups[owner?].members[0];
+    Some(match an.place_info.get(p.key.0) {
+        Some((key, incoming)) => any_place.clone().owned(Owner { key: key.clone(), incoming: *incoming, word: 0 }),
+        None => any_place.clone(), // a hand-built analysis: the text names the place
+    })
 }
 
 // ---------------------------------------------------------------- X / Y read & write tables

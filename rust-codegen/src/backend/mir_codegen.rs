@@ -143,19 +143,10 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         // --- LIR passes, Java order:
         let result_in_a = !matches!(f.result, MType::Void);
 
-        // Weights (block index → estimated count), used by RegisterChoice and Widths below.
+        // Weights by MIR block name: 8 to the power of the loop depth for the whole choice of
+        // registers, the estimate for the parts of loops and for Widths (as in Java).
+        let depth_weights = weights::of(f, |_| None::<i64>);
         let mir_weights_early = weights::estimated(f, |_| None::<i64>);
-        let lir_weights_for = |lf: &LFunction| -> HashMap<usize, f64> {
-            let mut out: HashMap<usize, f64> = HashMap::new();
-            for (bi, b) in lf.blocks.iter().enumerate() {
-                if let Some(l) = b.label() {
-                    if let Some(w) = mir_weights_early.get(&l.name) {
-                        out.insert(bi, *w);
-                    }
-                }
-            }
-            out
-        };
 
         // --- PlaceColouring + RegisterChoice (slice-3l insertion). Mirrors Java's
         // `colourPlaces` for a single-function module: the Frame has no callees to colour first,
@@ -171,12 +162,12 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
             returns_a: result_in_a,
             returns_x: matches!(f.result, MType::I32 | MType::Ptr),
         };
-        let an_pre = place_colouring::analyse(&lf, &tracked_cb, &lookup);
-        let rc_weights = lir_weights_for(&lf);
+        let analyse = |lf: &LFunction| place_colouring::analyse(lf, &tracked_cb, &lookup);
+        let rc_weights = lir_weights(&lf, &depth_weights);
         let rc_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
         let own_for_choice = own_keys.clone();
         let tracked_owner: Box<dyn Fn(&Owner) -> bool> = Box::new(move |o: &Owner| own_for_choice.contains(&o.key));
-        register_choice::run(&mut lf, &an_pre, &tracked_owner, &rc_weights, &rc_loops, shape);
+        register_choice::run(&mut lf, &analyse, &tracked_owner, &rc_weights, &rc_loops, shape);
 
         // --- Second RegisterChoice phase: `run_parts` (Java's `runParts`). A tracked group may
         // take X or Y for the part of a loop that leaves the register alone, loaded on entry
@@ -208,20 +199,21 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
                 &mir_weights_early,
             )
         };
-        let an_parts = place_colouring::analyse(&lf, &tracked_cb, &lookup);
-        let rc_part_weights = lir_weights_for(&lf);
+        // (the first phase cut the code into new blocks)
+        let rc_part_weights = lir_weights(&lf, &mir_weights_early);
+        let rc_part_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
         register_choice::run_parts(
             &mut lf,
-            &an_parts,
+            &analyse,
             &tracked_owner,
             &rc_part_weights,
             Some(&finished_worst),
-            &rc_loops,
+            &rc_part_loops,
             shape,
         );
 
         // Re-analyse after RegisterChoice (the LIR shape changed) and colour.
-        let mut an_post = place_colouring::analyse(&lf, &tracked_cb, &lookup);
+        let mut an_post = analyse(&lf);
         // colour() places coloured groups starting at `base(f) + slots_end(f)` — above this
         // function's params and locals, matching Java's `newBase + l.slotsEnd`.
         place_colouring::colour(&mut an_post, start, f.name.as_str());
@@ -240,8 +232,8 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         byte_loops::run(&mut lf, result_in_a);
 
         // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
-        let lir_weights = lir_weights_for(&lf);
-        widths::run(&mut lf, result_in_a, &lir_weights, true /* fast_rom */);
+        let widths_weights = lir_weights(&lf, &mir_weights_early);
+        widths::run(&mut lf, result_in_a, &widths_weights, true /* fast_rom */);
 
         // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax.
         // zero_extended predicate: byte params are always zero-extended; byte instructions are
@@ -266,6 +258,24 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
     }
 
     Ok(out)
+}
+
+/// The weight of each LIR block from the MIR blocks' weights by name: a block weighs what the last
+/// MIR block label in or above it does. Matches Java's `Weights.of(LFunction, Map)`.
+fn lir_weights(lf: &LFunction, by_name: &HashMap<String, f64>) -> HashMap<usize, f64> {
+    let mut current = 1.0;
+    let mut out = HashMap::new();
+    for (bi, b) in lf.blocks.iter().enumerate() {
+        for it in &b.items {
+            if let LItem::Label(l) = it {
+                if let Some(w) = by_name.get(&l.name) {
+                    current = *w;
+                }
+            }
+        }
+        out.insert(bi, current);
+    }
+    out
 }
 
 /// The LIR blocks of each natural loop of `f`, as index sets — what [`register_choice::run`]
@@ -430,9 +440,6 @@ fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection) {
 /// bounded code as better.
 ///
 /// Mirrors `dampf.backend.MirCodeGen.finishedWorst` (without the biased-signed-compare retry).
-/// The Widths retry (run with and without, pick the `min` worst case) is omitted — on the
-/// target corpus the Widths pass does not change the worst case of any function whose part plan
-/// reaches the undo guard.
 #[allow(clippy::too_many_arguments)]
 fn finished_worst<T, Z>(
     snapshot: &LFunction,
@@ -520,25 +527,21 @@ where
     byte_stretches::run(&mut code_lf);
     byte_loops::run(&mut code_lf, result_in_a);
 
-    // Widths — needs per-LIR-block weights (same recipe as the main pipeline).
-    let mut lir_weights: HashMap<usize, f64> = HashMap::new();
-    for (bi, b) in code_lf.blocks.iter().enumerate() {
-        if let Some(l) = b.label() {
-            if let Some(w) = mir_weights_early.get(&l.name) {
-                lir_weights.insert(bi, *w);
-            }
-        }
-    }
-    widths::run(&mut code_lf, result_in_a, &lir_weights, true);
-
-    // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink.
-    high_byte_zero::run(&mut code_lf, zero_extended_fn);
-    known_carry::run(&mut code_lf);
+    // Widths, then finish() without BranchRelax. Where Widths changed the code, the smaller of the
+    // two worst cases counts: the function keeps its switches where Widths would make it larger.
+    let mut without = code_lf.clone();
+    let widths_weights = lir_weights(&code_lf, mir_weights_early);
+    let changed = widths::run(&mut code_lf, result_in_a, &widths_weights, true) > 0;
     let ds = DeadStores::new(own_bits);
-    ds.run(&mut code_lf);
-    ds.sink(&mut code_lf);
-
-    // Timing.of with every callee counted as zero cycles (Java's `callee -> new Timing.Bound(0, 0)`).
-    let bound: Bound = timing::of(f, &code_lf, loop_bounds, order, ranges, code, &|_| Bound::zero());
-    if bound.worst < TIMING_UNBOUNDED { bound.worst } else { i64::MAX }
+    let worst_of = |lf: &mut LFunction| -> i64 {
+        high_byte_zero::run(lf, zero_extended_fn);
+        known_carry::run(lf);
+        ds.run(lf);
+        ds.sink(lf);
+        // every callee counts as zero cycles (Java's `callee -> new Timing.Bound(0, 0)`)
+        let bound: Bound = timing::of(f, lf, loop_bounds, order, ranges, code, &|_| Bound::zero());
+        if bound.worst < TIMING_UNBOUNDED { bound.worst } else { i64::MAX }
+    };
+    let worst = worst_of(&mut code_lf);
+    if changed { worst.min(worst_of(&mut without)) } else { worst }
 }
