@@ -123,12 +123,12 @@ fn merge(f: &mut Function, a: BlockId) -> bool {
     let check_id: InstrId = if (count as u64).count_ones() == 1 && lo.rem_euclid(count) == 0 {
         let and_id = f.insert_before(a_term_id, Instr {
             op: Op::Bin(BinOp::And), ty: t,
-            ops: vec![ta.x.clone(), Value::Const { ty: t, bits: t.wrap(!(count - 1)) }],
+            ops: vec![ta.x.clone(), Value::constant(t, !(count - 1))],
             pos: a_pos.clone(), block: None,
         });
         f.insert_before(a_term_id, Instr {
             op: Op::Cmp(Pred::Eq), ty: MType::I1,
-            ops: vec![Value::Instr(and_id), Value::Const { ty: t, bits: lo }],
+            ops: vec![Value::Instr(and_id), Value::constant(t, lo)],
             pos: a_pos.clone(), block: None,
         })
     } else {
@@ -136,14 +136,14 @@ fn merge(f: &mut Function, a: BlockId) -> bool {
         if lo != 0 {
             let sub_id = f.insert_before(a_term_id, Instr {
                 op: Op::Bin(BinOp::Add), ty: t,
-                ops: vec![v, Value::Const { ty: t, bits: t.wrap(-lo) }],
+                ops: vec![v, Value::constant(t, -lo)],
                 pos: a_pos.clone(), block: None,
             });
             v = Value::Instr(sub_id);
         }
         f.insert_before(a_term_id, Instr {
             op: Op::Cmp(Pred::Ult), ty: MType::I1,
-            ops: vec![v, Value::Const { ty: t, bits: count }],
+            ops: vec![v, Value::constant(t, count)],
             pos: a_pos.clone(), block: None,
         })
     };

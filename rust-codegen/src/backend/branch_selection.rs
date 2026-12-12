@@ -494,8 +494,8 @@ mod tests {
         f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Slt), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I16, bits: 1 },
-                Value::Const { ty: MType::I16, bits: 2 },
+                Value::constant(MType::I16, 1),
+                Value::constant(MType::I16, 2),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -508,8 +508,8 @@ mod tests {
         f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Slt), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I8, bits: 1 },
-                Value::Const { ty: MType::I8, bits: 2 },
+                Value::constant(MType::I8, 1),
+                Value::constant(MType::I8, 2),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -537,8 +537,8 @@ mod tests {
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Eq), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I16, bits: 5 },
-                Value::Const { ty: MType::I16, bits: 6 },
+                Value::constant(MType::I16, 5),
+                Value::constant(MType::I16, 6),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -558,8 +558,8 @@ mod tests {
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Ult), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I16, bits: 5 },
-                Value::Const { ty: MType::I16, bits: 6 },
+                Value::constant(MType::I16, 5),
+                Value::constant(MType::I16, 6),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -578,8 +578,8 @@ mod tests {
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Uge), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I16, bits: 5 },
-                Value::Const { ty: MType::I16, bits: 6 },
+                Value::constant(MType::I16, 5),
+                Value::constant(MType::I16, 6),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -599,8 +599,8 @@ mod tests {
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Eq), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I16, bits: 5 },
-                Value::Const { ty: MType::I16, bits: 0 },
+                Value::constant(MType::I16, 5),
+                Value::constant(MType::I16, 0),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -620,8 +620,8 @@ mod tests {
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Ult), ty: MType::I16,
             ops: vec![
-                Value::Const { ty: MType::I16, bits: 5 },
-                Value::Const { ty: MType::I16, bits: 6 },
+                Value::constant(MType::I16, 5),
+                Value::constant(MType::I16, 6),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -640,8 +640,8 @@ mod tests {
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Uge), ty: MType::I32,
             ops: vec![
-                Value::Const { ty: MType::I32, bits: 0x10000 },
-                Value::Const { ty: MType::I32, bits: 1 },
+                Value::constant(MType::I32, 0x10000),
+                Value::constant(MType::I32, 1),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -659,8 +659,8 @@ mod tests {
         let iid = f.add(BlockId(0), Instr {
             op: Op::Cmp(Pred::Slt), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I8, bits: 5 },
-                Value::Const { ty: MType::I8, bits: 6 },
+                Value::constant(MType::I8, 5),
+                Value::constant(MType::I8, 6),
             ],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -686,8 +686,8 @@ mod tests {
         let iid = f.add(b1, Instr {
             op: Op::Cmp(Pred::Slt), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I16, bits: 5 },
-                Value::Const { ty: MType::I16, bits: 0 },
+                Value::constant(MType::I16, 5),
+                Value::constant(MType::I16, 0),
             ],
             pos: pos(), block: Some(b1),
         });
@@ -710,8 +710,8 @@ mod tests {
         let iid = f.add(b1, Instr {
             op: Op::Cmp(Pred::Eq), ty: MType::I1,
             ops: vec![
-                Value::Const { ty: MType::I16, bits: 5 },
-                Value::Const { ty: MType::I16, bits: 6 },
+                Value::constant(MType::I16, 5),
+                Value::constant(MType::I16, 6),
             ],
             pos: pos(), block: Some(b1),
         });

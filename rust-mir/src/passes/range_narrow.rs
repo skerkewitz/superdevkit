@@ -135,7 +135,7 @@ fn make(f: &mut Function, iid: InstrId, op: BinOp, ext: CastKind) -> Value {
 
 fn to16(f: &mut Function, v: &Value, at: InstrId) -> Value {
     if let Value::Const { bits, .. } = v {
-        return Value::Const { ty: MType::I16, bits: MType::I16.wrap(*bits) };
+        return Value::constant(MType::I16, *bits);
     }
     let pos = f.nodes[at.0].pos.clone();
     let id = f.insert_before(at, Instr {
@@ -161,7 +161,7 @@ fn compare(f: &mut Function, ranges: &Ranges, iid: InstrId, b: BlockId) -> Optio
     let ua = ranges.at_unsigned(f, &a, b)?;
     let uc = ranges.at_unsigned(f, &c, b)?;
     if let Some(known) = decide(pred, ra, rc, ua, uc) {
-        return Some(Value::Const { ty: MType::I1, bits: if known { 1 } else { 0 } });
+        return Some(Value::constant(MType::I1, if known { 1 } else { 0 }));
     }
     let pos = f.nodes[iid.0].pos.clone();
     if signed_pred(pred) && ra.lo >= 0 && rc.lo >= 0 {

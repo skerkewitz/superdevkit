@@ -691,7 +691,7 @@ mod tests {
         let j = f.new_block(Some("join"));
         f.add(e, Instr {
             op: Op::Branch { if_true: th, if_false: el, hint: BranchHint::None },
-            ty: MType::Void, ops: vec![Value::Const { ty: MType::I1, bits: 1 }],
+            ty: MType::Void, ops: vec![Value::constant(MType::I1, 1)],
             pos: pos(), block: Some(e),
         });
         f.add(th, Instr {
@@ -729,12 +729,12 @@ mod tests {
         // h: phi i16 [0 from entry, 1 from body], cmp eq %phi, 10, branch -> exit, body
         let phi = f.add(h, Instr {
             op: Op::Phi { from: vec![e, body] }, ty: MType::I16,
-            ops: vec![Value::Const { ty: MType::I16, bits: 0 }, Value::Const { ty: MType::I16, bits: 1 }],
+            ops: vec![Value::constant(MType::I16, 0), Value::constant(MType::I16, 1)],
             pos: pos(), block: Some(h),
         });
         let cmp = f.add(h, Instr {
             op: Op::Cmp(Pred::Eq), ty: MType::I1,
-            ops: vec![Value::Instr(phi), Value::Const { ty: MType::I16, bits: 10 }],
+            ops: vec![Value::Instr(phi), Value::constant(MType::I16, 10)],
             pos: pos(), block: Some(h),
         });
         f.add(h, Instr {
@@ -785,7 +785,7 @@ mod tests {
         let mut f = Function::new("t".into(), MType::I16, Some(pos()));
         let b = f.new_block(Some("h"));
         f.add(b, Instr {
-            op: Op::Ret, ty: MType::Void, ops: vec![Value::Const { ty: MType::I16, bits: 0 }],
+            op: Op::Ret, ty: MType::Void, ops: vec![Value::constant(MType::I16, 0)],
             pos: pos(), block: Some(b),
         });
         assert!(only_test(&f, b));
@@ -797,7 +797,7 @@ mod tests {
         let b = f.new_block(Some("h"));
         f.add(b, Instr {
             op: Op::Bin(BinOp::Add), ty: MType::I16,
-            ops: vec![Value::Const { ty: MType::I16, bits: 1 }, Value::Const { ty: MType::I16, bits: 2 }],
+            ops: vec![Value::constant(MType::I16, 1), Value::constant(MType::I16, 2)],
             pos: pos(), block: Some(b),
         });
         f.add(b, Instr {
@@ -833,7 +833,7 @@ mod tests {
         let b = f.new_block(Some("entry"));
         f.add(b, Instr {
             op: Op::Store { is_volatile: false }, ty: MType::Void,
-            ops: vec![Value::GlobalAddr("_g".into()), Value::Const { ty: MType::I8, bits: 42 }],
+            ops: vec![Value::GlobalAddr("_g".into()), Value::constant(MType::I8, 42)],
             pos: pos(), block: Some(b),
         });
         f.add(b, Instr {
@@ -857,7 +857,7 @@ mod tests {
         let b = f.new_block(Some("entry"));
         let r = f.add(b, Instr {
             op: Op::Bin(BinOp::Add), ty: MType::I16,
-            ops: vec![Value::Const { ty: MType::I16, bits: 1 }, Value::Const { ty: MType::I16, bits: 2 }],
+            ops: vec![Value::constant(MType::I16, 1), Value::constant(MType::I16, 2)],
             pos: pos(), block: Some(b),
         });
         f.add(b, Instr {
@@ -968,7 +968,7 @@ mod tests {
         let mut f = Function::new("test_main".into(), MType::I16, Some(pos()));
         let b = f.new_block(Some("entry"));
         f.add(b, Instr {
-            op: Op::Ret, ty: MType::Void, ops: vec![Value::Const { ty: MType::I16, bits: 42 }],
+            op: Op::Ret, ty: MType::Void, ops: vec![Value::constant(MType::I16, 42)],
             pos: pos(), block: Some(b),
         });
         let mut s = mk_sel(f);
@@ -985,7 +985,7 @@ mod tests {
         let mut f = Function::new("test_main".into(), MType::I32, Some(pos()));
         let b = f.new_block(Some("entry"));
         f.add(b, Instr {
-            op: Op::Ret, ty: MType::Void, ops: vec![Value::Const { ty: MType::I32, bits: 0x12345678 }],
+            op: Op::Ret, ty: MType::Void, ops: vec![Value::constant(MType::I32, 0x12345678)],
             pos: pos(), block: Some(b),
         });
         let mut s = mk_sel(f);
@@ -1044,7 +1044,7 @@ mod tests {
         let el = f.new_block(Some("else"));
         let c = f.add(e, Instr {
             op: Op::Cmp(Pred::Eq), ty: MType::I1,
-            ops: vec![Value::Param(p), Value::Const { ty: MType::I16, bits: 0 }],
+            ops: vec![Value::Param(p), Value::constant(MType::I16, 0)],
             pos: pos(), block: Some(e),
         });
         f.add(e, Instr {
@@ -1081,7 +1081,7 @@ mod tests {
         let j = f.new_block(Some("join"));
         let phi = f.add(j, Instr {
             op: Op::Phi { from: vec![e] }, ty: MType::I16,
-            ops: vec![Value::Const { ty: MType::I16, bits: 1 }],
+            ops: vec![Value::constant(MType::I16, 1)],
             pos: pos(), block: Some(j),
         });
         let _ = phi;
@@ -1131,7 +1131,7 @@ mod tests {
         let b = f.new_block(Some("entry"));
         let step = f.add(b, Instr {
             op: Op::Bin(BinOp::Add), ty: MType::I16,
-            ops: vec![Value::Param(p), Value::Const { ty: MType::I16, bits: 1 }],
+            ops: vec![Value::Param(p), Value::constant(MType::I16, 1)],
             pos: pos(), block: Some(b),
         });
         let mut s = mk_sel(f);
@@ -1150,7 +1150,7 @@ mod tests {
         let b = f.new_block(Some("entry"));
         let step = f.add(b, Instr {
             op: Op::Bin(BinOp::Add), ty: MType::I16,
-            ops: vec![Value::Param(p), Value::Const { ty: MType::I16, bits: 5 }],
+            ops: vec![Value::Param(p), Value::constant(MType::I16, 5)],
             pos: pos(), block: Some(b),
         });
         let mut s = mk_sel(f);
@@ -1172,7 +1172,7 @@ mod tests {
         let j = f.new_block(Some("join"));
         let phi = f.add(j, Instr {
             op: Op::Phi { from: vec![e] }, ty: MType::I16,
-            ops: vec![Value::Const { ty: MType::I16, bits: 0 }],
+            ops: vec![Value::constant(MType::I16, 0)],
             pos: pos(), block: Some(j),
         });
         let _ = phi;
@@ -1247,7 +1247,7 @@ mod tests {
         let b = caller.new_block(Some("entry"));
         caller.add(b, Instr {
             op: Op::Call { callee: "callee".into() }, ty: MType::Void,
-            ops: vec![Value::Const { ty: MType::I16, bits: 1 }],
+            ops: vec![Value::constant(MType::I16, 1)],
             pos: pos(), block: Some(b),
         });
         caller.add(b, Instr {
@@ -1272,7 +1272,7 @@ mod tests {
         let load = f.add(b, Instr { op: Op::Load { is_volatile: false }, ty: MType::Ptr, ops: vec![Value::GlobalAddr("_p".into())],
             pos: pos(), block: Some(b) });
         let sum = f.add(b, Instr { op: Op::PtrAdd, ty: MType::Ptr,
-            ops: vec![Value::Instr(load), Value::Const { ty: MType::I16, bits: 1 }], pos: pos(), block: Some(b) });
+            ops: vec![Value::Instr(load), Value::constant(MType::I16, 1)], pos: pos(), block: Some(b) });
         let marks = |shared: bool| {
             let mut s = mk_sel(f.clone());
             let at = 0;

@@ -2767,7 +2767,33 @@ On raw MIR 12 differ, none only in frame addresses: `calls`, `control`, `loop_bo
 4. Register choice and the places inside a frame, triaged again after 1 and 3.
 5. The unconverted arguments slice 3s-frames found (a function only declared before the call).
 
-## Slice-3t-marks: a value stepped in place keeps its place (optimised: 34→63 of 93, wrong results 36→5)
+## Wrapped constants and converted arguments, in the MIR (optimised: 35 of 94, raw: 83 of 94)
+
+The two wrong results slice 3s-frames found, which are bug 3 and item 5 of the next slices above.
+Both started before code generation; `rust-mir/JOURNAL.md` (2026-12-12) has the causes.
+
+- A constant is wrapped to its type when it is made (`Value::constant`), so `low(-1)` loads
+  `#$00FF`. The constants' readers in this crate were compared with Java's; none relied on the
+  sign extension.
+- A call after a prototype converts its arguments. The new exec test `prototypes` covers it, and
+  is in the lists of `rustWeightsDiff`, `rustFrameLayoutDiff` and `rustTimingDiff` too. It raises
+  every total by one.
+
+| Gate | Pipeline | Before | After | New |
+|---|---|---|---|---|
+| `rustLirDiff` | optimised MIR, as dampf compiles | 34 of 93 | **35 of 94** | `prototypes` |
+| `rustLirRawMirDiff` | raw MIR | 78 of 93 | 83 of 94 | `calls`, `control`, `loop_bounds`, `prototypes`, `regress_phi_copy_flags` |
+
+On optimised MIR 56 tests differ and 3 are skipped, as before. `control`, `loop_bounds` and
+`regress_phi_copy_flags` are among the 56: the triage above has their other causes (marks,
+register choice). On raw MIR 8 differ and 3 are skipped: `eight_bit_stretches`,
+`inlined_outer_loop`, `pair_loops`, `register_part_of_loop`, `regress_byte_high_byte`,
+`regress_signed_compare_value`, `string_h`, `strings`.
+
+The exec tests were not run again on Rust's LIR, so the list of 36 with wrong results above is
+not measured anew. Bugs 1 and 2 are still in.
+
+## Slice-3t-marks: a value stepped in place keeps its place (optimised: 35→65 of 94, wrong results 36→4)
 
 `i + 1` in the place of `i` is one `inc`. Both values share the address then, and Java says so
 with an `LMark`, a copy without code from `i` to the sum. Rust's `Selection::mark_copy` did
@@ -2776,22 +2802,22 @@ written (bug 1 of slice 3s).
 
 ### Counts
 
+Both columns with the wrapped constants above merged.
+
 | What | Pipeline | Before | After |
 |---|---|---|---|
-| `rustLirDiff`, identical | optimised MIR | 34 of 93 | **63 of 93** (27 differ, 3 skipped) |
-| `rustLirRawMirDiff`, identical | raw MIR | 78 of 93 | 78 of 93 (12 differ, 3 skipped) |
-| Exec tests run on Rust's LIR (`RunRustLir.java`), wrong | optimised MIR | 36 of 88 | **5 of 88** |
+| `rustLirDiff`, identical | optimised MIR | 35 of 94 | **65 of 94** (26 differ, 3 skipped) |
+| `rustLirRawMirDiff`, identical | raw MIR | 83 of 94 | 83 of 94 (8 differ, 3 skipped) |
+| Exec tests run on Rust's LIR (`RunRustLir.java`), wrong | optimised MIR | 36 of 89 | **4 of 89** |
 
 Raw MIR keeps every variable in its slot, so no value is ever stepped in the place of another: no
 exec test writes a single mark there, and no line of its LIR changed.
 
-**These five still compute wrong results.** All five end now; before, `regress_phi_copy_flags` and
-`regress_y_index_range` did not.
+The 36 before are the tests slice 3s listed: wrapping the constants corrected none of them alone.
 
-| Test | What is wrong | Cause |
-|---|---|---|
-| `compare`, `loop_collapse`, `multiply_runtime`, `romdata` | products are 0 | the multiplier in the wrong bank (bug 2 of slice 3s) |
-| `regress_phi_copy_flags` | `a0[8]` and others | a constant not wrapped to its type (bug 3) |
+**Four tests still compute wrong results:** `compare`, `loop_collapse`, `multiply_runtime` and
+`romdata`. Their products are 0, because the multiplier is addressed in the wrong bank (bug 2 of
+slice 3s). All tests end now; before, `regress_phi_copy_flags` and `regress_y_index_range` did not.
 
 ### Where the marks go
 
@@ -2812,7 +2838,7 @@ exec test writes a single mark there, and no line of its LIR changed.
 
 **The order of the groups is part of it.** Colouring gives out addresses in that order. When a
 mark joins two groups, the one of the place it *writes* stays where it is and the other's position
-goes. With the opposite choice the same code gives 58 of 93, the count of slice 3s's rough trial.
+goes. With the opposite choice the same code gives 60 of 94.
 The order alone closes `loop_test_moved`, `regress_byte_dec`, `tables`, `unstored` and `x_stepped`
 and corrects the addresses in `global_index_offset`, `loop_collapse`, `multiply_runtime`,
 `regress_signed_compare_value` and `romdata`, which still differ for causes known before. These
@@ -2844,13 +2870,14 @@ identical, too.
 Java's code is not wrong for it; some plans only come a round later or not at all. Rust has to do
 the same to write the same bytes, or Java changes by a decision of its own. Not fixed here.
 
-### What the 27 that differ wait for
+### What the 26 that differ wait for
 
-Trial fixes, one on top of the other, in a copy that is not part of this slice:
+Trial fixes, one on top of the other, in a copy that is not part of this slice. They were counted
+before the wrapped constants were merged, of 93 tests without `prototypes`:
 
 | Trial | Identical (optimised) |
 |---|---|
-| this slice | 63 |
+| this slice, constants not wrapped | 63 |
 | + multiplier's bank | 68 |
 | + constants wrapped | 69 |
 | + old switches kept where `Widths` makes the worst case larger | 70 |

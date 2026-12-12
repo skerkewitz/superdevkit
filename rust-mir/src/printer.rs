@@ -154,7 +154,7 @@ fn number(f: &Function) -> HashMap<usize, i32> {
 
 fn value_text(f: &Function, ids: &HashMap<usize, i32>, v: &Value) -> String {
     match v {
-        Value::Const { ty, bits } => {
+        Value::Const { ty, bits, .. } => {
             if *ty == MType::I1 {
                 if *bits != 0 { "true".to_string() } else { "false".to_string() }
             } else {

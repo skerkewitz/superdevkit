@@ -125,10 +125,7 @@ pub fn run(m: &mut Module) -> bool {
                             // Other params in the plan set are retyped by their own iteration.
                         }
                         Value::Const { bits, .. } => {
-                            f.nodes[cmp_iid.0].ops[j] = Value::Const {
-                                ty: MType::I16,
-                                bits: bits * plan.scale,
-                            };
+                            f.nodes[cmp_iid.0].ops[j] = Value::constant(MType::I16, bits * plan.scale);
                         }
                         _ => {}
                     }
@@ -141,10 +138,7 @@ pub fn run(m: &mut Module) -> bool {
             for (caller_idx, call_iid) in &callers {
                 let arg = m.functions[*caller_idx].nodes[call_iid.0].ops[plan.param_idx].clone();
                 let product = match arg {
-                    Value::Const { bits, .. } => Value::Const {
-                        ty: MType::I16,
-                        bits: bits * plan.scale,
-                    },
+                    Value::Const { bits, .. } => Value::constant(MType::I16, bits * plan.scale),
                     other => {
                         let f = &mut m.functions[*caller_idx];
                         let pos = f.nodes[call_iid.0].pos.clone();
@@ -161,10 +155,7 @@ pub fn run(m: &mut Module) -> bool {
                             ty: MType::I16,
                             ops: vec![
                                 Value::Instr(z_id),
-                                Value::Const {
-                                    ty: MType::I16,
-                                    bits: plan.scale,
-                                },
+                                Value::constant(MType::I16, plan.scale),
                             ],
                             pos,
                             block: None,
