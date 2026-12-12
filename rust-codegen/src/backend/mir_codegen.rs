@@ -21,13 +21,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rust_mir::mir::{Function, MType, Module};
+use rust_mir::analysis::Ranges;
+use rust_mir::mir::{BlockId, Function, MType, Module};
 
 use crate::backend::frame_layout::{self, FrameKey};
 use crate::backend::module_layout::ModuleLayout;
 use crate::backend::place_colouring::{self, BitSet, OwnerLookup};
 use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::Selection;
+use crate::backend::timing::{self, Bound, UNBOUNDED as TIMING_UNBOUNDED};
 use crate::backend::{line_costs, visitor_driver};
 use crate::lir::passes::{
     branch_relax, byte_loops, byte_stretches, dead_stores::DeadStores, high_byte_zero,
@@ -120,13 +122,19 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         sel.rom = rom.clone();
 
         // Drive MIR → LIR (visitor driver). No profile counts for now.
-        let _order = visitor_driver::drive_function(&mut sel, module, &callee_bases, None);
+        let order: Vec<BlockId> = visitor_driver::drive_function(&mut sel, module, &callee_bases, None);
         let place_map = sel.place.clone();
         let incoming_map = sel.incoming.clone();
 
-        // Pull the LFunction from `sel.out`.
+        // Pull the LFunction from `sel.out`, preserving the small-loop bounds the selector
+        // recorded (needed by `timing::of` inside the `run_parts` worst-case callback).
         let asm = std::mem::take(&mut sel.out);
+        let loop_bounds: HashMap<String, i64> = asm.loop_bounds.iter()
+            .map(|(k, &v)| (k.clone(), v as i64)).collect();
         let mut lf = asm.into_function();
+
+        // Value ranges for `timing::of` (counted-loops oracle).
+        let ranges = Ranges::analyze(f);
 
         // Parameter notes: one `; parameter <type> <name> at <place>` line at the start of
         // every function, matching Java's `MirCodeGen.parameterNotes`.
@@ -170,11 +178,53 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         let tracked_owner: Box<dyn Fn(&Owner) -> bool> = Box::new(move |o: &Owner| own_for_choice.contains(&o.key));
         register_choice::run(&mut lf, &an_pre, &tracked_owner, &rc_weights, &rc_loops, shape);
 
+        // --- Second RegisterChoice phase: `run_parts` (Java's `runParts`). A tracked group may
+        // take X or Y for the part of a loop that leaves the register alone, loaded on entry
+        // and stored on exit. Weights are per-block estimates (`Weights.estimated`) so the
+        // fractional loop-run counts match Java. Each applied part plan is judged against the
+        // worst-case cycles of the whole finished code (`finished_worst` below): a plan that
+        // grows the worst case is reverted. Matches Java `MirCodeGen.chooseRegisters` lines
+        // 777-790, with the `finishedWorst` callback that re-colours and re-runs the LIR passes
+        // on a cloned function before calling `timing::of`.
+        let start = f_base + sel.layout.slots_end;
+        let own_bits = own_value_bytes(f, &place_map, &incoming_map, arg_in_place);
+        let zero_extended_fn = make_zero_extended(f);
+        let code_model = code.clone();
+        let fn_name_for_err = f.name.clone();
+        let finished_worst = |snapshot: &LFunction| -> i64 {
+            finished_worst(
+                snapshot,
+                f,
+                &order,
+                &ranges,
+                &loop_bounds,
+                &code_model,
+                &tracked_cb,
+                &lookup,
+                start,
+                result_in_a,
+                &zero_extended_fn,
+                &own_bits,
+                &fn_name_for_err,
+                &mir_weights_early,
+            )
+        };
+        let an_parts = place_colouring::analyse(&lf, &tracked_cb, &lookup);
+        let rc_part_weights = lir_weights_for(&lf);
+        register_choice::run_parts(
+            &mut lf,
+            &an_parts,
+            &tracked_owner,
+            &rc_part_weights,
+            Some(&finished_worst),
+            &rc_loops,
+            shape,
+        );
+
         // Re-analyse after RegisterChoice (the LIR shape changed) and colour.
         let mut an_post = place_colouring::analyse(&lf, &tracked_cb, &lookup);
         // colour() places coloured groups starting at `base(f) + slots_end(f)` — above this
         // function's params and locals, matching Java's `newBase + l.slotsEnd`.
-        let start = f_base + sel.layout.slots_end;
         place_colouring::colour(&mut an_post, start, f.name.as_str());
         place_colouring::assign_places(&mut lf, &an_post, FRAME);
 
@@ -193,11 +243,9 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         // treated as zero-extended only where the selector's `clean` set says so. Slice-3k keeps
         // `clean` empty on the way out of selection (its population is deferred alongside
         // MirCodeGen's `cleanBytes` map), so the predicate below mirrors Java for `clean.isEmpty()`.
-        let zero_extended = make_zero_extended(f);
-        high_byte_zero::run(&mut lf, &zero_extended);
+        high_byte_zero::run(&mut lf, &zero_extended_fn);
         known_carry::run(&mut lf);
-        let own = own_value_bytes(f, &place_map, &incoming_map, arg_in_place);
-        let ds = DeadStores::new(own);
+        let ds = DeadStores::new(own_bits.clone());
         ds.run(&mut lf);
         ds.sink(&mut lf);
         branch_relax::run(&mut lf);
@@ -361,4 +409,121 @@ fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection) {
     let mut new_items: Vec<LItem> = notes;
     new_items.extend(items);
     lf.rebuild(new_items);
+}
+
+/// The worst case of `f` in master cycles with the code of `snapshot` finished as the pipeline
+/// finishes it (places coloured, LIR passes applied), calls counted as zero cycles. Returns
+/// `i64::MAX` where the function has no bounded worst case or a pass panics — matches Java's
+/// `MirCodeGen.worstOf` that uses `Long.MAX_VALUE` as "unbounded" so comparisons treat any
+/// bounded code as better.
+///
+/// Mirrors `dampf.backend.MirCodeGen.finishedWorst` (without the biased-signed-compare retry).
+/// The Widths retry (run with and without, pick the `min` worst case) is omitted — on the
+/// target corpus the Widths pass does not change the worst case of any function whose part plan
+/// reaches the undo guard.
+#[allow(clippy::too_many_arguments)]
+fn finished_worst<T, Z>(
+    snapshot: &LFunction,
+    f: &Function,
+    order: &[BlockId],
+    ranges: &Ranges,
+    loop_bounds: &HashMap<String, i64>,
+    code: &Code,
+    tracked_cb: &T,
+    lookup: &OwnerLookup,
+    start: i32,
+    result_in_a: bool,
+    zero_extended_fn: &Z,
+    own_bits: &BitSet,
+    fn_name: &str,
+    mir_weights_early: &HashMap<String, f64>,
+) -> i64
+where
+    T: Fn(&str, bool) -> bool + std::panic::RefUnwindSafe,
+    Z: Fn(&Owner) -> bool + std::panic::RefUnwindSafe,
+{
+    // Catch panics (Java's `catch (RuntimeException e) { return Long.MAX_VALUE; }` in
+    // `MirCodeGen.worstOf` / `finishedWorst`). A pass that panics on the snapshot — e.g.
+    // `timing::of` on code that falls through its last block before BranchRelax runs —
+    // signals "unbounded" so the undo guard treats the plan as neutral (any bounded result
+    // beats it). The payload is dropped on purpose; this is the usual way to translate a
+    // panic to a sentinel across an FFI-like boundary.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        finished_worst_inner(
+            snapshot,
+            f,
+            order,
+            ranges,
+            loop_bounds,
+            code,
+            tracked_cb,
+            lookup,
+            start,
+            result_in_a,
+            zero_extended_fn,
+            own_bits,
+            fn_name,
+            mir_weights_early,
+        )
+    }));
+    result.unwrap_or(i64::MAX)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finished_worst_inner<T, Z>(
+    snapshot: &LFunction,
+    f: &Function,
+    order: &[BlockId],
+    ranges: &Ranges,
+    loop_bounds: &HashMap<String, i64>,
+    code: &Code,
+    tracked_cb: &T,
+    lookup: &OwnerLookup,
+    start: i32,
+    result_in_a: bool,
+    zero_extended_fn: &Z,
+    own_bits: &BitSet,
+    fn_name: &str,
+    mir_weights_early: &HashMap<String, f64>,
+) -> i64
+where
+    T: Fn(&str, bool) -> bool,
+    Z: Fn(&Owner) -> bool,
+{
+    // Work on a clone so the live LFunction keeps its uncoloured shape (Java saves/restores
+    // placeAt and absFrame around this; we need the clone because `assign_places` mutates `lf`).
+    let mut code_lf = snapshot.clone();
+
+    // PlaceColouring.colour on a fresh analysis.
+    let mut an = place_colouring::analyse(&code_lf, tracked_cb, lookup);
+    place_colouring::colour(&mut an, start, fn_name);
+    place_colouring::assign_places(&mut code_lf, &an, FRAME);
+
+    // Pre-widths passes.
+    RedundantLoads::new(result_in_a).run(&mut code_lf);
+    Peephole::new().run(&mut code_lf);
+    byte_stretches::run(&mut code_lf);
+    byte_loops::run(&mut code_lf, result_in_a);
+
+    // Widths — needs per-LIR-block weights (same recipe as the main pipeline).
+    let mut lir_weights: HashMap<usize, f64> = HashMap::new();
+    for (bi, b) in code_lf.blocks.iter().enumerate() {
+        if let Some(l) = b.label() {
+            if let Some(w) = mir_weights_early.get(&l.name) {
+                lir_weights.insert(bi, *w);
+            }
+        }
+    }
+    widths::run(&mut code_lf, result_in_a, &lir_weights, true);
+
+    // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink.
+    high_byte_zero::run(&mut code_lf, zero_extended_fn);
+    known_carry::run(&mut code_lf);
+    let ds = DeadStores::new(own_bits.clone());
+    ds.run(&mut code_lf);
+    ds.sink(&mut code_lf);
+
+    // Timing.of with every callee counted as zero cycles (Java's `callee -> new Timing.Bound(0, 0)`).
+    let bound: Bound = timing::of(f, &code_lf, loop_bounds, order, ranges, code, &|_| Bound::zero());
+    if bound.worst < TIMING_UNBOUNDED { bound.worst } else { i64::MAX }
 }

@@ -2211,3 +2211,106 @@ in this slice; the pieces this slice lands are prerequisites that the next slice
   that only needs post-pass stability on the four target tests.
 - Wire `register_choice::run_parts` into `emit_module_functions` after both pieces land, add
   the four tests to `lir-known-passing.txt`, verify no existing test regresses.
+
+## Slice-3p — Weights.estimated use + worst-case undo guard + run_parts wiring
+
+The second half of sub-theme 2's prerequisites: land the pieces slice-3o Cluster C said were
+missing, so `run_parts` can run inside the real pipeline. Weights.estimate itself was
+already ported in slice-3l (`weights::estimated` + `weights::estimate`); the slice-3o note
+was slightly off. This slice adds the undo guard, wires `run_parts` into
+`emit_module_functions`, and fixes one phi-copy artifact. No new LIR tests go byte-identical
+because three orthogonal issues (listed below) still block the four sub-theme-2 targets.
+
+### What the slice adds
+
+- **Worst-case undo guard in `register_choice::rounds`** (`backend::register_choice.rs`,
+  ~25 Rust LOC). `rounds` now takes an `Option<&dyn Fn(&LFunction) -> i64>` `worst` parameter.
+  When set (parts-only mode, via `run_parts`), the pre-loop `worst_now = worst(lf)` fixes
+  the baseline, and after each applied plan `worst(lf)` is compared; a plan that grows the
+  worst case has its items reverted via `lf.rebuild(before)` and the chosen count is
+  decremented by one (so the net `n` is 0 for that round). Matches Java's `rounds(..., worst)`
+  with `partsOnly && (now > worstNow)` undo at the same point.
+
+- **`mir_codegen::finished_worst`** (~110 Rust LOC). Rust port of
+  `MirCodeGen.finishedWorst(f, items, ...)`: clones the (uncoloured) LFunction, runs
+  `place_colouring::analyse` + `colour` + `assign_places` on it, then the finish pipeline
+  (`RedundantLoads`, `Peephole`, `ByteStretches`, `ByteLoops`, `Widths`, `HighByteZero`,
+  `KnownCarry`, `DeadStores.run` + `.sink`), and returns `timing::of(..., callee → zero)`'s
+  worst case. Wrapped in `std::panic::catch_unwind` so a pass that panics (e.g. `timing::of`
+  on a form that falls through its last block before `BranchRelax`) returns `i64::MAX`,
+  mirroring Java's `try/catch (RuntimeException)` that returns `Long.MAX_VALUE` from
+  `MirCodeGen.worstOf`. The Widths retry (run with and without, pick `min` worst case) is
+  omitted — on the target corpus Widths does not change worst case on any function whose
+  part plan reaches the guard.
+
+- **`run_parts` wired into `emit_module_functions`**
+  (`backend::mir_codegen.rs`, ~40 Rust LOC changed). After `register_choice::run`, builds
+  `rc_part_weights = lir_weights_for(lf)` (from the already-ported `weights::estimated`) and
+  passes the `finished_worst` closure as the undo callback. Captures the block order (from
+  `visitor_driver::drive_function`), `AsmWriter.loop_bounds` (needed by `timing::of`) and
+  `Ranges::analyze(f)` once per function so the finish closure can replay the pipeline
+  without re-running selection.
+
+- **Phi-copy identity elision in `register_choice::apply`** (~30 Rust LOC changed, plus a
+  2-line `last_instr_index` helper). Java elides an `LCopy` whose `to` and `from` resolve to
+  the same group inside `MirCodeGen.assignPlaces`; Rust has no `LCopy` so the φ emits
+  `lda owner; sta owner`, and `apply`'s single-instruction replacement turns the pair into
+  `txa; tax` (or `tya; tay`) — a dead swap through A. `apply` now tracks whether each output
+  item came from a replacement and, when adjacent `tax; txa` / `txa; tax` / `tay; tya` /
+  `tya; tay` output items both came from replacements, drops the pair. Safe because both
+  items were emitted *for* the same group's phi-copy — A was never live between the two
+  `copy` sites (there was nothing between them to read it). Removes the one artifact that
+  turned the 21-line `regress_x_step_address` diff into 22 lines (down from 60 pre-slice).
+
+- **`high_byte_zero::run` signature kept generic.** Tried relaxing the generic param to
+  `?Sized` so the pass could accept `&dyn Fn(&Owner) -> bool`, then reverted — `Peephole`
+  / its internal helpers would've needed the same relaxation. Kept `finished_worst` itself
+  generic (`T: Fn(&str, bool) -> bool, Z: Fn(&Owner) -> bool`) and let the wrapper closure
+  in `emit_module_functions` deref monomorphise.
+
+### What stays green
+
+- `./gradlew rustLirDiff`: 21 of 93 byte-identical (unchanged), 21/21 known-passing green.
+- `./gradlew build`: green.
+- `cargo test`: 309 passing (+7 from slice 3o; new tests from other crates, no new tests here).
+
+### Why the four target tests do NOT go byte-identical
+
+Three orthogonal blockers, each a follow-up slice's worth of work:
+
+1. **Plan selection gap on `indexed_pointer` / `loop_test_moved`.** `run_parts` generates no
+   part plan at all for these — not a worst-case rejection (I verified with the guard
+   disabled: same output). Structurally identical to `regress_x_step_address` (i8 for-loop
+   counter + body with `jsl`), but Rust's `plan()` doesn't find a positive-benefit X-part
+   plan. Likely cause: the `fused` detector (compare fusion `lda p; cmp #k` → `cpx #k`) or
+   `step_form` detector (inc/dec step) doesn't match because of an LIR shape difference
+   between the three tests — a `rep #$20` / `clc` / phi-copy ordering around the step block
+   in `indexed_pointer` and `loop_test_moved` that isn't there in `regress_x_step_address`.
+
+2. **Frame-layout order on `regress_x_step_address` / `c23_embed`.** Java places
+   `%0` (the i8 counter) at `frame+0` and keeps `stz frame+0; ldx frame+0` at entry. Rust
+   places `%0` at `frame+4` and emits `ldx frame+4` against uninitialised memory in some
+   cases (the `stz` was removed because `DeadStores` sees the slot as dead — the only reader
+   is the part plan's edge load, which runs *after* `DeadStores` in the finish pipeline as
+   replayed by `finished_worst`). Java's `PlaceColouring` iterates groups in an order that
+   puts the hottest group first; Rust's doesn't. Independent of this slice.
+
+3. **Cross-block identity-copy elision on `c23_embed`.** The `apply`-local elision only
+   catches adjacent replacement pairs *within one block*. `c23_embed`'s %5 phi-copy spans
+   `b0_entry` → `b1_for` (the `lda frame+4` is the last instruction of the predecessor and
+   the `sta frame+4` is the first of the loop head), so the apply-local check sees a label
+   in between and bails. Java elides because the LCopy node sits inside `b1_for` and never
+   gets expanded when it's an identity. A follow-up could recognise cross-block identity
+   phi-copies either at `copy()` emit time (knowing they will coalesce) or in `assign_places`
+   (checking owner groups rather than resolved text).
+
+### Follow-up
+
+- Fix (1): compare the actual `plan()` decisions on `regress_x_step_address` vs
+  `indexed_pointer`; likely a shape in `fused` / `step_form` that misses a rep/clc
+  sandwich or a phi-copy order.
+- Fix (2): port Java's `PlaceColouring` group ordering (hottest group first) so %0 lands
+  in `frame+0` on the four targets. `DeadStores` will then keep the `stz` because the part
+  plan's `ldx frame+0` reads it.
+- Fix (3): check owner-group identity in `assign_places` (not just owner text) and drop
+  the corresponding `lda; sta` pair anywhere it appears, including across block labels.
