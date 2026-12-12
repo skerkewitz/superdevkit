@@ -8,6 +8,9 @@
  * VariableBanks. With --raw-mir it does none of them: more shapes of MIR for the tests, but code
  * dampf never generates (the rustLirRawMirDiff harness).
  *
+ * The rustLirRunDiff harness (LirRun) calls of() for the same text and the modules of the ROM it
+ * belongs to.
+ *
  * Mirrors the shape of TimingDump: lives in `dampf.backend` so it can read `MirCodeGen.written`
  * (package-private) and so Gradle can compile it against the compiled Java classes without
  * touching any file under compiler/src/main/java.
@@ -69,28 +72,44 @@ public final class LirDump {
             return;
         }
 
-        if (program.functions().stream().anyMatch(f -> f.interrupt() != null)) {
-            System.err.println("skip: program has an interrupt handler (DAMPF_INTERRUPT)");
+        try {
+            System.out.print(of(program, raw).lir());
+        } catch (Skip e) {
+            System.err.println("skip: " + e.getMessage());
             System.exit(2);
-            return;
+        }
+    }
+
+    /** Why a program is left out: it uses something outside the slices ported so far. */
+    public static final class Skip extends Exception {
+        private static final long serialVersionUID = 1;
+
+        Skip(String why) {
+            super(why);
+        }
+    }
+
+    /** dampf's code for a program: the LIR of every function as text, and the modules of its ROM. */
+    public record Code(String lir, List<String> modules) {}
+
+    public static Code of(Program program, boolean raw) throws Skip {
+        if (program.functions().stream().anyMatch(f -> f.interrupt() != null)) {
+            throw new Skip("program has an interrupt handler (DAMPF_INTERRUPT)");
         }
         Function entry = program.function("test_main");
         if (entry == null || !entry.isDefined()) {
-            System.err.println("skip: no test_main");
-            System.exit(2);
-            return;
+            throw new Skip("no test_main");
         }
 
         MModule mir;
         try {
             mir = Lower.lower(program);
         } catch (Exception e) {
-            System.err.println("skip: lower failed: " + e);
-            System.exit(2);
-            return;
+            throw new Skip("lower failed: " + e);
         }
 
         MirCodeGen gen;
+        List<String> modules;
         Set<String> secondBank = Set.of();
         try {
             if (!raw) {
@@ -102,11 +121,9 @@ public final class LirDump {
             gen = new MirCodeGen(mir, entry.label(),
                     f -> f, null, dampf.util.PassLimit.none())   // null: no profile, as without --profile
                     .fastRom(true).secondBank(secondBank);
-            gen.generate();
+            modules = gen.generate();
         } catch (Exception e) {
-            System.err.println("skip: MirCodeGen failed: " + e);
-            System.exit(2);
-            return;
+            throw new Skip("MirCodeGen failed: " + e);
         }
 
         MasterCycles.Code code = new MasterCycles.Code(true, secondBank);
@@ -122,6 +139,6 @@ public final class LirDump {
             Timing.lineCosts(w.code(), code);
             unit.add(w.code());
         }
-        System.out.print(dampf.lir.LPrinter.print(unit, code));
+        return new Code(dampf.lir.LPrinter.print(unit, code), modules);
     }
 }

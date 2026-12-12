@@ -51,6 +51,13 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   dampf compiles. **This is the count that says how far the port is.**
 - `rustLirRawMirDiff` — the same with the MIR optimizer off on both sides. dampf never generates
   that code; the task only keeps more shapes of MIR covered.
+- `rustLirRunDiff` — runs Rust's code. For every exec test it puts the functions of
+  `rust-codegen lir-dump` (optimised MIR) into dampf's ROM, links it again, runs it in dampf's
+  emulator and compares the globals with the PC's values (clang, as the execution tests do). The
+  same exchange with Java's LIR is the control. `java-side/LirRun.java` does the work. The other
+  tasks say whether code differs; **this one says whether it is wrong.**
+- `rustLirRawMirRunDiff` — the same with the MIR optimizer off. It only reports and is not part
+  of `check`.
 - `rustWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with
   `rust-codegen weights <file>` and with `java-side/WeightsDump.java` (which calls
   `dampf.backend.Weights.of`) and diffs them byte-for-byte. Covers the `Weights` port
@@ -60,9 +67,10 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
 namespaces: `.s` sample names vs. `.c` test names). `rustWeightsDiff` uses its own gate at
 `rust-codegen/weights-known-passing.txt`, `rustLirDiff` the one at
 `rust-codegen/lir-known-passing.txt` and `rustLirRawMirDiff` the one at
-`rust-codegen/lir-raw-mir-known-passing.txt`. A listed entry that fails is a regression and
-fails the build; one not yet listed is reported informationally. All of them are wired
-into `check`, so `./gradlew build` catches drift.
+`rust-codegen/lir-raw-mir-known-passing.txt`. The tests that must compute the right values in
+`rustLirRunDiff` are in `rust-codegen/lir-run-known-passing.txt`. A listed entry that fails is a regression and
+fails the build; one not yet listed is reported informationally. All of them except
+`rustLirRawMirRunDiff` are wired into `check`, so `./gradlew build` catches drift.
 
 ## Scope that is ported
 

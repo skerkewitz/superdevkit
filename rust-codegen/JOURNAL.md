@@ -2766,3 +2766,70 @@ On raw MIR 12 differ, none only in frame addresses: `calls`, `control`, `loop_bo
 3. `HighByteZero`'s owners and the worst case after `Widths`.
 4. Register choice and the places inside a frame, triaged again after 1 and 3.
 5. The unconverted arguments slice 3s-frames found (a function only declared before the call).
+
+## Slice-3t-run: a gate that runs Rust's code (optimised: 52 of 89 right)
+
+`rustLirRunDiff` does what `RunRustLir.java` did by hand for slice 3s, as a part of `check`.
+`java-side/LirRun.java` takes the modules of dampf's ROM, replaces every `.proc` by Rust's, links,
+runs the ROM in dampf's emulator and compares the globals. `LirDump.of` now returns the modules
+with the LIR, so both come from the same run of `MirCodeGen`. No code generation was changed.
+
+### What counts as right
+
+- The expected values are the PC's: clang on x86-64 (`PcReference`, the execution tests' own
+  class, which first runs the test with the undefined behaviour sanitizer). Slice 3s compared with
+  dampf's own ROM.
+- The control is the same exchange with the text `LirDump` prints. If it does not give the PC's
+  values, the task fails and says that the harness is broken.
+- Both sides must have the same functions. `RunRustLir.java` kept Java's `.proc` where Rust had
+  none, which would have passed as Rust's.
+- The runtime, the data, the assembler and the linker are dampf's. Wrong data from Rust's
+  `compile` does not show here.
+- The cycle limit is the execution tests' (600 frames).
+- A test whose compared globals all keep their initial values would be skipped as proving nothing.
+  There is none.
+
+### Counts
+
+| Task | Pipeline | Right | Wrong | Skipped | Control |
+|---|---|---|---|---|---|
+| `rustLirRunDiff`, gated | optimised MIR, as dampf compiles | **52 of 89** | 37 | 3 | 89 of 89 |
+| `rustLirRawMirRunDiff`, reported only | raw MIR | 85 of 86 | 1 | 6 | 86 of 86 |
+
+Measured on `develop` at 3764bf5 (#232). The 92 exec tests; the fixture `tiny` is not among them.
+The 52 are in `lir-run-known-passing.txt`, every exec test of `lir-known-passing.txt` among them.
+
+Skipped on both: `context_copies`, `interrupts`, `published` (interrupt handlers, not ported).
+Skipped on raw MIR only, because dampf's own code does not link there either: `bank_7f` and
+`bank_7f_pointers` (the raw pipeline does not choose variables for bank $7F) and `switch_table`
+(one function is larger than a ROM bank).
+
+### Wrong results slice 3s did not name
+
+- **`asm_functions`, optimised MIR** (7 of 41 values, `bits[1]` is 1 instead of 6). Slice 3s left it
+  out because assembly functions are not ported; both LIR dumps compile the C bodies, though, so
+  those can run. The cause is bug 1 of slice 3s, the dropped marks: `test_main` keeps its loop
+  counter `%0` at `dampf_frame+0` and steps it with `inc z:dampf_frame+12`, and the counter of the
+  inlined `bits16` is stepped at `dampf_frame+10` while it lives in X. Traced by reading the code,
+  not by a trial fix.
+- **`regress_phi_copy_flags`, raw MIR** (3 values, `a0[8]` is 0 instead of 128). Bug 3, the constants
+  that are not wrapped: its LIR differs from Java's in one line, `lda #$FF80` for `lda #$0080`, where
+  an i8 loop starts at -128. On optimised MIR the same test does not end.
+
+So raw MIR hides the marks: 78 tests have identical LIR there and 85 are right, while the code
+dampf ships is wrong in 37.
+
+### Why raw MIR is not part of `check`
+
+Nothing in it can fail but the control, and it would double the gate's time. Run
+`./gradlew rustLirRawMirRunDiff` after a change to selection.
+
+### For the next slices
+
+Add the tests your slice makes right to `lir-run-known-passing.txt`; the task prints them as
+candidates. `rustLirRunDiff` names up to three wrong values per test, and
+`build/rustLirRunDiff/results/<test>/` has `rust.txt` (Rust's LIR) and both ROMs with their assembly,
+under `java/` and `rust/`.
+
+`rust-codegen lir-dump` itself is slow on three tests: under load `pair_loops` took 15 s,
+`regress_y_index_range` 11 s and `regress_phi_copy_flags` 7 s, most others well under one. Not traced.
