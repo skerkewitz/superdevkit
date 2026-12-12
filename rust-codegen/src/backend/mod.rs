@@ -27,5 +27,6 @@ pub mod place_colouring;
 pub mod register_choice;
 pub mod selection;
 pub mod selection_plan;
+pub mod switch_selection;
 pub mod timing;
 pub mod visitor_driver;

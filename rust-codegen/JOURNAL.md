@@ -2021,3 +2021,119 @@ size for most multi-function mismatches without changing correctness guarantees.
   `MirCodeGen.argumentsInPlace`. +1 test (arith32) once the `call_selection` skip stopped
   requiring `Owner` equality (Java's `.equals` ignores it).
 - `cargo test` all green (302, +6 new unit tests). `./gradlew build` green.
+
+## Slice-3o — SwitchSelection + `relaxable` threading
+
+Slice-3o ports `dampf.backend.SwitchSelection` (~299 Java LOC) and wires it into the visitor
+driver so the 11 Cluster-B tests that previously panicked on `unimplemented!(SwitchSelection)`
+now produce LIR. It also fixes a pre-existing latent bug: `Selection::ins_relax` and
+`AsmWriter::ins_with_owner` dropped the `relaxable` flag before it reached `LInstr`, so the
+whole `BranchRelax` pass was a no-op whenever the pass had no shortening to do on
+side-effect-free paths — which happened to be every pre-slice-3o known-passing test.
+
+### What the slice adds
+
+- **`backend::switch_selection`** (~400 Rust LOC + 90 LOC unit tests). Port of
+  `SwitchSelection`:
+  - `Table` + `Written` records.
+  - `plan_cases(cases, u, s)`: 4-candidate table planner (cases' own interval unsigned/signed,
+    each widened to the value's range where a check drops), SPREAD/MAX_ENTRIES guard, and the
+    `best.average(n) < chainCycles(n, zeroFirst)` decision. Matches Java byte-for-byte.
+  - `plan(sel, iid, b)`: wraps `plan_cases` with Java's `plan(Instr.Switch, Block)` guards
+    (one-word, not I1, X free, m8 off, at most one X-init successor).
+  - `table_for(lo, hi, r, ur, zeroFirst)`: subtract vs offset decision. `BASE_LIMIT =
+    ROM_START / 4 = 0x2000`, same as Java.
+  - `x_inits(sel, b, terminator)`: successor → start-value map for X-resident φs, in
+    insertion order (Java uses `LinkedHashMap`).
+  - `chain(sel, iid, next)`: `lda / cmp #k / bne @next / jmp target` per case, matching Java
+    including the `relaxable: words == 1` flag on the `bne`.
+  - `table(sel, iid, b, t, x_init)`: emits the dispatch (`flags_of` + `bne other / jmp` for
+    `zeroFirst`, else `lda`; `sec/sbc` or `cmp` ends; `asl a / tax / jmp (.loword(...),x)`),
+    the X-init stubs behind the jump, and the `otherwise`-filled entries list (last-case-wins
+    walked backwards so first of equal cases wins at the start).
+  - `to_default(branch, label)`: Java's inverse-branch-then-jmp long form `BranchRelax`
+    shortens.
+
+- **`visitor_driver::drive_function`** (+40 LOC). On `Op::Switch`:
+  - Call `switch_selection::plan`; `None` → fall through to `instr()` which dispatches to
+    `switch_selection::chain`.
+  - `Some(t)` → compute `x_inits`, `phi_copies(sel, b, iid, false)` (the stubs load X behind
+    the jump, so `load_x = false`), call `switch_selection::table`, push `Written` to a
+    `tables` list.
+  - After `flush_held()`, before `close_proc()`: write each `Written` as a `sourceLine` +
+    `label` + `.word .loword(e0), .loword(e1), ...` lines of 4 entries each, matching Java.
+
+- **`relaxable` threading** (3-line fix across `AsmWriter::ins_with_owner` and
+  `Selection::emit_direct_relax`). `AsmWriter::ins_with_owner` now takes a `relaxable: bool`
+  that flows through to the `LInstr`; `Selection::emit_direct_relax` passes its `relax`
+  argument (previously ignored with `_relax`) through. This fixes `BranchRelax`'s
+  shortening path for every `jmp` emitted via `sel.ins_relax`, which is why the switch
+  chain's `jmp target` turns into `bra target` where it reaches, matching Java.
+
+### What landed byte-identical
+
+One new test (21 total): **`enums`**. Its switch has no X-counter around it, no shared-zero
+X residency, and no MIR-level optimisations the Rust frontend differs on.
+
+The other 10 switch-using tests produce LIR but still diverge for Cluster-C reasons:
+
+- **X-residency of shared constants**: Java's `RegisterChoice` puts the i32 high-word `#$0000`
+  in X across a switch chain, so every per-case high-word compare reads `txa`. Rust's
+  `RegisterChoice` doesn't pick up this pattern, so every case reads `lda #$0000`. Cases:
+  `switch_table`, `control`, `c23_unreachable`.
+- **Loop counter X-residency**: around a switch inside a `for`, Java keeps the loop variable
+  in X (`ldx #$0 / cpx mem / inx`); Rust's X-counter pass doesn't yet match on loop counters
+  that also feed a switch. Cases: `switch_narrow`, `constexpr_objects`, `register_part_of_loop`.
+- **MIR divergence**: `c23_fallthrough` picks a different `otherwise` block
+  (`b1_endswitch` vs `b13_ret`) — this is a Rust MIR output ordering difference, not a
+  codegen difference. Flagged for a separate slice.
+- **Unreachable optimisation**: Rust's MIR for `c23_unreachable` still emits the body of an
+  always-true compile-time condition that Java's MIR folds away before codegen. Separate
+  slice.
+
+### Why only one of the 11
+
+The brief predicted some Cluster-B tests would also trip Cluster-C and asked not to chase
+all 11 in one slice. The ratio turned out skewed (1 of 11) because the switch tests pick
+small-integer loop counters that Java's RegisterChoice has a strong heuristic for — the
+same heuristic that pays off most on the rest of the Cluster-C failures. The port of
+SwitchSelection is byte-correct where the surrounding X-residency agrees with Java; the
+remaining gap is RegisterChoice, not SwitchSelection.
+
+### Verification
+
+- `cargo test` in `rust-codegen/`: 309 pass (+7 new `switch_selection` unit tests).
+- `./gradlew build`: green.
+- `./gradlew rustLirDiff`: 21 of 93 byte-identical (was 20), 21 of 21 known-passing stay
+  green. `20 → 21` = +1 (`enums`).
+- 0 of 93 tests panic on `unimplemented!` (was 11 on Switch).
+
+### Size
+
+Rust LOC (production + tests):
+
+- `switch_selection.rs` (new): 400 LOC production + 90 LOC unit tests.
+- `visitor_driver.rs` edits: +40 LOC (collect tables, emit after `flush_held`, chain
+  dispatch).
+- `asm_writer.rs` + `selection.rs` relaxable threading: 3-line change in each.
+
+Total slice-3o: ~540 Rust LOC, within the brief's 400–600 estimate.
+
+### Log
+
+- Pulled the task; ran `./apmw install`; studied Java's `SwitchSelection` + Rust
+  `visitor_driver`'s `unimplemented!` site.
+- Ported `SwitchSelection` structs + `plan` + `table_for` + `chain` + `table` + `x_inits` +
+  `to_default` in one pass; wrote 7 unit tests on the planner.
+- Wired `Op::Switch` into `drive_function`: `plan` → `None` falls through to `instr`'s
+  `Op::Switch` arm which now dispatches to `chain`; `Some` records a `Written` and emits the
+  dispatch; after `flush_held`, writes the `.word` entries.
+- First rustLirDiff: 20 known-passing stayed green, 1 regression — every switch test showed
+  `jmp` where Java had `bra`. Dug into `BranchRelax`: its `is_relaxable_jump` reads
+  `in_.relaxable`, which nothing in the pipeline was ever setting. Found the culprit:
+  `AsmWriter::ins_with_owner` hard-coded `relaxable: false`, `Selection::emit_direct_relax`
+  took `_relax` and dropped it. Threaded through.
+- Second rustLirDiff: 21 byte-identical (+ `enums`), 20 known-passing + enums. Remaining 10
+  Cluster-B tests all mismatch on Cluster-C-shaped reasons (above).
+- `./gradlew build` green in 15 min.
+

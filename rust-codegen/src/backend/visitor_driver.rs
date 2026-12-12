@@ -24,6 +24,7 @@ use crate::backend::branch_selection;
 use crate::backend::call_selection::{self, CalleeFrames};
 use crate::backend::memory_selection;
 use crate::backend::selection::{self as sel_mod, Selection};
+use crate::backend::switch_selection::{self, Written};
 use crate::lir::LOperand;
 
 // ---------------------------------------------------------------- layout_order
@@ -262,6 +263,7 @@ pub fn drive_function(
     // Track source line across blocks — Java carries `lastPos` outside the block loop.
     let mut last_file: Option<String> = None;
     let mut last_line: u32 = 0;
+    let mut tables: Vec<Written> = Vec::new();
 
     for k in 0..order.len() {
         let b = order[k];
@@ -313,9 +315,20 @@ pub fn drive_function(
                 continue;
             }
 
-            // Switch planning is deferred (SwitchSelection unported). wrap8.c has no switches.
+            // Switch: planned here. A jump-table plan emits the dispatch + records the
+            // table to write after the function's code; a `None` plan falls through to
+            // `instr()` which emits the chain form (long cmp/bne/jmp).
             if matches!(&node.op, Op::Switch { .. }) {
-                unimplemented!("SwitchSelection is not ported yet (visitor driver slice 3i)");
+                if let Some(t) = switch_selection::plan(sel, iid, b) {
+                    let x_init = switch_selection::x_inits(sel, b, iid);
+                    // φ copies, but X for a successor's loop counter on the way there: the
+                    // stub behind the jump does the ldx, so `load_x = false` here.
+                    phi_copies(sel, b, iid, false);
+                    let written = switch_selection::table(sel, iid, b, &t, &x_init);
+                    tables.push(written);
+                    continue;
+                }
+                // fall through to `instr()` which dispatches to `switch_selection::chain`.
             }
 
             // Terminator: before emitting the branch/jump/return/… copy incoming φ values.
@@ -329,6 +342,27 @@ pub fn drive_function(
     }
 
     sel.flush_held();
+
+    // The jump tables of this function's switches, in its segment: `JMP (abs,X)` reads them
+    // from the bank of the code (C lines: the switch's). Java: the loop after `flushHeld()`.
+    for t in &tables {
+        source_line(sel, t.pos.file.as_str(), t.pos.line);
+        last_file = Some(t.pos.file.as_str().to_string());
+        last_line = t.pos.line;
+        sel.out.label(&t.label);
+        let mut k = 0usize;
+        while k < t.entries.len() {
+            let end = (k + 4).min(t.entries.len());
+            let words: Vec<String> = t.entries[k..end]
+                .iter()
+                .map(|e| format!(".loword({e})"))
+                .collect();
+            sel.out.raw(&format!("        .word   {}", words.join(", ")));
+            k = end;
+        }
+    }
+    let _ = (last_file, last_line); // silence unused in the empty-tables case
+
     sel.out.close_proc();
     order
 }
@@ -425,7 +459,7 @@ pub(crate) fn instr(
                 branch_selection::jump_on(sel, "bne", None, false, *if_true, *if_false, next_b);
             }
         }
-        Op::Switch { .. } => unimplemented!("SwitchSelection"),
+        Op::Switch { .. } => switch_selection::chain(sel, iid, next),
         Op::Unreachable => {
             // C23 unreachable(): no code.
         }

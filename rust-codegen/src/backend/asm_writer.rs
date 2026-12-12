@@ -39,20 +39,21 @@ impl AsmWriter {
     /// One instruction with optional operand and comment. Updates the M bit if the instruction
     /// is `SEP #$20` / `REP #$20`. Matches Java's `AsmWriter.ins(mnemonic, operand, comment)`.
     pub fn ins(&mut self, mnemonic: &str, operand: Option<&str>, comment: Option<&str>) {
-        self.ins_with_owner(mnemonic, operand, comment, None);
+        self.ins_with_owner(mnemonic, operand, comment, None, false);
     }
 
     /// Like [`Self::ins`] but also carries the frame-place owner of the operand (for
     /// `PlaceColouring.analyse`). The selector calls this when it emits a `Mem`/`Imm` built via
-    /// `Selection::place_of` / `Selection::incoming_of`.
-    pub fn ins_with_owner(&mut self, mnemonic: &str, operand: Option<&str>, comment: Option<&str>, owner: Option<crate::lir::Owner>) {
+    /// `Selection::place_of` / `Selection::incoming_of`. `relaxable`: a jump or branch whose
+    /// form [`crate::lir::passes::branch_relax`] may shorten.
+    pub fn ins_with_owner(&mut self, mnemonic: &str, operand: Option<&str>, comment: Option<&str>, owner: Option<crate::lir::Owner>, relaxable: bool) {
         let instr = LInstr {
             mnemonic: mnemonic.to_string(),
             operand: operand.map(str::to_string),
             comment: comment.map(str::to_string),
             m16: self.m16,
             x16: true,
-            relaxable: false,
+            relaxable,
             owner,
         };
         self.unit.items.push(LItem::Instr(instr));
