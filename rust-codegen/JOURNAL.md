@@ -2137,3 +2137,77 @@ Total slice-3o: ~540 Rust LOC, within the brief's 400–600 estimate.
   Cluster-B tests all mismatch on Cluster-C-shaped reasons (above).
 - `./gradlew build` green in 15 min.
 
+## Slice-3o Cluster C — RegisterChoice.runParts scaffold + phi-copy owner preservation
+
+Groundwork for sub-theme 2 (loop counters in X — four tests: `indexed_pointer`,
+`loop_test_moved`, `regress_x_step_address`, `c23_embed`). No new LIR tests go byte-identical
+in this slice; the pieces this slice lands are prerequisites that the next slice's follow-up
+(`Weights.estimated` + worst-case undo) needs to make the payoff visible.
+
+### What the slice adds
+
+- **`Selection::copy` carries owners on 16-bit phi copies** (`backend::selection.rs`, ~10 Rust
+  LOC changed). Java models a φ copy as an `LCopy` node whose `from.owner` and `to.owner` the
+  pipeline uses to coalesce the incoming- and value-places of the φ. The Rust LIR has no
+  `LCopy`, so selection has to emit `lda/sta` directly — but the previous `copy` used the raw
+  `self.out.ins(..., text, None)` path and dropped both owners. With the owners preserved,
+  `PlaceColouring.analyse` sees the copy edge, coalesces the two places and treats their
+  reads/writes as one group, matching Java's view of the φ.
+
+- **`mir_codegen::lir_loops_for`** (~25 Rust LOC). Mirrors Java's `Weights.loops(f, lf)`: maps
+  each natural loop of the MIR function (via `rust_mir::loops::find`) to the set of LIR block
+  indices under the MIR block labels of that loop. Replaces the `Vec::new()` placeholder
+  `rc_loops` that the slice-3l wiring passed to `register_choice::run`.
+
+- **`register_choice::parts`** (~45 Rust LOC). The Rust port of Java's `RegisterChoice.parts`:
+  for a given loop, enumerates the subsets of its blocks where register `r` is free (no
+  writer that isn't the group `g`, `r` not live at the block's start). Returns the "all free"
+  subset and the "hot" subset (blocks that run at least a quarter as often as the loop's
+  heaviest block), exactly as Java does. Empty where nothing would go.
+
+- **`register_choice::run_parts`** + **`rounds` parts-only branch** (~90 Rust LOC). The
+  entry point and loop-mode that Java's `RegisterChoice.runParts` uses for the second RC
+  pass. `rounds` now takes a `parts_only: bool` flag: `false` keeps the slice-3l behaviour
+  (whole-function + one plan per loop); `true` skips those and tries each part of every loop
+  one group at a time, mirroring Java's `partsOnly && chosen > 0 { break; }` guard that lets
+  a worst-case check judge each part before the next.
+
+### What this slice does NOT ship
+
+- **Weights.estimated port.** Java's `RegisterChoice.runParts` takes
+  `Weights.of(lf, Weights.estimated(f, counts))` — per-block run-count estimates where a
+  loop's head runs TRIPS=8 times per entry and branches share equally. Without them the
+  benefit of a part plan (compare fusion saves vs. load/store edge costs on the boundaries)
+  comes out at or below zero on the four sub-theme-2 tests, and no plan survives the
+  `benefit > 0` gate. Porting is ~150–200 Rust LOC (`Weights.estimate` graph walk) plus the
+  loop/innermost/parent plumbing.
+
+- **Worst-case undo guard.** Java passes `code -> finishedWorst(…)` to `runParts` and undoes
+  any part plan whose application makes the function's worst-case cycle count grow (a rare
+  path pays the loads/stores and may be the worst one, ADR-6GC705EG). The Rust port skips
+  the undo: once `run_parts` is wired into the pipeline the guard has to come with it, else a
+  compare-fusion win on the head block can be erased by a stx/ldx storm on an exit the
+  post-passes don't recover from. Porting needs `dampf.lir.Timing.maxCycles` (not yet in the
+  Rust `timing` module).
+
+- **Wiring `run_parts` into `emit_module_functions`.** The scaffold is callable from tests
+  and will light up once the two items above land; `mir_codegen` only runs the slice-3l
+  `register_choice::run` path. Enabling it before the weights+undo pair is ready regresses
+  the current 20/20 known-passing floor on the tests where part plans find a trivial
+  compare fusion but the pipeline edges overspend on blocks whose `Weights.of` depth-weight
+  overestimates.
+
+### What stays green
+
+- `./gradlew rustLirDiff`: 21 of 93 byte-identical (unchanged from slice-3o
+  SwitchSelection's floor), 21/21 known-passing green.
+- `./gradlew build`: green.
+- `cargo test`: 302 passing (unchanged).
+
+### Follow-up
+
+- Port `Weights.estimate` (and `Weights.of(lf, estimated(f, counts))`).
+- Port `Timing.maxCycles` enough for the `runParts` worst-case guard, or an approximation
+  that only needs post-pass stability on the four target tests.
+- Wire `register_choice::run_parts` into `emit_module_functions` after both pieces land, add
+  the four tests to `lir-known-passing.txt`, verify no existing test regresses.
