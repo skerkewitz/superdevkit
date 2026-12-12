@@ -11,7 +11,7 @@
 //! Unit-tested with a [`MockCtx`] that records emissions and answers `operand`/`dest` from a
 //! lookup table. No exec test green yet — see `rust-codegen/JOURNAL.md`.
 
-use crate::lir::{Imm, Index, LOperand, Mem, Width};
+use crate::lir::{Imm, Index, LOperand, Mem, Owner, Width};
 use rust_mir::mir::{BinOp, BlockId, CastKind, Function, Instr, InstrId, MType, Op, Value};
 use rust_mir::passes::strength_reduce;
 
@@ -113,7 +113,9 @@ pub trait SelectionCtx {
     fn branch_difference(&mut self, x: &Value, y: &Value);
 
     // --- AsmWriter extensions
-    fn mark_copy(&mut self, to_key: &str, from_key: &str, size: i32);
+    /// The first `bytes` bytes from `from` on are now `to`'s, in the place they share: no code
+    /// (Java `AsmWriter.mark`).
+    fn mark_copy(&mut self, to: &Owner, from: &Owner, bytes: i32);
     fn loop_bound(&mut self, loop_label: &str, bound: u32);
 }
 
@@ -192,11 +194,12 @@ pub fn bin<C: SelectionCtx>(ctx: &mut C, iid: InstrId) {
         BinOp::Add | BinOp::Sub => {
             let step = inc_dec(ctx, iid);
             if let Some(ref s) = step {
+                // stepped in the place of x, which it shares: x's bytes are its own now (no code)
                 let from = ctx.operand(&x, 0);
                 let to = ctx.dest(iid, 0);
                 if let (LOperand::Mem(from_m), LOperand::Mem(to_m)) = (&from, &to) {
                     if let (Some(from_o), Some(to_o)) = (&from_m.owner, &to_m.owner) {
-                        ctx.mark_copy(&to_o.key, &from_o.key, 2);
+                        ctx.mark_copy(to_o, from_o, 2);
                     }
                 }
                 if s.ends_with('8') {
@@ -795,7 +798,7 @@ mod tests {
             self.emissions.push((format!("label:{label}"), None));
         }
         fn branch_difference(&mut self, _: &Value, _: &Value) {}
-        fn mark_copy(&mut self, _: &str, _: &str, _: i32) {}
+        fn mark_copy(&mut self, _: &Owner, _: &Owner, _: i32) {}
         fn loop_bound(&mut self, _: &str, _: u32) {}
     }
 

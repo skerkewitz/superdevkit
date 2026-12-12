@@ -176,3 +176,85 @@ fn frames_may_reach_the_stack_but_not_into_it() {
         }
     }
 }
+
+/// The operands of `function`'s instructions, `mnemonic operand` each, in the code dampf writes:
+/// from optimised MIR (only there is a value stepped in the place of another; unoptimised MIR
+/// keeps every variable in its slot).
+fn optimised_code(src: &str, function: &str) -> Vec<String> {
+    let (mut module, _) = lower(src);
+    rust_mir::reachable::run(&mut module, &["_test_main"]);
+    rust_mir::optimizer::run(&mut module);
+    let ranges: Vec<Ranges> = module.functions.iter().map(Ranges::analyze).collect();
+    let code = Code::with_ram_long(true, crate::backend::variable_banks::second_bank(&module).unwrap());
+    let (code, _) = emit_placed(&module, &ranges, &code).expect("compiles");
+    let f = code.iter().find(|f| f.name() == function).expect("the function has code");
+    assert!(f.items().iter().all(|it| !matches!(it, crate::lir::LItem::Mark(_))), "a mark is left");
+    f.instrs().iter().map(|i| format!("{} {}", i.mnemonic, i.operand.as_deref().unwrap_or("")).trim_end().to_string()).collect()
+}
+
+// The expected code of the three tests below is Java's, instruction by instruction. The
+// multiplication takes X and Y, so the counters stay in the frame.
+
+#[test]
+fn counter_stepped_in_a_loop_keeps_its_place() {
+    let code = optimised_code("
+        typedef unsigned short uint16_t;
+        uint16_t r, s;
+        void count(uint16_t n) { uint16_t i = 0; do { s = (uint16_t)(s * i); i++; } while (i != n); }
+        void test_main(void) { count(r); count(s); }", "_count");
+    assert_eq!(code, [
+        "stz z:dampf_frame+2",
+        "ldx _s", "lda z:dampf_frame+2", "sta z:R0", "txa", "jsl dampf_mul16", "sta _s",
+        "inc z:dampf_frame+2",          // read above, on the next way round, and below: one place
+        "lda z:dampf_frame+2", "cmp z:dampf_frame+0", "bne b1_do",
+        "rtl",
+    ]);
+}
+
+#[test]
+fn value_stepped_in_another_block_keeps_its_place() {
+    // `i` steps in the block of the `if` alone; both ways into the next round carry it on in the
+    // place the loop reads. `n` (a parameter) steps in its own place, too.
+    let code = optimised_code("
+        typedef unsigned char uint8_t; typedef unsigned short uint16_t;
+        uint16_t r, s; uint8_t flag;
+        void sometimes(uint16_t n) {
+            uint16_t i = 0;
+            do { s = (uint16_t)(s * i); if (flag) { i++; } n--; } while (n);
+        }
+        void test_main(void) { sometimes(r); sometimes(s); }", "_sometimes");
+    assert_eq!(code, [
+        "lda _flag", "and #$00FF", "sta z:dampf_frame+2", "stz z:dampf_frame+4",
+        "ldx _s", "lda z:dampf_frame+4", "sta z:R0", "txa", "jsl dampf_mul16", "sta _s",
+        "lda z:dampf_frame+2", "bne b4_then",
+        "dec z:dampf_frame+0", "lda z:dampf_frame+0", "bne b1_do",
+        "rtl",
+        "inc z:dampf_frame+4", "bra b5_endif",
+    ]);
+}
+
+#[test]
+fn value_still_live_after_the_step_has_a_place_of_its_own() {
+    // `i` is multiplied after `j = i + 1` is: the step must not go over it.
+    let code = optimised_code("
+        typedef unsigned short uint16_t;
+        uint16_t r, s;
+        void both(uint16_t n) {
+            uint16_t i = 0;
+            do {
+                uint16_t j = (uint16_t)(i + 1);
+                s = (uint16_t)(s * j); s = (uint16_t)(s * i);
+                i = j;
+            } while (i != n);
+        }
+        void test_main(void) { both(r); both(s); }", "_both");
+    assert_eq!(code, [
+        "stz z:dampf_frame+2", "lda z:dampf_frame+2",
+        "sta z:dampf_frame+4",                                  // i
+        "clc", "adc #$0001", "sta z:dampf_frame+2",             // j
+        "ldx _s", "sta z:R0", "txa", "jsl dampf_mul16", "tax", "sta _s",
+        "lda z:dampf_frame+4", "sta z:R0", "txa", "jsl dampf_mul16", "sta _s",
+        "lda z:dampf_frame+2", "cmp z:dampf_frame+0", "bne b1_do",
+        "rtl",
+    ]);
+}

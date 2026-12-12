@@ -25,7 +25,7 @@ use crate::backend::call_selection::{self, CalleeFrames};
 use crate::backend::memory_selection;
 use crate::backend::selection::{self as sel_mod, Selection};
 use crate::backend::switch_selection::{self, Written};
-use crate::lir::LOperand;
+use crate::lir::{LOperand, MarkCopy};
 
 // ---------------------------------------------------------------- layout_order
 
@@ -511,8 +511,14 @@ fn ptr_add(sel: &mut Selection, iid: InstrId) {
     } else {
         let base_hi = sel.operand_of(&base, 1);
         let dest_hi = sel.dest_of(iid, 1);
-        if sel_mod::same(Some(&base_hi), Some(&LOperand::Mem(dest_hi.clone()))) {
-            // base's bank word already sits at the destination (shared place) — nothing to do.
+        // (the same bytes, whoever owns them: `sel_mod::same` would never hold for two values)
+        if base_hi == LOperand::Mem(dest_hi.clone()) {
+            // the bank word is in the sum's place already: it shares it with its base
+            if let (LOperand::Mem(from), Some(to)) = (&base_hi, &dest_hi.owner) {
+                if let Some(from) = &from.owner {
+                    sel.out.mark(vec![MarkCopy { to: to.clone(), from: from.clone(), bytes: 2 }]);
+                }
+            }
         } else {
             sel.ins("lda", Some(base_hi));
             sel.result(iid, 1);
@@ -601,7 +607,7 @@ fn code_segment(label: &str) -> String {
 mod tests {
     use super::*;
     use crate::backend::call_selection::CalleeFrames;
-    use crate::backend::frame_layout::FrameLayout;
+    use crate::backend::frame_layout::{FrameKey, FrameLayout};
     use dampf_rs::source::SourcePos;
     use rust_mir::analysis::ranges::Ranges;
     use rust_mir::mir::{BinOp, BranchHint, CastKind, Instr, Pred};
@@ -1255,5 +1261,38 @@ mod tests {
         let mnems = mnemonics(&s);
         assert!(mnems.contains(&"jsl".into()), "expected jsl, got {:?}", mnems);
         assert_eq!(mnems.last(), Some(&"rtl".to_string()));
+    }
+
+    #[test]
+    fn ptr_add_in_its_bases_place_marks_the_bank_word() {
+        // %1 = ptradd %0, 1. The frame layout never gives a pointer its base's place (a four-byte
+        // value conflicts with all it is made from), so the test does.
+        let mut f = Function::new("t".into(), MType::Void, Some(pos()));
+        let b = f.new_block(Some("entry"));
+        let load = f.add(b, Instr { op: Op::Load { is_volatile: false }, ty: MType::Ptr, ops: vec![Value::GlobalAddr("_p".into())],
+            pos: pos(), block: Some(b) });
+        let sum = f.add(b, Instr { op: Op::PtrAdd, ty: MType::Ptr,
+            ops: vec![Value::Instr(load), Value::Const { ty: MType::I16, bits: 1 }], pos: pos(), block: Some(b) });
+        let marks = |shared: bool| {
+            let mut s = mk_sel(f.clone());
+            let at = 0;
+            s.place.insert(FrameKey::Instr(load), at);
+            s.place.insert(FrameKey::Instr(sum), if shared { at } else { at + 4 });
+            ptr_add(&mut s, sum);
+            let marks: Vec<_> = s.out.unit.items.iter().filter_map(|i| match i {
+                crate::lir::LItem::Mark(m) => Some(m.copies.clone()),
+                _ => None,
+            }).collect();
+            (marks, mnemonics(&s))
+        };
+        let (shared, code) = marks(true);
+        let [copies] = &shared[..] else { panic!("{shared:?}") };
+        let [c] = &copies[..] else { panic!("{copies:?}") };
+        assert_eq!((c.to.word, c.from.word, c.bytes), (2, 2, 2));
+        assert_eq!((c.to.key.as_str(), c.from.key.as_str()), (format!("i{}", sum.0).as_str(), format!("i{}", load.0).as_str()));
+        assert_eq!(code, ["clc", "lda", "adc", "sta"]);
+        let (apart, code) = marks(false);
+        assert!(apart.is_empty());
+        assert_eq!(code, ["clc", "lda", "adc", "sta", "lda", "sta"]);
     }
 }

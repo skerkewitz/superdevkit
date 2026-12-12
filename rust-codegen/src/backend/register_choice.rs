@@ -15,14 +15,16 @@
 //! Candidates are taken greedily by the cycles they save, X first, then Y.
 //!
 //! Java's `LCopy` (a φ copy, one item until the places have addresses) is an `lda` / `sta` pair
-//! flagged `from_copy` here; [`is_copy`] and [`plan`] treat the pair as that one item. `LMark` is
-//! not modelled.
+//! flagged `from_copy` here; [`is_copy`] and [`plan`] treat the pair as that one item. A mark
+//! ([`crate::lir::LMark`]) names its places like an instruction that reads and writes them, for no
+//! cycles, and goes where its group takes a register. Forms of several instructions do not reach
+//! across one.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::backend::place_colouring::{owner_group, Analysis, BitSet, Group};
 use crate::lir::reg_contents;
-use crate::lir::{LBlock, LFunction, LInstr, LItem, LOperand, Mem, Owner};
+use crate::lir::{LBlock, LFunction, LInstr, LItem, LMark, LOperand, Mem, Owner};
 use crate::lir::passes::redundant_loads::{self, reads as flag_reads, writes as flag_writes};
 use crate::target::cycles65816;
 
@@ -367,10 +369,14 @@ fn named_groups(lf: &LFunction, an: &Analysis) -> HashMap<usize, HashSet<usize>>
     for (bi, b) in lf.blocks.iter().enumerate() {
         let mut s: HashSet<usize> = HashSet::new();
         for it in &b.items {
-            if let LItem::Instr(i) = it {
-                if let Some((gi, _)) = place_at(an, i) {
-                    s.insert(crate::backend::place_colouring::rep(&an.groups, gi));
+            match it {
+                LItem::Instr(i) => {
+                    if let Some((gi, _)) = place_at(an, i) {
+                        s.insert(crate::backend::place_colouring::rep(&an.groups, gi));
+                    }
                 }
+                LItem::Mark(m) => s.extend(marked_groups(an, m)),
+                _ => {}
             }
         }
         out.insert(bi, s);
@@ -387,6 +393,14 @@ fn place_at(an: &Analysis, i: &LInstr) -> Option<(usize, i32)> {
         return an.place_at_op.get(i.operand.as_deref()?).copied();
     }
     owner_group(an, i.owner.as_ref())
+}
+
+/// The groups (by rep index) a mark names.
+fn marked_groups<'a>(an: &'a Analysis, m: &'a LMark) -> impl Iterator<Item = usize> + 'a {
+    m.copies.iter()
+        .flat_map(|c| [&c.to, &c.from])
+        .filter_map(|o| owner_group(an, Some(o)))
+        .map(|(gi, _)| crate::backend::place_colouring::rep(&an.groups, gi))
 }
 
 /// The bytes any item in the function reads (matches Java's `readUnits`).
@@ -565,14 +579,14 @@ fn apply(lf: &mut LFunction, replace: &HashMap<usize, Vec<LItem>>, block_of: &[u
 
 const TRANSFERS: &[&str] = &["tax", "tay", "txa", "tya"];
 
-/// The last instruction in `out`, or `None` if a label, a φ copy or nothing comes after it.
+/// The last instruction in `out`, or `None` if a label, a φ copy, a mark or nothing comes after it.
 /// Matches Java's `last` in `apply`.
 fn last_instr(out: &[LItem]) -> Option<&LItem> {
     for it in out.iter().rev() {
         match it {
             LItem::Instr(_) if is_copy(it) => return None,
             LItem::Instr(_) => return Some(it),
-            LItem::Label(_) => return None,
+            LItem::Label(_) | LItem::Mark(_) => return None,
             _ => continue,
         }
     }
@@ -1033,12 +1047,12 @@ fn has_group(an: &Analysis, _gi: usize, u: usize) -> bool {
 
 /// Whether item `it` names a place of group `gi` (by rep).
 fn touches(an: &Analysis, gi: usize, it: &LItem) -> bool {
-    if let LItem::Instr(i) = it {
-        if let Some((og, _)) = place_at(an, i) {
-            return crate::backend::place_colouring::rep(&an.groups, og) == gi;
-        }
+    match it {
+        LItem::Instr(i) => place_at(an, i)
+            .is_some_and(|(og, _)| crate::backend::place_colouring::rep(&an.groups, og) == gi),
+        LItem::Mark(m) => marked_groups(an, m).any(|g| g == gi),
+        _ => false,
     }
-    false
 }
 
 // ---------------------------------------------------------------- comparable / plain_of
@@ -1093,6 +1107,7 @@ fn prev_instr(items: &[LItem], k: usize) -> i32 {
     for j in (0..k).rev() {
         match &items[j] {
             it if is_copy(it) => return -1,
+            LItem::Mark(_) => return -1,
             LItem::Instr(_) => return j as i32,
             _ => continue,
         }
@@ -1104,6 +1119,7 @@ fn next_instr(items: &[LItem], k: usize) -> i32 {
     for j in (k + 1)..items.len() {
         match &items[j] {
             it if is_copy(it) => return -1,
+            LItem::Mark(_) => return -1,
             LItem::Instr(_) => return j as i32,
             _ => continue,
         }
@@ -1294,6 +1310,10 @@ fn on_place(mnemonic: &str, place: &Mem) -> LInstr {
 // ---------------------------------------------------------------- replacement / keep_flags
 
 fn replacement(an: &Analysis, gi: usize, r: Reg, it: &LItem, _shape: ReturnShape) -> Option<Replacement> {
+    if let LItem::Mark(_) = it {
+        // a copy without code inside the group (both sides are g: marks merge their places)
+        return Some(Replacement { items: vec![], before: 0, flags_changed: false, writes_reg: false });
+    }
     let LItem::Instr(i) = it else { return None; };
     let m = match i.op() {
         Some(LOperand::Mem(m)) => m,
@@ -1365,8 +1385,8 @@ fn keep_flags(rp: Replacement, r: Reg, items: &[LItem], k: usize, flags_after: u
 
 fn nz_from_a(items: &[LItem], k: usize) -> bool {
     for j in (0..k).rev() {
+        if is_copy(&items[j]) || matches!(items[j], LItem::Mark(_)) { return false; }
         let LItem::Instr(p) = &items[j] else { continue; };
-        if is_copy(&items[j]) { return false; }
         if (flag_writes(p) & (N | Z)) == 0 {
             continue;
         }

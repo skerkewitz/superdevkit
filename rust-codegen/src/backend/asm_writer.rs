@@ -6,12 +6,12 @@
 //!
 //! Slice-3c lands the minimum surface the floor-option tiny MirCodeGen needs: `ins`, `note`,
 //! `source_header`, `label`, `raw`, `blank`, `function` + `unit`. The richer parts of Java's
-//! AsmWriter — `insOp`, `mark`, `copy`, `loopBound`, `unknownInstructions`, `append` — land in
+//! AsmWriter — `insOp`, `copy`, `loopBound`, `unknownInstructions`, `append` — land in
 //! slice-3d when ArithSelection + BranchSelection + the LIR peephole passes they feed need them.
 
 use std::collections::HashMap;
 
-use crate::lir::{DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LSourceLine, LUnit};
+use crate::lir::{DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LMark, LSourceLine, LUnit, MarkCopy};
 
 /// Builds an [`LUnit`] as the code generator emits instructions. Tracks the M (A width) bit
 /// through `SEP #$20` / `REP #$20`, and stamps every emitted instruction with it.
@@ -143,6 +143,13 @@ impl AsmWriter {
             comment: None,
             text,
         }));
+    }
+
+    /// Copies without code between places that share their address (see [`LMark`]).
+    pub fn mark(&mut self, copies: Vec<MarkCopy>) {
+        if !copies.is_empty() {
+            self.unit.items.push(LItem::Mark(LMark { copies }));
+        }
     }
 
     /// A comment indented like an instruction (for MIR source attribution and parameter notes).

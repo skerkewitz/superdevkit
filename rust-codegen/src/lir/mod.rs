@@ -3,8 +3,9 @@
 //! `target::cycles65816` + `target::master_cycles` tables into the printer so the cycle column is
 //! computed from the opcode (as Java does, not passed through as opaque text).
 //!
-//! `LMark` and `LCopy` are not modelled: the Java pipeline removes both before any text is
-//! printed, so no printed LIR line maps to them.
+//! [`LMark`] (a copy without code) exists from selection until the places have their addresses;
+//! [`LFunction::drop_marks`] takes it out before the LIR passes, so no printed line maps to it.
+//! Java's `LCopy` is not modelled: a φ copy is a pair of instructions, see [`LInstr::from_copy`].
 
 pub mod layout;
 pub mod operand;
@@ -18,7 +19,8 @@ pub use operand::{Acc, Imm, Index, Label, LOperand, Mem, Owner, Raw, Width, FRAM
 use crate::target::{cycles65816, master_cycles};
 
 /// One line of printed LIR: an instruction, a label, a directive/comment/blank line, or the
-/// header of a C source line; at the top level of a unit also a whole function.
+/// header of a C source line; at the top level of a unit also a whole function. A [`LMark`] is
+/// the one item that is never printed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LItem {
     Instr(LInstr),
@@ -26,6 +28,24 @@ pub enum LItem {
     Directive(LDirective),
     SourceLine(LSourceLine),
     Function(LFunction),
+    Mark(LMark),
+}
+
+/// A copy between two frame places that share their address, so it has no code: a value stepped in
+/// the place of the one it steps (`inc p`), the bank word of a pointer sum kept in its base's
+/// place. [`crate::backend::place_colouring::analyse`] puts the places of each copy into one
+/// group; without the mark the two are coloured apart and the step works on a place nobody wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LMark {
+    pub copies: Vec<MarkCopy>,
+}
+
+/// `bytes` bytes of `from`'s place are now `to`'s, each from the byte its owner names on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkCopy {
+    pub to: Owner,
+    pub from: Owner,
+    pub bytes: i32,
 }
 
 /// A 65816 instruction line. `m16` and `x16` carry the processor state that holds at the
@@ -446,6 +466,13 @@ impl LFunction {
             }
         }
         out
+    }
+
+    /// Takes the marks out (Java's `rebuild` without the `LMark`s): once the places have their
+    /// addresses they have said what they are for, and the LIR passes see only code.
+    pub fn drop_marks(&mut self) {
+        let items = self.items().into_iter().filter(|it| !matches!(it, LItem::Mark(_))).collect();
+        self.rebuild(items);
     }
 
     /// Replaces the code with these lines, cut into blocks again (like `dampf.lir.LFunction.rebuild`).

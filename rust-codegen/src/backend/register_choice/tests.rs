@@ -785,3 +785,60 @@ fn loads_on_the_way_into_a_loop_name_their_place() {
     let ldx = lf.instrs().into_iter().find(|i| i.mnemonic == "ldx").expect("a load before the loop").clone();
     assert_eq!(ldx.owner, Some(Owner { key: "i1".to_string(), incoming: false, word: 0 }));
 }
+
+// ================================================================ marks
+
+fn mark(to: &str, from: &str) -> LItem {
+    let o = |key: &str| Owner { key: key.to_string(), incoming: false, word: 0 };
+    LItem::Mark(LMark { copies: vec![crate::lir::MarkCopy { to: o(to), from: o(from), bytes: 2 }] })
+}
+
+#[test]
+fn a_stepped_value_goes_to_x_with_its_mark() {
+    // %2 := %1 + 1 in %1's place. The group takes X: INC is INX and the mark is gone with the
+    // place it spoke of.
+    let mut lf = fn_from(vec![
+        label("entry"),
+        LItem::Instr(ins("lda", Some("_p"))),
+        LItem::Instr(ins_own("sta", "i1", false, 0)),
+        label("loop"),
+        mark("i2", "i1"),
+        LItem::Instr(ins_own("inc", "i2", false, 0)),
+        LItem::Instr(ins_own("lda", "i2", false, 0)),
+        ins_i("sta", Some("_a")),
+        label("end"),
+        ins_i("rtl", None),
+    ]);
+    let analyse = |lf: &LFunction| analyse_values(lf, &[("i1", false), ("i2", false)]);
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape());
+    assert_eq!(n, 1);
+    assert!(mnemonics(&lf).contains(&"inx".to_string()), "{:?}", mnemonics(&lf));
+    assert!(lf.instrs().iter().all(|i| i.owner.is_none()), "a place is left");
+    assert!(lf.items().iter().all(|it| !matches!(it, LItem::Mark(_))));
+}
+
+#[test]
+fn a_mark_names_its_places() {
+    // A block with nothing but the mark uses the group as any instruction would.
+    let lf = fn_from(vec![label("entry"), LItem::Instr(ins_own("sta", "i1", false, 0)), label("next"), mark("i2", "i1"),
+        label("end"), LItem::Instr(ins_own("lda", "i2", false, 0)), ins_i("rtl", None)]);
+    let an = analyse_values(&lf, &[("i1", false), ("i2", false)]);
+    let named = named_groups(&lf, &an);
+    let gi = place_at(&an, &ins_own("lda", "i1", false, 0)).unwrap().0;
+    let next = lf.blocks.iter().position(|b| b.label().is_some_and(|l| l.name == "next")).unwrap();
+    assert!(named[&next].contains(&gi));
+    assert!(touches(&an, gi, &mark("i2", "i1")));
+    assert!(!touches(&an, gi + 1, &mark("i2", "i1")));
+}
+
+#[test]
+fn forms_do_not_reach_across_a_mark() {
+    let items = vec![ins_i("lda", Some("_x")), mark("i2", "i1"), ins_i("sta", Some("_y"))];
+    assert_eq!(prev_instr(&items, 2), -1);
+    assert_eq!(next_instr(&items, 0), -1);
+    assert!(last_instr(&items[..2]).is_none());
+    assert!(!nz_from_a(&items, 2));
+    let plain = [items[0].clone(), items[2].clone()];
+    assert_eq!((prev_instr(&plain, 1), next_instr(&plain, 0)), (0, 1));
+    assert!(last_instr(&plain[..1]).is_some() && nz_from_a(&plain, 1));
+}

@@ -27,7 +27,7 @@ use rust_mir::range::Range;
 
 use crate::backend::asm_writer::AsmWriter;
 use crate::backend::frame_layout::{Address, FrameKey, FrameLayout};
-use crate::lir::{Imm, Index, LFunction, LOperand, Mem, Owner, Raw, Width, FRAME};
+use crate::lir::{Imm, Index, LFunction, LOperand, MarkCopy, Mem, Owner, Raw, Width, FRAME};
 use crate::snes;
 
 // ---------------------------------------------------------------- helpers
@@ -817,8 +817,8 @@ impl SelectionCtx for Selection {
     fn label(&mut self) -> String { self.next_label() }
     fn place(&mut self, label: &str) { Selection::place(self, label); }
     fn branch_difference(&mut self, x: &Value, y: &Value) { Selection::branch_difference(self, x, y); }
-    fn mark_copy(&mut self, _to_key: &str, _from_key: &str, _size: i32) {
-        // AsmWriter.markCopy deferred: slice 3g's AsmWriter has no mark-copy support.
+    fn mark_copy(&mut self, to: &Owner, from: &Owner, bytes: i32) {
+        self.out.mark(vec![MarkCopy { to: to.clone(), from: from.clone(), bytes }]);
     }
     fn loop_bound(&mut self, _loop_label: &str, _bound: u32) {
         // AsmWriter.loopBound deferred.
