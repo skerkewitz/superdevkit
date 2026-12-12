@@ -6,8 +6,8 @@ builder. The full backend is ~15 KLOC of Java across `dampf.lir`, `dampf.backend
 `dampf.target`, `dampf.asm` and `dampf.snes.RomBuilder`; the full port is estimated at 2–4
 focused weeks.
 
-> **Correction (slice 3s): every `rustLirDiff` count up to slice 3r, from 1 to 47 of 93, was
-> measured on RAW MIR.** Both dump programs left out the MIR optimizer and the MIR steps just
+> **Correction (slice 3s): every `rustLirDiff` count up to slice 3r, from 1 to 47 of 93, and
+> the 61 of slice 3s-frames were measured on RAW MIR.** Both dump programs left out the MIR optimizer and the MIR steps just
 > before selection, so they compared code dampf never generates. Java's dump also laid the
 > blocks out as with an empty profile. On the pipeline dampf compiles with, the first count is
 > **34 of 93** (slice 3s). The raw comparison goes on as `rustLirRawMirDiff`; `rustLirDiff` is
@@ -2563,6 +2563,69 @@ selection itself was ported correctly. What it was told about the code was wrong
   comparisons (`biasedCodes`), and keeping a function's width switches where `Widths` makes its
   worst case larger.
 
+## Slice-3s-frames: frame addresses as Java assigns them (47→61 LIR green)
+
+All counts here are for the **unoptimised** pipeline: `rustLirDiff` compares both compilers
+without the MIR optimizer, which is not what dampf ships. Measured on `develop` at 0b78d95. The task
+that compares this way is called `rustLirRawMirDiff` since the section after this one.
+
+### The cause, and a bug it had been hiding
+
+Slice 3r's guess was right, and checked on `compare_zero` and `romdata` with Java's `placedBase` and
+`placedSize` before anything was changed. `FrameLayout` only proposes a frame's size. The
+colouring then makes the frame smaller (`_add_cells`: 20 proposed, 18 placed) or **larger**
+(`_length`: 14 proposed, 16 placed). Java's `colourPlaces` goes callees first and puts each frame
+above its callees' frames as placed. Rust put it above the proposed ones.
+
+Where a callee grew, that was not a different address but **wrong code**: the caller's frame
+overlapped the callee's. In 6 programs of the corpus a value that is live over a call lay in bytes
+the callee's frame takes: `asm_functions`, `induction_tests_moved`, `inlined_everywhere`,
+`inlined_outer_loop`, `pointer_index`, `published`. (Found with a temporary check in the
+generator: the places live after each `jsl` against the end of the callee's placed frame. After
+the change it finds none among 698 values live over a call.)
+
+### What changed
+
+- **Selection of all functions first, then the places, callees first.** `emit_module_functions` is
+  now `select` for every function with the proposed bases (selection's decisions need some), then
+  `place_and_finish` in the order of `ModuleLayout::callees_first`.
+- **`PlacedFrames`** is Java's `placedBase` / `placedSize` / `frameTotal`: a frame begins where the
+  highest frame of its callees ends, and ends after the highest of its own places the code names.
+  A value computed in a callee's parameter does not count, it lies in the callee's frame.
+- **Arguments.** `arguments_in_place` names the callee's parameter (`CalleeParam`) instead of an
+  address, since the address is only known once the callee is placed. `OwnerLookup` takes the placed
+  bases for these values and for the parameters a call stores to. Its `by_offset` map was read by
+  nothing and is gone.
+- **The limit.** Both of Java's checks against `MAX_FRAME` (7648 bytes), on the proposed and on the
+  placed frames, with Java's message.
+- The `; parameter` notes are written after the colouring, with the placed address, as in Java.
+
+### Verified
+
+- `rustLirDiff`: 61 of 93 identical (was 47), none of the 47 lost. New: the 12 tests slice 3r
+  named, and `inlined_everywhere` and `regress_branch_reads_phi`. No test that still differs
+  differs only in frame addresses.
+- `cargo test`: 5 new tests (318 in the library) for two callees of which one grows, a callee shared
+  by three callers that the module names first, frames that shrink, an argument computed in place,
+  and the limit at its exact boundary. Expected bases and sizes are Java's. Each program's code is
+  also checked operand by operand: in its own frame above all callees, or exactly on a callee's
+  parameter. All 5 fail when the proposed bases are put back.
+
+### What is left: 28 tests that differ, and 2 wrong results found on the way
+
+Not caused by the frames, not fixed here; both are **wrong code**, not only different code:
+
+- **A negative `i8` constant as an argument** is stored sign-extended: `lda #$FFFF` where Java has
+  `lda #$00FF`. The callee takes the high byte of a byte parameter to be 0, so
+  `uint16_t low(int8_t x) { return (uint8_t)x; }` returns $FFFF for `low(-1)` instead of 255. It is
+  the only line in which `calls` still differs.
+- **Arguments of a function that is only declared so far are not converted to the parameter's
+  type.** With `int32_t wide(int32_t x);` before and the body after the call, `wide(a)` for an
+  `int16_t a` passes a high word of 0, also for a negative `a`; a constant 300 for a `uint8_t`
+  parameter arrives as 300. The MIR has it already, so the cause is in `rust/` or `rust-mir/`.
+
+The other tests are as listed under slice 3r.
+
 ## Slice-3s (pipeline): the MIR dampf really selects from (optimised: 34 of 93)
 
 ### What was wrong with the comparison
@@ -2600,7 +2663,11 @@ selection itself was ported correctly. What it was told about the code was wrong
 | Gate | Pipeline | Identical | Differ | Skipped |
 |---|---|---|---|---|
 | `rustLirDiff` | optimised MIR, as dampf compiles | **34 of 93** | 56 | 3 |
-| `rustLirRawMirDiff` | raw MIR | 57 of 93 (47 before) | 33 | 3 |
+| `rustLirRawMirDiff` | raw MIR | 78 of 93 (61 after slice 3s-frames) | 12 | 3 |
+
+Measured with slice 3s-frames merged. Without it the optimised count was 34 as well, the raw one
+57: the frame bases alone close no test on optimised MIR, where every test that differs also has
+one of the causes below. All 61 tests of the former list pass on raw MIR.
 
 Skipped: `interrupts`, `context_copies`, `published` (interrupt handlers). The MIR comments are
 the same in every test that is compared, on both pipelines.
@@ -2609,6 +2676,8 @@ the same in every test that is compared, on both pipelines.
 Its list still names only `tiny`; the other 15 are for a slice that looks at the ROM side.
 
 ### Rust's LIR computes wrong results in 36 of 88 exec tests
+
+The same 36 before and after the merge of slice 3s-frames.
 
 This is on optimised MIR, and these are miscompilations, not differences in style. They were
 found by running the code: each `.proc` of a program dampf had built was replaced by Rust's, the
@@ -2649,20 +2718,20 @@ rough, so the counts say where to look, not what a proper port will give.
 
 | Cause | Tests closed | Which |
 |---|---|---|
-| Marks (bug 1) | 23 (34 → 57) | `asm_functions`, `bank_7f`, `bank_7f_pointers`, `bit_select`, `byte_loops`, `compound_side_effects`, `const_elements`, `dead_loops`, `flags_after`, `hint_range`, `indexed_pointer`, `induction_tests_moved`, `pointer_offsets`, `pointer_to_array`, `pointers`, `regress_branch_phis`, `regress_branch_reads_phi`, `regress_x_step_address`, `returns`, `signed_compare`, `split_words`, `strings`, `switch_narrow` |
-| Multiplier's bank (bug 2) | 2 (→ 59) | `c23_unreachable`, `compare` |
-| Constants (bug 3) | 1 (→ 60) | `control` |
-| `Widths` kept although the worst case grows: Java compares and keeps the old switches (ADR-6FXZQXQB), Rust's last run of `Widths` does not | 1 (→ 61) | `enums` |
-| `HighByteZero` never learns that a place is zero-extended: `LInstr::op()` parses the operand's text, which has no owner, and `make_zero_extended` ignores `Selection::clean` | 4 (→ 65) | `bitops`, `eight_bit_stretches`, `enum_objects`, `regress_x_two_entries` |
+| Marks (bug 1) | 24 (34 → 58) | `asm_functions`, `bank_7f`, `bank_7f_pointers`, `bit_select`, `byte_loops`, `compound_side_effects`, `const_elements`, `dead_loops`, `flags_after`, `hint_range`, `indexed_pointer`, `induction_tests_moved`, `inlined_everywhere`, `pointer_offsets`, `pointer_to_array`, `pointers`, `regress_branch_phis`, `regress_branch_reads_phi`, `regress_x_step_address`, `returns`, `signed_compare`, `split_words`, `strings`, `switch_narrow` |
+| Multiplier's bank (bug 2) | 2 (→ 60) | `c23_unreachable`, `compare` |
+| Constants (bug 3) | 1 (→ 61) | `control` |
+| `Widths` kept although the worst case grows: Java compares and keeps the old switches (ADR-6FXZQXQB), Rust's last run of `Widths` does not | 1 (→ 62) | `enums` |
+| `HighByteZero` never learns that a place is zero-extended: `LInstr::op()` parses the operand's text, which has no owner, and `make_zero_extended` ignores `Selection::clean` | 5 (→ 67) | `bitops`, `eight_bit_stretches`, `enum_objects`, `inlined_outer_loop`, `regress_x_two_entries` |
 
-The tries for bug 3 and for `Widths` went in together; which closed which is read from the diffs.
 What still differs with all of them in:
 
-- **Frame addresses only (13):** `global_index_offset`, `inlined_everywhere`,
-  `inlined_outer_loop`, `loop_collapse`, `loop_test_moved`, `multiply_runtime`,
-  `regress_byte_dec`, `regress_signed_compare_value`, `romdata`, `string_h`, `tables`,
-  `unstored`, `x_stepped`. Slice 3s-frames works on when the frame bases are fixed; some may
-  also come from the order in which the trial made its groups.
+- **Places inside a frame only (11):** `global_index_offset`, `loop_collapse`, `loop_test_moved`,
+  `multiply_runtime`, `regress_byte_dec`, `regress_signed_compare_value`, `romdata`, `string_h`,
+  `tables`, `unstored`, `x_stepped`. The code is the same, only addresses
+  differ. It is not the frame bases: slice 3s-frames is merged, and with it `inlined_everywhere`
+  and `inlined_outer_loop` left this group. The colouring goes by the order of the groups,
+  and the trial made that order its own way, so a proper port of the marks may close them.
 - **Register choice (10):** another value in X or Y, or in a register instead of the frame.
   `compare_zero`, `licm_likely`, `loop_bounds`, `mul_by_256`, `pair_loops`, `pointer_index`,
   `register_part_of_loop`, `regress_do_conditional`, `regress_phi_copy_flags`,
@@ -2672,9 +2741,10 @@ What still differs with all of them in:
 - **Branches of a jump table (1):** `switch_table`. Rust leaves `bcc @L0 / bra default / @L0:`
   where Java has `bcs default`, the second form of `BranchRelax`. Not traced.
 
-On raw MIR 33 differ: 21 only in frame addresses, 8 in two to four lines (the load before
-`rep #$20`, `#$00FF` against `#$FFFF`), and `eight_bit_stretches`, `inlined_outer_loop`,
-`string_h`, `strings` in more.
+On raw MIR 12 differ, none only in frame addresses: `calls`, `control`, `loop_bounds`,
+`pair_loops`, `register_part_of_loop`, `regress_byte_high_byte`, `regress_phi_copy_flags` and
+`regress_signed_compare_value` in two to four lines (the load before `rep #$20`, `#$00FF` against
+`#$FFFF`), `eight_bit_stretches`, `inlined_outer_loop`, `string_h` and `strings` in more.
 
 ### What of `Compiler.java` the Rust drivers still do not do
 
@@ -2690,8 +2760,9 @@ On raw MIR 33 differ: 21 only in frame addresses, 8 in two to four lines (the lo
 
 ### Next slices, in this order
 
-1. The three bugs above. The marks first: they are 31 of the 36 wrong results and 23 tests.
+1. The three bugs above. The marks first: they are 31 of the 36 wrong results and 24 tests.
 2. The exec tests run on Rust's LIR as a gate of its own. A text comparison shows that code
    differs, not that it is wrong.
 3. `HighByteZero`'s owners and the worst case after `Widths`.
-4. Register choice and frame addresses, triaged again after 1 and 3.
+4. Register choice and the places inside a frame, triaged again after 1 and 3.
+5. The unconverted arguments slice 3s-frames found (a function only declared before the call).
