@@ -96,11 +96,6 @@
 # Compiler does. Together with the frames slice: 17 more (78 green).
 #
 # Wrapped constants, converted arguments: 4 more and the new test prototypes (83 of 94).
-calls
-control
-loop_bounds
-prototypes
-regress_phi_copy_flags
 tiny
 arith32
 asm_functions
@@ -126,12 +121,14 @@ c23_nullptr
 c23_static_assert
 c23_typeof
 c23_unreachable
+calls
 compare
 compare_sum
 compare_zero
 compound_side_effects
 const_elements
 constexpr_objects
+control
 dead_loops
 divide_known_sign
 enum_objects
@@ -145,6 +142,7 @@ induction_tests_moved
 inlined_everywhere
 licm_likely
 locals
+loop_bounds
 loop_collapse
 loop_test_moved
 mul_by_256
@@ -154,11 +152,13 @@ pointer_offsets
 pointer_to_array
 pointer_to_int
 pointers
+prototypes
 regress_branch_phis
 regress_branch_reads_phi
 regress_byte_dec
 regress_do_conditional
 regress_local_array_index
+regress_phi_copy_flags
 regress_phi_overlap
 regress_phi_through_cast
 regress_pointer_index_sum
