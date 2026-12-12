@@ -26,7 +26,7 @@ use crate::backend::mir_prelude;
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
 use crate::backend::register_choice::{self, ReturnShape};
-use crate::backend::selection::Selection;
+use crate::backend::selection::{Selection, ValueKey};
 use crate::backend::timing::{self, Bound, UNBOUNDED as TIMING_UNBOUNDED};
 use crate::backend::{line_costs, visitor_driver};
 use crate::lir::passes::{
@@ -215,7 +215,9 @@ fn place_and_finish(
     // 777-790, with the `finishedWorst` callback that re-colours and re-runs the LIR passes
     // on a cloned function before calling `timing::of`.
     let start = base + layout.slots_end;
-    let zero_extended_fn = make_zero_extended(f);
+    let callees = module_layout.callees.get(&f.name).map_or(&[][..], Vec::as_slice);
+    let zero_extended = zero_extended_keys(f, module, callees, &sel.clean);
+    let zero_extended_fn = |o: &Owner| zero_extended.contains(&o.key);
     let code_model = code.clone();
     let fn_name_for_err = f.name.clone();
     let finished_worst = |snapshot: &LFunction| -> i64 {
@@ -278,10 +280,6 @@ fn place_and_finish(
     widths::run(&mut lf, result_in_a, &widths_weights, true /* fast_rom */);
 
     // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax.
-    // zero_extended predicate: byte params are always zero-extended; byte instructions are
-    // treated as zero-extended only where the selector's `clean` set says so. Slice-3k keeps
-    // `clean` empty on the way out of selection (its population is deferred alongside
-    // MirCodeGen's `cleanBytes` map), so the predicate below mirrors Java for `clean.isEmpty()`.
     high_byte_zero::run(&mut lf, &zero_extended_fn);
     known_carry::run(&mut lf);
     let ds = DeadStores::new(own_bits);
@@ -431,31 +429,30 @@ fn own_value_bytes(
     own
 }
 
-/// The `zero_extended` predicate for [`high_byte_zero::run`]. Matches Java's `zeroExtended(f)`
-/// when the selector's `clean` set is empty (slice-3k's state): byte params always clean, byte
-/// instructions clean only where explicitly recorded. See the TODO in the pipeline for the
-/// `clean` map plumbing.
-fn make_zero_extended(f: &Function) -> impl Fn(&Owner) -> bool + '_ {
-    move |o: &Owner| {
-        let key = o.key.as_str();
-        if let Some(rest) = key.strip_prefix('p') {
-            if let Ok(pi) = rest.parse::<usize>() {
-                if pi < f.params.len() {
-                    let t = f.params[pi].ty;
-                    return matches!(t, MType::I8 | MType::I1);
-                }
-            }
-        }
-        if let Some(rest) = key.strip_prefix('i') {
-            if let Ok(ii) = rest.parse::<usize>() {
-                if ii < f.nodes.len() {
-                    let t = f.nodes[ii].ty;
-                    return matches!(t, MType::I1);
-                }
-            }
-        }
-        false
+/// The owner keys of the places whose high byte is 0, for [`high_byte_zero::run`]: those of truth
+/// values (always masked), of byte parameters, `f`'s own and its callees' (clean by convention),
+/// and of the bytes the selection keeps clean. Not of every byte: one that only byte-wise code
+/// reads keeps whatever high byte its code left, such as the truncation of a 16-bit shift.
+/// Java: `MirCodeGen.zeroExtended`.
+fn zero_extended_keys(f: &Function, module: &Module, callees: &[String], clean: &HashSet<ValueKey>) -> HashSet<String> {
+    let byte = |t: MType| matches!(t, MType::I8 | MType::I1);
+    let mut out = HashSet::new();
+    for (pi, _) in f.params.iter().enumerate().filter(|(_, p)| byte(p.ty)) {
+        out.insert(format!("p{pi}"));
     }
+    for iid in f.blocks.iter().flat_map(|b| &b.instrs) {
+        let ty = f.nodes[iid.0].ty;
+        if ty == MType::I1 || ty == MType::I8 && clean.contains(&ValueKey::Instr(*iid)) {
+            out.insert(format!("i{}", iid.0));
+        }
+    }
+    for c in callees {
+        let params = &module.function(c).expect("a callee of the call graph has MIR").params;
+        for (pi, _) in params.iter().enumerate().filter(|(_, p)| byte(p.ty)) {
+            out.insert(format!("c_{c}_p{pi}"));
+        }
+    }
+    out
 }
 
 /// Prepend one `; parameter <ty> %<name> at <place>` directive per parameter of `f`.
