@@ -2553,3 +2553,65 @@ selection itself was ported correctly. What it was told about the code was wrong
 - Not ported, no test above is known to need it: the second selection with biased signed
   comparisons (`biasedCodes`), and keeping a function's width switches where `Widths` makes its
   worst case larger.
+
+## Slice-3s-frames: frame addresses as Java assigns them (47→61 LIR green)
+
+All counts here are for the **unoptimised** pipeline: `rustLirDiff` compares both compilers
+without the MIR optimizer, which is not what dampf ships. Measured on `develop` at 0b78d95.
+
+### The cause, and a bug it had been hiding
+
+Slice 3r's guess was right, and checked on `compare_zero` and `romdata` with Java's `placedBase` and
+`placedSize` before anything was changed. `FrameLayout` only proposes a frame's size. The
+colouring then makes the frame smaller (`_add_cells`: 20 proposed, 18 placed) or **larger**
+(`_length`: 14 proposed, 16 placed). Java's `colourPlaces` goes callees first and puts each frame
+above its callees' frames as placed. Rust put it above the proposed ones.
+
+Where a callee grew, that was not a different address but **wrong code**: the caller's frame
+overlapped the callee's. In 6 programs of the corpus a value that is live over a call lay in bytes
+the callee's frame takes: `asm_functions`, `induction_tests_moved`, `inlined_everywhere`,
+`inlined_outer_loop`, `pointer_index`, `published`. (Found with a temporary check in the
+generator: the places live after each `jsl` against the end of the callee's placed frame. After
+the change it finds none among 698 values live over a call.)
+
+### What changed
+
+- **Selection of all functions first, then the places, callees first.** `emit_module_functions` is
+  now `select` for every function with the proposed bases (selection's decisions need some), then
+  `place_and_finish` in the order of `ModuleLayout::callees_first`.
+- **`PlacedFrames`** is Java's `placedBase` / `placedSize` / `frameTotal`: a frame begins where the
+  highest frame of its callees ends, and ends after the highest of its own places the code names.
+  A value computed in a callee's parameter does not count, it lies in the callee's frame.
+- **Arguments.** `arguments_in_place` names the callee's parameter (`CalleeParam`) instead of an
+  address, since the address is only known once the callee is placed. `OwnerLookup` takes the placed
+  bases for these values and for the parameters a call stores to. Its `by_offset` map was read by
+  nothing and is gone.
+- **The limit.** Both of Java's checks against `MAX_FRAME` (7648 bytes), on the proposed and on the
+  placed frames, with Java's message.
+- The `; parameter` notes are written after the colouring, with the placed address, as in Java.
+
+### Verified
+
+- `rustLirDiff`: 61 of 93 identical (was 47), none of the 47 lost. New: the 12 tests slice 3r
+  named, and `inlined_everywhere` and `regress_branch_reads_phi`. No test that still differs
+  differs only in frame addresses.
+- `cargo test`: 5 new tests (318 in the library) for two callees of which one grows, a callee shared
+  by three callers that the module names first, frames that shrink, an argument computed in place,
+  and the limit at its exact boundary. Expected bases and sizes are Java's. Each program's code is
+  also checked operand by operand: in its own frame above all callees, or exactly on a callee's
+  parameter. All 5 fail when the proposed bases are put back.
+
+### What is left: 28 tests that differ, and 2 wrong results found on the way
+
+Not caused by the frames, not fixed here; both are **wrong code**, not only different code:
+
+- **A negative `i8` constant as an argument** is stored sign-extended: `lda #$FFFF` where Java has
+  `lda #$00FF`. The callee takes the high byte of a byte parameter to be 0, so
+  `uint16_t low(int8_t x) { return (uint8_t)x; }` returns $FFFF for `low(-1)` instead of 255. It is
+  the only line in which `calls` still differs.
+- **Arguments of a function that is only declared so far are not converted to the parameter's
+  type.** With `int32_t wide(int32_t x);` before and the body after the call, `wide(a)` for an
+  `int16_t a` passes a high word of 0, also for a negative `a`; a constant 300 for a `uint8_t`
+  parameter arrives as 300. The MIR has it already, so the cause is in `rust/` or `rust-mir/`.
+
+The other tests are as listed under slice 3r.

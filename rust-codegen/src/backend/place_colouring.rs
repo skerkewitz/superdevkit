@@ -13,9 +13,10 @@
 //! never models them, so `analyse` skips Java's LMark/LCopy branches entirely.
 
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
+use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::lir::{LFunction, LInstr, LItem, LOperand, FRAME};
 use crate::snes;
-use rust_mir::mir::{Function, InstrId, MType, Op, ParamId, SlotId};
+use rust_mir::mir::{Function, InstrId, MType, ParamId, SlotId};
 use std::collections::{HashMap, HashSet};
 
 // --------------------------------------------------- Place
@@ -404,17 +405,10 @@ pub fn colour(analysis: &mut Analysis, start: i32, name_for_errors: &str) -> Has
 
 // --------------------------------------------------- analyse: owner lookup
 
-/// What `analyse` needs to resolve each frame operand's byte offset back to the Place it names
-/// and to answer the colouring's `Frame` questions (bytes, fixed address, external). Built once
-/// per function from the MIR function + its `Selection` outputs (`place`, `incoming`).
-///
-/// The LIR instructions in Rust store operands as text; the owning `Owner` the Java selector
-/// attaches to each `LOperand.Mem`/`LOperand.Imm` does not survive the text round-trip. This
-/// lookup is the port's bridge: for every frame byte offset the selector names, it records the
-/// `(owner_key, incoming, word_offset_within_place)` triple that `Owner` would carry.
+/// What `analyse` needs to answer the colouring's `Frame` questions about the places an operand's
+/// `Owner` names (bytes, fixed address, external). Built once per function, after the frames of all
+/// it calls are placed: every fixed address in it is a final one.
 pub struct OwnerLookup {
-    /// Frame byte offset → `(owner_key, incoming, word_offset_within_place)`.
-    pub by_offset: HashMap<i32, (String, bool, i32)>,
     /// `(owner_key, incoming)` → byte size of the place.
     pub bytes: HashMap<(String, bool), i32>,
     /// `(owner_key, incoming)` → Some(address) if the place is fixed (parameter, slot, callee
@@ -426,42 +420,28 @@ pub struct OwnerLookup {
 }
 
 impl OwnerLookup {
-    /// Build the lookup for one function's own-frame places. Base at 0 (single-function
-    /// modules): parameters and slots are fixed at their frame-layout offset, instruction
-    /// values and φ-incoming places are not fixed.
-    pub fn from_mir(
-        func: &Function,
-        place: &HashMap<FrameKey, i32>,
-        incoming_map: &HashMap<InstrId, i32>,
-    ) -> Self {
+    /// Build the lookup for one function's own-frame places, its frame beginning at `base`:
+    /// parameters and slots are fixed at their frame-layout offset from there, instruction values
+    /// and φ-incoming places are not fixed.
+    pub fn from_mir(func: &Function, layout: &FrameLayout, base: i32) -> Self {
         let mut this = OwnerLookup {
-            by_offset: HashMap::new(),
             bytes: HashMap::new(),
             fixed: HashMap::new(),
             external: HashSet::new(),
         };
-        // Params: fixed at their offset.
         for (pi, p) in func.params.iter().enumerate() {
-            let key = format!("p{}", pi);
-            if let Some(&off) = place.get(&FrameKey::Param(ParamId(pi))) {
-                let w = frame_layout::bytes(p.ty);
-                this.bytes.insert((key.clone(), false), w);
-                this.fixed.insert((key.clone(), false), Some(off));
-                for k in 0..w {
-                    this.by_offset.insert(off + k, (key.clone(), false, k));
-                }
+            if let Some(&off) = layout.offset.get(&FrameKey::Param(ParamId(pi))) {
+                let key = (format!("p{}", pi), false);
+                this.bytes.insert(key.clone(), frame_layout::bytes(p.ty));
+                this.fixed.insert(key, Some(base + off));
             }
         }
-        // Slots: fixed at their offset; size is at least 1.
+        // Slots: size is at least 1.
         for (si, s) in func.slots.iter().enumerate() {
-            let key = format!("s{}", si);
-            if let Some(&off) = place.get(&FrameKey::Slot(SlotId(si))) {
-                let w = s.size.max(1);
-                this.bytes.insert((key.clone(), false), w);
-                this.fixed.insert((key.clone(), false), Some(off));
-                for k in 0..w {
-                    this.by_offset.insert(off + k, (key.clone(), false, k));
-                }
+            if let Some(&off) = layout.offset.get(&FrameKey::Slot(SlotId(si))) {
+                let key = (format!("s{}", si), false);
+                this.bytes.insert(key.clone(), s.size.max(1));
+                this.fixed.insert(key, Some(base + off));
             }
         }
         // Instructions: not fixed; both the own place and the φ-incoming place if any.
@@ -471,20 +451,15 @@ impl OwnerLookup {
                 if node.ty == MType::Void {
                     continue;
                 }
-                let key = format!("i{}", iid.0);
                 let w = frame_layout::bytes(node.ty);
-                if let Some(&off) = place.get(&FrameKey::Instr(iid)) {
-                    this.bytes.insert((key.clone(), false), w);
-                    this.fixed.insert((key.clone(), false), None);
-                    for k in 0..w {
-                        this.by_offset.insert(off + k, (key.clone(), false, k));
-                    }
-                }
-                if let Some(&off) = incoming_map.get(&iid) {
-                    this.bytes.insert((key.clone(), true), w);
-                    this.fixed.insert((key.clone(), true), None);
-                    for k in 0..w {
-                        this.by_offset.insert(off + k, (key.clone(), true, k));
+                for (incoming, has_place) in [
+                    (false, layout.offset.contains_key(&FrameKey::Instr(iid))),
+                    (true, layout.incoming.contains_key(&iid)),
+                ] {
+                    if has_place {
+                        let key = (format!("i{}", iid.0), incoming);
+                        this.bytes.insert(key.clone(), w);
+                        this.fixed.insert(key, None);
                     }
                 }
             }
@@ -492,26 +467,29 @@ impl OwnerLookup {
         this
     }
 
-    /// Pin instruction places listed in `argument_of` as external+fixed. Java's
+    /// Pin the values listed in `argument_of` as external+fixed. Java's
     /// `argumentsInPlace` (`MirCodeGen.layout()`): a value computed directly into a callee's
-    /// parameter place lives at that slot and must not be moved by colouring.
+    /// parameter place lives at that slot, in the callee's frame as placed, and must not be moved
+    /// by colouring.
     pub fn with_arguments_in_place(
         mut self,
-        argument_of: &HashMap<InstrId, i32>,
+        argument_of: &HashMap<InstrId, CalleeParam>,
+        module_layout: &ModuleLayout,
+        placed: &PlacedFrames,
     ) -> Self {
-        for (&iid, &abs) in argument_of {
-            let key = format!("i{}", iid.0);
+        for (&iid, p) in argument_of {
+            let key = (format!("i{}", iid.0), false);
             // The place's own entries already exist (added during `from_mir`); flip them
-            // from "loose" to "fixed + external" at their new absolute address.
-            self.fixed.insert((key.clone(), false), Some(abs));
-            self.external.insert((key, false));
+            // from "loose" to "fixed + external".
+            self.fixed.insert(key.clone(), Some(placed.of(&p.callee).base + module_layout.param_offset(p)));
+            self.external.insert(key);
         }
         self
     }
 
     /// Register the parameter places of every function this one calls as external+fixed
-    /// places. A call's `sta` lands on the callee's own param slot (its absolute frame offset
-    /// is `callee_base + param_offset`); without this registration, [`analyse`] would see the
+    /// places. A call's `sta` lands on the callee's own param slot (where the callee's frame was
+    /// placed, plus the parameter's offset); without this registration, [`analyse`] would see the
     /// `Owner` the selector attaches and invent a fresh local place to colour, moving the
     /// operand off the callee's frame.
     ///
@@ -522,34 +500,18 @@ impl OwnerLookup {
         mut self,
         func: &Function,
         module: &rust_mir::mir::Module,
-        module_layout: &crate::backend::module_layout::ModuleLayout,
+        module_layout: &ModuleLayout,
+        placed: &PlacedFrames,
     ) -> Self {
-        // Cache per-callee FrameLayout (built once per unique callee in this function).
-        let mut seen: HashSet<String> = HashSet::new();
-        for b in &func.blocks {
-            for &iid in &b.instrs {
-                let Op::Call { callee } = &func.nodes[iid.0].op else { continue };
-                if !seen.insert(callee.clone()) { continue; }
-                let Some(c) = module.function(callee) else { continue };
-                // Asm functions with no MIR still need their param places registered; but
-                // we need a FrameLayout to know offsets, which depends on blocks. An asm
-                // function with no blocks goes through the same ranges/layout computation
-                // (its params are placed at offset 0, 1, …): matching Java.
-                let ranges = rust_mir::analysis::ranges::Ranges::analyze(c);
-                let layout = FrameLayout::new(c, &ranges);
-                let callee_base = *module_layout.bases.get(callee).unwrap_or(&0);
-                for (pi, p) in c.params.iter().enumerate() {
-                    let key = format!("c_{}_p{}", callee, pi);
-                    let w = frame_layout::bytes(p.ty);
-                    let Some(&inside) = layout.offset.get(&FrameKey::Param(ParamId(pi))) else { continue };
-                    let abs = callee_base + inside;
-                    self.bytes.insert((key.clone(), false), w);
-                    self.fixed.insert((key.clone(), false), Some(abs));
-                    self.external.insert((key.clone(), false));
-                    for k in 0..w {
-                        self.by_offset.insert(abs + k, (key.clone(), false, k));
-                    }
-                }
+        for callee in module_layout.callees.get(&func.name).into_iter().flatten() {
+            let c = module.function(callee).expect("a callee of the call graph has MIR");
+            let base = placed.of(callee).base;
+            for (pi, p) in c.params.iter().enumerate() {
+                let at = CalleeParam { callee: callee.clone(), param: ParamId(pi) };
+                let key = (format!("c_{}_p{}", callee, pi), false);
+                self.bytes.insert(key.clone(), frame_layout::bytes(p.ty));
+                self.fixed.insert(key.clone(), Some(base + module_layout.param_offset(&at)));
+                self.external.insert(key);
             }
         }
         self
