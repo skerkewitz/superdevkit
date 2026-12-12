@@ -80,9 +80,14 @@
 # moved weights and loops to other blocks, found places by text, and wrote loads and stores at
 # loop edges without an owner; a phi copy was two instructions to it instead of Java's one LCopy.
 # With these fixed, loop counters go to X and Y as in Java: 16 more tests (47 green).
+#
+# Slice-3s (frames): a caller's frame lies above its callees' frames as the colouring left them
+# (Java's `colourPlaces`), not as `FrameLayout` proposed them: 14 more tests (61 green, measured
+# without the MIR optimizer).
 tiny
 arith32
 bank_7f
+bank_7f_pointers
 bit_select
 bitops
 byte_loops
@@ -101,19 +106,29 @@ c23_static_assert
 c23_typeof
 compare
 compare_sum
+compare_zero
 compound_side_effects
+const_elements
 constexpr_objects
 dead_loops
 enums
 flags_after
 indexed_pointer
+induction_tests_moved
+inlined_everywhere
 licm_likely
 locals
+loop_collapse
 loop_test_moved
 mul_by_256
 multiply_runtime
+pointer_index
+pointer_offsets
 pointer_to_array
 pointer_to_int
+pointers
+regress_branch_phis
+regress_branch_reads_phi
 regress_byte_dec
 regress_do_conditional
 regress_local_array_index
@@ -121,9 +136,12 @@ regress_phi_through_cast
 regress_pointer_index_sum
 regress_x_step_address
 regress_x_two_entries
+romdata
 shift_constant
 sizeof_types
 switch_narrow
+tables
+typedef_struct_tag
 wrap8
 x_counters
 x_stepped

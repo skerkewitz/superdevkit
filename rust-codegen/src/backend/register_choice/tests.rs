@@ -675,7 +675,6 @@ fn copy_items(to: (&str, bool, i32), from: (&str, bool, i32)) -> Vec<LItem> {
 /// `PlaceColouring::analyse` for two-byte values, none of them fixed.
 fn analyse_values(lf: &LFunction, keys: &[(&str, bool)]) -> Analysis {
     let lookup = crate::backend::place_colouring::OwnerLookup {
-        by_offset: HashMap::new(),
         bytes: keys.iter().map(|(k, i)| ((k.to_string(), *i), 2)).collect(),
         fixed: HashMap::new(),
         external: HashSet::new(),

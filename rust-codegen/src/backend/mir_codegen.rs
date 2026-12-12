@@ -6,15 +6,12 @@
 //! ByteLoops, Widths, HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax),
 //! and labels renumbered with [`local_labels::renumber`].
 //!
-//! `PlaceColouring` and `RegisterChoice` are **not** invoked in this slice. For a single
-//! function with no inter-function calls (wrap8.c's shape), `Selection::analyse` already seeds
-//! the frame operands at offset 0, which matches Java's identity colouring output. The
-//! `assignPlaces`/`parameterNotes` steps become no-ops in this case.
+//! Every function is selected first, with the frame bases `FrameLayout` proposes. Then, callees
+//! first (Java's `colourPlaces`), each gets its registers and its places: its frame begins where
+//! the highest frame of the functions it calls ends, as the colouring left them. A frame can come
+//! out smaller or larger than proposed, so a caller placed on the proposed sizes could overlap it.
 //!
 //! What this orchestration does **not** cover (deferred to later slices):
-//! * `PlaceColouring.colour` across multiple functions (callee frames above caller frames).
-//! * `RegisterChoice.run` + its `Analysis` construction.
-//! * `parameterNotes` for functions with parameters.
 //! * The biased signed-compare retry and the `Widths` retry on worsened worst-case.
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
 //! * `SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`.
@@ -22,10 +19,10 @@
 use std::collections::{HashMap, HashSet};
 
 use rust_mir::analysis::Ranges;
-use rust_mir::mir::{BlockId, Function, MType, Module};
+use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId};
 
-use crate::backend::frame_layout::{self, FrameKey};
-use crate::backend::module_layout::ModuleLayout;
+use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
+use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
 use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::Selection;
@@ -36,6 +33,7 @@ use crate::lir::passes::{
     known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
 };
 use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Owner, FRAME};
+use crate::snes;
 use crate::target::master_cycles::Code;
 use crate::weights;
 
@@ -71,193 +69,257 @@ pub fn emit_function(f: &Function, code: &Code) -> Result<LFunction, CodegenErro
     Ok(lfs.remove(0))
 }
 
+/// What selection made of one function: its code, places not coloured yet.
+struct Selected {
+    sel: Selection,
+    lf: LFunction,
+    /// The order of the function's blocks, for the timing.
+    order: Vec<BlockId>,
+    /// The small-loop bounds the selector recorded, for `timing::of` in the `run_parts` callback.
+    loop_bounds: HashMap<String, i64>,
+}
+
 /// Emit the LIR for every function in `module`, in `module.functions` order.
 pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFunction>, CodegenError> {
+    emit_placed(module, code).map(|(code, _)| code)
+}
+
+/// The frames must fit between the start of `dampf_frame` and the stack.
+fn check_frame_total(total: i32) -> Result<(), CodegenError> {
+    if total > snes::MAX_FRAME {
+        return Err(CodegenError::Fail(format!(
+            "the frames need {total} bytes, more than {}", snes::MAX_FRAME)));
+    }
+    Ok(())
+}
+
+/// [`emit_module_functions`], and where each function's frame was placed.
+fn emit_placed(module: &Module, code: &Code) -> Result<(Vec<LFunction>, PlacedFrames), CodegenError> {
+    // Skip asm-only functions (no MIR code to generate). The Rust frontend does not yet
+    // produce asm functions; check defensively.
+    if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
+        return Err(CodegenError::Unsupported(format!("function '{}' has no blocks", f.name)));
+    }
+
     // Globals: the ROM symbols go into Selection.rom for every function.
-    let rom: std::collections::HashSet<String> = module
+    let rom: HashSet<String> = module
         .globals
         .iter()
         .filter(|g| g.read_only)
         .map(|g| g.symbol.clone())
         .collect();
 
-    // Module-level call graph + per-function base: callees first, caller's frame sits above
-    // the highest callee's frame. `callee_bases` names every MIR function's base for
-    // `call_selection` to pick up, independent of the order Rust iterates `module.functions`.
     let module_layout = ModuleLayout::build(module);
-    let callee_bases = module_layout.into_callee_frames();
-    let mut out: Vec<LFunction> = Vec::with_capacity(module.functions.len());
+    check_frame_total(module_layout.proposed_total())?;
+    let empty = HashMap::new();
 
-    for f in &module.functions {
-        // Skip asm-only functions (no MIR code to generate). The Rust frontend does not yet
-        // produce asm functions; check defensively.
-        if f.blocks.is_empty() {
-            return Err(CodegenError::Unsupported(format!(
-                "function '{}' has no blocks",
-                f.name
-            )));
-        }
+    let mut selected: Vec<Option<Selected>> = module
+        .functions
+        .iter()
+        .map(|f| {
+            let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
+            Some(select(f, module, &module_layout, arg_in_place, &rom))
+        })
+        .collect();
 
-        let f_base = *module_layout.bases.get(&f.name).unwrap_or(&0);
-
-        // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
-        // function's frame base so operands print with their absolute frame offset.
-        let mut sel = Selection::analyse(f.clone());
-        if f_base != 0 {
-            for v in sel.place.values_mut() { *v += f_base; }
-            for v in sel.incoming.values_mut() { *v += f_base; }
-        }
-        // `argumentsInPlace`: a value computed directly into the callee's parameter place.
-        // Override this function's `place[Instr(v)]` to the callee's own parameter slot so the
-        // selector emits the store there; `call_selection` then skips the arg copy via its
-        // `stored && same` check, matching Java.
-        let empty = HashMap::new();
-        let arg_in_place = module_layout
-            .arguments_in_place
-            .get(&f.name)
-            .unwrap_or(&empty);
-        for (&iid, &abs) in arg_in_place {
-            sel.place.insert(FrameKey::Instr(iid), abs);
-        }
-        sel.rom = rom.clone();
-
-        // Drive MIR → LIR (visitor driver). No profile counts for now.
-        let order: Vec<BlockId> = visitor_driver::drive_function(&mut sel, module, &callee_bases, None);
-        let place_map = sel.place.clone();
-        let incoming_map = sel.incoming.clone();
-
-        // Pull the LFunction from `sel.out`, preserving the small-loop bounds the selector
-        // recorded (needed by `timing::of` inside the `run_parts` worst-case callback).
-        let asm = std::mem::take(&mut sel.out);
-        let loop_bounds: HashMap<String, i64> = asm.loop_bounds.iter()
-            .map(|(k, &v)| (k.clone(), v as i64)).collect();
-        let mut lf = asm.into_function();
-
-        // Value ranges for `timing::of` (counted-loops oracle).
-        let ranges = Ranges::analyze(f);
-
-        // Parameter notes: one `; parameter <type> <name> at <place>` line at the start of
-        // every function, matching Java's `MirCodeGen.parameterNotes`.
-        prepend_parameter_notes(&mut lf, f, &sel);
-
-        // --- LIR passes, Java order:
-        let result_in_a = !matches!(f.result, MType::Void);
-
-        // Weights by MIR block name: 8 to the power of the loop depth for the whole choice of
-        // registers, the estimate for the parts of loops and for Widths (as in Java).
-        let depth_weights = weights::of(f, |_| None::<i64>);
-        let mir_weights_early = weights::estimated(f, |_| None::<i64>);
-
-        // --- PlaceColouring + RegisterChoice (slice-3l insertion). Mirrors Java's
-        // `colourPlaces` for a single-function module: the Frame has no callees to colour first,
-        // `newBase = 0`, slots+params are fixed at their layout offset, and the colouring base
-        // is `slots_end`. For wrap8 that's 0.
-        let lookup = OwnerLookup::from_mir(f, &place_map, &incoming_map)
-            .with_callee_params(f, module, &module_layout)
-            .with_arguments_in_place(arg_in_place);
-        let own_keys: HashSet<String> = own_key_set(f);
-        let own_for_tracked = own_keys.clone();
-        let tracked_cb = move |k: &str, _incoming: bool| own_for_tracked.contains(k);
-        let shape = ReturnShape {
-            returns_a: result_in_a,
-            returns_x: matches!(f.result, MType::I32 | MType::Ptr),
-        };
-        let analyse = |lf: &LFunction| place_colouring::analyse(lf, &tracked_cb, &lookup);
-        let rc_weights = lir_weights(&lf, &depth_weights);
-        let rc_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
-        let own_for_choice = own_keys.clone();
-        let tracked_owner: Box<dyn Fn(&Owner) -> bool> = Box::new(move |o: &Owner| own_for_choice.contains(&o.key));
-        register_choice::run(&mut lf, &analyse, &tracked_owner, &rc_weights, &rc_loops, shape);
-
-        // --- Second RegisterChoice phase: `run_parts` (Java's `runParts`). A tracked group may
-        // take X or Y for the part of a loop that leaves the register alone, loaded on entry
-        // and stored on exit. Weights are per-block estimates (`Weights.estimated`) so the
-        // fractional loop-run counts match Java. Each applied part plan is judged against the
-        // worst-case cycles of the whole finished code (`finished_worst` below): a plan that
-        // grows the worst case is reverted. Matches Java `MirCodeGen.chooseRegisters` lines
-        // 777-790, with the `finishedWorst` callback that re-colours and re-runs the LIR passes
-        // on a cloned function before calling `timing::of`.
-        let start = f_base + sel.layout.slots_end;
-        let zero_extended_fn = make_zero_extended(f);
-        let code_model = code.clone();
-        let fn_name_for_err = f.name.clone();
-        let finished_worst = |snapshot: &LFunction| -> i64 {
-            finished_worst(
-                snapshot,
-                f,
-                &order,
-                &ranges,
-                &loop_bounds,
-                &code_model,
-                &tracked_cb,
-                &lookup,
-                start,
-                result_in_a,
-                &zero_extended_fn,
-                arg_in_place,
-                &fn_name_for_err,
-                &mir_weights_early,
-            )
-        };
-        // (the first phase cut the code into new blocks)
-        let rc_part_weights = lir_weights(&lf, &mir_weights_early);
-        let rc_part_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
-        register_choice::run_parts(
-            &mut lf,
-            &analyse,
-            &tracked_owner,
-            &rc_part_weights,
-            Some(&finished_worst),
-            &rc_part_loops,
-            shape,
-        );
-
-        // Re-analyse after RegisterChoice (the LIR shape changed) and colour.
-        let mut an_post = analyse(&lf);
-        // colour() places coloured groups starting at `base(f) + slots_end(f)` — above this
-        // function's params and locals, matching Java's `newBase + l.slotsEnd`.
-        place_colouring::colour(&mut an_post, start, f.name.as_str());
-        place_colouring::assign_places(&mut lf, &an_post, FRAME);
-
-        // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
-        // `placeAt`, which is kept up-to-date through `colourPlaces`). Using the pre-colouring
-        // offsets here would leave `sta` to a coalesced high word's final slot invisible to
-        // `DeadStores` because the slot's offset in `own` would be the pre-colouring one.
-        let own_bits = own_value_bytes(f, &an_post, arg_in_place);
-
-        // RedundantLoads, Peephole, ByteStretches, ByteLoops (one pass each per Java).
-        RedundantLoads::new(result_in_a).run(&mut lf);
-        Peephole::new().run(&mut lf);
-        byte_stretches::run(&mut lf);
-        byte_loops::run(&mut lf, result_in_a);
-
-        // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
-        let widths_weights = lir_weights(&lf, &mir_weights_early);
-        widths::run(&mut lf, result_in_a, &widths_weights, true /* fast_rom */);
-
-        // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax.
-        // zero_extended predicate: byte params are always zero-extended; byte instructions are
-        // treated as zero-extended only where the selector's `clean` set says so. Slice-3k keeps
-        // `clean` empty on the way out of selection (its population is deferred alongside
-        // MirCodeGen's `cleanBytes` map), so the predicate below mirrors Java for `clean.isEmpty()`.
-        high_byte_zero::run(&mut lf, &zero_extended_fn);
-        known_carry::run(&mut lf);
-        let ds = DeadStores::new(own_bits);
-        ds.run(&mut lf);
-        ds.sink(&mut lf);
-        branch_relax::run(&mut lf);
-
-        // Local labels renumber: @L0, @L1, ... in order of definition.
-        local_labels::renumber(&mut lf, "@L");
-
-        // Set the per-source-line cycle totals (Java's `AsmWriter.text()` path does this; the
-        // LirDump harness calls `Timing.lineCosts` so we must too).
-        line_costs::set(&mut lf, code);
-
-        out.push(lf);
+    // The places, on the code: a function's frame lies above the frames of all it calls.
+    let mut placed = PlacedFrames::default();
+    let mut out: Vec<Option<LFunction>> = module.functions.iter().map(|_| None).collect();
+    for fi in module_layout.callees_first(module) {
+        let f = &module.functions[fi];
+        let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
+        let s = selected[fi].take().expect("each function is placed once");
+        out[fi] = Some(place_and_finish(f, s, module, &module_layout, arg_in_place, &mut placed, code));
     }
+    check_frame_total(placed.total)?;
+    Ok((out.into_iter().map(|lf| lf.expect("every function is placed")).collect(), placed))
+}
 
-    Ok(out)
+/// MIR → LIR of one function, with the proposed frame bases.
+fn select(
+    f: &Function,
+    module: &Module,
+    module_layout: &ModuleLayout,
+    arg_in_place: &HashMap<InstrId, CalleeParam>,
+    rom: &HashSet<String>,
+) -> Selected {
+    // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
+    // function's frame base so operands print with their absolute frame offset.
+    let f_base = module_layout.bases[&f.name];
+    let mut sel = Selection::analyse(f.clone());
+    for v in sel.place.values_mut() { *v += f_base; }
+    for v in sel.incoming.values_mut() { *v += f_base; }
+    // `argumentsInPlace`: a value computed directly into the callee's parameter place.
+    // Override this function's `place[Instr(v)]` to the callee's own parameter slot so the
+    // selector emits the store there; `call_selection` then skips the arg copy via its
+    // `stored && same` check, matching Java.
+    for (&iid, p) in arg_in_place {
+        sel.place.insert(FrameKey::Instr(iid), module_layout.proposed_param(p));
+    }
+    sel.rom = rom.clone();
+
+    // Drive MIR → LIR (visitor driver). No profile counts for now.
+    let order = visitor_driver::drive_function(&mut sel, module, &module_layout.into_callee_frames(), None);
+    let asm = std::mem::take(&mut sel.out);
+    let loop_bounds = asm.loop_bounds.iter().map(|(k, &v)| (k.clone(), v as i64)).collect();
+    Selected { sel, lf: asm.into_function(), order, loop_bounds }
+}
+
+/// Chooses the registers of `f`, gives its places their addresses above the frames of all it calls
+/// (Java's `colourPlaces`; the callees must be in `placed`, `f` is added to it) and runs the LIR
+/// passes.
+fn place_and_finish(
+    f: &Function,
+    selected: Selected,
+    module: &Module,
+    module_layout: &ModuleLayout,
+    arg_in_place: &HashMap<InstrId, CalleeParam>,
+    placed: &mut PlacedFrames,
+    code: &Code,
+) -> LFunction {
+    let Selected { sel, mut lf, order, loop_bounds } = selected;
+    let layout = &module_layout.layouts[&f.name];
+    let base = placed.base_above_callees(&f.name, module_layout);
+
+    // Value ranges for `timing::of` (counted-loops oracle).
+    let ranges = Ranges::analyze(f);
+
+    // --- LIR passes, Java order:
+    let result_in_a = !matches!(f.result, MType::Void);
+
+    // Weights by MIR block name: 8 to the power of the loop depth for the whole choice of
+    // registers, the estimate for the parts of loops and for Widths (as in Java).
+    let depth_weights = weights::of(f, |_| None::<i64>);
+    let mir_weights_early = weights::estimated(f, |_| None::<i64>);
+
+    // --- RegisterChoice + PlaceColouring, as Java's `colourPlaces`: parameters and slots are
+    // fixed at their layout offset from `base`, the callees' parameters in the callees' placed
+    // frames, and the colouring starts after `slots_end`.
+    let lookup = OwnerLookup::from_mir(f, layout, base)
+        .with_callee_params(f, module, module_layout, placed)
+        .with_arguments_in_place(arg_in_place, module_layout, placed);
+    let own_keys: HashSet<String> = own_key_set(f);
+    let own_for_tracked = own_keys.clone();
+    let tracked_cb = move |k: &str, _incoming: bool| own_for_tracked.contains(k);
+    let shape = ReturnShape {
+        returns_a: result_in_a,
+        returns_x: matches!(f.result, MType::I32 | MType::Ptr),
+    };
+    let analyse = |lf: &LFunction| place_colouring::analyse(lf, &tracked_cb, &lookup);
+    let rc_weights = lir_weights(&lf, &depth_weights);
+    let rc_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
+    let own_for_choice = own_keys.clone();
+    let tracked_owner: Box<dyn Fn(&Owner) -> bool> = Box::new(move |o: &Owner| own_for_choice.contains(&o.key));
+    register_choice::run(&mut lf, &analyse, &tracked_owner, &rc_weights, &rc_loops, shape);
+
+    // --- Second RegisterChoice phase: `run_parts` (Java's `runParts`). A tracked group may
+    // take X or Y for the part of a loop that leaves the register alone, loaded on entry
+    // and stored on exit. Weights are per-block estimates (`Weights.estimated`) so the
+    // fractional loop-run counts match Java. Each applied part plan is judged against the
+    // worst-case cycles of the whole finished code (`finished_worst` below): a plan that
+    // grows the worst case is reverted. Matches Java `MirCodeGen.chooseRegisters` lines
+    // 777-790, with the `finishedWorst` callback that re-colours and re-runs the LIR passes
+    // on a cloned function before calling `timing::of`.
+    let start = base + layout.slots_end;
+    let zero_extended_fn = make_zero_extended(f);
+    let code_model = code.clone();
+    let fn_name_for_err = f.name.clone();
+    let finished_worst = |snapshot: &LFunction| -> i64 {
+        finished_worst(
+            snapshot,
+            f,
+            &order,
+            &ranges,
+            &loop_bounds,
+            &code_model,
+            &tracked_cb,
+            &lookup,
+            start,
+            result_in_a,
+            &zero_extended_fn,
+            arg_in_place,
+            &fn_name_for_err,
+            &mir_weights_early,
+        )
+    };
+    // (the first phase cut the code into new blocks)
+    let rc_part_weights = lir_weights(&lf, &mir_weights_early);
+    let rc_part_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
+    register_choice::run_parts(
+        &mut lf,
+        &analyse,
+        &tracked_owner,
+        &rc_part_weights,
+        Some(&finished_worst),
+        &rc_part_loops,
+        shape,
+    );
+
+    // Re-analyse after RegisterChoice (the LIR shape changed) and colour.
+    let mut an_post = analyse(&lf);
+    // colour() places coloured groups starting at `base(f) + slots_end(f)` — above this
+    // function's params and locals, matching Java's `newBase + l.slotsEnd`.
+    let at = place_colouring::colour(&mut an_post, start, f.name.as_str());
+    placed.place(&f.name, base, frame_end(start, &at, &an_post, &lookup, &own_keys));
+
+    // Parameter notes: one `; parameter <type> <name> at <place>` line at the start of
+    // every function, matching Java's `MirCodeGen.parameterNotes`.
+    prepend_parameter_notes(&mut lf, f, &sel, layout, base);
+    place_colouring::assign_places(&mut lf, &an_post, FRAME);
+
+    // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
+    // `placeAt`, which is kept up-to-date through `colourPlaces`). Using the pre-colouring
+    // offsets here would leave `sta` to a coalesced high word's final slot invisible to
+    // `DeadStores` because the slot's offset in `own` would be the pre-colouring one.
+    let own_bits = own_value_bytes(f, &an_post, arg_in_place);
+
+    // RedundantLoads, Peephole, ByteStretches, ByteLoops (one pass each per Java).
+    RedundantLoads::new(result_in_a).run(&mut lf);
+    Peephole::new().run(&mut lf);
+    byte_stretches::run(&mut lf);
+    byte_loops::run(&mut lf, result_in_a);
+
+    // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
+    let widths_weights = lir_weights(&lf, &mir_weights_early);
+    widths::run(&mut lf, result_in_a, &widths_weights, true /* fast_rom */);
+
+    // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax.
+    // zero_extended predicate: byte params are always zero-extended; byte instructions are
+    // treated as zero-extended only where the selector's `clean` set says so. Slice-3k keeps
+    // `clean` empty on the way out of selection (its population is deferred alongside
+    // MirCodeGen's `cleanBytes` map), so the predicate below mirrors Java for `clean.isEmpty()`.
+    high_byte_zero::run(&mut lf, &zero_extended_fn);
+    known_carry::run(&mut lf);
+    let ds = DeadStores::new(own_bits);
+    ds.run(&mut lf);
+    ds.sink(&mut lf);
+    branch_relax::run(&mut lf);
+
+    // Local labels renumber: @L0, @L1, ... in order of definition.
+    local_labels::renumber(&mut lf, "@L");
+
+    // Set the per-source-line cycle totals (Java's `AsmWriter.text()` path does this; the
+    // LirDump harness calls `Timing.lineCosts` so we must too).
+    line_costs::set(&mut lf, code);
+
+    lf
+}
+
+/// The end of a function's frame whose coloured places begin at `start`: after the highest of its
+/// own places the code names. A value computed in a callee's parameter lies in the callee's frame
+/// and does not count.
+fn frame_end(
+    start: i32,
+    at: &HashMap<Place, i32>,
+    an: &Analysis,
+    lookup: &OwnerLookup,
+    own_keys: &HashSet<String>,
+) -> i32 {
+    at.iter()
+        .map(|(p, a)| (&an.place_info[p.key.0], a))
+        .filter(|(named, _)| own_keys.contains(&named.0) && !lookup.external.contains(*named))
+        .map(|(named, a)| a + lookup.bytes[named])
+        .fold(start, i32::max)
 }
 
 /// The weight of each LIR block from the MIR blocks' weights by name: a block weighs what the last
@@ -338,7 +400,7 @@ fn own_key_set(f: &Function) -> HashSet<String> {
 fn own_value_bytes(
     f: &Function,
     an: &Analysis,
-    argument_of: &HashMap<rust_mir::mir::InstrId, i32>,
+    argument_of: &HashMap<InstrId, CalleeParam>,
 ) -> BitSet {
     let mut own = BitSet::new();
     let addr_of = |key: &str, incoming: bool| -> Option<i32> {
@@ -404,18 +466,17 @@ fn make_zero_extended(f: &Function) -> impl Fn(&Owner) -> bool + '_ {
 
 /// Prepend one `; parameter <ty> %<name> at <place>` directive per parameter of `f`.
 ///
-/// Matches Java's `MirCodeGen.parameterNotes` (prepended before `assignPlaces` runs). Rust's
-/// Selection already shifts `place[Param(…)]` by `base(f)` in [`emit_module_functions`]; the
-/// note therefore reads the absolute frame address Java prints.
-fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection) {
+/// Matches Java's `MirCodeGen.parameterNotes` (prepended before `assignPlaces` runs): `base` is
+/// where the colouring placed `f`'s frame.
+fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection, layout: &FrameLayout, base: i32) {
     if f.params.is_empty() {
         return;
     }
     let mut notes: Vec<LItem> = Vec::with_capacity(f.params.len());
     for (pi, p) in f.params.iter().enumerate() {
-        let off = *sel
-            .place
-            .get(&frame_layout::FrameKey::Param(rust_mir::mir::ParamId(pi)))
+        let off = base + *layout
+            .offset
+            .get(&FrameKey::Param(ParamId(pi)))
             .unwrap_or_else(|| panic!("no place for parameter {} of {}", p.name, f.name));
         let text = sel.at(off).text();
         let line = format!("{:36}; parameter {} %{} at {}", "", p.ty, p.name, text);
@@ -453,7 +514,7 @@ fn finished_worst<T, Z>(
     start: i32,
     result_in_a: bool,
     zero_extended_fn: &Z,
-    argument_of: &HashMap<rust_mir::mir::InstrId, i32>,
+    argument_of: &HashMap<InstrId, CalleeParam>,
     fn_name: &str,
     mir_weights_early: &HashMap<String, f64>,
 ) -> i64
@@ -501,7 +562,7 @@ fn finished_worst_inner<T, Z>(
     start: i32,
     result_in_a: bool,
     zero_extended_fn: &Z,
-    argument_of: &HashMap<rust_mir::mir::InstrId, i32>,
+    argument_of: &HashMap<InstrId, CalleeParam>,
     fn_name: &str,
     mir_weights_early: &HashMap<String, f64>,
 ) -> i64
@@ -545,3 +606,6 @@ where
     let worst = worst_of(&mut code_lf);
     if changed { worst.min(worst_of(&mut without)) } else { worst }
 }
+
+#[cfg(test)]
+mod tests;
