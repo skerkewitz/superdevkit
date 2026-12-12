@@ -2422,3 +2422,69 @@ still mismatch. Their remaining diffs after this slice are not the phi slot. Fol
   closes `compare_sum`, `mul_by_256`, likely others).
 - `HighByteZero` / `Widths` ordering around 8-bit loads before `rep #$20` (one slice,
   closes `regress_byte_high_byte`).
+
+## Slice-3q: own-byte set from post-colouring addresses — 28→31 LIR green
+
+Cluster A from the slice-3p follow-up: Java keeps a `sta` of the high word of an i32 value
+that nothing reads (the next consumer is a `trunc` or a fused signed compare that uses A
+directly) out of the LIR. The Rust port emitted it and `DeadStores` did not take it out.
+Three target tests close with one small change to how `DeadStores`'s own-byte set is built.
+
+### The bug
+
+`DeadStores::new` takes the frame byte offsets of the function's value places — its
+parameters, instructions and φ incoming places — and treats a store that writes all its
+bytes from own as a candidate for removal. `MirCodeGen.ownValueBytes` reads those offsets
+from `placeAt`, which is the post-colouring address map. The Rust port built `own_bits`
+from the snapshots of `sel.place` and `sel.incoming` taken at the end of selection, before
+`register_choice::run`, `register_choice::run_parts` and `place_colouring::colour`
+coalesced and re-laid the groups. A high-word slot whose final address ended up at e.g.
+`frame+12` through a coalesce was marked at its pre-colouring offset (e.g. `frame+6`)
+instead, so `DeadStores::def` on `sta frame+12` rejected it ("not all bytes are own") and
+left the write in. The same mismatch lived inside `finished_worst`'s cloned pipeline for
+the `run_parts` undo guard — `DeadStores` there was blind to the same stores.
+
+### The fix
+
+`own_value_bytes` now takes a `&place_colouring::Analysis` (the post-colouring one) and
+resolves each key through `place_info` + `group_of` + `rep`, so every place lands at its
+final address exactly as Java's `placeAt.get(Place(...))` does. Built in the main pipeline
+right after `place_colouring::assign_places(&mut lf, &an_post, FRAME)`, and in
+`finished_worst_inner` right after the equivalent `assign_places` on the clone. The
+pre-colouring `place_map`/`incoming_map` snapshots are no longer passed through. The
+`finished_worst` closure now carries `arg_in_place` (the `argument_of` map) in place of
+the `&BitSet` — the own-byte set is derived locally from the post-colouring analysis each
+call, matching Java's `finishedWorst` that re-reads `placeAt` after it (temporarily)
+applies the colour. One `use` import grew to pull in `Analysis`, `Place`, `PlaceKey` and
+`rep` from `place_colouring`. Total change: ~50 Rust LOC in `backend::mir_codegen`, no
+other file touched.
+
+### What stays green
+
+- `./gradlew rustLirDiff`: **31** of 93 byte-identical (was 28), 31/31 known-passing stay
+  green. Three new tests added to the gate (`c23_nullptr`, `mul_by_256`,
+  `regress_do_conditional`).
+- `./gradlew build`: green.
+- `cargo test` in `rust-codegen/`: 309 passing (unchanged — no new unit tests here; the
+  behaviour is covered by the harness).
+
+### What this slice does NOT ship
+
+Remaining Cluster-A targets have other blockers that this slice does not touch:
+
+- **`compare_sum`.** The biggest dead-sta instances closed (four high-word `sta +22` after
+  fused signed i32 compares are gone), but the function still carries Cluster-C
+  sub-theme 2 differences (`j` loop counter in X) and one branch-form mismatch
+  (`bcs b44_endif` becoming `bcc @L46; ldx +0; bra b44_endif`) that register colouring
+  emits an X-restore for one leg of. Diff shrank from 78 to 46 lines.
+
+### Follow-up
+
+- `compare_sum`'s remaining diff — Cluster-C sub-theme 2 (loop counter in X). Same shape
+  as `regress_x_step_address` and the other sub-theme-2 targets.
+- `HighByteZero` / `Widths` ordering around 8-bit loads before `rep #$20` (one slice,
+  closes `regress_byte_high_byte`).
+- Cluster-C sub-theme 2 proper (plan-selection gap in `run_parts` / `Weights.estimated`):
+  `indexed_pointer`, `loop_test_moved`, `regress_byte_dec`, `pointer_to_int`,
+  `regress_x_step_address`, `constexpr_objects`, `pointer_to_array`, parts of
+  `multiply_runtime` / `regress_signed_compare_value`.
