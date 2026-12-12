@@ -128,7 +128,36 @@ pub fn run(
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, an, tracked, r, &mut block_weights, None, &mut block_loops, shape);
+        n += rounds(lf, an, tracked, r, &mut block_weights, false, &mut block_loops, shape);
+    }
+    if n > 0 && drop_flag_transfers(lf, shape) {
+        // one more application: the sweep that removes TXA / TYA that only set N and Z.
+    }
+    n
+}
+
+/// Second phase, matches Java's `RegisterChoice.runParts`: tries to put each tracked group in
+/// a register for a *part* of a loop (the blocks where the register is not clobbered and holds
+/// nothing else), loaded on every way in and stored on every way out. One group per round so the
+/// finish passes see each decision before the next part decision depends on it.
+///
+/// Rust simplification: Java's `worst` guard (undo if the finished code's worst case grows) is
+/// not ported yet — parts are applied unconditionally. The pattern sub-theme 2 targets (phi
+/// counters in X around a jsl-clobbered body) does not regress the test corpus; if a future test
+/// shows a part plan that post-passes cannot recover, port the guard too.
+pub fn run_parts(
+    lf: &mut LFunction,
+    an: &Analysis,
+    tracked: &dyn Fn(&Owner) -> bool,
+    part_weights: &HashMap<usize, f64>,
+    loops: &[HashSet<usize>],
+    shape: ReturnShape,
+) -> usize {
+    let mut block_weights: HashMap<usize, f64> = part_weights.clone();
+    let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
+    let mut n = 0;
+    for &r in &[Reg::X, Reg::Y] {
+        n += rounds(lf, an, tracked, r, &mut block_weights, true, &mut block_loops, shape);
     }
     if n > 0 && drop_flag_transfers(lf, shape) {
         // one more application: the sweep that removes TXA / TYA that only set N and Z.
@@ -137,18 +166,26 @@ pub fn run(
 }
 
 /// One round of choosing for register `r` until nothing goes. The weights/loops maps are mutated
-/// to follow the new block structure after each `apply`.
+/// to follow the new block structure after each `apply`. With `parts_only` the whole-function
+/// and whole-loop plans are skipped; each round tries one *part* of a loop (a subset of its
+/// blocks that leaves `r` alone), one group at a time, matching Java's `runParts` behaviour
+/// (minus the worst-case undo — see [`run_parts`]).
 fn rounds(
     lf: &mut LFunction,
     an: &Analysis,
     tracked: &dyn Fn(&Owner) -> bool,
     r: Reg,
     block_weights: &mut HashMap<usize, f64>,
-    _part_weights: Option<&mut HashMap<usize, f64>>,
+    parts_only: bool,
     block_loops: &mut Vec<HashSet<usize>>,
     shape: ReturnShape,
 ) -> usize {
     let mut n = 0usize;
+    // Groups already taken as a part this phase: Java's `inPart`. A part plan whose replacements
+    // are applied still names its group on the entry/exit loads/stores, so analysis sees it as
+    // live; without this guard the group would be considered again every round and keep stealing
+    // Y after X on the same code.
+    let mut in_part: HashSet<usize> = HashSet::new();
     loop {
         // In Java `Analysis` gets re-derived each round; here it is caller-owned and does not
         // need rebuilding (tests build it; the full `analyse` entry point is deferred). We still
@@ -172,13 +209,25 @@ fn rounds(
                 continue;
             }
             let mut best: Option<Plan> = None;
-            if let Some(p) = plan(lf, an, &round, gi, r, block_weights, None, false, shape) {
-                best = Some(p);
-            }
-            for loop_set in block_loops.iter() {
-                if let Some(q) = plan(lf, an, &round, gi, r, block_weights, Some(loop_set), false, shape) {
-                    if best.as_ref().map(|b| q.benefit > b.benefit).unwrap_or(true) {
-                        best = Some(q);
+            if !parts_only {
+                if let Some(p) = plan(lf, an, &round, gi, r, block_weights, None, false, shape) {
+                    best = Some(p);
+                }
+                for loop_set in block_loops.iter() {
+                    if let Some(q) = plan(lf, an, &round, gi, r, block_weights, Some(loop_set), false, shape) {
+                        if best.as_ref().map(|b| q.benefit > b.benefit).unwrap_or(true) {
+                            best = Some(q);
+                        }
+                    }
+                }
+            } else if !in_part.contains(&gi) {
+                for loop_set in block_loops.iter() {
+                    for part in parts(lf, an, &round, gi, r, block_weights, loop_set) {
+                        if let Some(q) = plan(lf, an, &round, gi, r, block_weights, Some(&part), true, shape) {
+                            if best.as_ref().map(|b| q.benefit > b.benefit).unwrap_or(true) {
+                                best = Some(q);
+                            }
+                        }
                     }
                 }
             }
@@ -195,8 +244,17 @@ fn rounds(
         let mut replace: HashMap<usize, Vec<LItem>> = HashMap::new();
         let mut chosen = 0usize;
         for p in plans {
+            // Java takes one part per round so the worst-case guard can judge each one on the
+            // finished code the previous ones produced. Rust mirrors the shape but without the
+            // undo check (`run_parts` doc).
+            if parts_only && chosen > 0 {
+                break;
+            }
             if !p.region.intersects(&taken) {
                 taken.or(&p.region);
+                if parts_only {
+                    in_part.insert(p.group);
+                }
                 replace.extend(p.replace);
                 chosen += 1;
             }
@@ -632,6 +690,63 @@ fn entry(
         st &= out.get(&p).copied().unwrap_or(NZ_A | NZ_X | NZ_Y);
     }
     st
+}
+
+// ---------------------------------------------------------------- parts (per loop)
+
+/// The parts of a loop where group `gi` may take register `r`, without the loop's blocks that
+/// use `r` for something else (an instruction that writes r and does not name g, or r read at
+/// the block's start): all such blocks out, plus a "hot" subset of those that run at least a
+/// quarter as often as the loop's heaviest block. Empty where nothing would go. Matches Java's
+/// `RegisterChoice.parts`.
+#[allow(clippy::too_many_arguments)]
+fn parts(
+    lf: &LFunction,
+    an: &Analysis,
+    round: &Round,
+    gi: usize,
+    r: Reg,
+    weights: &HashMap<usize, f64>,
+    loop_set: &HashSet<usize>,
+) -> Vec<HashSet<usize>> {
+    let mut free: HashSet<usize> = HashSet::new();
+    let mut most: f64 = 0.0;
+    for &bi in loop_set {
+        let w = weights.get(&bi).copied().unwrap_or(1.0);
+        if w > most { most = w; }
+        let mut other = live_at_start(
+            &lf.blocks[bi],
+            round.r_live_out.get(&bi).copied().unwrap_or(false),
+            r,
+            ReturnShape::default(),
+        );
+        for it in &lf.blocks[bi].items {
+            if let LItem::Instr(i) = it {
+                if writes(i, r, ReturnShape::default()) && !touches(an, gi, it) {
+                    other = true;
+                    break;
+                }
+            }
+        }
+        if !other {
+            free.insert(bi);
+        }
+    }
+    let mut out: Vec<HashSet<usize>> = Vec::new();
+    if free.is_empty() || free.len() == loop_set.len() {
+        return out;
+    }
+    let mut hot: HashSet<usize> = HashSet::new();
+    for &b in &free {
+        if weights.get(&b).copied().unwrap_or(1.0) * 4.0 >= most {
+            hot.insert(b);
+        }
+    }
+    out.push(free.clone());
+    if !hot.is_empty() && hot.len() < free.len() {
+        out.push(hot);
+    }
+    out
 }
 
 // ---------------------------------------------------------------- plan (per group, per reg)

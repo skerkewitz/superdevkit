@@ -165,7 +165,7 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
         };
         let an_pre = place_colouring::analyse(&lf, &tracked_cb, &lookup);
         let rc_weights = lir_weights_for(&lf);
-        let rc_loops: Vec<HashSet<usize>> = Vec::new(); // wrap8 has no loops; populate when needed
+        let rc_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
         let own_for_choice = own_keys.clone();
         let tracked_owner: Box<dyn Fn(&Owner) -> bool> = Box::new(move |o: &Owner| own_for_choice.contains(&o.key));
         register_choice::run(&mut lf, &an_pre, &tracked_owner, &rc_weights, &rc_loops, shape);
@@ -213,6 +213,42 @@ pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFuncti
     }
 
     Ok(out)
+}
+
+/// The LIR blocks of each natural loop of `f`, as index sets — what [`register_choice::run`]
+/// takes as `loops`. Mirrors Java's `Weights.loops`: a LIR block belongs to a loop when the
+/// last MIR block label above it names an MIR block in that loop's block set.
+fn lir_loops_for(f: &Function, lf: &LFunction) -> Vec<HashSet<usize>> {
+    use crate::lir::LItem;
+    let mir_names: HashSet<&str> = f.blocks.iter().map(|b| b.name.as_str()).collect();
+    let mut under: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut current: Option<String> = None;
+    for (bi, b) in lf.blocks.iter().enumerate() {
+        for it in &b.items {
+            if let LItem::Label(l) = it {
+                if mir_names.contains(l.name.as_str()) {
+                    current = Some(l.name.clone());
+                }
+            }
+        }
+        if let Some(name) = &current {
+            under.entry(name.clone()).or_default().push(bi);
+        }
+    }
+    let mut out: Vec<HashSet<usize>> = Vec::new();
+    for lp in rust_mir::loops::find(f) {
+        let mut set: HashSet<usize> = HashSet::new();
+        for bid in &lp.blocks {
+            let name = &f.blocks[bid.0].name;
+            if let Some(ixs) = under.get(name) {
+                for &i in ixs {
+                    set.insert(i);
+                }
+            }
+        }
+        out.push(set);
+    }
+    out
 }
 
 /// Owner keys (`p<pi>`, `i<iid>`) of this function's own places — the set the `tracked`

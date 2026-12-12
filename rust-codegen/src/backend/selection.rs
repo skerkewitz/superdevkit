@@ -715,12 +715,15 @@ impl Selection {
             self.ins("sta", Some(t));
             return;
         }
-        // Slice-3g: no LCopy node yet — emit lda/sta. (A pending extension: ADR-6F8NBFAQ's
-        // LCopy fits here once `LCopy` lands in the Rust LIR.)
-        let f = LOperand::Mem(from);
-        let t = LOperand::Mem(to);
-        self.out.ins("lda", Some(&f.text()), None);
-        self.out.ins("sta", Some(&t.text()), None);
+        // No LCopy node yet in the Rust LIR; emit lda/sta but carry the operands' owners
+        // through so `PlaceColouring.analyse` sees a copy edge between the two places and
+        // can coalesce them (Java's LCopy carries both Mem.owner tags).
+        let f_owner = from.owner.clone();
+        let t_owner = to.owner.clone();
+        let f_text = LOperand::Mem(from).text();
+        let t_text = LOperand::Mem(to).text();
+        self.out.ins_with_owner("lda", Some(&f_text), None, f_owner, false);
+        self.out.ins_with_owner("sta", Some(&t_text), None, t_owner, false);
         self.a_holds.clear();
         self.nz_from_a = false;
         self.last_transfer = false;
