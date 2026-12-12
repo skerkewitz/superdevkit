@@ -926,3 +926,95 @@ exit:
         matches!(f.nodes[iid.0].op, Op::Load { .. })).count();
     assert_eq!(loads_in_head, 1, "a store in the loop blocks the hoist");
 }
+
+// =================================================================================
+// ExitEdges and PointerRemat (run just before code generation)
+// =================================================================================
+
+#[test]
+fn exit_edge_into_a_phi_gets_its_own_block() {
+    let input = "\
+func @f(i16 %n) -> i16 {
+b0_entry:
+    %0 = cmp eq i16 %n, 0
+    br %0, b3_end, b1_loop
+b1_loop:
+    %1 = phi i16 [b0_entry, 0], [b1_loop, %2]
+    %2 = add i16 %1, 1
+    %3 = cmp ult i16 %2, %n
+    br %3, b1_loop, b3_end
+b3_end:
+    %4 = phi i16 [b0_entry, 7], [b1_loop, %2]
+    ret i16 %4
+}
+";
+    let mut m = parse(input);
+    assert!(rust_mir::passes::exit_edges::split(&mut m.functions[0]));
+    verify(&m);
+    let f = &m.functions[0];
+    let at = |name: &str| BlockId(f.blocks.iter().position(|b| b.name == name).unwrap());
+    let exit = BlockId(f.blocks.iter().position(|b| b.name.ends_with("_exit")).unwrap());
+    let jump = f.terminator(exit).unwrap();
+    assert!(matches!(f.nodes[jump.0].op, Op::Jump { target } if target == at("b3_end")));
+    // only the way out of the loop is split: the branch at the entry keeps its edge
+    let phi = f.blocks[at("b3_end").0].instrs[0];
+    match &f.nodes[phi.0].op {
+        Op::Phi { from } => assert_eq!(from, &vec![at("b0_entry"), exit]),
+        other => panic!("not a phi: {other:?}"),
+    }
+    assert!(!rust_mir::passes::exit_edges::split(&mut m.functions[0]), "nothing left to split");
+}
+
+#[test]
+fn pointer_remat_gives_a_rare_use_its_own_copy() {
+    // The sample of Java's PointerRematTest.
+    let input = "\
+global @_items : 48
+global @_hits : 2
+
+func @_touch(ptr %p) -> void {
+b0_entry:
+    %0 = load i16 %p
+    %1 = add i16 %0, 1
+    store i16 %p, %1
+    ret
+}
+
+func @_run() -> void {
+b0_entry:
+    jump b1_for
+b1_for:
+    %0 = phi i16 [b0_entry, 0], [b4_step, %9]
+    %1 = cmp ult i16 %0, 48
+    br %1, b2_body, b5_end
+b2_body:
+    %2 = ptradd @_items, i16 %0
+    %3 = load i8 %2
+    %4 = cmp eq i8 %3, 0
+    br %4, b3_rare, b4_step
+b3_rare:
+    %5 = ptradd %2, i16 2
+    call void @_touch(ptr %5)
+    jump b4_step
+b4_step:
+    %9 = add i16 %0, 6
+    jump b1_for
+b5_end:
+    ret
+}
+";
+    let mut m = parse(input);
+    assert!(rust_mir::passes::pointer_remat::run(&mut m.functions[1]));
+    verify(&m);
+    let f = &m.functions[1];
+    let rare = f.blocks.iter().position(|b| b.name == "b3_rare").unwrap();
+    let defined_here = |v: &Value| matches!(v, Value::Instr(i) if f.blocks[rare].instrs.contains(i));
+    let call = f.blocks[rare].instrs.iter().find(|i| matches!(f.nodes[i.0].op, Op::Call { .. })).unwrap();
+    let sum = &f.nodes[call.0].ops[0];
+    assert!(defined_here(sum));
+    // and the sum it is made from no longer comes from the loop's body
+    let Value::Instr(sum) = sum else { unreachable!() };
+    let body = f.blocks.iter().position(|b| b.name == "b2_body").unwrap();
+    let from_body = |v: &Value| matches!(v, Value::Instr(i) if f.blocks[body].instrs.contains(i));
+    assert!(!f.nodes[sum.0].ops.iter().any(from_body));
+}

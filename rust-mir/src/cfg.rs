@@ -136,10 +136,16 @@ pub fn reachable(f: &Function) -> HashSet<BlockId> {
 
 /// Removes blocks control can never reach. Returns whether any were removed.
 pub fn remove_unreachable(f: &mut Function) -> bool {
+    remove_unreachable_renumbering(f).is_some()
+}
+
+/// [`remove_unreachable`] for a caller that keeps block ids of its own: the blocks that stay move
+/// up, and the result has the new id of each by its old one (`None`: nothing was removed).
+pub fn remove_unreachable_renumbering(f: &mut Function) -> Option<HashMap<BlockId, BlockId>> {
     let live = reachable(f);
     let dead: Vec<BlockId> = (0..f.blocks.len()).map(BlockId).filter(|b| !live.contains(b)).collect();
     if dead.is_empty() {
-        return false;
+        return None;
     }
     // First, cut edges from dead blocks to any live successors (shed their phi operands).
     for d in &dead {
@@ -197,7 +203,7 @@ pub fn remove_unreachable(f: &mut Function) -> bool {
             _ => {}
         }
     }
-    true
+    Some(new_index)
 }
 
 /// Reverse postorder of the reachable blocks.

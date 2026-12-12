@@ -4,6 +4,10 @@
  * every function (its post-selection LFunction) through `dampf.lir.LPrinter.print(unit, code)`
  * — the same bytes a Rust `rust-codegen lir-dump <file>` is expected to produce.
  *
+ * Between Lower and MirCodeGen it does what dampf.Compiler does: Reachable, Optimizer and
+ * VariableBanks. With --raw-mir it does none of them: more shapes of MIR for the tests, but code
+ * dampf never generates (the rustLirRawMirDiff harness).
+ *
  * Mirrors the shape of TimingDump: lives in `dampf.backend` so it can read `MirCodeGen.written`
  * (package-private) and so Gradle can compile it against the compiled Java classes without
  * touching any file under compiler/src/main/java.
@@ -24,16 +28,22 @@ import dampf.lir.LUnit;
 import dampf.mir.Lower;
 import dampf.mir.MFunction;
 import dampf.mir.MModule;
+import dampf.mir.Optimizer;
+import dampf.mir.Reachable;
 import dampf.target.MasterCycles;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 public final class LirDump {
-    public static void main(String[] args) {
+    public static void main(String[] arguments) {
+        boolean raw = arguments.length > 0 && arguments[0].equals("--raw-mir");
+        String[] args = raw ? Arrays.copyOfRange(arguments, 1, arguments.length) : arguments;
         if (args.length < 1) {
-            System.err.println("usage: LirDump <file.c> [include-dir ...]");
+            System.err.println("usage: LirDump [--raw-mir] <file.c> [include-dir ...]");
             System.exit(2);
             return;
         }
@@ -81,10 +91,17 @@ public final class LirDump {
         }
 
         MirCodeGen gen;
+        Set<String> secondBank = Set.of();
         try {
+            if (!raw) {
+                Reachable.run(mir, Set.of(entry.label()));
+                Optimizer.run(mir, false, true, dampf.util.PassLimit.none());
+                secondBank = VariableBanks.secondBank(mir.globals().stream().filter(g -> !g.readOnly())
+                        .map(g -> new VariableBanks.Item(g.symbol(), Math.max(1, g.size()), false)).toList());
+            }
             gen = new MirCodeGen(mir, entry.label(),
-                    f -> f, (f, b) -> null, dampf.util.PassLimit.none())
-                    .fastRom(true);
+                    f -> f, null, dampf.util.PassLimit.none())   // null: no profile, as without --profile
+                    .fastRom(true).secondBank(secondBank);
             gen.generate();
         } catch (Exception e) {
             System.err.println("skip: MirCodeGen failed: " + e);
@@ -92,7 +109,7 @@ public final class LirDump {
             return;
         }
 
-        MasterCycles.Code code = MasterCycles.Code.FAST;
+        MasterCycles.Code code = new MasterCycles.Code(true, secondBank);
         LUnit unit = new LUnit();
         for (MFunction f : mir.functions()) {
             MirCodeGen.Written w = gen.written.get(f);

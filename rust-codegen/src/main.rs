@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! rust-codegen lir-text <file.s>            parse the file as LIR, print it back
-//! rust-codegen lir-dump <file.c>            compile to LIR via MirCodeGen, print LPrinter text
+//! rust-codegen lir-dump <file.c>            compile to LIR as dampf does (optimised MIR), print it
+//! rust-codegen lir-dump --raw-mir <file.c>  the same without the MIR optimizer (tests only)
 //! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM
 //! rust-codegen weights <file.c>             dump the Weights.of() map per function
 //! ```
@@ -12,8 +13,12 @@
 //!   2 skip (file outside this slice's scope)
 //!   1 hard failure (message on stderr)
 
+use std::collections::HashSet;
 use std::process::ExitCode;
 use std::rc::Rc;
+
+use rust_codegen::backend::variable_banks;
+use rust_codegen::target::master_cycles::Code;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -46,7 +51,7 @@ fn main() -> ExitCode {
         None => {
             eprintln!("usage: rust-codegen <subcommand> [args]");
             eprintln!("  lir-text <file.s>            parse LIR text, print it back");
-            eprintln!("  lir-dump <file.c>            compile via MirCodeGen, print LIR text");
+            eprintln!("  lir-dump [--raw-mir] <file.c>  compile via MirCodeGen, print LIR text");
             eprintln!("  compile <file.c> -o <sfc>    compile a C file to an SNES ROM");
             eprintln!("  weights <file.c>             dump Weights.of() per function");
             eprintln!("  frame-layout <file.c>        dump FrameLayout decisions per function");
@@ -56,43 +61,52 @@ fn main() -> ExitCode {
     }
 }
 
-/// `rust-codegen lir-dump <file.c>`: run the frontend → check → rust-mir Lower → MirCodeGen
-/// pipeline and print the LIR text of every function via `dampf.lir.LPrinter`-byte-identical
-/// [`rust_codegen::lir::printer`]. Mirrors `java-side/LirDump` on the Java side.
-fn cmd_lir_dump(args: &[String]) -> ExitCode {
-    let Some(path) = args.first() else {
-        eprintln!("usage: rust-codegen lir-dump <file.c>");
-        return ExitCode::from(1);
-    };
-
+/// Frontend → check → rust-mir Lower: the MIR before any pass. An error is the reason to skip.
+fn raw_mir(path: &str, src: &str, entry: &str) -> Result<rust_mir::mir::Module, String> {
     use dampf_rs::{check, lex, parse};
-    use rust_mir::lower::lower;
 
-    let src = match std::fs::read_to_string(path) {
-        Ok(s) => s,
-        Err(e) => { eprintln!("skip: cannot read {path}: {e}"); return ExitCode::from(2); }
-    };
-    let file = Rc::new(path.to_string());
-    let toks = match lex::lex(&src, file) {
-        Ok(t) => t,
-        Err(e) => { eprintln!("skip: {}: lex: {}", e.pos, e.msg); return ExitCode::from(2); }
-    };
-    let mut prog = match parse::parse(toks) {
-        Ok(p) => p,
-        Err(e) => { eprintln!("skip: {}: parse: {}", e.pos, e.msg); return ExitCode::from(2); }
-    };
-    if let Err(e) = check::check(&mut prog) {
-        eprintln!("skip: {}: check: {}", e.pos, e.msg); return ExitCode::from(2);
+    let toks = lex::lex(src, Rc::new(path.to_string())).map_err(|e| format!("{}: lex: {}", e.pos, e.msg))?;
+    let mut prog = parse::parse(toks).map_err(|e| format!("{}: parse: {}", e.pos, e.msg))?;
+    check::check(&mut prog).map_err(|e| format!("{}: check: {}", e.pos, e.msg))?;
+    if !prog.functions.iter().any(|f| f.name == entry && f.body.is_some()) {
+        return Err(format!("no {entry} defined"));
     }
-    if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
-        eprintln!("skip: no test_main defined"); return ExitCode::from(2);
+    if prog.functions.iter().any(|f| f.interrupt.is_some()) {
+        // (so Java's ContextCopies, which comes here, would change nothing)
+        return Err("the program has an interrupt handler (DAMPF_INTERRUPT)".to_string());
     }
-    let module = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lower(&prog))) {
-        Ok(m) => m,
-        Err(_) => { eprintln!("skip: lower panicked"); return ExitCode::from(2); }
-    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust_mir::lower::lower(&prog)))
+        .map_err(|e| format!("lower: {:?}", e.downcast_ref::<String>()))
+}
 
-    match rust_codegen::codegen::emit_module_lir_text(&module) {
+/// What `dampf.Compiler` does to the MIR before `MirCodeGen`: the functions `entry` (a label)
+/// does not reach go, then the optimizer runs. Returns the speeds of the code's accesses, which
+/// say which variables live in bank $7F.
+fn optimise(module: &mut rust_mir::mir::Module, entry: &str) -> Result<Code, String> {
+    rust_mir::reachable::run(module, &[entry]);
+    rust_mir::optimizer::run(module);
+    Ok(Code::with_ram_long(true, variable_banks::second_bank(module)?))
+}
+
+/// `rust-codegen lir-dump [--raw-mir] <file.c>`: print the LIR text of every function via
+/// [`rust_codegen::lir::printer`], byte-identical to `dampf.lir.LPrinter`. The code is selected
+/// from optimised MIR, as dampf does it; with `--raw-mir` from the MIR as it was lowered, which
+/// dampf never does (more shapes for the tests). Mirrors `java-side/LirDump`.
+fn cmd_lir_dump(args: &[String]) -> ExitCode {
+    let (raw, path) = match args {
+        [path] => (false, path),
+        [flag, path] if flag == "--raw-mir" => (true, path),
+        _ => {
+            eprintln!("usage: rust-codegen lir-dump [--raw-mir] <file.c>");
+            return ExitCode::from(1);
+        }
+    };
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}")).and_then(|src| {
+        let mut module = raw_mir(path, &src, "test_main")?;
+        let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main")? };
+        rust_codegen::codegen::emit_module_lir_text(&module, &code)
+    });
+    match text {
         Ok(text) => { print!("{text}"); ExitCode::SUCCESS }
         Err(e) => { eprintln!("skip: {e}"); ExitCode::from(2) }
     }
@@ -228,28 +242,19 @@ enum CompileError {
 }
 
 fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
-    use dampf_rs::{check, lex, parse};
-    use rust_mir::lower::{lower, mir_label};
-
     let src = std::fs::read_to_string(input)
         .map_err(|e| CompileError::Fail(format!("{input}: {e}")))?;
-    let file = Rc::new(input.to_string());
-    let toks = lex::lex(&src, file)
-        .map_err(|e| CompileError::Skip(format!("{}: lex: {}", e.pos, e.msg)))?;
-    let mut prog = parse::parse(toks)
-        .map_err(|e| CompileError::Skip(format!("{}: parse: {}", e.pos, e.msg)))?;
-    check::check(&mut prog)
-        .map_err(|e| CompileError::Skip(format!("{}: check: {}", e.pos, e.msg)))?;
-    let module = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lower(&prog)))
-        .map_err(|e| CompileError::Skip(format!("lower: {:?}", e.downcast_ref::<String>())))?;
-
-    // Verify the entry function exists and is zero-arg void.
-    let entry_label = mir_label(&format!("_{entry}"));
+    let mut module = raw_mir(input, &src, entry).map_err(CompileError::Skip)?;
+    let entry_label = rust_mir::lower::mir_label(&format!("_{entry}"));
     if module.function(&entry_label).is_none() {
         return Err(CompileError::Fail(format!("entry function '{entry}' not found in MIR")));
     }
+    let code = optimise(&mut module, &entry_label).map_err(CompileError::Skip)?;
+    let need_code = rust_mir::reachable::need_code(&module, &[&entry_label]);
+    let without_code: HashSet<String> = module.functions.iter()
+        .map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
 
-    let asm_text = rust_codegen::codegen::emit_module(&module, &entry_label)
+    let asm_text = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code)
         .map_err(|e| CompileError::Skip(format!("tiny codegen: {e}")))?;
     let rom = rust_codegen::rom::build_native(&[asm_text], true, &[])
         .map_err(|e| CompileError::Fail(format!("rom: {e}")))?;
@@ -377,7 +382,6 @@ fn cmd_timing(args: &[String]) -> ExitCode {
     };
 
     use rust_codegen::backend::timing::{self, Bound};
-    use rust_codegen::target::master_cycles::Code;
     use rust_mir::analysis::Ranges;
     use rust_mir::mir::BlockId;
 

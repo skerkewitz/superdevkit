@@ -1,6 +1,6 @@
 //! MIR → ca65 asm text driver.
 //!
-//! Slice-3c: the per-function LIR is built by [`crate::backend::mir_codegen::emit_function`]
+//! Slice-3c: the per-function LIR is built by [`crate::backend::mir_codegen`]
 //! (byte-identical to `dampf.backend.MirCodeGen` on the shape `tiny.c` lowers to; covered by
 //! `rustLirDiff`). This module wraps the per-function LIR into a module-level ca65 asm text —
 //! prelude + globals + functions + `dampf_entry = <label>` — that assembles to the same bytes
@@ -18,6 +18,7 @@
 //!
 //! Anything else → `Err`, propagated to the CLI as exit 2 (skip).
 
+use std::collections::HashSet;
 use std::fmt::Write;
 
 use rust_mir::mir::{self, Module};
@@ -28,10 +29,12 @@ use crate::target::master_cycles::Code;
 
 /// Emit the module's full ca65 asm text (prelude + globals + functions + entry equate).
 ///
+/// The functions in `without_code` are compiled but left out: inlined at every call, nothing
+/// needs them in the ROM ([`rust_mir::reachable::need_code`]).
+///
 /// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered, matching
 /// the slice-2 behaviour (the CLI turns these into exit 2).
-pub fn emit_module(module: &Module, entry: &str) -> Result<String, String> {
-    let code = Code::fast();
+pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>, code: &Code) -> Result<String, String> {
     let mut out = String::new();
 
     writeln!(out, "        .p816").unwrap();
@@ -61,12 +64,16 @@ pub fn emit_module(module: &Module, entry: &str) -> Result<String, String> {
     writeln!(out, "dampf_entry = {entry}").unwrap();
     writeln!(out).unwrap();
 
-    for f in &module.functions {
+    // the whole module at once: a caller's frame lies above those of the functions it calls
+    let functions = mir_codegen::emit_module_functions(module, code).map_err(skip_reason)?;
+    for (f, lf) in module.functions.iter().zip(functions) {
+        if without_code.contains(&f.name) {
+            continue;
+        }
         let name = f.name.strip_prefix('_').unwrap_or(&f.name);
         writeln!(out, "        .segment \"C_{name}\"").unwrap();
-        let lf = mir_codegen::emit_function(f, &code).map_err(skip_reason)?;
         let unit = LUnit { items: vec![LItem::Function(lf)] };
-        out.push_str(&printer::print_with(&unit, &code));
+        out.push_str(&printer::print_with(&unit, code));
         writeln!(out).unwrap();
     }
     Ok(out)
@@ -115,11 +122,10 @@ fn skip_reason(e: CodegenError) -> String {
 /// `unit` contains one `LFunction` per function in order — matches `java-side/LirDump`.
 ///
 /// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered.
-pub fn emit_module_lir_text(module: &Module) -> Result<String, String> {
-    let code = Code::fast();
-    let lfs = mir_codegen::emit_module_functions(module, &code).map_err(skip_reason)?;
+pub fn emit_module_lir_text(module: &Module, code: &Code) -> Result<String, String> {
+    let lfs = mir_codegen::emit_module_functions(module, code).map_err(skip_reason)?;
     let unit = LUnit {
         items: lfs.into_iter().map(LItem::Function).collect(),
     };
-    Ok(printer::print_with(&unit, &code))
+    Ok(printer::print_with(&unit, code))
 }

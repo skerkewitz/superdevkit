@@ -26,15 +26,17 @@ The dampf compiler has four tracks:
 rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 rust-codegen compile <file.c> -o <sfc>    full pipeline: C → MIR → asm → link → ROM
                                            (--entry <name>: defaults to test_main)
+rust-codegen lir-dump <file.c>            print the LIR dampf's pipeline gives (optimised MIR);
+                                           --raw-mir: with the MIR optimizer off
 rust-codegen weights <file.c>             lower to MIR and dump Weights.of() per function
 ```
 
 Exit codes mirror `rust-mir`: `0` success; `2` skip (outside this slice's scope — most
 inputs for `compile`); `1` hard failure.
 
-## Cross-check: `./gradlew rustLirTextDiff`, `rustRomDiff` and `rustWeightsDiff`
+## Cross-check: the Gradle tasks
 
-The repository's root `build.gradle.kts` registers three Gradle tasks:
+The repository's root `build.gradle.kts` registers, among others, these tasks:
 
 - `rustLirTextDiff` — for every `.s` sample in `rust-codegen/samples/`, runs
   `rust-codegen lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
@@ -44,6 +46,11 @@ The repository's root `build.gradle.kts` registers three Gradle tasks:
   `compiler/src/test/resources/exec/`, builds the file with both `rust-codegen compile`
   and `java dampf.Main build` and diffs the `.sfc` bytes. Slice-2's tiny MirCodeGen is
   still the only driver; the exec corpus waits for the real selector.
+- `rustLirDiff` — for every `.c` file of the same two folders, diffs the LIR of
+  `rust-codegen lir-dump` with dampf's (`java-side/LirDump.java`), both from optimised MIR, as
+  dampf compiles. **This is the count that says how far the port is.**
+- `rustLirRawMirDiff` — the same with the MIR optimizer off on both sides. dampf never generates
+  that code; the task only keeps more shapes of MIR covered.
 - `rustWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with
   `rust-codegen weights <file>` and with `java-side/WeightsDump.java` (which calls
   `dampf.backend.Weights.of`) and diffs them byte-for-byte. Covers the `Weights` port
@@ -51,8 +58,10 @@ The repository's root `build.gradle.kts` registers three Gradle tasks:
 
 `rustLirTextDiff` and `rustRomDiff` are gated on `rust-codegen/known-passing.txt` (disjoint
 namespaces: `.s` sample names vs. `.c` test names). `rustWeightsDiff` uses its own gate at
-`rust-codegen/weights-known-passing.txt`. A listed entry that fails is a regression and
-fails the build; one not yet listed is reported informationally. All three tasks are wired
+`rust-codegen/weights-known-passing.txt`, `rustLirDiff` the one at
+`rust-codegen/lir-known-passing.txt` and `rustLirRawMirDiff` the one at
+`rust-codegen/lir-raw-mir-known-passing.txt`. A listed entry that fails is a regression and
+fails the build; one not yet listed is reported informationally. All of them are wired
 into `check`, so `./gradlew build` catches drift.
 
 ## Scope that is ported
