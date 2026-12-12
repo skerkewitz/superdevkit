@@ -4,7 +4,8 @@
 //! rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 //! rust-codegen lir-dump <file.c>            compile to LIR as dampf does (optimised MIR), print it
 //! rust-codegen lir-dump --raw-mir <file.c>  the same without the MIR optimizer (tests only)
-//! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM
+//! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM (and its assembly)
+//! rust-codegen link <file.s>... -o <out>    assemble and link dampf's assembly to an SNES ROM
 //! rust-codegen weights <file.c>             dump the Weights.of() map per function
 //! ```
 //!
@@ -17,7 +18,9 @@ use std::collections::HashSet;
 use std::process::ExitCode;
 use std::rc::Rc;
 
+use rust_codegen::backend::mir_codegen::CodegenError;
 use rust_codegen::backend::variable_banks;
+use rust_codegen::rom::Interrupt;
 use rust_codegen::target::master_cycles::Code;
 
 fn main() -> ExitCode {
@@ -41,6 +44,7 @@ fn main() -> ExitCode {
         },
         Some("lir-dump") => cmd_lir_dump(&args[2..]),
         Some("compile") => cmd_compile(&args[2..]),
+        Some("link") => cmd_link(&args[2..]),
         Some("weights") => cmd_weights(&args[2..]),
         Some("frame-layout") => cmd_frame_layout(&args[2..]),
         Some("timing") => cmd_timing(&args[2..]),
@@ -53,6 +57,7 @@ fn main() -> ExitCode {
             eprintln!("  lir-text <file.s>            parse LIR text, print it back");
             eprintln!("  lir-dump [--raw-mir] <file.c>  compile via MirCodeGen, print LIR text");
             eprintln!("  compile <file.c> -o <sfc>    compile a C file to an SNES ROM");
+            eprintln!("  link <file.s>... -o <sfc>    assemble and link dampf's assembly");
             eprintln!("  weights <file.c>             dump Weights.of() per function");
             eprintln!("  frame-layout <file.c>        dump FrameLayout decisions per function");
             eprintln!("  timing <bundle.txt>          compute Timing bounds from a Java-produced bundle");
@@ -245,24 +250,74 @@ fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
     let src = std::fs::read_to_string(input)
         .map_err(|e| CompileError::Fail(format!("{input}: {e}")))?;
     let mut module = raw_mir(input, &src, entry).map_err(CompileError::Skip)?;
+    if has_assembly_function(input, &src) {
+        return Err(CompileError::Skip("the program has a function in assembly (DAMPF_ASM)".to_string()));
+    }
     let entry_label = rust_mir::lower::mir_label(&format!("_{entry}"));
     if module.function(&entry_label).is_none() {
         return Err(CompileError::Fail(format!("entry function '{entry}' not found in MIR")));
     }
-    let code = optimise(&mut module, &entry_label).map_err(CompileError::Skip)?;
+    let code = optimise(&mut module, &entry_label).map_err(CompileError::Fail)?;
     let need_code = rust_mir::reachable::need_code(&module, &[&entry_label]);
     let without_code: HashSet<String> = module.functions.iter()
         .map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
 
-    let asm_text = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code)
-        .map_err(|e| CompileError::Skip(format!("tiny codegen: {e}")))?;
-    let rom = rust_codegen::rom::build_native(&[asm_text], true, &[])
-        .map_err(|e| CompileError::Fail(format!("rom: {e}")))?;
+    let modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code).map_err(|e| match e {
+        CodegenError::Unsupported(m) => CompileError::Skip(m),
+        CodegenError::Fail(m) => CompileError::Fail(m),
+    })?;
+    // the assembly next to the ROM, with the names dampf gives it
+    let base = output.strip_suffix(".sfc").unwrap_or(output);
+    for (i, text) in modules.iter().enumerate() {
+        let path = if modules.len() == 1 { format!("{base}.s") } else { format!("{base}_{}.s", i + 1) };
+        std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
+    }
+    link(&modules, output, &[]).map_err(CompileError::Fail)
+}
 
-    std::fs::write(output, &rom)
-        .map_err(|e| CompileError::Fail(format!("{output}: {e}")))?;
+/// Whether the program has `[[dampf::asm(...)]]` (DAMPF_ASM), which the parser reads over: dampf
+/// puts the assembly into the ROM, not the C body.
+fn has_assembly_function(path: &str, src: &str) -> bool {
+    use dampf_rs::lex::{lex, TokKind};
+    let ident = |t: &dampf_rs::lex::Tok, name: &str| matches!(&t.kind, TokKind::Ident(n) if n == name);
+    lex(src, Rc::new(path.to_string())).is_ok_and(|toks| toks.windows(4)
+        .any(|t| ident(&t[0], "dampf") && t[1].kind == TokKind::Colon && t[2].kind == TokKind::Colon && ident(&t[3], "asm")))
+}
+
+fn link(modules: &[String], output: &str, interrupts: &[Interrupt]) -> Result<(), String> {
+    let rom = rust_codegen::rom::build_native(modules, true, interrupts).map_err(|e| format!("rom: {e}"))?;
+    std::fs::write(output, &rom).map_err(|e| format!("{output}: {e}"))?;
     eprintln!("wrote {output}");
     Ok(())
+}
+
+/// `rust-codegen link <file.s>... -o <out.sfc>`: the assembly modules of one program, as dampf (or
+/// `compile`) wrote them, to a ROM. The interrupts with a handler are those whose handler a module
+/// exports for the runtime's entry stubs.
+fn cmd_link(args: &[String]) -> ExitCode {
+    let [inputs @ .., flag, output] = args else {
+        eprintln!("usage: rust-codegen link <file.s>... -o <out.sfc>");
+        return ExitCode::from(1);
+    };
+    if flag != "-o" || inputs.is_empty() {
+        eprintln!("usage: rust-codegen link <file.s>... -o <out.sfc>");
+        return ExitCode::from(1);
+    }
+    let modules: Result<Vec<String>, String> = inputs.iter()
+        .map(|p| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))).collect();
+    let linked = modules.and_then(|m| {
+        let handles = |label: &str| m.iter().any(|text| text.lines().any(|l| l.starts_with(&format!("{label} = "))));
+        let interrupts: Vec<Interrupt> = [(Interrupt::Nmi, "dampf_nmi_handler"), (Interrupt::Irq, "dampf_irq_handler")]
+            .into_iter().filter(|(_, label)| handles(label)).map(|(i, _)| i).collect();
+        link(&m, output, &interrupts)
+    });
+    match linked {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(1)
+        }
+    }
 }
 
 /// `rust-codegen frame-layout <file.c>`: lower to MIR and print FrameLayout's decisions per

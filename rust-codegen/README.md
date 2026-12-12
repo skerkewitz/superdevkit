@@ -25,14 +25,16 @@ The dampf compiler has four tracks:
 ```text
 rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 rust-codegen compile <file.c> -o <sfc>    full pipeline: C → MIR → asm → link → ROM
-                                           (--entry <name>: defaults to test_main)
+                                           (--entry <name>: defaults to test_main); the
+                                           assembly goes next to the ROM
+rust-codegen link <file.s>... -o <sfc>    assemble and link dampf's assembly to a ROM
 rust-codegen lir-dump <file.c>            print the LIR dampf's pipeline gives (optimised MIR);
                                            --raw-mir: with the MIR optimizer off
 rust-codegen weights <file.c>             lower to MIR and dump Weights.of() per function
 ```
 
-Exit codes mirror `rust-mir`: `0` success; `2` skip (outside this slice's scope — most
-inputs for `compile`); `1` hard failure.
+Exit codes mirror `rust-mir`: `0` success; `2` skip (not ported: for `compile`,
+programs with interrupt handlers or assembly functions); `1` hard failure.
 
 ## Cross-check: the Gradle tasks
 
@@ -42,10 +44,11 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `rust-codegen lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
   (which calls `dampf.lir.LParser` + `dampf.lir.LPrinter`), and diffs the output
   byte-for-byte. Covers the cycle-column recomputation ported in slice-3a.
-- `rustRomDiff` — for every `.c` file in `rust-codegen/fixtures/` and in
+- `rustRomDiff` — for every `.c` file in `rust-codegen/fixtures/` (with `rom/`) and in
   `compiler/src/test/resources/exec/`, builds the file with both `rust-codegen compile`
-  and `java dampf.Main build` and diffs the `.sfc` bytes. Slice-2's tiny MirCodeGen is
-  still the only driver; the exec corpus waits for the real selector.
+  and `java dampf.Main build` and diffs the `.sfc` bytes. Where they differ it says whether
+  only the code of functions differs; a difference in data, layout, header or linking fails
+  the task.
 - `rustLirDiff` — for every `.c` file of the same two folders, diffs the LIR of
   `rust-codegen lir-dump` with dampf's (`java-side/LirDump.java`), both from optimised MIR, as
   dampf compiles. **This is the count that says how far the port is.**
@@ -83,7 +86,8 @@ Slice-2:
 - `dampf.asm.Linker` → `src/asm/linker.rs`
 - `dampf.snes.RomBuilder.buildNative` + `pack` + `fixHeader` → `src/rom/mod.rs`
   (runtime.s bundled via `include_str!`)
-- Tiny MirCodeGen (store i8/i16 const to global + ret) → `src/codegen/mod.rs`
+- The assembly modules of a program → `src/codegen/mod.rs`, its globals → `src/codegen/globals.rs`
+  (slice-3t-rom; slice-2 had a tiny generator for `store const to global` there)
 - CLI `compile` subcommand → `src/main.rs`
 
 Slice-3a:
