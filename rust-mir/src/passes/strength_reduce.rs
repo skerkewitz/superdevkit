@@ -92,7 +92,7 @@ fn reduce(f: &mut Function, iid: InstrId) -> Option<Value> {
             } else if log == 0 {
                 Some(x)
             } else {
-                let shl = emit_bin(f, iid, BinOp::Lshr, ty, x, Value::Const { ty, bits: log as i64 });
+                let shl = emit_bin(f, iid, BinOp::Lshr, ty, x, Value::constant(ty, log as i64));
                 Some(Value::Instr(shl))
             }
         }
@@ -100,7 +100,7 @@ fn reduce(f: &mut Function, iid: InstrId) -> Option<Value> {
             if log < 0 {
                 None
             } else {
-                let mask = Value::Const { ty, bits: c - 1 };
+                let mask = Value::constant(ty, c - 1);
                 let a = emit_bin(f, iid, BinOp::And, ty, x, mask);
                 Some(Value::Instr(a))
             }
@@ -112,7 +112,7 @@ fn reduce(f: &mut Function, iid: InstrId) -> Option<Value> {
                 Some(x)
             } else {
                 let rounded = rounded_for_shift(f, iid, x, log, ty);
-                let shl = emit_bin(f, iid, BinOp::Ashr, ty, rounded, Value::Const { ty, bits: log as i64 });
+                let shl = emit_bin(f, iid, BinOp::Ashr, ty, rounded, Value::constant(ty, log as i64));
                 Some(Value::Instr(shl))
             }
         }
@@ -120,10 +120,10 @@ fn reduce(f: &mut Function, iid: InstrId) -> Option<Value> {
             if log < 0 || log > bits - 2 {
                 None
             } else if log == 0 {
-                Some(Value::Const { ty, bits: 0 })
+                Some(Value::constant(ty, 0))
             } else {
                 let rounded = rounded_for_shift(f, iid, x.clone(), log, ty);
-                let mask = Value::Const { ty, bits: ty.wrap(-(1i64 << log)) };
+                let mask = Value::constant(ty, -(1i64 << log));
                 let multiple = emit_bin(f, iid, BinOp::And, ty, rounded, mask);
                 let sub = emit_bin(f, iid, BinOp::Sub, ty, x, Value::Instr(multiple));
                 Some(Value::Instr(sub))
@@ -136,8 +136,8 @@ fn reduce(f: &mut Function, iid: InstrId) -> Option<Value> {
 /// x + (2^k - 1 if x is negative, else 0), so that `ashr k` rounds toward zero.
 fn rounded_for_shift(f: &mut Function, at: InstrId, x: Value, k: i32, t: MType) -> Value {
     let bits = t.bits() as i32;
-    let sign = emit_bin(f, at, BinOp::Ashr, t, x.clone(), Value::Const { ty: t, bits: (bits - 1) as i64 });
-    let bias = emit_bin(f, at, BinOp::Lshr, t, Value::Instr(sign), Value::Const { ty: t, bits: (bits - k) as i64 });
+    let sign = emit_bin(f, at, BinOp::Ashr, t, x.clone(), Value::constant(t, (bits - 1) as i64));
+    let bias = emit_bin(f, at, BinOp::Lshr, t, Value::Instr(sign), Value::constant(t, (bits - k) as i64));
     let sum = emit_bin(f, at, BinOp::Add, t, x, Value::Instr(bias));
     Value::Instr(sum)
 }
@@ -151,7 +151,7 @@ fn multiply(
     pos: dampf_rs::source::SourcePos,
 ) -> Option<Value> {
     if c == 0 {
-        return Some(Value::Const { ty: t, bits: 0 });
+        return Some(Value::constant(t, 0));
     }
     let digits = naf(c, t.bits() as u32);
     if digits.len() > MAX_DIGITS {
@@ -168,7 +168,7 @@ fn multiply(
                 BinOp::Shl,
                 t,
                 x.clone(),
-                Value::Const { ty: t, bits: shift as i64 },
+                Value::constant(t, shift as i64),
             ))
         };
         acc = Some(match acc {
@@ -181,7 +181,7 @@ fn multiply(
                         at,
                         BinOp::Sub,
                         t,
-                        Value::Const { ty: t, bits: 0 },
+                        Value::constant(t, 0),
                         term,
                     ))
                 }
@@ -197,7 +197,7 @@ fn multiply(
         });
     }
     let _ = pos;
-    Some(acc.unwrap_or(Value::Const { ty: t, bits: 0 }))
+    Some(acc.unwrap_or(Value::constant(t, 0)))
 }
 
 /// Non-adjacent form of `c`: (position, +1/-1) from the lowest digit up; digits at or above

@@ -2766,3 +2766,29 @@ On raw MIR 12 differ, none only in frame addresses: `calls`, `control`, `loop_bo
 3. `HighByteZero`'s owners and the worst case after `Widths`.
 4. Register choice and the places inside a frame, triaged again after 1 and 3.
 5. The unconverted arguments slice 3s-frames found (a function only declared before the call).
+
+## Wrapped constants and converted arguments, in the MIR (optimised: 35 of 94, raw: 83 of 94)
+
+The two wrong results slice 3s-frames found, which are bug 3 and item 5 of the next slices above.
+Both started before code generation; `rust-mir/JOURNAL.md` (2026-12-12) has the causes.
+
+- A constant is wrapped to its type when it is made (`Value::constant`), so `low(-1)` loads
+  `#$00FF`. The constants' readers in this crate were compared with Java's; none relied on the
+  sign extension.
+- A call after a prototype converts its arguments. The new exec test `prototypes` covers it, and
+  is in the lists of `rustWeightsDiff`, `rustFrameLayoutDiff` and `rustTimingDiff` too. It raises
+  every total by one.
+
+| Gate | Pipeline | Before | After | New |
+|---|---|---|---|---|
+| `rustLirDiff` | optimised MIR, as dampf compiles | 34 of 93 | **35 of 94** | `prototypes` |
+| `rustLirRawMirDiff` | raw MIR | 78 of 93 | 83 of 94 | `calls`, `control`, `loop_bounds`, `prototypes`, `regress_phi_copy_flags` |
+
+On optimised MIR 56 tests differ and 3 are skipped, as before. `control`, `loop_bounds` and
+`regress_phi_copy_flags` are among the 56: the triage above has their other causes (marks,
+register choice). On raw MIR 8 differ and 3 are skipped: `eight_bit_stretches`,
+`inlined_outer_loop`, `pair_loops`, `register_part_of_loop`, `regress_byte_high_byte`,
+`regress_signed_compare_value`, `string_h`, `strings`.
+
+The exec tests were not run again on Rust's LIR, so the list of 36 with wrong results above is
+not measured anew. Bugs 1 and 2 are still in.

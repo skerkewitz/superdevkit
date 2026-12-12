@@ -83,12 +83,12 @@ impl Narrow {
             _ => return None,
         };
         let x = f.nodes[iid.0].ops[0].clone();
-        if let Value::Const { ty: _, bits } = &x {
+        if let Value::Const { ty: _, bits, .. } = &x {
             return match kind {
-                CastKind::Zext | CastKind::Trunc => Some(Value::Const { ty: to, bits: to.wrap(*bits) }),
+                CastKind::Zext | CastKind::Trunc => Some(Value::constant(to, *bits)),
                 CastKind::Sext => {
                     let src_ty = x.ty(f);
-                    Some(Value::Const { ty: to, bits: to.wrap(src_ty.signed(*bits)) })
+                    Some(Value::constant(to, src_ty.signed(*bits)))
                 }
                 _ => None,
             };
@@ -223,7 +223,7 @@ impl Narrow {
     /// The low n bits of v, computed at width n (new instructions go before `at`).
     fn eval(&mut self, f: &mut Function, v: &Value, n: MType, at: InstrId) -> Value {
         match v {
-            Value::Const { bits, .. } => Value::Const { ty: n, bits: n.wrap(*bits) },
+            Value::Const { bits, .. } => Value::constant(n, *bits),
             Value::Undef(_) => Value::Undef(n),
             Value::Instr(i) => {
                 let i = *i;
@@ -262,7 +262,7 @@ impl Narrow {
                             Value::Const { bits, .. } => *bits,
                             _ => unreachable!("Shl second operand not const"),
                         };
-                        Value::Const { ty: n, bits: n.wrap(k) }
+                        Value::constant(n, k)
                     } else {
                         self.eval(f, &b, n, at)
                     };
@@ -352,7 +352,7 @@ impl Narrow {
                         _ => unreachable!(),
                     };
                     let limit = (w.bits() as i64) - 1;
-                    Value::Const { ty: w, bits: w.wrap(amount.min(limit)) }
+                    Value::constant(w, amount.min(limit))
                 } else {
                     narrow_operand(f, &b, w, iid, true)
                 };
@@ -382,7 +382,7 @@ impl Narrow {
         }
         let pos = f.nodes[iid.0].pos.clone();
         let new_op = match &x {
-            Value::Const { bits, .. } => Value::Const { ty: MType::I16, bits: MType::I16.wrap(*bits) },
+            Value::Const { bits, .. } => Value::constant(MType::I16, *bits),
             _ => {
                 let id = f.insert_before(iid, Instr {
                     op: Op::Cast(CastKind::Trunc), ty: MType::I16,
@@ -459,11 +459,7 @@ impl Narrow {
 fn zero_width(f: &Function, v: &Value) -> u32 {
     let vt = v.ty(f);
     let w = match v {
-        Value::Const { ty, bits } => {
-            // Java stores `bits` already wrapped to `ty`; Rust keeps the raw value.
-            let b = ty.wrap(*bits);
-            if b < 0x100 { 8 } else if b < 0x10000 { 16 } else { 0 }
-        }
+        Value::Const { bits, .. } => if *bits < 0x100 { 8 } else if *bits < 0x10000 { 16 } else { 0 },
         Value::Instr(i) => match &f.nodes[i.0].op {
             Op::Cast(CastKind::Zext) => {
                 let src_bits = f.nodes[i.0].ops[0].ty(f).bits();
@@ -480,7 +476,7 @@ fn zero_width(f: &Function, v: &Value) -> u32 {
 fn sign_width(f: &Function, v: &Value) -> u32 {
     let vt = v.ty(f);
     let w = match v {
-        Value::Const { ty, bits } => {
+        Value::Const { ty, bits, .. } => {
             let s = ty.signed(*bits);
             if s >= -0x80 && s < 0x80 { 8 }
             else if s >= -0x8000 && s < 0x8000 { 16 }
@@ -504,11 +500,11 @@ fn of_width(w: u32) -> MType {
 
 /// v, known to be an extension from at most width t (or a constant that fits), as a value of type t.
 fn narrow_operand(f: &mut Function, v: &Value, t: MType, at: InstrId, signed: bool) -> Value {
-    if let Value::Const { ty, bits } = v {
+    if let Value::Const { ty, bits, .. } = v {
         // Java passes signed(bits) or bits() (wrapped) into the new Const constructor, which
         // rewraps to `t`; mirror that so downstream key-equality matches Java byte-for-byte.
         let b = if signed { ty.signed(*bits) } else { ty.wrap(*bits) };
-        return Value::Const { ty: t, bits: t.wrap(b) };
+        return Value::constant(t, b);
     }
     // v is a Cast — Java casts via `(Instr.Cast) v`.
     let iid = match v {

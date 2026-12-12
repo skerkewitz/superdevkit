@@ -830,7 +830,7 @@ impl<'a> Lowerer<'a> {
             _ => {
                 let v = self.value(e).expect("branch condition has no mir value");
                 let ty = v.ty(&self.mf);
-                let zero = Value::Const { ty, bits: 0 };
+                let zero = Value::constant(ty, 0);
                 let cmp = Instr {
                     op: Op::Cmp(Pred::Ne), ty: MType::I1,
                     ops: vec![v, zero], pos: e.pos().clone(), block: None,
@@ -855,7 +855,7 @@ impl<'a> Lowerer<'a> {
         Some(match e {
             Expr::Const { value, ty, .. } => {
                 let mt = mtype_of_int(ty);
-                Value::Const { ty: mt, bits: *value }
+                Value::constant(mt, *value)
             }
             Expr::EnumConst { value, display, signed_values, .. } => {
                 // An enum constant's MIR type is its enum's underlying integer (matches Java
@@ -863,7 +863,7 @@ impl<'a> Lowerer<'a> {
                 let t = mtype_of(&Type::Enum {
                     display: display.clone(), signed_values: *signed_values,
                 }, self.sizes);
-                Value::Const { ty: t, bits: *value }
+                Value::constant(t, *value)
             }
             Expr::Var { var, .. } => {
                 if self.ssa.contains(&key(var)) {
@@ -898,12 +898,12 @@ impl<'a> Lowerer<'a> {
                 let instr = match op {
                     a::UnOp::Neg => Instr {
                         op: Op::Bin(BinOp::Sub), ty: t,
-                        ops: vec![Value::Const { ty: t, bits: 0 }, x],
+                        ops: vec![Value::constant(t, 0), x],
                         pos, block: None,
                     },
                     a::UnOp::Not => Instr {
                         op: Op::Bin(BinOp::Xor), ty: t,
-                        ops: vec![x, Value::Const { ty: t, bits: -1 }],
+                        ops: vec![x, Value::constant(t, -1)],
                         pos, block: None,
                     },
                 };
@@ -1016,7 +1016,7 @@ impl<'a> Lowerer<'a> {
                 let bytes = self.scaled(off, scale, pos.clone());
                 let bytes = if *subtract {
                     let neg = Instr { op: Op::Bin(BinOp::Sub), ty: MType::I32,
-                        ops: vec![Value::Const { ty: MType::I32, bits: 0 }, bytes],
+                        ops: vec![Value::constant(MType::I32, 0), bytes],
                         pos: pos.clone(), block: None };
                     Value::Instr(self.emit(neg))
                 } else { bytes };
@@ -1042,7 +1042,7 @@ impl<'a> Lowerer<'a> {
                             }
                         }
                         let src = if let Some(v) = const_value {
-                            Value::Const { ty: MType::I32, bits: *v }
+                            Value::constant(MType::I32, *v)
                         } else if let Some(op) = operands.first() {
                             let v = self.value(op).expect("PointerCast operand");
                             self.promote_to_i32(v, &op.ty(), pos.clone())
@@ -1086,7 +1086,7 @@ impl<'a> Lowerer<'a> {
                         let scale = pointee_size(&l_expr.ty(), self.sizes);
                         if scale <= 1 { return Some(diff); }
                         let div = Instr { op: Op::Bin(BinOp::Sdiv), ty: MType::I32,
-                            ops: vec![diff, Value::Const { ty: MType::I32, bits: scale as i64 }],
+                            ops: vec![diff, Value::constant(MType::I32, scale as i64)],
                             pos: pos.clone(), block: None };
                         return Some(Value::Instr(self.emit(div)));
                     }
@@ -1133,9 +1133,9 @@ impl<'a> Lowerer<'a> {
         // this, the frontend-inserted `i.index()` for e.g. `pair[k]` with a tracked
         // `k = Const(0)` emits `zext i8 0 to i32` instead of `Const(i32, 0)`, which Java
         // never produces and which only post-opt folding removes.
-        if let Value::Const { ty: from_ty, bits: raw } = v {
+        if let Value::Const { ty: from_ty, bits: raw, .. } = v {
             let v32 = if signed { from_ty.signed(raw) } else { from_ty.wrap(raw) };
-            return Value::Const { ty: MType::I32, bits: MType::I32.wrap(v32) };
+            return Value::constant(MType::I32, v32);
         }
         let kind = if signed { CastKind::Sext } else { CastKind::Zext };
         let i = Instr { op: Op::Cast(kind), ty: MType::I32, ops: vec![v], pos, block: None };
@@ -1145,7 +1145,7 @@ impl<'a> Lowerer<'a> {
     fn scaled(&mut self, v: Value, size: u32, pos: SourcePos) -> Value {
         if size == 1 { return v; }
         let mul = Instr { op: Op::Bin(BinOp::Mul), ty: MType::I32,
-            ops: vec![v, Value::Const { ty: MType::I32, bits: size as i64 }], pos, block: None };
+            ops: vec![v, Value::constant(MType::I32, size as i64)], pos, block: None };
         Value::Instr(self.emit(mul))
     }
 
@@ -1184,7 +1184,7 @@ impl<'a> Lowerer<'a> {
                 let off = self.member_offset(&base.ty(), field);
                 if off == 0 { base_addr } else {
                     let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
-                        ops: vec![base_addr, Value::Const { ty: MType::I32, bits: off as i64 }],
+                        ops: vec![base_addr, Value::constant(MType::I32, off as i64)],
                         pos: pos.clone(), block: None };
                     Value::Instr(self.emit(add))
                 }
@@ -1259,7 +1259,7 @@ impl<'a> Lowerer<'a> {
         if f == t { return x; }
         if let Value::Const { bits, .. } = x {
             let v = if from.signed { f.signed(bits) } else { f.wrap(bits) };
-            return Value::Const { ty: t, bits: t.wrap(v) };
+            return Value::constant(t, v);
         }
         let kind = if t.bits() > f.bits() {
             if from.signed { CastKind::Sext } else { CastKind::Zext }
@@ -1287,7 +1287,7 @@ impl<'a> Lowerer<'a> {
         let phi = Instr {
             op: Op::Phi { from: vec![yes, no] },
             ty: MType::I32,
-            ops: vec![Value::Const { ty: MType::I32, bits: 1 }, Value::Const { ty: MType::I32, bits: 0 }],
+            ops: vec![Value::constant(MType::I32, 1), Value::constant(MType::I32, 0)],
             pos, block: None,
         };
         Value::Instr(self.mf.add(join, phi))
@@ -1361,7 +1361,7 @@ impl<'a> Lowerer<'a> {
             // Scale by the pointee's byte size (`p++` on `int16_t *` steps 2 bytes).
             let delta = (if increment { step } else { -step }) * pointee_size(ty, self.sizes) as i32;
             let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
-                ops: vec![old, Value::Const { ty: MType::I32, bits: delta as i64 }],
+                ops: vec![old, Value::constant(MType::I32, delta as i64)],
                 pos, block: None };
             Value::Instr(self.emit(add))
         } else {
@@ -1369,7 +1369,7 @@ impl<'a> Lowerer<'a> {
             let i = Instr {
                 op: Op::Bin(if increment { BinOp::Add } else { BinOp::Sub }),
                 ty: t,
-                ops: vec![old, Value::Const { ty: t, bits: step as i64 }],
+                ops: vec![old, Value::constant(t, step as i64)],
                 pos, block: None,
             };
             Value::Instr(self.emit(i))
@@ -1403,7 +1403,7 @@ impl<'a> Lowerer<'a> {
             let cmp = Instr {
                 op: Op::Cmp(if signed { Pred::Sge } else { Pred::Uge }),
                 ty: MType::I1,
-                ops: vec![read, Value::Const { ty: mt, bits: lo }],
+                ops: vec![read, Value::constant(mt, lo)],
                 pos: pos.clone(), block: None,
             };
             let c = Value::Instr(self.emit(cmp));
@@ -1419,7 +1419,7 @@ impl<'a> Lowerer<'a> {
             let cmp = Instr {
                 op: Op::Cmp(if signed { Pred::Sle } else { Pred::Ule }),
                 ty: MType::I1,
-                ops: vec![read, Value::Const { ty: mt, bits: hi }],
+                ops: vec![read, Value::constant(mt, hi)],
                 pos: pos.clone(), block: None,
             };
             let c = Value::Instr(self.emit(cmp));
@@ -1505,7 +1505,7 @@ fn is_volatile(lv: &Expr) -> bool {
 
 fn value_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Const { ty: t1, bits: b1 }, Value::Const { ty: t2, bits: b2 }) => t1 == t2 && b1 == b2,
+        (Value::Const { ty: t1, bits: b1, .. }, Value::Const { ty: t2, bits: b2, .. }) => t1 == t2 && b1 == b2,
         (Value::Param(x), Value::Param(y)) => x == y,
         (Value::GlobalAddr(x), Value::GlobalAddr(y)) => x == y,
         (Value::SlotAddr(x), Value::SlotAddr(y)) => x == y,

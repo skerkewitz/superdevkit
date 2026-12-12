@@ -56,6 +56,7 @@ pointer_offsets
 pointer_to_array
 pointer_to_int
 pointers
+prototypes
 register_part_of_loop
 regress_branch_phis
 regress_branch_reads_phi

@@ -59,7 +59,7 @@ pub fn run(f: &mut Function) -> bool {
         // ptradd load_addr, 1 : i16 constant 1 (little-endian: high byte at +1)
         let high_ptr = f.insert_before(load_id, Instr {
             op: Op::PtrAdd, ty: MType::Ptr,
-            ops: vec![load_addr.clone(), Value::Const { ty: MType::I16, bits: 1 }],
+            ops: vec![load_addr.clone(), Value::constant(MType::I16, 1)],
             pos: load_pos.clone(), block: None,
         });
         let high_load = f.insert_before(load_id, Instr {
@@ -102,7 +102,7 @@ pub fn run(f: &mut Function) -> bool {
             let result: Value = if k > 8 {
                 let rest = f.insert_before(u, Instr {
                     op: Op::Bin(s_op), ty: MType::I16,
-                    ops: vec![Value::Instr(wide), Value::Const { ty: MType::I16, bits: k - 8 }],
+                    ops: vec![Value::Instr(wide), Value::constant(MType::I16, k - 8)],
                     pos: s_pos, block: None,
                 });
                 Value::Instr(rest)
