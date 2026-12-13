@@ -316,7 +316,8 @@ impl DeadStores {
         for j in (k + 1)..items.len() {
             let i = match &items[j] {
                 LItem::Instr(ins) => ins,
-                _ => continue, // LCopy/LMark not modelled in Rust LIR
+                LItem::Mark(_) => return false,
+                _ => continue,
             };
             if i.m16 != st.m16 || i.x16 != st.x16 {
                 return false;
@@ -511,5 +512,16 @@ mod tests {
         ]);
         let ds = DeadStores::new(own_range(0, 8));
         assert_eq!(ds.run(&mut f), 0);
+    }
+
+    #[test]
+    fn nothing_moves_across_a_mark() {
+        let o = |key: &str| crate::lir::Owner { key: key.into(), incoming: false, word: 0 };
+        let mark = LItem::Mark(crate::lir::LMark { copies: vec![crate::lir::MarkCopy { to: o("i2"), from: o("i1"), bytes: 2 }] });
+        let st = LInstr::new("sta", Some("z:dampf_frame+0".into()), None, true);
+        let ds = DeadStores::new(own_range(0, 8));
+        let after = |m: Vec<LItem>| [vec![LItem::Instr(st.clone())], m, vec![instr("bra", Some("a"), true)]].concat();
+        assert!(ds.between(&st, &after(vec![]), 0));
+        assert!(!ds.between(&st, &after(vec![mark]), 0));
     }
 }

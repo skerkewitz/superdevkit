@@ -2793,64 +2793,184 @@ register choice). On raw MIR 8 differ and 3 are skipped: `eight_bit_stretches`,
 The exec tests were not run again on Rust's LIR, so the list of 36 with wrong results above is
 not measured anew. Bugs 1 and 2 are still in.
 
-## Slice-3t-small: hardware registers, HighByteZero, Widths, jump tables (optimised: 39 of 94, raw: 89 of 94)
+## Slice-3t-run: a gate that runs Rust's code (optimised: 53 of 90 right)
 
-### What was wrong
+`rustLirRunDiff` does what `RunRustLir.java` did by hand for slice 3s, as a part of `check`.
+`java-side/LirRun.java` takes the modules of dampf's ROM, replaces every `.proc` by Rust's, links,
+runs the ROM in dampf's emulator and compares the globals. `LirDump.of` now returns the modules
+with the LIR, so both come from the same run of `MirCodeGen`. No code generation was changed.
 
-1. **Hardware registers were addressed in the wrong bank. Wrong code.** Not only the multiplier:
-   `Selection::number_mem`, the operand for every address given as a number, had no `f:` either.
-   So `*(volatile uint8_t *)0x2100 = b` became `sta $002100`, which goes through the data bank,
-   $7E, and writes work RAM. That is every PPU, DMA, joypad and divider register a C program
-   names. The exec tests that use one are the three skipped for their interrupt handlers, so no
-   comparison showed it. `arith_selection::number` is gone
-   and both use `number_mem`, which takes its width from `snes::number_reach`, as Java's
-   `Selection.number` does. Checked against Java with a program that uses $2100, $2115, $4204,
-   $4206, $4210, $4212, $4214, $4216, an array at $4300 and the multiplier: identical. The
-   generator itself names only $4202, $4203 and $4216; division is a runtime routine.
-2. **`HighByteZero` did not know the zero-extended places.** `LInstr::op()` gave the operand
-   without its owner. It carries the owner now, and the predicate is Java's `zeroExtended`: truth
-   values, byte parameters (the callees' too) and `Selection::clean`.
-   - The passes that only change an instruction's width made a new one without the owner. They use
-     `LInstr::with_m16`, which keeps it.
-   - `with_operand` kept the *old* operand's owner. Where `RedundantLoads` fuses a load with the
-     operation after it, `and y` became `and x` with y's owner. With owners in `op()` that would
-     have called x clean because y is, and dropped a mask that is needed. It drops the owner now,
-     as Java's does with a text; `with_op` takes the one of a typed operand.
-3. **`Widths` was kept although the worst case grew.** Both forms are finished and compared, as in
-   Java (ADR-6FXZQXQB), with the bounds of the functions called. Two things the comparison needs
-   were missing: the bound of a shift's loop (`loop_bound` did nothing, so such a function had no
-   worst case at all) and the value ranges in `Timing`'s loop bounds (it used constants only).
-4. **Jump tables.** `BranchRelax` is as in Java. `SwitchSelection`'s `to_default` wrote the branch
-   over the jump without the mark that allows shortening it.
+### What counts as right
+
+- The expected values are the PC's: clang on x86-64 (`PcReference`, the execution tests' own
+  class, which first runs the test with the undefined behaviour sanitizer). Slice 3s compared with
+  dampf's own ROM.
+- The control is the same exchange with the text `LirDump` prints. If it does not give the PC's
+  values, the task fails and says that the harness is broken.
+- Both sides must have the same functions. `RunRustLir.java` kept Java's `.proc` where Rust had
+  none, which would have passed as Rust's.
+- The runtime, the data, the assembler and the linker are dampf's. Wrong data from Rust's
+  `compile` does not show here.
+- The cycle limit is the execution tests' (600 frames).
+- A test whose compared globals all keep their initial values would be skipped as proving nothing.
+  There is none.
 
 ### Counts
 
-Measured with #233 (wrapped constants, the test `prototypes`) merged; "before" is `develop` with it.
+| Task | Pipeline | Right | Wrong | Skipped | Control |
+|---|---|---|---|---|---|
+| `rustLirRunDiff`, gated | optimised MIR, as dampf compiles | **53 of 90** | 37 | 3 | 90 of 90 |
+| `rustLirRawMirRunDiff`, reported only | raw MIR | 87 of 87 | 0 | 6 | 87 of 87 |
 
-| | before (#233) | after |
-|---|---|---|
-| `rustLirDiff` (optimised MIR) identical | 35 of 94 | **39 of 94** |
-| `rustLirRawMirDiff` (raw MIR) identical | 83 of 94 | 89 of 94 |
-| exec tests that compute right on Rust's LIR (optimised MIR) | 53 of 89 | 54 of 89 |
+Measured on `develop` at c49bfb4 (#233, the wrapped constants). The 93 exec tests; the fixture
+`tiny` is not among them. Before #233 it was 52 of 89 and 85 of 86: the new test `prototypes` is
+right on both, and the one wrong result on raw MIR is gone. No test on optimised MIR became right
+through the constants alone; the 37 are the 36 of slice 3s and `asm_functions`. The 53 are in `lir-run-known-passing.txt`, every exec test of `lir-known-passing.txt` among them.
 
-Three of the 94 are skipped in both (interrupt handlers). New on optimised MIR: `bitops`,
-`c23_unreachable`, `compare`, `enums`. New on raw MIR: `eight_bit_stretches`,
-`inlined_outer_loop`, `pair_loops`, `register_part_of_loop`, `regress_byte_high_byte`,
-`regress_signed_compare_value`; only `string_h` and `strings` still differ there. The exec test
-that became right is `compare`.
+Skipped on both: `context_copies`, `interrupts`, `published` (interrupt handlers, not ported).
+Skipped on raw MIR only, because dampf's own code does not link there either: `bank_7f` and
+`bank_7f_pointers` (the raw pipeline does not choose variables for bank $7F) and `switch_table`
+(one function is larger than a ROM bank).
 
-**35 exec tests still compute wrong results**: the 36 that slice 3s lists, without `compare`. The
-wrapped constants alone repaired none of them. All 35 are right with the trial below.
+### Wrong results slice 3s did not name
 
-### Tests of this slice that wait for the marks
+- **`asm_functions`, optimised MIR** (7 of 41 values, `bits[1]` is 1 instead of 6). Slice 3s left it
+  out because assembly functions are not ported; both LIR dumps compile the C bodies, though, so
+  those can run. The cause is bug 1 of slice 3s, the dropped marks: `test_main` keeps its loop
+  counter `%0` at `dampf_frame+0` and steps it with `inc z:dampf_frame+12`, and the counter of the
+  inlined `bits16` is stepped at `dampf_frame+10` while it lives in X. Traced by reading the code,
+  not by a trial fix.
+- **`regress_phi_copy_flags`, raw MIR, before #233** (3 values, `a0[8]` was 0 instead of 128). Bug 3,
+  the constants that were not wrapped: its LIR differed from Java's in one line, `lda #$FF80` for
+  `lda #$0080`, where an i8 loop starts at -128. It is right since #233. On optimised MIR the same
+  test still does not end.
 
-`eight_bit_stretches`, `enum_objects`, `inlined_outer_loop`, `regress_x_two_entries` and
-`switch_table` still differ. That the rest is the marks was checked with a rough version of them on
-top of this slice, not committed: 69 of 94 identical (optimised), 89 of 94 (raw), and all 89 exec
-tests right. Of the five, the first four are identical then; `switch_table` differs in 12 lines,
-two places of the frame swapped. Without the trial its difference went from 399 lines to 135, and
-no branch of a dispatch is among them.
+So raw MIR hides the bugs that are left: every test that runs is right there, while the optimised
+code, which is what dampf ships, is wrong in 37.
 
-`HighByteZero` takes a byte's place as clean where `Selection::clean` says so. That needs
-constants wrapped to their type (an i8 -128 stored as `#$FF80` is not clean), as they are since
-#233.
+### Why raw MIR is not part of `check`
+
+Nothing in it can fail but the control, and it would double the gate's time. Run
+`./gradlew rustLirRawMirRunDiff` after a change to selection.
+
+### For the next slices
+
+Add the tests your slice makes right to `lir-run-known-passing.txt`; the task prints them as
+candidates. `rustLirRunDiff` names up to three wrong values per test, and
+`build/rustLirRunDiff/results/<test>/` has `rust.txt` (Rust's LIR) and both ROMs with their assembly,
+under `java/` and `rust/`.
+
+`rust-codegen lir-dump` itself is slow on three tests: under load `pair_loops` took 15 s,
+`regress_y_index_range` 11 s and `regress_phi_copy_flags` 7 s, most others well under one. Not traced.
+
+## Slice-3t-marks: a value stepped in place keeps its place (optimised: 35→65 of 94, wrong results 37→4)
+
+`i + 1` in the place of `i` is one `inc`. Both values share the address then, and Java says so
+with an `LMark`, a copy without code from `i` to the sum. Rust's `Selection::mark_copy` did
+nothing, so the colouring put the two in different places and the `inc` worked on one nobody had
+written (bug 1 of slice 3s).
+
+### Counts
+
+Both columns on `develop` with #234 (the gate above) merged.
+
+| What | Pipeline | Before | After |
+|---|---|---|---|
+| `rustLirDiff`, identical | optimised MIR | 35 of 94 | **65 of 94** (26 differ, 3 skipped) |
+| `rustLirRawMirDiff`, identical | raw MIR | 83 of 94 | 83 of 94 (8 differ, 3 skipped) |
+| `rustLirRunDiff`, right | optimised MIR | 53 of 90 (37 wrong) | **86 of 90** (4 wrong, 3 skipped) |
+| `rustLirRawMirRunDiff`, right | raw MIR | 87 of 87 | 87 of 87 (6 skipped) |
+
+Raw MIR keeps every variable in its slot, so no value is ever stepped in the place of another: no
+exec test writes a single mark there, and no line of its LIR changed.
+
+The control, Java's LIR in the same exchange, is right in all of them. `lir-run-known-passing.txt`
+has the 33 new ones.
+
+**Four tests still compute wrong results:** `compare`, `loop_collapse`, `multiply_runtime` and
+`romdata`. Their products are 0, because the multiplier is addressed in the wrong bank (bug 2 of
+slice 3s). All tests end now; before, `regress_phi_copy_flags` and `regress_y_index_range` did not.
+
+### Where the marks go
+
+- **The item:** `LItem::Mark(LMark)` with a list of `MarkCopy { to, from, bytes }`, by owner.
+- **Written** in two places, as in Java: by `arith_selection::bin` for `inc`/`dec`, and by
+  `visitor_driver::ptr_add` for the bank word of a pointer stepped in its base's place. The second
+  never happens, in Java neither: `FrameLayout` lets a four-byte result conflict with all it is
+  made from, so it never gets its base's place. The unit test for it makes the layout by hand. It
+  found that Rust compared the two places by owner as well, which can never hold.
+- **`place_colouring::analyse`** makes one group of the places of each mark. The mark reads the
+  bytes as the old value's and writes them as the new one's.
+- **`register_choice`:** a mark names its group like an instruction that costs nothing, and goes
+  when the group takes a register. Forms of several instructions do not reach across one.
+- **Dropped** (`LFunction::drop_marks`) as soon as the places have addresses, in the final code
+  and in the copy the worst-case guard measures. The LIR passes, `Timing`, the weights and the
+  layout never see one, and the LIR text has no form for it: printer and assembler refuse it.
+  `DeadStores::between` stops at a mark because Java's does.
+
+**The order of the groups is part of it.** Colouring gives out addresses in that order. When a
+mark joins two groups, the one of the place it *writes* stays where it is and the other's position
+goes. With the opposite choice the same code gives 60 of 94.
+The order alone closes `loop_test_moved`, `regress_byte_dec`, `tables`, `unstored` and `x_stepped`
+and corrects the addresses in `global_index_offset`, `loop_collapse`, `multiply_runtime`,
+`regress_signed_compare_value` and `romdata`, which still differ for causes known before. These
+are 10 of the 11 tests slice 3s listed as "places inside a frame only".
+
+The eleventh, `string_h`, differs in its `.dbg` lines only: Java unpacks its own headers to
+`/tmp/dampf-include<random>/` (`SystemHeaders`) and the path ends up in the text. The code is the
+same. It cannot pass until the harness leaves that path out.
+
+### Register choice: one cause for all ten
+
+Candidates, gains and order are the same on both sides. Java then refuses some pairs of them in
+one round that Rust takes together, and by the next round the analysis is another one.
+
+Two candidates may share a round if their regions do not overlap. A region is a set of item
+positions, and Java keeps the positions in an `IdentityHashMap` (`RegisterChoice.java:182`). But
+every blank line is one shared object, `LDirective.BLANK_LINE`, so all the blank lines of a
+function have one position, and two regions with a blank line in each "overlap" wherever they
+are. Rust gives every item a position of its own.
+
+With one position for all blank lines, tried on top of trial fixes of the other causes, nine of the
+ten became identical: `compare_zero`, `licm_likely`, `mul_by_256`, `pair_loops`, `pointer_index`,
+`register_part_of_loop`, `regress_do_conditional`, `regress_phi_copy_flags`,
+`regress_y_index_range`. The register part of the tenth, `loop_bounds`, went as well. What is left
+of it: `RedundantLoads` in Rust builds the load it moves into a block before without its owner, so
+`HighByteZero` no longer knows that the byte is zero-extended. With the owner kept, it was
+identical, too.
+
+Java's code is not wrong for it; some plans only come a round later or not at all. Rust has to do
+the same to write the same bytes, or Java changes by a decision of its own. Not fixed here.
+
+### What the 26 that differ wait for
+
+Trial fixes, one on top of the other, in a copy that is not part of this slice. They were counted
+before the wrapped constants were merged, of 93 tests without `prototypes`:
+
+| Trial | Identical (optimised) |
+|---|---|
+| this slice, constants not wrapped | 63 |
+| + multiplier's bank | 68 |
+| + constants wrapped | 69 |
+| + old switches kept where `Widths` makes the worst case larger | 70 |
+| + `HighByteZero` knows the owners | 77 |
+| + one position for all blank lines | 86 |
+| + owner kept by `RedundantLoads` | 87 |
+
+The last three of the 90 compared: `regress_phi_overlap` (signed compares in the biased form, not
+ported), `switch_table` (`bcc @L0 / bra` where Java has `bcs`, `BranchRelax`) and `string_h`
+(above). Raw MIR comes to 89 with all of them, `string_h` the one left.
+
+### `loop_bound` is still a stub
+
+`Selection::loop_bound` should note how often the shift loops of `arith_selection` run at most.
+The marks do not need it. Only `Timing` reads the bounds, and here only for the worst case the
+register choice compares before it takes a plan for a part of a function. A function with such a
+loop has no bounded worst case in Rust, so a plan that makes it worse is never undone. No test is
+known to differ because of it. The loops of block copies are noted (`memory_selection` writes the
+bound itself). It has to be ported before anything reports worst cases.
+
+### Not ported, worth having
+
+Java's `PlaceCheck` reads the marks and checks after the colouring that every read finds the value
+it is meant to. It would have reported this bug in the first function that had it.

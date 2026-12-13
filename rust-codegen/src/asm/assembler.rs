@@ -135,6 +135,7 @@ impl<'a> Assembler<'a> {
             // LIR source-line markers / blank lines / comments are ignored for byte output.
             LItem::SourceLine(_) => Ok(()),
             LItem::Function(_) => Err(self.err("function item not allowed in assembler input")),
+            LItem::Mark(_) => Err(self.err("a mark is taken out before the code is assembled")),
         }
     }
 

@@ -70,6 +70,7 @@ pub fn item_line(item: &LItem) -> String {
         LItem::Directive(d) => directive_line(d),
         LItem::SourceLine(s) => source_line(s),
         LItem::Function(_) => panic!("a function is not one line"),
+        LItem::Mark(_) => panic!("a mark is taken out before the text is written"),
     }
 }
 
