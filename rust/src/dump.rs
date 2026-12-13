@@ -12,12 +12,12 @@ pub fn dump(program: &Program) -> String {
     writeln!(s, "Program").unwrap();
     writeln!(s, "  Globals:").unwrap();
     let init_map: std::collections::HashMap<&str, &Init> = program.initial_values.iter()
-        .map(|(v, init)| (v.name.as_str(), init)).collect();
+        .map(|(v, init)| (v.label.as_str(), init)).collect();
     for v in &program.globals {
         // Match `AstDump.java`: only when the Init has exactly one Item does the line carry
         // `= <value>`. Arrays, structs and strings produce several items and dump as the type
         // alone; a global without an Init entry is zero-filled and also dumps type alone.
-        match init_map.get(v.name.as_str()) {
+        match init_map.get(v.label.as_str()) {
             Some(init) if init.items.len() == 1 =>
                 writeln!(s, "    {}: {} = {}", v.name, type_name(&v.ty), init.items[0].value).unwrap(),
             _ => writeln!(s, "    {}: {}", v.name, type_name(&v.ty)).unwrap(),
