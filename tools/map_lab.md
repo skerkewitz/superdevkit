@@ -14,9 +14,14 @@ When the file was changed on disk since it was opened, Save asks before it overw
 | Take the kind under the pointer | middle button |
 | Choose a kind | click it, or `1` to `9` |
 | Paint, fill | `B`, `F` |
+| Choose a layer: objects, level, behind | `O`, `L`, `K`, or click it |
+| Show or hide a layer | its eye |
+| Choose blocks for the layer behind | click one in the sheet at the left, or drag over several |
+| Mirror them | `X` |
+| The rules of auto-tiling | `R` |
 | Choose a level | the list at the top, when the file has several |
-| Place an object (a wave, a checkpoint) | `O` or its button, then click an empty place; the new one is like the last chosen |
-| Choose, move an object | with that button on: click it, drag it |
+| Place an object (a wave, a checkpoint) | in the layer Objects: its type, then click an empty place; the new one is like the last chosen |
+| Choose, move an object | in the layer Objects: click it, drag it |
 | Change a chosen object | its fields at the left |
 | Delete an object | right button, or `Del` |
 | Change a number of the level | the fields below the kinds; `Enter` takes it over |
@@ -36,8 +41,36 @@ camera. Er-Tüp's stage 3 is a mode 7 picture without cells, so its level file h
 checkpoints on empty ground. A wave comes in when the right edge of the screen reaches it; a
 checkpoint is the camera's left edge.
 
-What it cannot do yet: add, remove or resize a level or change the kinds (edit the file for
-that), and change the layer behind.
+## Layers
+
+The list at the left has the layers of the level file, the one in front first: the objects, the level
+with its kinds of cell, and the layer behind. One edits the chosen one; the others are dimmed where
+they would be in the way. A hidden layer cannot be changed.
+
+The layer behind is painted where it is seen, with blocks of its picture's sheet. A picture repeats, so
+a block appears in every repetition at once. Several blocks chosen together are one stamp, and
+dragging repeats it. The right button lays block 0, the middle one takes the block under the pointer.
+Where the level has several pictures, a click on another one opens its sheet first and paints nothing.
+
+## Auto-tiling
+
+**Auto-tiling** shows how the chosen kind is drawn. "Draw it with rules" turns its blocks into rules that
+draw the same; from there one adds corners, sides and variants. The first rule that fits a cell draws
+it, so special cases stand above general ones; the status line names the rule of the cell under the
+pointer.
+
+A rule is a pattern of the cell and its eight neighbours. A click on a neighbour goes from anything
+(blank) to one that joins (`+`) to one that does not (`−`). Beyond the level's edge the kind goes on. The
+arrows `↔` and `↕` let the rule fit mirrored as well, and then draw the block mirrored, which costs no
+tiles on the SNES: one corner block does for two corners, or four. A rule with several blocks
+scatters them over its cells. "Joins also" lists other kinds that count as the same, such as the stone
+a floor runs into.
+
+Rules choose whole blocks. A wall like CatchMe's, whose 8 x 8 tiles each join on their own, has its
+16 `edges` instead.
+
+What it cannot do yet: add, remove or resize a level, add a kind or a layer, or change where a picture
+behind begins and how fast the layer moves. Edit the file for that.
 
 `superdevkit build` does not read the level files yet. The game's own source still holds the level
 it plays, so a level changed here has to be carried over by hand; a test fails while the two differ
@@ -73,13 +106,38 @@ it plays, so a level changed here has to be carried over by hand; a test fails w
 | `unique` | `true` for a kind that a level has exactly once |
 | `values` | the numbers every level has, each with its smallest and largest, such as `{ "seconds": [1, 255] }`; a level gives its own in its `values`, `{ "seconds": 150 }` |
 | `blocks` | a cell that is one piece of the sheet as large as a cell, counted from 0 in reading order: `[7]`; or three, `[4, 5, 6]`: the top where the kind begins, the bottom where it ends, the middle between. Beyond the level's edge the kind goes on |
+| `auto` | a cell drawn by rules, see below |
+| `joins` | the names of other kinds that count as the same kind for `edges`, `blocks` and `auto` |
 | `behind` | the layer behind: its `speed` (0.5: half the level's) and its `pictures`, each from a cell of the level on (`from`), with its `sheet` and `rows` of blocks, `m` for mirrored. A picture repeats |
 | `objects` | the types of object, see below; a level lists its own in its `objects`, each with its `type`, `x` and `y` in pixels of the level, and its fields |
 | `levels` | the levels; `rows` has one text a row, all of the same length |
 
 The picture of a kind need not be the one of the game: Steinschlag shows the closed exit as steel, its
-level file names the open one so that it can be found. A kind with none of `tiles`, `edges` and `blocks` shows the backdrop. Keys not listed here are kept when the
+level file names the open one so that it can be found. A kind with none of `tiles`, `edges`, `blocks` and `auto` shows the backdrop. Keys not listed here are kept when the
 page saves.
+
+A kind with rules, here a floor with a corner block that is mirrored for the right side, a top, and two
+variants of its inside:
+
+```json
+{
+  "char": "=", "name": "floor", "sheet": "stage_bar", "joins": ["stone"],
+  "auto": [
+    { "around": "?-? -+? ???", "blocks": [4], "mirror": "x" },
+    { "around": "?-? ?+? ???", "blocks": [1] },
+    { "around": "??? ?+? ???", "blocks": [2, 2, 2, 3] }
+  ]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `around` | the three rows of the pattern: `+` joins, `-` does not, `?` anything; the cell itself is the `+` in the middle |
+| `blocks` | the block, or several to choose from; one that is listed more often comes more often |
+| `mirror` | `x`, `y` or `xy`: the rule also fits mirrored left to right, top to bottom, or both ways, tried in the order plain, `x`, `y`, both |
+
+The first rule that fits counts; where none fits the cell shows the backdrop. Which of several blocks a
+cell gets depends only on its place, so it stays the same until the rule changes (`variant` in the page).
 
 A type of object, here the waves of Er-Tüp, shortened:
 

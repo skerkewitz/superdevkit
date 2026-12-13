@@ -24,8 +24,8 @@ the palette with the one the Lab shows.
 `examples/catchme`, `examples/steinschlag` and `examples/ertuep`: every tile against the rule of `maze.c`, painting, filling, erasing, undo and
 redo, saving (only the changed row differs, unknown keys stay, a file changed on disk is not
 overwritten without asking), files with mistakes, and the download of a browser that cannot write
-into a folder, the kinds a level has once, the numbers per level, the layer behind, objects, and
-pictures changed on disk. It also checks that the level files hold the same levels as the games'
+into a folder, the kinds a level has once, the numbers per level, the layers (choosing, hiding,
+painting the one behind), the rules of auto-tiling, objects, and pictures changed on disk. It also checks that the level files hold the same levels as the games'
 source. `SLOW_DISK=100 npx playwright test map_lab` makes
 the stand-in disk slow, which shows a test that does not wait.
 

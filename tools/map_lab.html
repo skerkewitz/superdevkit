@@ -10,6 +10,7 @@
   Open the game's folder (where superdevkit.toml is): the page finds its level files and the
   pictures they name. A level is a grid of cells, each of a kind ("wall", "crumb"); the kind says
   how the cell looks, so one paints walls and sees the bevels and corners the game draws.
+  Over the cells lie the objects (waves, checkpoints), behind them the pictures of a second layer.
 
   Saving: Chrome and Edge write the file back into the folder (File System Access API); other
   browsers read the folder and offer the changed file as a download. The document is changed in
@@ -52,16 +53,44 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 .note { color: var(--muted); font-size: 13px; }
 #errors { margin: 0; padding: 8px 14px 8px 32px; color: var(--warn); }
 #errors:empty { display: none; }
-#work { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px 1fr; }
+#work { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px 1fr; }
+#work.ruled { grid-template-columns: 240px 1fr 260px; }
 #side { padding: 10px; display: flex; flex-direction: column; min-height: 0; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); }
 #kinds { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 160px; flex: 0 1 auto; }
-#types, #object, #values { flex: none; }
+#layers, #types, #object, #values, #pictures { flex: none; }
+#layers { border-bottom: 1px solid var(--line); margin-bottom: 10px; padding-bottom: 4px; }
+#layers div { display: flex; gap: 6px; margin-bottom: 6px; }
+#layers [data-layer] { flex: 1; text-align: left; }
+#layers svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+#layers .eye { padding: 5px 7px; }
+#layers .eye[aria-pressed=false] { color: var(--muted); }
+#layers .eye[aria-pressed=true] .slash { display: none; }
+#pictures select, #pictures > button, #rules select, #rules > button { width: 100%; margin-bottom: 8px; }
+.sheet { position: relative; touch-action: none; cursor: crosshair; border: 1px solid var(--line); margin-bottom: 8px; }
+.sheet canvas { display: block; width: 100%; image-rendering: pixelated; }
+.sheet i { position: absolute; pointer-events: none; outline: 2px solid #fff; box-shadow: 0 0 0 3px #000a; }
+#rules { padding: 10px; overflow: auto; background: var(--panel); border-left: 1px solid var(--line); }
+#rules h2 { font-size: 15px; margin: 0 0 8px; }
+#rules p { margin: 0 0 8px; }
+#rules .blocks { position: sticky; top: -10px; z-index: 1; max-height: 50vh; overflow: auto; background: var(--panel); padding: 3px 3px 0; margin: 0 -3px; }
+.rule { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; cursor: pointer; }
+.rule.chosen { border-color: var(--accent); background: var(--sel); }
+.rule button { padding: 1px 7px; }
+.around { display: grid; grid-template-columns: repeat(3, 22px); gap: 2px; }
+.around button { width: 22px; height: 22px; padding: 0; border-radius: 3px; line-height: 1; }
+.around [data-is="+"] { background: #2f8f4e; color: #fff; }
+.around [data-is="-"] { background: #b3402e; color: #fff; }
+.variants { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; min-width: 100px; }
+.variants button { padding: 0; border-radius: 3px; }
+.variants canvas { display: block; width: 32px; height: 32px; image-rendering: pixelated; }
+.moves { display: flex; gap: 4px; width: 100%; }
+#rules details label { display: block; }
 #values label { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 #values input { width: 84px; }
 #types button { width: 100%; display: flex; justify-content: space-between; margin-bottom: 6px; }
 #object label { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 #object input, #object select { width: 118px; }
-#types:not(:empty), #object:not(:empty), #values:not(:empty) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+#object:not(:empty), #values:not(:empty) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 #kinds button {
   width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 6px;
 }
@@ -74,6 +103,7 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 #stage canvas { image-rendering: pixelated; }
 #behind, #objects, #grid, #hover { position: absolute; left: 0; top: 0; pointer-events: none; }
 #objects.dim { opacity: .55; }
+#map.dim { opacity: .35; }
 #grid {
   inset: 0;
   background-image: linear-gradient(to right, #ffffff48 1px, transparent 1px),
@@ -97,6 +127,7 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
   <button id="fill" aria-pressed="false" title="F">Fill</button>
   <button id="undo" disabled title="Ctrl+Z">Undo</button>
   <button id="redo" disabled title="Ctrl+Y or Ctrl+Shift+Z">Redo</button>
+  <button id="showRules" aria-pressed="false" title="R">Auto-tiling</button>
   <button id="showGrid" aria-pressed="true" title="G">Grid</button>
   <label class="note">Zoom
     <select id="zoom"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>6</option></select>
@@ -104,10 +135,11 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 </div>
 <ul id="errors" role="alert"></ul>
 <div id="work">
-  <div id="side"><ul id="kinds" aria-label="Kinds of cell"></ul><div id="types"></div><div id="object"></div><div id="values"></div></div>
+  <div id="side"><div id="layers" aria-label="Layers"></div><ul id="kinds" aria-label="Kinds of cell"></ul><div id="types"></div><div id="object"></div><div id="pictures"></div><div id="values"></div></div>
   <div id="view"><div id="stage" hidden>
     <canvas id="behind"></canvas><canvas id="map"></canvas><canvas id="objects"></canvas><div id="grid"></div><div id="hover" hidden></div>
   </div></div>
+  <div id="rules" aria-label="Auto-tiling" hidden></div>
 </div>
 <div id="status" class="note">Left button: paint. Right button: erase. Middle button: take the kind under the pointer. Keys 1 to 9: choose a kind.</div>
 
@@ -148,7 +180,10 @@ function check(doc, sheetTiles, sheetWidth) {
     else if (chars.has(k.char)) errors.push(who + ": the character '" + k.char + "' is taken");
     chars.add(k.char);
     if (k.unique !== undefined && typeof k.unique !== "boolean") errors.push(who + ": \"unique\" has to be true or false");
-    const rules = ["tiles", "edges", "blocks"].filter(n => k[n] !== undefined);
+    const rules = ["tiles", "edges", "blocks", "auto"].filter(n => k[n] !== undefined);
+    if (k.joins !== undefined && (!Array.isArray(k.joins) || !k.joins.every(j => doc.kinds.some(o => o?.name === j)))) {
+      errors.push(who + ": \"joins\" has to list names of kinds");
+    }
     if (!rules.length) return;
     if (rules.length > 1) { errors.push(who + " has both \"" + rules.join("\" and \"") + "\""); return; }
     if (!Object.hasOwn(sheetTiles, k.sheet)) { errors.push(who + ": no sheet " + JSON.stringify(k.sheet)); return; }
@@ -158,6 +193,15 @@ function check(doc, sheetTiles, sheetWidth) {
     } else if (k.blocks !== undefined) {
       if (!Array.isArray(k.blocks) || ![1, 3].includes(k.blocks.length)) errors.push(who + ": \"blocks\" needs 1 block or 3 (top, middle, bottom)");
       else k.blocks.forEach(b => block(who, k.sheet, b));
+    } else if (k.auto !== undefined) {
+      if (!Array.isArray(k.auto) || !k.auto.length) { errors.push(who + ": \"auto\" needs at least one rule"); return; }
+      k.auto.forEach((a, n) => {
+        const at = who + ", rule " + (n + 1);
+        if (!isObject(a) || !/^[-+?]{3} [-+?]\+[-+?] [-+?]{3}$/.test(a.around)) { errors.push(at + ": \"around\" needs three times three of + - ? with a + in the middle"); return; }
+        if (a.mirror !== undefined && !["x", "y", "xy"].includes(a.mirror)) errors.push(at + ": \"mirror\" has to be x, y or xy");
+        if (!Array.isArray(a.blocks) || !a.blocks.length) errors.push(at + ": \"blocks\" needs at least one block");
+        else a.blocks.forEach(b => block(at, k.sheet, b));
+      });
     } else if (!Array.isArray(k.tiles) || k.tiles.length !== perCell) {
       errors.push(who + ": \"tiles\" needs " + perCell + " entries");
     } else if (!k.tiles.every(t => t === null || inSheet(t))) {
@@ -276,9 +320,15 @@ let type = null;           // the type of object one places with the tool "objec
 let selected = null;       // the chosen object, one of objects
 let seen = {};             // name -> when the picture of the sheet was changed, to see a new one
 let current = 0;           // the kind one paints with, an index of doc.kinds
-let tool = "paint";        // or "fill", "objects"
+let tool = "paint";        // or "fill"
+let layer = "level";       // the layer one edits: or "objects", "behind"
+const hidden = new Set();  // the layers that are not shown
+let picture = 0;           // the picture behind whose sheet is open
+let stamp = { x: 0, y: 0, w: 1, h: 1 };   // the blocks of it one paints with, in blocks of the sheet
+let mirrored = false;      // and whether they are mirrored
+let rule = 0;              // the chosen rule of the current kind
 let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }], value: { name, from, to } or none,
-                           // objects: { from, to } (the whole list before and after) or none }
+                           // objects, behind, kinds: { from, to } (the whole of it before and after) or none }
 let savedAt = null;        // the last edit of undoList when the file was saved, null: none
 
 const isDirty = () => (undoList.at(-1) || null) !== savedAt;
@@ -334,7 +384,8 @@ async function openProject(p) {
 
 function close() {
   doc = null; path = null; cells = []; objects = []; selected = null; type = null;
-  if (tool === "objects") tool = "paint";
+  picture = 0; stamp = { x: 0, y: 0, w: 1, h: 1 }; mirrored = false; rule = 0;
+  for (const id of ["layers", "pictures", "rules"]) $(id).replaceChildren();
   undoList = []; redoList = []; savedAt = null;
   $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren(); $("values").replaceChildren(); $("types").replaceChildren(); $("object").replaceChildren();
   update();
@@ -357,6 +408,10 @@ async function openFile(p) {
   if (errors.length) return;
   doc = d; sheets = read.sheets; backdrop = read.backdrop; seen = read.seen;
   kindOf = new Map(doc.kinds.map(k => [k.char, k]));
+  if (layer !== "level" && !doc[layer]) layer = "level";
+  type = Object.keys(doc.objects || {})[0] || null;
+  if (!type && layer === "objects") layer = "level";
+  $("stage").style.backgroundColor = backdrop;
   current = Math.min(1, doc.kinds.length - 1);
   $("level").replaceChildren(...doc.levels.map((l, i) => new Option(l.name || "level " + (i + 1), i)));
   $("level").hidden = doc.levels.length < 2;
@@ -408,7 +463,8 @@ async function refresh() {
     showErrors(errors);
     if (errors.length) return;                                   // the old pictures stay until the file is right
     sheets = read.sheets; backdrop = read.backdrop; seen = read.seen;
-    drawLevel(); renderKinds(); update();
+    $("stage").style.backgroundColor = backdrop;
+    drawLevel(); renderKinds(); renderPictures(); renderRules(); update();
     $("status").textContent = "The pictures have changed and were read again.";
   } finally { refreshing = false; }
 }
@@ -481,15 +537,40 @@ function drawTile(g, sheet, tile, px, py) {
 }
 
 /* A piece of a sheet as large as a cell, counted from 0 in reading order. */
-function drawBlock(g, sheet, block, px, py, mirrored) {
+function drawBlock(g, sheet, block, px, py, mirrorX, mirrorY) {
   const s = sheets[sheet], c = doc.cell, across = Math.floor(s.width / c);
   const from = [s, block % across * c, Math.floor(block / across) * c, c, c];
-  if (!mirrored) { g.drawImage(...from, px, py, c, c); return; }
-  g.save(); g.translate(px + c, py); g.scale(-1, 1); g.drawImage(...from, 0, 0, c, c); g.restore();
+  if (!mirrorX && !mirrorY) { g.drawImage(...from, px, py, c, c); return; }
+  g.save(); g.translate(px + (mirrorX ? c : 0), py + (mirrorY ? c : 0)); g.scale(mirrorX ? -1 : 1, mirrorY ? -1 : 1); g.drawImage(...from, 0, 0, c, c); g.restore();
 }
 
-/* One cell at (px, py). same(dx, dy): is the cell next to it of the same kind (undefined outside the
-   level)? A tile of "edges" is chosen by its own four neighbours, tile by tile: 1 up, 2 right, 4
+/* The first rule of "auto" that fits a cell, and how it is mirrored: { n, x, y }; null for none. A
+   pattern has the nine cells row by row: + for one that joins, - for one that does not, ? for any.
+   Beyond the level's edge the kind goes on. */
+function ruleFor(kind, same) {
+  for (const [n, a] of kind.auto.entries()) {
+    const around = a.around.replaceAll(" ", ""), m = a.mirror || "";
+    for (const [x, y] of [[false, false], [true, false], [false, true], [true, true]]) {
+      if (x && !m.includes("x") || y && !m.includes("y")) continue;
+      const fits = [...around].every((c, i) => {
+        const dx = i % 3 - 1, dy = Math.floor(i / 3) - 1;
+        return c === "?" || i === 4 || (c === "+") === (same(x ? -dx : dx, y ? -dy : dy) !== false);
+      });
+      if (fits) return { n, x, y };
+    }
+  }
+  return null;
+}
+
+/* Which of n variants cell (x, y) shows: scattered, but always the same at the same place. */
+function variant(x, y, n) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0;
+  h = Math.imul(h ^ h >>> 13, 1274126177);
+  return ((h ^ h >>> 16) >>> 0) % n;
+}
+
+/* One cell at (px, py). same(dx, dy): does the cell next to it join, being of the same kind or one
+   that the kind "joins" (undefined outside the level)? A tile of "edges" is chosen by its own four neighbours, tile by tile: 1 up, 2 right, 4
    down, 8 left. Of three "blocks" the top is where the kind begins, the bottom where it ends. */
 function drawCell(g, kind, px, py, same) {
   const n = doc.cell / TILE;
@@ -498,6 +579,13 @@ function drawCell(g, kind, px, py, same) {
   if (kind.blocks) {
     const part = kind.blocks.length === 1 || same(0, -1) === false ? 0 : same(0, 1) === false ? 2 : 1;
     drawBlock(g, kind.sheet, kind.blocks[part], px, py);
+    return;
+  }
+  if (kind.auto) {
+    const r = ruleFor(kind, same);
+    if (!r) return;
+    const blocks = kind.auto[r.n].blocks;
+    drawBlock(g, kind.sheet, blocks[variant(px / doc.cell, py / doc.cell, blocks.length)], px, py, r.x, r.y);
     return;
   }
   if (kind.tiles === undefined && kind.edges === undefined) return;
@@ -512,29 +600,39 @@ function drawCell(g, kind, px, py, same) {
 }
 
 const sameAs = (x, y) => (dx, dy) => {
-  const next = cells[y + dy]?.[x + dx];
-  return next === undefined ? undefined : next === cells[y][x];
+  const next = cells[y + dy]?.[x + dx], own = cells[y][x];
+  return next === undefined ? undefined : next === own || !!kindOf.get(own).joins?.includes(kindOf.get(next).name);
 };
 
 /* The cell and its neighbours, whose look may depend on it. */
 function drawAround(x, y) {
   const g = $("map").getContext("2d");
-  for (const [cx, cy] of [[x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
-    const c = cells[cy]?.[cx];
-    if (c !== undefined) drawCell(g, kindOf.get(c), cx * doc.cell, cy * doc.cell, sameAs(cx, cy));
+  for (let cy = y - 1; cy <= y + 1; cy++) {
+    for (let cx = x - 1; cx <= x + 1; cx++) {
+      const c = cells[cy]?.[cx];
+      if (c !== undefined) drawCell(g, kindOf.get(c), cx * doc.cell, cy * doc.cell, sameAs(cx, cy));
+    }
   }
 }
 
 /* The layer behind as the game shows it with the camera at the left edge of the view: it moves at
    its own speed, its pictures repeat, and each begins where the level has reached its "from". */
+function behindAt() {
+  const left = Math.max(0, ($("view").getBoundingClientRect().left - $("map").getBoundingClientRect().left) / +$("zoom").value);
+  return { left, shift: Math.round(left) - Math.floor(left * doc.behind.speed) };
+}
+const pictureAt = col => doc.behind.pictures.findLastIndex(p => p.from <= col / doc.behind.speed);
+
 function drawBehind() {
-  if (!doc || !doc.behind) return;
-  const z = +$("zoom").value, c = doc.cell, g = $("behind").getContext("2d"), view = $("view");
-  const left = Math.max(0, (view.getBoundingClientRect().left - $("map").getBoundingClientRect().left) / z);
-  const right = Math.min($("map").width, left + view.clientWidth / z), shift = Math.round(left) - Math.floor(left * doc.behind.speed);
+  if (!doc) return;
+  const z = +$("zoom").value;
+  $("grid").style.backgroundPosition = layer === "behind" ? behindAt().shift * z + "px 0" : "";
+  if (!doc.behind) return;
+  const c = doc.cell, g = $("behind").getContext("2d"), { left, shift } = behindAt();
+  const right = Math.min($("map").width, left + $("view").clientWidth / z);
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   for (let col = Math.max(0, Math.floor((left - shift) / c)); col * c + shift < right; col++) {
-    const p = doc.behind.pictures.findLast(p => p.from <= col / doc.behind.speed);
+    const p = doc.behind.pictures[pictureAt(col)];
     p.rows.forEach((row, y) => {
       const blocks = row.split(" "), b = blocks[col % blocks.length];
       drawBlock(g, p.sheet, parseInt(b), col * c + shift, y * c, b.endsWith("m"));
@@ -603,7 +701,7 @@ function showLevel(i) {
     $(id).width = cells[0].length * doc.cell; $(id).height = cells.length * doc.cell;
   }
   $("stage").hidden = false; $("hover").hidden = true;
-  layout(); drawLevel(); renderKinds(); renderTypes(); renderObject(); renderValues(); update();
+  layout(); drawLevel(); renderLayers(); renderKinds(); renderTypes(); renderObject(); renderPictures(); renderRules(); renderValues(); update();
 }
 
 function layout() {
@@ -615,13 +713,214 @@ function layout() {
   drawBehind();
 }
 
+/* The layers, the one in front first: choosing one edits it, its eye hides it. */
+const LAYERS = [["objects", "Objects", "O"], ["level", "Level", "L"], ["behind", "Behind", "K"]];
+const hasLayer = id => id === "level" || (id === "objects" ? !!type : !!doc[id]);
+function renderLayers() {
+  $("layers").replaceChildren(...LAYERS.filter(([id]) => hasLayer(id)).map(([id, name, key]) => {
+    const row = document.createElement("div"), b = document.createElement("button"), eye = document.createElement("button");
+    b.textContent = name; b.dataset.layer = id; b.title = key;
+    b.onclick = () => setLayer(id);
+    eye.className = "eye"; eye.dataset.eye = id; eye.title = "Show or hide"; eye.setAttribute("aria-label", "Show " + name);
+    eye.innerHTML = '<svg viewBox="0 0 18 18"><path d="M1 9q8-11 16 0q-8 11-16 0z"/><circle cx="9" cy="9" r="2.4"/><path class="slash" d="M3 16L15 2"/></svg>';
+    eye.onclick = () => { if (!hidden.delete(id)) hidden.add(id); if (id === "objects") select(null); update(); };
+    row.append(b, eye);
+    return row;
+  }));
+}
+
+function setLayer(id) {
+  if (!doc || !hasLayer(id) || stroke) return;
+  layer = id; hidden.delete(id);
+  if (id !== "objects" && selected) select(null);
+  $("hover").hidden = true;
+  update(); drawBehind();
+}
+
+/* A sheet to choose blocks from. marks: the rectangles that are chosen, in blocks; pick gets the
+   one that was clicked, or dragged when several may be chosen at once. */
+function sheetPicker(sheet, marks, several, pick) {
+  const box = document.createElement("div"), pic = document.createElement("canvas"), s = sheets[sheet], c = doc.cell;
+  const across = Math.floor(s.width / c), down = Math.floor(s.height / c);
+  box.className = "sheet"; box.dataset.sheet = sheet;
+  pic.width = across * c; pic.height = down * c;
+  const g = pic.getContext("2d");
+  g.fillStyle = backdrop; g.fillRect(0, 0, pic.width, pic.height); g.drawImage(s, 0, 0);
+  box.append(pic);
+  const mark = r => {
+    const i = document.createElement("i");
+    Object.assign(i.style, { left: r.x / across * 100 + "%", top: r.y / down * 100 + "%", width: r.w / across * 100 + "%", height: r.h / down * 100 + "%" });
+    return i;
+  };
+  const show = list => box.replaceChildren(pic, ...list.map(mark));
+  show(marks);
+  const at = e => {
+    const r = pic.getBoundingClientRect(), to = (v, size, n) => Math.max(0, Math.min(n - 1, Math.floor(v / size * n)));
+    return { x: to(e.clientX - r.left, r.width, across), y: to(e.clientY - r.top, r.height, down) };
+  };
+  let from = null;
+  const area = e => {
+    const to = several ? at(e) : from;
+    return { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), w: Math.abs(from.x - to.x) + 1, h: Math.abs(from.y - to.y) + 1 };
+  };
+  box.onpointerdown = e => { if (e.button === 0) { from = at(e); box.setPointerCapture(e.pointerId); show([area(e)]); } };
+  box.onpointermove = e => { if (from) show([area(e)]); };
+  box.onpointerup = e => { if (from) { const a = area(e); from = null; pick(a, a.y * across + a.x, e); } };
+  box.onpointercancel = () => { from = null; show(marks); };
+  return box;
+}
+
+/* The layer behind: its pictures, and the sheet of the open one. */
+function renderPictures() {
+  if (!doc.behind) { $("pictures").replaceChildren(); return; }
+  const all = doc.behind.pictures, choice = document.createElement("select"), flip = document.createElement("button");
+  choice.append(...all.map((p, i) => new Option(p.sheet + ", from cell " + p.from, i)));
+  choice.value = picture; choice.setAttribute("aria-label", "Picture"); choice.hidden = all.length < 2;
+  choice.onchange = () => {
+    openPicture(+choice.value);
+    $("view").scrollLeft = $("map").offsetLeft + $("stage").offsetLeft - $("view").offsetLeft + all[picture].from * doc.cell * +$("zoom").value;
+  };
+  flip.textContent = "Mirrored"; flip.title = "X"; flip.id = "mirrored";
+  flip.setAttribute("aria-pressed", mirrored);
+  flip.onclick = mirror;
+  $("pictures").replaceChildren(choice, flip, sheetPicker(all[picture].sheet, [stamp], true, area => { stamp = area; renderPictures(); }));
+}
+function mirror() { mirrored = !mirrored; renderPictures(); }
+function openPicture(i) {
+  if (doc.behind.pictures[i].sheet !== doc.behind.pictures[picture].sheet) { stamp = { x: 0, y: 0, w: 1, h: 1 }; mirrored = false; }
+  picture = i; renderPictures();
+}
+
+/* ---- auto-tiling: the rules of the current kind ---- */
+
+/* The rules that draw what the kind draws now, null when its tiles are no block of the sheet. */
+function asRules(k) {
+  const all = "??? ?+? ???", one = b => [{ around: all, blocks: [b] }];
+  if (k.blocks) {
+    const [top, middle, bottom] = k.blocks;
+    return k.blocks.length === 1 ? one(top)
+      : [{ around: "?-? ?+? ???", blocks: [top] }, { around: "??? ?+? ?-?", blocks: [bottom] }, { around: all, blocks: [middle] }];
+  }
+  if (k.edges !== undefined) return null;
+  if (!k.tiles) return one(0);
+  const n = doc.cell / TILE, across = Math.floor(sheets[k.sheet].width / TILE), t = k.tiles[0];
+  const x = t % across / n, y = Math.floor(t / across) / n;
+  return t !== null && Number.isInteger(x) && Number.isInteger(y) && x < Math.floor(across / n)
+    && k.tiles.every((v, i) => v === t + Math.floor(i / n) * across + i % n) ? one(y * Math.floor(across / n) + x) : null;
+}
+
+function editKinds(f) {
+  const before = structuredClone(doc.kinds);
+  f();
+  if (JSON.stringify(before) !== JSON.stringify(doc.kinds)) finish({ level, cells: [], kinds: { from: before, to: structuredClone(doc.kinds) } });
+  showKinds();
+}
+function showKinds() {
+  kindOf = new Map(doc.kinds.map(k => [k.char, k]));
+  drawLevel(); renderKinds(); renderRules(); update();
+}
+
+const NEIGHBOURS = ["above left", "above", "above right", "left", "itself", "right", "below left", "below", "below right"];
+const MEANS = { "?": "anything", "+": "joins", "-": "does not join" };
+function renderRules() {
+  const k = doc.kinds[current], el = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
+  const button = (text, title, f) => el("button", { textContent: text, title, onclick: e => { e.stopPropagation(); f(); } });
+  const head = el("h2", { textContent: "Auto-tiling: " + k.name });
+  if (!k.auto) {
+    const rules = asRules(k), about = k.edges !== undefined ? "It already joins its neighbours, with 16 tiles of its own (\"edges\" in the level file)."
+      : !rules ? "Its tiles are not one block of the sheet, so rules cannot draw it."
+      : k.blocks?.length === 3 ? "It has a top, a middle and a bottom block." : k.sheet ? "It is one block everywhere." : "It shows nothing.";
+    const more = rules ? [button("Draw it with rules", "", () => editKinds(() => {
+      delete k.blocks; delete k.tiles;
+      if (!k.sheet) k.sheet = Object.keys(sheets)[0];
+      k.auto = rules; rule = 0;
+    }))] : [];
+    $("rules").replaceChildren(head, el("p", { className: "note", textContent: about }), ...more);
+    return;
+  }
+  rule = Math.min(rule, k.auto.length - 1);
+  const rows = k.auto.map((a, n) => {
+    const around = [...a.around.replaceAll(" ", "")], grid = el("div", { className: "around" }), variants = el("div", { className: "variants" });
+    around.forEach((c, i) => {
+      const b = button(c === "?" ? "" : c === "+" ? "+" : "\u2212", NEIGHBOURS[i] + ": " + MEANS[c], () => turn(1));
+      const turn = by => {
+        rule = n;
+        around[i] = "?+-"[("?+-".indexOf(c) + by) % 3];
+        editKinds(() => { a.around = around.join("").replace(/^(...)(...)/, "$1 $2 "); });
+      };
+      b.dataset.is = c; b.setAttribute("aria-label", b.title);
+      if (i === 4) { b.disabled = true; b.textContent = "\u25cf"; }
+      else b.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); turn(2); };
+      grid.append(b);
+    });
+    a.blocks.forEach((block, i) => {
+      const pic = el("canvas", { width: doc.cell, height: doc.cell }), b = button("", a.blocks.length > 1 ? "Block " + block + ": click to take it out" : "Block " + block, () => {
+        rule = n;
+        if (a.blocks.length > 1) editKinds(() => { a.blocks.splice(i, 1); }); else renderRules();
+      });
+      const g = pic.getContext("2d");
+      g.fillStyle = backdrop; g.fillRect(0, 0, doc.cell, doc.cell);
+      drawBlock(g, k.sheet, block, 0, 0);
+      b.append(pic); variants.append(b);
+    });
+    const flip = (axis, sign, title) => {
+      const on = (a.mirror || "").includes(axis), b = button(sign, title, () => {
+        rule = n;
+        const m = ["x", "y"].filter(o => (a.mirror || "").includes(o) !== (o === axis)).join("");
+        editKinds(() => { if (m) a.mirror = m; else delete a.mirror; });
+      });
+      b.setAttribute("aria-pressed", on);
+      return b;
+    };
+    const move = (sign, title, to) => {
+      const b = button(sign, title, () => { rule = to; editKinds(() => { k.auto.splice(to, 0, ...k.auto.splice(n, 1)); }); });
+      b.disabled = to < 0 || to >= k.auto.length;
+      return b;
+    };
+    const del = button("\u00d7", "Delete the rule", () => editKinds(() => { k.auto.splice(n, 1); }));
+    del.disabled = k.auto.length === 1;
+    return el("div", { className: "rule" + (n === rule ? " chosen" : ""), onclick: () => { rule = n; renderRules(); } }, grid, variants,
+      el("div", { className: "moves" }, flip("x", "\u2194", "Also mirrored, left to right"), flip("y", "\u2195", "Also mirrored, top to bottom"),
+        el("span", { className: "grow" }), move("\u2191", "Earlier", n - 1), move("\u2193", "Later", n + 1), del));
+  });
+  const add = button("Add a rule", "", () => editKinds(() => {
+    k.auto.splice(rule, 0, { around: "?-? -+? ???", blocks: [k.auto[rule].blocks[0]] });   // a corner, before the chosen rule so that it counts
+  }));
+  const sheet = el("select", { onchange: () => editKinds(() => {
+    const room = Math.floor(sheets[sheet.value].width / doc.cell) * Math.floor(sheets[sheet.value].height / doc.cell);
+    k.sheet = sheet.value;
+    for (const a of k.auto) a.blocks = a.blocks.map(b => b < room ? b : 0);
+  }) }, ...Object.keys(sheets).map(n => new Option(n)));
+  sheet.value = k.sheet; sheet.setAttribute("aria-label", "Sheet");
+  const across = Math.floor(sheets[k.sheet].width / doc.cell);
+  const picker = sheetPicker(k.sheet, k.auto[rule].blocks.map(b => ({ x: b % across, y: Math.floor(b / across), w: 1, h: 1 })), false, (area, block, e) =>
+    editKinds(() => { if (e.ctrlKey || e.metaKey || e.shiftKey) k.auto[rule].blocks.push(block); else k.auto[rule].blocks = [block]; }) );
+  const joins = el("details", { open: $("rules").querySelector("details")?.open || false }, el("summary", { textContent: "Joins also" + (k.joins?.length ? " (" + k.joins.length + ")" : "") }),
+    ...doc.kinds.filter(o => o !== k).map(o => {
+      const tick = el("input", { type: "checkbox", checked: !!k.joins?.includes(o.name), onchange: () => editKinds(() => {
+        const names = doc.kinds.map(d => d.name).filter(n => n === o.name ? tick.checked : k.joins?.includes(n));
+        if (names.length) k.joins = names; else delete k.joins;
+      }) });
+      return el("label", {}, tick, " " + o.name);
+    }));
+  $("rules").replaceChildren(head, el("div", { className: "blocks" }, sheet, picker),
+    el("p", { className: "note", textContent: "Click: the block of the chosen rule. Shift+click: one more, the cells get them at random." }),
+    ...rows, add, el("p", { className: "note", textContent: "The first rule that fits draws the cell." }), joins);
+}
+function toggleRules() {
+  $("rules").hidden = !$("rules").hidden;
+  $("showRules").setAttribute("aria-pressed", !$("rules").hidden);
+  $("work").classList.toggle("ruled", !$("rules").hidden);
+  drawBehind();
+}
+
 /* The types of object, to place one; and the fields of the chosen object. */
 function renderTypes() {
   $("types").replaceChildren(...Object.keys(doc.objects || {}).map(name => {
     const b = document.createElement("button"), count = document.createElement("span");
     count.className = "count";
     b.append(name, count); b.dataset.type = name;
-    b.onclick = () => { type = name; if (selected && selected.type !== name) select(null); setTool("objects"); };
+    b.onclick = () => { type = name; if (selected && selected.type !== name) select(null); update(); };
     return b;
   }));
 }
@@ -701,14 +1000,18 @@ function setValue(name, to) {
 function update() {
   $("save").disabled = !doc || !isDirty();
   $("undo").disabled = !undoList.length; $("redo").disabled = !redoList.length;
-  $("objects").classList.toggle("dim", tool !== "objects");
-  $("paint").setAttribute("aria-pressed", tool === "paint"); $("fill").setAttribute("aria-pressed", tool === "fill");
+  $("objects").classList.toggle("dim", layer !== "objects"); $("map").classList.toggle("dim", layer === "behind");
+  for (const [id, canvas] of [["objects", "objects"], ["level", "map"], ["behind", "behind"]]) $(canvas).style.visibility = hidden.has(id) ? "hidden" : "";
+  for (const [id, of] of [["kinds", "level"], ["types", "objects"], ["object", "objects"], ["pictures", "behind"]]) $(id).hidden = layer !== of;
+  for (const b of $("layers").querySelectorAll("[data-layer]")) b.setAttribute("aria-pressed", b.dataset.layer === layer);
+  for (const b of $("layers").querySelectorAll("[data-eye]")) b.setAttribute("aria-pressed", !hidden.has(b.dataset.eye));
+  for (const t of ["paint", "fill"]) $(t).setAttribute("aria-pressed", layer !== "objects" && tool === t);
   document.title = (isDirty() ? "* " : "") + (path ? path.split("/").at(-1) + " - " : "") + "Map Lab";
   if (!doc) return;
   const count = {};
   for (const r of cells) for (const c of r) count[c] = (count[c] || 0) + 1;
   [...$("kinds").querySelectorAll("button")].forEach((b, i) => {
-    b.setAttribute("aria-pressed", i === current && tool !== "objects");
+    b.setAttribute("aria-pressed", i === current);
     const k = doc.kinds[i], n = count[k.char] || 0, c = b.querySelector(".count");
     c.textContent = n;
     c.classList.toggle("wrong", !!k.unique && n !== 1);
@@ -717,7 +1020,7 @@ function update() {
   for (const b of $("types").children) {
     const n = objects.filter(o => o.type === b.dataset.type).length, [min, max] = doc.objects[b.dataset.type].count || [0, Infinity];
     const c = b.querySelector(".count"), wrong = n < min || n > max;
-    b.setAttribute("aria-pressed", tool === "objects" && type === b.dataset.type);
+    b.setAttribute("aria-pressed", type === b.dataset.type);
     c.textContent = n; c.classList.toggle("wrong", wrong);
     c.title = wrong ? "The level needs " + (min === max ? min : min + " to " + max) : "";
   }
@@ -726,13 +1029,12 @@ function update() {
 
 function choose(i) {
   if (!doc || !doc.kinds[i]) return;
-  current = i;
-  setTool(tool === "objects" ? "paint" : tool);
+  if (current !== i) { current = i; rule = 0; renderRules(); }
+  if (layer !== "level") setLayer("level"); else update();
 }
 function setTool(t) {
   tool = t;
-  if (t !== "objects" && selected) select(null);
-  update();
+  if (layer === "objects") setLayer("level"); else update();
 }
 
 /* ---- editing --------------------------------------------------------------------------------- */
@@ -766,7 +1068,7 @@ function paint(edit, x, y, c) {
 }
 
 function finish(edit) {
-  if (!edit.cells.length && !edit.value && !edit.objects) return;
+  if (!edit.cells.length && !edit.value && !edit.objects && !edit.behind && !edit.kinds) return;
   undoList.push(edit); redoList = [];
   update();
 }
@@ -781,6 +1083,8 @@ function step(from, to, back) {
     objects = doc.levels[level].objects = structuredClone(back ? edit.objects.from : edit.objects.to);
     select(null);
   }
+  if (edit.behind) { doc.behind = structuredClone(back ? edit.behind.from : edit.behind.to); drawBehind(); }
+  if (edit.kinds) { doc.kinds = structuredClone(back ? edit.kinds.from : edit.kinds.to); showKinds(); }
   to.push(edit);
   update();
 }
@@ -856,7 +1160,87 @@ function objectsDown(e) {
   stroke = { object: o, before, dx: p.x - o.x, dy: p.y - (o.y || 0) };
 }
 
-let stroke = null;         // while a button is down: { edit, char, at } or { object, before, dx, dy }
+/* ---- editing the layer behind ---- */
+
+/* The cell of the layer behind under the pointer. It counts on through the repetitions: col 18 of a
+   picture 16 wide is its third column again. */
+function behindCell(e) {
+  const p = pixelAt(e);
+  return { x: Math.floor((p.x - behindAt().shift) / doc.cell), y: Math.floor(p.y / doc.cell) };
+}
+const blockAt = (p, x, y) => { const row = p.rows[y].split(" "); return row[x % row.length]; };
+
+/* Lays the stamp with its corner at (x, y). It lines up with where the stroke began, so dragging
+   repeats it. The right button lays block 0. */
+const wrap = (a, n) => ((a % n) + n) % n;
+function stamped(s, x, y) {
+  if (s.erase) return "0";
+  const i = wrap(x - s.from.x, stamp.w), j = wrap(y - s.from.y, stamp.h);
+  const across = Math.floor(sheets[doc.behind.pictures[picture].sheet].width / doc.cell);
+  return (stamp.y + j) * across + stamp.x + (mirrored ? stamp.w - 1 - i : i) + (mirrored ? "m" : "");
+}
+function setBehind(x, y, b) {
+  const p = doc.behind.pictures[picture];
+  if (x < 0 || y < 0 || y >= p.rows.length || pictureAt(x) !== picture) return;
+  const row = p.rows[y].split(" ");
+  row[x % row.length] = b;
+  p.rows[y] = row.join(" ");
+}
+function paintBehind(s, x, y) {
+  for (let j = 0; j < (s.erase ? 1 : stamp.h); j++) for (let i = 0; i < (s.erase ? 1 : stamp.w); i++) setBehind(x + i, y + j, stamped(s, x + i, y + j));
+}
+function fillBehind(s, x, y) {
+  const p = doc.behind.pictures[picture], w = p.rows[0].split(" ").length, from = blockAt(p, x, y), todo = [[x, y]], done = new Set();
+  while (todo.length) {
+    const [cx, cy] = todo.pop(), at = wrap(cx, w) + cy * w;
+    if (cy < 0 || cy >= p.rows.length || done.has(at) || blockAt(p, wrap(cx, w), cy) !== from) continue;
+    done.add(at);
+    todo.push([cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]);
+  }
+  const x0 = x - wrap(x, w);
+  for (const at of done) {
+    const row = p.rows[Math.floor(at / w)].split(" ");
+    row[at % w] = stamped(s, x0 + at % w, Math.floor(at / w));
+    p.rows[Math.floor(at / w)] = row.join(" ");
+  }
+}
+
+function behindDown(e) {
+  const at = behindCell(e), n = pictureAt(Math.max(0, at.x)), p = doc.behind.pictures[n];
+  if (at.x < 0 || !p.rows[at.y]) return;
+  if (e.button === 1) {
+    const b = blockAt(p, at.x, at.y), across = Math.floor(sheets[p.sheet].width / doc.cell), k = parseInt(b);
+    picture = n; stamp = { x: k % across, y: Math.floor(k / across), w: 1, h: 1 }; mirrored = b.endsWith("m");
+    renderPictures(); hoverBehind(e);
+    return;
+  }
+  if (e.button !== 0 && e.button !== 2) return;
+  if (n !== picture) {                                           // another sheet: its blocks first
+    openPicture(n);
+    $("status").textContent = "Now editing " + p.sheet + ". Choose a block at the left, then paint.";
+    return;
+  }
+  const s = { behind: structuredClone(doc.behind), from: at, at, erase: e.button === 2 };
+  if (tool === "fill") { fillBehind(s, at.x, at.y); finishBehind(s.behind); drawBehind(); return; }
+  stage.setPointerCapture(e.pointerId);
+  stroke = s;
+  paintBehind(s, at.x, at.y); drawBehind();
+}
+function finishBehind(before) {
+  if (JSON.stringify(before) !== JSON.stringify(doc.behind)) finish({ level, cells: [], behind: { from: before, to: structuredClone(doc.behind) } });
+}
+function hoverBehind(e) {
+  const at = behindCell(e), p = doc.behind.pictures[pictureAt(Math.max(0, at.x))], z = +$("zoom").value;
+  $("hover").hidden = at.x < 0 || !p.rows[at.y];
+  if ($("hover").hidden) return;
+  Object.assign($("hover").style, { left: (at.x * doc.cell + behindAt().shift) * z + "px", top: at.y * doc.cell * z + "px",
+    width: stamp.w * doc.cell * z + "px", height: stamp.h * doc.cell * z + "px" });
+  const b = blockAt(p, at.x, at.y);
+  $("status").textContent = p.sheet + ", x " + at.x % p.rows[0].split(" ").length + ", y " + at.y + ": block " + parseInt(b) + (b.endsWith("m") ? ", mirrored" : "");
+}
+
+let stroke = null;         // while a button is down: { edit, char, at }, { object, before, dx, dy }
+                           // or { behind (as it was), from, at, erase }
 const stage = $("stage");
 
 function cellAt(e) {
@@ -870,19 +1254,23 @@ function pixelAt(e) {
 }
 
 function hover(p) {
+  if (hidden.has(layer)) return;
   const c = cells[p.y]?.[p.x], z = doc.cell * +$("zoom").value;
   $("hover").hidden = c === undefined;
   if (c === undefined) return;
-  $("hover").style.left = p.x * z + "px"; $("hover").style.top = p.y * z + "px";
-  $("status").textContent = "x " + p.x + ", y " + p.y + ": " + kindOf.get(c).name;
+  Object.assign($("hover").style, { left: p.x * z + "px", top: p.y * z + "px", width: z + "px", height: z + "px" });
+  const k = kindOf.get(c), by = k.auto && ruleFor(k, sameAs(p.x, p.y));
+  $("status").textContent = "x " + p.x + ", y " + p.y + ": " + k.name + (k.auto ? by ? ", rule " + (by.n + 1) : ", no rule fits" : "");
 }
 
 stage.onpointerdown = e => {
   if (stroke) return;
+  if (hidden.has(layer)) { $("status").textContent = "This layer is hidden. Its eye at the left shows it."; return; }
   const p = cellAt(e);
   if (cells[p.y]?.[p.x] === undefined) return;
   e.preventDefault();
-  if (tool === "objects") { objectsDown(e); return; }
+  if (layer === "objects") { objectsDown(e); return; }
+  if (layer === "behind") { behindDown(e); return; }
   if (e.button === 1) { choose(doc.kinds.indexOf(kindOf.get(cells[p.y][p.x]))); return; }
   if (e.button !== 0 && e.button !== 2) return;
   const edit = { level, cells: [] }, char = doc.kinds[e.button === 2 ? 0 : current].char;   // the first kind erases
@@ -894,6 +1282,11 @@ stage.onpointerdown = e => {
 };
 stage.onpointermove = e => {
   if (!doc) return;
+  if (layer === "behind") {
+    if (stroke) { const p = behindCell(e); line(stroke.at, p, (x, y) => paintBehind(stroke, x, y)); stroke.at = p; drawBehind(); }
+    if (!hidden.has(layer)) hoverBehind(e);
+    return;
+  }
   const p = cellAt(e);
   if (stroke && stroke.object) {
     const o = stroke.object, at = pixelAt(e), to = snapped(o, at.x - stroke.dx, at.y - stroke.dy);
@@ -911,7 +1304,7 @@ stage.onpointerup = stage.onpointercancel = () => {
   if (!stroke) return;
   const s = stroke;
   stroke = null;
-  if (s.object) editObjects(() => {}, s.before); else finish(s.edit);
+  if (s.object) editObjects(() => {}, s.before); else if (s.behind) finishBehind(s.behind); else finish(s.edit);
 };
 stage.onpointerleave = () => { $("hover").hidden = true; };
 stage.oncontextmenu = e => e.preventDefault();
@@ -928,6 +1321,7 @@ $("fill").onclick = () => setTool("fill");
 $("undo").onclick = undo;
 $("redo").onclick = redo;
 $("showGrid").onclick = toggleGrid;
+$("showRules").onclick = toggleRules;
 $("zoom").onchange = layout;
 $("view").onscroll = drawBehind;
 window.addEventListener("resize", drawBehind);
@@ -940,7 +1334,7 @@ for (const s of document.querySelectorAll("select")) s.addEventListener("change"
 
 window.addEventListener("keydown", e => {
   const key = e.key.toLowerCase();
-  const typing = e.target.tagName === "INPUT";
+  const typing = e.target.tagName === "INPUT" && e.target.type !== "checkbox";
   if (typing && key === "enter") { e.target.blur(); return; }
   if (e.ctrlKey || e.metaKey) {
     if (typing && key !== "s") return;                           // the field's own undo
@@ -953,11 +1347,13 @@ window.addEventListener("keydown", e => {
     return;
   }
   if (e.altKey || typing || e.target.tagName === "SELECT") return;
-  if (/^[1-9]$/.test(key)) choose(+key - 1);
+  if (/^[1-9]$/.test(key)) { if (layer !== "behind") choose(+key - 1); }
   else if (key === "b") setTool("paint");
   else if (key === "f") setTool("fill");
   else if (key === "g") toggleGrid();
-  else if (key === "o" && doc && doc.objects) { type = type || Object.keys(doc.objects)[0]; setTool("objects"); }
+  else if (key === "r") toggleRules();
+  else if (key === "x" && layer === "behind" && doc) mirror();
+  else if (LAYERS.some(l => l[2] === key.toUpperCase())) setLayer(LAYERS.find(l => l[2] === key.toUpperCase())[0]);
   else if (key === "delete" && selected && !stroke) removeObject(selected);
   else if (key === "escape" && !stroke) select(null);
 });

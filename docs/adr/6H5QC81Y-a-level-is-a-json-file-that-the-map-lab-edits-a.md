@@ -13,6 +13,10 @@ the cell above and below, Steinschlag's cells one tile a kind. The kit had no ed
   and an agent can read and change it without the page, and a diff shows the changed row.
 - The file holds what a cell is (its kind), and the kind holds the rule how it is drawn. The
   level does not hold tiles. The page applies the rule, so it shows what the game draws.
+- A kind can be drawn by rules (`auto`), as LDtk's auto-layers are: the first pattern of the cell and its
+  eight neighbours that fits chooses the block, mirrored where the rule allows it, and one of
+  several by the cell's place. The patterns know only "joins" and "does not join", and the kind lists which
+  others it joins.
 - The page keeps the keys it does not know, so that a game or a later version can add to the file.
 - `superdevkit build` will make the game's data from the file, as C tables or for `#embed`.
   That is a later step, and its form is not decided here.
@@ -22,6 +26,9 @@ the cell above and below, Steinschlag's cells one tile a kind. The kit had no ed
 
 - The page exports C: the level would be there twice, and the page could not read back reliably
   what was changed in the C file.
+- Using LDtk itself: it has layers, auto-tiling and objects, and is the better editor for large worlds.
+  It knows nothing of 8 x 8 tiles, palettes and VRAM, its files are hard to read in a diff, and a user of the kit
+  would have to install it. The Map Lab takes over its layer list and its rules.
 - The level holds the tile of every cell, as tile editors do: a wall would be drawn piece by piece,
   and the game, which changes cells while it runs, needs the kinds and the rules anyway.
 

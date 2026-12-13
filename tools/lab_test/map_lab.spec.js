@@ -405,7 +405,8 @@ async function openStage(page, n, text = stageText(n)) {
   expect(await errors(page)).toEqual([]);
 }
 const list = (page, type) => page.evaluate(t => doc.levels[level].objects.filter(o => o.type === t), type);
-const tool = (page, type) => page.locator(`#types [data-type=${type}]`).click();
+const layerOf = (page, name) => page.locator(`#layers [data-layer=${name}]`);
+async function tool(page, type) { await layerOf(page, "objects").click(); await page.locator(`#types [data-type=${type}]`).click(); }
 const scrollTo = (page, x) => page.evaluate(x => { document.getElementById("view").scrollLeft = x * 3; }, x);
 
 // Until the build makes the game's tables from the level files, the stages are in both.
@@ -501,7 +502,8 @@ test("a wave is placed, set, moved and deleted, each with undo", async ({ page }
   expect(await list(page, "wave")).toEqual(before);
   for (let i = 0; i < 5; i++) await page.click("#redo");
   expect((await list(page, "wave"))[0]).toMatchObject({ x: 128, y: 112, enemy: "fly", drop: "sekt" });
-  await kind(page, "floor").click();                           // back to painting: cells, not waves
+  await page.keyboard.press("l");                              // back to the level: cells, not waves
+  await kind(page, "floor").click();
   await click(page, 3, 5);
   expect((await rows(page))[5][3]).toBe("=");
   expect((await list(page, "wave")).length).toBe(41);
@@ -593,6 +595,247 @@ test("mistakes in blocks, the layer behind and objects are named", async ({ page
   for (const [f, message] of cases) {
     const d = JSON.parse(stageText(1));
     f(d);
+    await page.evaluate(([p, t]) => { window.__files[p] = btoa(t); }, [stageFile(1), JSON.stringify(d)]);
+    await opening(page, () => page.click("#open"));
+    expect(await errors(page)).toContain(message);
+  }
+});
+
+/* ---- layers ---- */
+
+const behindRow = (page, n, y) => page.evaluate(([n, y]) => doc.behind.pictures[n].rows[y], [n, y]);
+/* A point in the middle of block (x, y) of the sheet at the side. */
+async function inSheet(page, where, x, y) {
+  const b = await page.locator(where + " .sheet canvas").boundingBox(), size = b.width / 8;
+  return [b.x + (x + 0.5) * size, b.y + (y + 0.5) * size];
+}
+
+test("only the layers a level file has are listed, and each shows what it is edited with", async ({ page }) => {
+  await open(page);
+  await expect(page.locator("#layers [data-layer]")).toHaveText(["Level"]);
+  await page.keyboard.press("o");                              // there are none: nothing happens
+  await page.keyboard.press("k");
+  await expect(page.locator("#kinds")).toBeVisible();
+  await openStage(page, 3);
+  await expect(page.locator("#layers [data-layer]")).toHaveText(["Objects", "Level"]);
+  await openStage(page, 1);
+  await expect(page.locator("#layers [data-layer]")).toHaveText(["Objects", "Level", "Behind"]);
+  await page.keyboard.press("o");
+  await expect(page.locator("#types")).toBeVisible();
+  await expect(page.locator("#kinds")).toBeHidden();
+  await page.keyboard.press("k");
+  await expect(page.locator("#pictures .sheet")).toBeVisible();
+  await expect(page.locator("#map")).toHaveClass("dim");
+  await page.keyboard.press("f");                              // the layer behind is filled, too
+  await expect(layerOf(page, "behind")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a hidden layer cannot be changed, and choosing it shows it", async ({ page }) => {
+  await openStage(page, 1);
+  const before = await rows(page);
+  await page.locator("[data-eye=level]").click();
+  await expect(page.locator("#map")).toHaveCSS("visibility", "hidden");
+  await click(page, 5, 5);
+  expect(await rows(page)).toEqual(before);
+  await expect(page.locator("#status")).toContainText("hidden");
+  await layerOf(page, "level").click();
+  await expect(page.locator("#map")).toHaveCSS("visibility", "visible");
+  await click(page, 5, 5);
+  expect((await rows(page))[5][5]).toBe("=");
+});
+
+test("the layer behind is painted where it is seen, in every repetition, and saved", async ({ page }) => {
+  await openStage(page, 1);
+  await scrollTo(page, 403);                                   // half the speed: its blocks are not on the level's grid
+  await page.keyboard.press("k");
+  await page.mouse.click(...await inSheet(page, "#pictures", 4, 1));   // block 12
+  const before = await behindRow(page, 0, 0), want = before.split(" ");
+  const point = await page.evaluate(() => {
+    const b = document.getElementById("map").getBoundingClientRect(), { shift, left } = behindAt(), col = Math.floor(left / 2 / 16) + 2;
+    return { x: b.left + (col * 16 + shift + 8) * 3, y: b.top + 24, col, px: col * 16 + shift };
+  });
+  await page.mouse.click(point.x, point.y);
+  want[point.col % 16] = "12";
+  expect(await behindRow(page, 0, 0)).toBe(want.join(" "));
+  expect(await page.evaluate(x => {                            // and it is drawn under the pointer
+    const g = new OffscreenCanvas(16, 16).getContext("2d");
+    drawBlock(g, "wall_bar", 12, 0, 0);
+    const a = g.getImageData(0, 0, 16, 16).data, b = document.getElementById("behind").getContext("2d").getImageData(x, 0, 16, 16).data;
+    return a.every((v, i) => v === b[i]);
+  }, point.px)).toBe(true);
+  await page.keyboard.press("Control+s");
+  await page.waitForFunction(() => !saving && !isDirty());
+  expect(await saved(page, stageFile(1))).toBe(stageText(1).replace(before, want.join(" ")));
+  await page.click("#undo");
+  expect(await behindRow(page, 0, 0)).toBe(before);
+  await page.click("#redo");
+  expect(await behindRow(page, 0, 0)).toBe(want.join(" "));
+});
+
+test("several blocks are a stamp: mirrored, repeated by dragging, erased, taken with the middle button", async ({ page }) => {
+  await openStage(page, 1);
+  await page.keyboard.press("k");
+  await page.mouse.move(...await inSheet(page, "#pictures", 1, 0));
+  await page.mouse.down();
+  await page.mouse.move(...await inSheet(page, "#pictures", 3, 1));
+  await page.mouse.up();                                       // blocks 1 2 3 over 9 10 11
+  await click(page, 0, 0);
+  expect((await behindRow(page, 0, 0)).split(" ").slice(0, 5)).toEqual(["1", "2", "3", "0", "0"]);
+  expect((await behindRow(page, 0, 1)).split(" ").slice(0, 5)).toEqual(["9", "10", "11", "0", "0"]);
+  await page.keyboard.press("x");
+  await expect(page.locator("#mirrored")).toHaveAttribute("aria-pressed", "true");
+  await click(page, 4, 0);
+  expect((await behindRow(page, 0, 0)).split(" ").slice(3, 8)).toEqual(["0", "3m", "2m", "1m", "0"]);
+  await page.keyboard.press("x");
+  await page.mouse.move(...await at(page, 8, 0));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, 11, 0));
+  await page.mouse.up();
+  expect((await behindRow(page, 0, 0)).split(" ").slice(8, 15)).toEqual(["1", "2", "3", "1", "2", "3", "0"]);
+  await click(page, 8, 0, "right");
+  expect((await behindRow(page, 0, 0)).split(" ").slice(8, 10)).toEqual(["0", "2"]);
+  await click(page, 5, 0, "middle");
+  expect(await page.evaluate(() => ({ stamp, mirrored }))).toEqual({ stamp: { x: 2, y: 0, w: 1, h: 1 }, mirrored: true });
+  for (let i = 0; i < 4; i++) await page.click("#undo");
+  await expect(page.locator("#undo")).toBeDisabled();
+  expect(await page.evaluate(() => write(doc))).toBe(stageText(1));
+});
+
+test("fill behind stays within blocks that are alike; another picture opens its sheet first", async ({ page }) => {
+  await openStage(page, 1);
+  await page.keyboard.press("k");
+  await page.keyboard.press("f");
+  await page.mouse.click(...await inSheet(page, "#pictures", 1, 0));
+  await page.evaluate(() => { document.getElementById("view").scrollTop = 999; });
+  await click(page, 0, 13);                                    // the last row is all block 29
+  expect(await behindRow(page, 0, 13)).toBe(Array(16).fill("1").join(" "));
+  expect(await behindRow(page, 0, 12)).toBe(JSON.parse(stageText(1)).behind.pictures[0].rows[12]);
+  await page.selectOption("#pictures select", { label: "wall_cellar, from cell 80" });
+  await expect(page.locator("#pictures .sheet")).toHaveAttribute("data-sheet", "wall_cellar");
+  expect(await page.evaluate(() => pictureAt(Math.ceil(behindAt().left / 2 / 16)))).toBe(1);   // and it is in view
+  await scrollTo(page, 0);
+  await page.evaluate(() => { document.getElementById("view").scrollTop = 0; });
+  const before = await page.evaluate(() => write(doc));
+  await click(page, 2, 0);
+  await expect(page.locator("#pictures .sheet")).toHaveAttribute("data-sheet", "wall_bar");
+  expect(await page.evaluate(() => write(doc))).toBe(before);
+});
+
+/* ---- auto-tiling ---- */
+
+const pixels = page => page.evaluate(() => { const c = document.getElementById("map"); return c.toDataURL(); });
+const firstKind = page => page.evaluate(() => doc.kinds[1]);
+const cell = (page, n, name) => page.locator("#rules .rule").nth(n).getByLabel(new RegExp("^" + name + ":"));
+
+test("every kind of Er-Tüp made of blocks looks the same when rules draw it", async ({ page }) => {
+  for (const n of [1, 2]) {
+    await openStage(page, n);
+    const before = await pixels(page);
+    await page.evaluate(() => { for (const k of doc.kinds) if (k.blocks) { k.auto = asRules(k); delete k.blocks; } drawLevel(); });
+    expect(await pixels(page)).toBe(before);
+    expect(await page.evaluate(() => check(doc, { stage_bar: 128, stage_cellar: 128, stage_kitchen: 128, stage_brew: 128, stage_mett: 128,
+      wall_bar: 999, wall_cellar: 999, wall_kitchen: 999, wall_brew: 999, sprites_a: 999, sprites_b: 999, sprites_c: 999 },
+    { sprites_a: 128, sprites_b: 128, sprites_c: 128 }))).toEqual([]);
+  }
+});
+
+test("a kind gets rules: made, changed, ordered and undone", async ({ page }) => {
+  await openStage(page, 1);
+  const before = await pixels(page);
+  await page.keyboard.press("r");
+  await expect(page.locator("#rules h2")).toHaveText("Auto-tiling: floor");
+  await page.getByText("Draw it with rules").click();
+  expect((await firstKind(page)).auto).toEqual([{ around: "?-? ?+? ???", blocks: [1] }, { around: "??? ?+? ?-?", blocks: [2] }, { around: "??? ?+? ???", blocks: [2] }]);
+  expect(await pixels(page)).toBe(before);
+  await page.getByText("Add a rule").click();                  // the first one now: a left corner
+  await cell(page, 0, "above").click({ button: "right" });
+  expect((await firstKind(page)).auto[0].around).toBe("?+? -+? ???");
+  await cell(page, 0, "above").click();
+  await page.mouse.click(...await inSheet(page, "#rules", 5, 1));
+  await page.locator("#rules .rule").nth(0).getByTitle("Also mirrored, left to right").click();
+  expect((await firstKind(page)).auto[0]).toEqual({ around: "?-? -+? ???", blocks: [13], mirror: "x" });
+  await page.keyboard.press("l");
+  await click(page, 4, 5); await click(page, 5, 5); await click(page, 6, 5);
+  const drawn = (x, y) => page.evaluate(([x, y]) => {
+    const g = new OffscreenCanvas(16, 16).getContext("2d"), b = document.getElementById("map").getContext("2d").getImageData(x * 16, y * 16, 16, 16).data;
+    for (const m of [false, true]) for (let k = 0; k < 32; k++) {
+      g.clearRect(0, 0, 16, 16); drawBlock(g, "stage_bar", k, 0, 0, m);
+      if (g.getImageData(0, 0, 16, 16).data.every((v, i) => v === b[i])) return k + (m ? "m" : "");
+    }
+  }, [x, y]);
+  expect([await drawn(5, 5), await drawn(0, 12)]).toEqual([1, 1].map(String));   // the middle; and the level's edge is no corner
+  expect((await drawn(4, 5)).replace("m", "")).toBe("13");
+  expect(await page.evaluate(() => [4, 5, 6].map(x => ruleFor(doc.kinds[1], sameAs(x, 5))))).toEqual(
+    [{ n: 0, x: false, y: false }, { n: 1, x: false, y: false }, { n: 0, x: true, y: false }]);
+  await page.mouse.move(...await at(page, 4, 5));
+  await expect(page.locator("#status")).toHaveText("x 4, y 5: floor, rule 1");
+  await page.locator("#rules .rule").nth(0).getByTitle("Later").click();
+  expect((await firstKind(page)).auto[1].mirror).toBe("x");
+  await page.locator("#rules .rule").nth(1).getByTitle("Delete the rule").click();
+  expect((await firstKind(page)).auto.length).toBe(3);
+  while (await page.locator("#undo").isEnabled()) await page.click("#undo");
+  expect(await page.evaluate(() => write(doc))).toBe(stageText(1));
+  expect(await pixels(page)).toBe(before);
+  await expect(page.locator("#rules")).toContainText("It has a top, a middle and a bottom block.");
+});
+
+test("variants are scattered, always the same, and kept in the file", async ({ page }) => {
+  await openStage(page, 1);
+  await page.keyboard.press("r");
+  await page.getByText("Draw it with rules").click();
+  await page.locator("#rules .rule").nth(2).click();
+  await page.keyboard.down("Shift");
+  await page.mouse.click(...await inSheet(page, "#rules", 3, 0));
+  await page.keyboard.up("Shift");
+  expect((await firstKind(page)).auto[2].blocks).toEqual([2, 3]);
+  const twice = await page.evaluate(() => Array.from({ length: 400 }, (_, i) => variant(i % 20, Math.floor(i / 20), 2)));
+  expect(twice.filter(v => v).length).toBeGreaterThan(160);
+  expect(twice.filter(v => v).length).toBeLessThan(240);
+  const look = await pixels(page);
+  await page.keyboard.press("Control+s");
+  await page.waitForFunction(() => !saving && !isDirty());
+  const text = await saved(page, stageFile(1));
+  expect(text).toContain('{ "around": "??? ?+? ???", "blocks": [2, 3] }');
+  await openStage(page, 1, text);
+  expect(await pixels(page)).toBe(look);
+  await page.locator("#rules .variants").nth(2).locator("button").nth(0).click();   // taken out again
+  expect((await firstKind(page)).auto[2].blocks).toEqual([3]);
+});
+
+test("a kind joins others, which changes blocks and edges", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { doc.kinds[1].joins = ["door"]; drawLevel(); });
+  expect(await shows(page, 13, 10, 1 + 2 + 4 + 8)).toBe(true); // joined on its right, not above
+  const tile = await page.evaluate(() => { const s = sameAs(6, 5); return [s(1, 0), s(-1, 0), s(0, -1)]; });
+  expect(tile).toEqual([true, true, false]);                   // the door on its right
+  expect(await shows(page, 13, 11, 1 + 15)).toBe(true);
+  await page.keyboard.press("r");
+  await expect(page.locator("#rules")).toContainText("already joins its neighbours");
+  await kind(page, "house").click();                           // it shows nothing yet
+  await page.getByText("Draw it with rules").click();
+  await page.locator("#rules summary").click();
+  await page.locator("#rules details").getByLabel("wall").check();
+  expect(await page.evaluate(() => doc.kinds[5])).toEqual({ char: "H", name: "house", sheet: "maze", auto: [{ around: "??? ?+? ???", blocks: [0] }], joins: ["wall"] });
+  await page.locator("#rules details").getByLabel("wall").uncheck();
+  expect(await page.evaluate(() => "joins" in doc.kinds[5])).toBe(false);
+});
+
+test("mistakes in rules are named", async ({ page }) => {
+  const rule = { around: "??? ?+? ???", blocks: [1] };
+  const cases = [
+    [{ auto: [] }, "kind floor: \"auto\" needs at least one rule"],
+    [{ auto: [rule, { ...rule, around: "??? ??? ???" }] }, "kind floor, rule 2: \"around\" needs three times three of + - ? with a + in the middle"],
+    [{ auto: [{ ...rule, blocks: [] }] }, "kind floor, rule 1: \"blocks\" needs at least one block"],
+    [{ auto: [{ ...rule, blocks: [32] }] }, "kind floor, rule 1: the sheet stage_bar has no block 32"],
+    [{ auto: [{ ...rule, mirror: "z" }] }, "kind floor, rule 1: \"mirror\" has to be x, y or xy"],
+    [{ auto: [rule], joins: ["flor"] }, "kind floor: \"joins\" has to list names of kinds"],
+    [{ auto: [rule], blocks: [1] }, "kind floor has both \"blocks\" and \"auto\""],
+  ];
+  await openStage(page, 1);
+  for (const [change, message] of cases) {
+    const d = JSON.parse(stageText(1));
+    delete d.kinds[1].blocks;
+    Object.assign(d.kinds[1], change);
     await page.evaluate(([p, t]) => { window.__files[p] = btoa(t); }, [stageFile(1), JSON.stringify(d)]);
     await opening(page, () => page.click("#open"));
     expect(await errors(page)).toContain(message);
