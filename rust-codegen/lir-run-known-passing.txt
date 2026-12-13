@@ -97,3 +97,9 @@ signed_compare
 string_h
 tables
 x_stepped
+#
+# Slice-3t-small: 90 of 90. The multiplier is addressed in its bank.
+compare
+loop_collapse
+multiply_runtime
+romdata

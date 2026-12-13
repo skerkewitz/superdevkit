@@ -930,7 +930,7 @@ fn plan(
                                 indirect: false,
                                 owner: m.owner.clone(),
                             };
-                            let replaced = use_i.with_operand(new_mem.text());
+                            let replaced = use_i.with_op(&LOperand::Mem(new_mem));
                             replace.insert(block_flat_start + u, vec![LItem::Instr(replaced)]);
                         }
                     }

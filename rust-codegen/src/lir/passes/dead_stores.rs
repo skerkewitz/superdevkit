@@ -176,7 +176,8 @@ impl DeadStores {
                     st.m16,
                     st.x16,
                     false,
-                );
+                )
+                .with_owner(st.owner.clone());
                 plans.push(Plan {
                     source_bi: bi,
                     source_k: k as usize,
