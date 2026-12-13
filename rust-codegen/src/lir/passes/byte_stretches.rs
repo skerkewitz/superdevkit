@@ -193,7 +193,8 @@ fn touches_a(m: &str) -> bool {
     )
 }
 
-/// The instruction as it runs in 8 bits: an immediate of A gets its low byte.
+/// The instruction as it runs in 8 bits: an immediate of A gets its low byte. (It loses its
+/// operand's owner, as in Java, which makes it from the text.)
 fn narrow(ins: &LInstr) -> LInstr {
     let mut operand_text = ins.operand.clone();
     if let Some(LOperand::Imm(k)) = ins.op() {

@@ -486,14 +486,7 @@ fn rewrite_block(
             if i.m16 == cur {
                 out.push(LItem::Instr(i.clone()));
             } else {
-                out.push(LItem::Instr(LInstr::new_full(
-                    i.mnemonic.clone(),
-                    i.operand.clone(),
-                    i.comment.clone(),
-                    cur,
-                    i.x16,
-                    i.relaxable,
-                )));
+                out.push(LItem::Instr(i.with_m16(cur)));
             }
             continue;
         }
@@ -517,24 +510,10 @@ fn rewrite_block(
                 )));
                 out.push(LItem::Directive(directive(DirectiveKind::A16, ".a16")));
             } else {
-                out.push(LItem::Instr(LInstr::new_full(
-                    i.mnemonic.clone(),
-                    i.operand.clone(),
-                    i.comment.clone(),
-                    false,
-                    i.x16,
-                    i.relaxable,
-                )));
+                out.push(LItem::Instr(i.with_m16(false)));
             }
         } else {
-            out.push(LItem::Instr(LInstr::new_full(
-                i.mnemonic.clone(),
-                i.operand.clone(),
-                i.comment.clone(),
-                false,
-                i.x16,
-                i.relaxable,
-            )));
+            out.push(LItem::Instr(i.with_m16(false)));
         }
     }
     let last = b.last();

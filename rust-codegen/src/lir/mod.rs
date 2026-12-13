@@ -135,6 +135,11 @@ impl LInstr {
         self.opcode().is_some()
     }
 
+    /// CPU cycles; for a conditional branch the cycles when it is not taken. 0 if unknown.
+    pub fn cycles(&self) -> u32 {
+        self.opcode().map_or(0, |op| cycles65816::cycles(op, self.m16, self.x16, false))
+    }
+
     /// Byte length of the encoded instruction; 0 if unknown.
     pub fn length(&self) -> u32 {
         match self.opcode() {
@@ -143,9 +148,16 @@ impl LInstr {
         }
     }
 
-    /// Typed operand, parsed on demand (matches `LInstr.op()` in Java).
+    /// Typed operand, parsed on demand, with its [`owner`](Self::owner) (matches `LInstr.op()` in
+    /// Java).
     pub fn op(&self) -> Option<LOperand> {
-        self.operand.as_deref().map(|t| LOperand::parse(&self.mnemonic, t))
+        let mut op = LOperand::parse(&self.mnemonic, self.operand.as_deref()?);
+        match &mut op {
+            LOperand::Mem(m) => m.owner = self.owner.clone(),
+            LOperand::Imm(i) => i.owner = self.owner.clone(),
+            _ => {}
+        }
+        Some(op)
     }
 
     /// Whether this is a conditional branch (bpl, bne, …).
@@ -193,9 +205,26 @@ impl LInstr {
         Some(op)
     }
 
-    /// The same instruction with another operand text.
+    /// The same instruction with another operand text. A text has no owner, and the old operand's
+    /// must not stay: it would call the new place what the old one was (a zero-extended byte).
     pub fn with_operand(&self, new_operand: impl Into<String>) -> Self {
-        Self { operand: Some(new_operand.into()), ..self.clone() }
+        Self { operand: Some(new_operand.into()), owner: None, ..self.clone() }
+    }
+
+    /// The same instruction with another typed operand, whose owner it takes.
+    pub fn with_op(&self, new_operand: &LOperand) -> Self {
+        let owner = match new_operand {
+            LOperand::Mem(m) => m.owner.clone(),
+            LOperand::Imm(i) => i.owner.clone(),
+            _ => None,
+        };
+        self.with_operand(new_operand.text()).with_owner(owner)
+    }
+
+    /// The same instruction run with the accumulator in 16 bits (`m16`) or 8; its operand, with
+    /// its owner, as it was.
+    pub fn with_m16(&self, m16: bool) -> Self {
+        Self { m16, ..self.clone() }
     }
 
     /// The same instruction with another mnemonic.

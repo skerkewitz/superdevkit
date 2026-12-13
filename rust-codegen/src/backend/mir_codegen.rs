@@ -15,7 +15,6 @@
 //! subtraction and in the biased form; the form with the smaller worst case is placed.
 //!
 //! What this orchestration does **not** cover (deferred to later slices):
-//! * The `Widths` retry on worsened worst-case.
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
 //! * `SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`.
 
@@ -29,7 +28,7 @@ use crate::backend::mir_prelude;
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
 use crate::backend::register_choice::{self, ReturnShape};
-use crate::backend::selection::Selection;
+use crate::backend::selection::{Selection, ValueKey};
 use crate::backend::timing::{self, Bound, UNBOUNDED as TIMING_UNBOUNDED};
 use crate::backend::{branch_selection, line_costs, visitor_driver};
 use crate::lir::passes::{
@@ -124,12 +123,13 @@ fn emit_placed(module: &Module, ranges: &[Ranges], code: &Code) -> Result<(Vec<L
 
     // The places, on the code: a function's frame lies above the frames of all it calls.
     let mut placed = PlacedFrames::default();
+    let mut bounds = timing::runtime(code.fast_rom);
     let mut out: Vec<Option<LFunction>> = module.functions.iter().map(|_| None).collect();
     for fi in module_layout.callees_first(module) {
         let f = &module.functions[fi];
         let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
         let (s, biased) = selected[fi].take().expect("each function is placed once");
-        out[fi] = Some(place_and_finish(f, &ranges[fi], s, biased, module, &module_layout, arg_in_place, &mut placed, code)?);
+        out[fi] = Some(place_and_finish(f, &ranges[fi], s, biased, module, &module_layout, arg_in_place, &mut placed, &mut bounds, code)?);
     }
     check_frame_total(placed.total)?;
     Ok((out.into_iter().map(|lf| lf.expect("every function is placed")).collect(), placed))
@@ -175,7 +175,9 @@ fn select(
 /// Chooses the registers of `f`, gives its places their addresses above the frames of all it calls
 /// (Java's `colourPlaces`; the callees must be in `placed`, `f` is added to it) and runs the LIR
 /// passes. `biased`: `f` with its signed comparisons in the biased form, taken instead where the
-/// form by subtraction would make the worst case larger.
+/// form by subtraction would make the worst case larger. `bounds`: the best and worst case of the
+/// runtime's routines and of every function finished so far, `f`'s callees among them; `f`'s are
+/// added.
 #[allow(clippy::too_many_arguments)]
 fn place_and_finish(
     f: &Function,
@@ -186,9 +188,10 @@ fn place_and_finish(
     module_layout: &ModuleLayout,
     arg_in_place: &HashMap<InstrId, CalleeParam>,
     placed: &mut PlacedFrames,
+    bounds: &mut HashMap<String, Bound>,
     code: &Code,
 ) -> Result<LFunction, CodegenError> {
-    let Selected { sel, mut lf, order, loop_bounds } = selected;
+    let Selected { sel, mut lf, order, mut loop_bounds } = selected;
     let layout = &module_layout.layouts[&f.name];
     let base = placed.base_above_callees(&f.name, module_layout);
 
@@ -226,7 +229,9 @@ fn place_and_finish(
     // 777-790, with the `finishedWorst` callback that re-colours and re-runs the LIR passes
     // on a cloned function before calling `timing::of`.
     let start = base + layout.slots_end;
-    let zero_extended_fn = make_zero_extended(f);
+    let callees = module_layout.callees.get(&f.name).map_or(&[][..], Vec::as_slice);
+    let zero_extended = zero_extended_keys(f, module, callees, &sel.clean);
+    let zero_extended_fn = |o: &Owner| zero_extended.contains(&o.key);
     let code_model = code.clone();
     let fn_name_for_err = f.name.clone();
     let finished_worst = |snapshot: &LFunction, loop_bounds: &HashMap<String, i64>| -> i64 {
@@ -272,6 +277,7 @@ fn place_and_finish(
         choose_registers(&mut biased.lf, &biased.loop_bounds);
         if finished_worst(&biased.lf, &biased.loop_bounds) < finished_worst(&lf, &loop_bounds) {
             lf = biased.lf;
+            loop_bounds = biased.loop_bounds;
         }
     }
 
@@ -303,22 +309,38 @@ fn place_and_finish(
 
     // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
     let widths_weights = lir_weights(&lf, &mir_weights_early);
-    widths::run(&mut lf, result_in_a, &widths_weights, true /* fast_rom */);
+    let mut without = lf.clone();
+    let changed = widths::run(&mut lf, result_in_a, &widths_weights, code.fast_rom) > 0;
 
-    // finish(): HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax.
-    // zero_extended predicate: byte params are always zero-extended; byte instructions are
-    // treated as zero-extended only where the selector's `clean` set says so. Slice-3k keeps
-    // `clean` empty on the way out of selection (its population is deferred alongside
-    // MirCodeGen's `cleanBytes` map), so the predicate below mirrors Java for `clean.isEmpty()`.
-    high_byte_zero::run(&mut lf, &zero_extended_fn);
-    known_carry::run(&mut lf);
+    // Java's `finish`: the passes after the widths, then the branches' forms.
     let ds = DeadStores::new(own_bits);
-    ds.run(&mut lf);
-    ds.sink(&mut lf);
-    branch_relax::run(&mut lf);
+    let finish = |lf: &mut LFunction| {
+        after_widths(lf, &zero_extended_fn, &ds);
+        branch_relax::run(lf);
+    };
+    finish(&mut lf);
+    let bound = |lf: &LFunction, loop_bounds: &HashMap<String, i64>| {
+        timing::of(f, lf, loop_bounds, &order, ranges, code, &|callee| {
+            bounds.get(callee).copied().unwrap_or(Bound::new(0, TIMING_UNBOUNDED))
+        })
+    };
+    if changed {
+        // where the widths make the function's worst case, with its calls, larger, it keeps its
+        // switches as they were (ADR-6FXZQXQB)
+        finish(&mut without);
+        let worst = |lf: &LFunction| worst_or_max(|| bound(lf, &loop_bounds));
+        if worst(&lf) > worst(&without) {
+            lf = without;
+        }
+    }
 
     // Local labels renumber: @L0, @L1, ... in order of definition.
-    local_labels::renumber(&mut lf, "@L");
+    let renamed = local_labels::renumber(&mut lf, "@L");
+    let loop_bounds = loop_bounds.into_iter()
+        .map(|(label, rounds)| (renamed.get(&label).cloned().unwrap_or(label), rounds))
+        .collect();
+    let own_bound = bound(&lf, &loop_bounds);
+    bounds.insert(f.name.clone(), own_bound);
 
     // Set the per-source-line cycle totals (Java's `AsmWriter.text()` path does this; the
     // LirDump harness calls `Timing.lineCosts` so we must too).
@@ -469,31 +491,30 @@ fn own_value_bytes(
     own
 }
 
-/// The `zero_extended` predicate for [`high_byte_zero::run`]. Matches Java's `zeroExtended(f)`
-/// when the selector's `clean` set is empty (slice-3k's state): byte params always clean, byte
-/// instructions clean only where explicitly recorded. See the TODO in the pipeline for the
-/// `clean` map plumbing.
-fn make_zero_extended(f: &Function) -> impl Fn(&Owner) -> bool + '_ {
-    move |o: &Owner| {
-        let key = o.key.as_str();
-        if let Some(rest) = key.strip_prefix('p') {
-            if let Ok(pi) = rest.parse::<usize>() {
-                if pi < f.params.len() {
-                    let t = f.params[pi].ty;
-                    return matches!(t, MType::I8 | MType::I1);
-                }
-            }
-        }
-        if let Some(rest) = key.strip_prefix('i') {
-            if let Ok(ii) = rest.parse::<usize>() {
-                if ii < f.nodes.len() {
-                    let t = f.nodes[ii].ty;
-                    return matches!(t, MType::I1);
-                }
-            }
-        }
-        false
+/// The owner keys of the places whose high byte is 0, for [`high_byte_zero::run`]: those of truth
+/// values (always masked), of byte parameters, `f`'s own and its callees' (clean by convention),
+/// and of the bytes the selection keeps clean. Not of every byte: one that only byte-wise code
+/// reads keeps whatever high byte its code left, such as the truncation of a 16-bit shift.
+/// Java: `MirCodeGen.zeroExtended`.
+fn zero_extended_keys(f: &Function, module: &Module, callees: &[String], clean: &HashSet<ValueKey>) -> HashSet<String> {
+    let byte = |t: MType| matches!(t, MType::I8 | MType::I1);
+    let mut out = HashSet::new();
+    for (pi, _) in f.params.iter().enumerate().filter(|(_, p)| byte(p.ty)) {
+        out.insert(format!("p{pi}"));
     }
+    for iid in f.blocks.iter().flat_map(|b| &b.instrs) {
+        let ty = f.nodes[iid.0].ty;
+        if ty == MType::I1 || ty == MType::I8 && clean.contains(&ValueKey::Instr(*iid)) {
+            out.insert(format!("i{}", iid.0));
+        }
+    }
+    for c in callees {
+        let params = &module.function(c).expect("a callee of the call graph has MIR").params;
+        for (pi, _) in params.iter().enumerate().filter(|(_, p)| byte(p.ty)) {
+            out.insert(format!("c_{c}_p{pi}"));
+        }
+    }
+    out
 }
 
 /// Prepend one `; parameter <ty> %<name> at <place>` directive per parameter of `f`.
@@ -524,6 +545,24 @@ fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection, la
     let mut new_items: Vec<LItem> = notes;
     new_items.extend(items);
     lf.rebuild(new_items);
+}
+
+/// The passes after the widths, except for the branches' forms: what is known of A's high byte and
+/// of the carry, dead and sunk stores.
+fn after_widths(lf: &mut LFunction, zero_extended: &impl Fn(&Owner) -> bool, stores: &DeadStores) {
+    high_byte_zero::run(lf, zero_extended);
+    known_carry::run(lf);
+    stores.run(lf);
+    stores.sink(lf);
+}
+
+/// The worst case `bound` gives, `i64::MAX` where there is none or it panics (Java:
+/// `catch (RuntimeException e) { return Long.MAX_VALUE; }`).
+fn worst_or_max(bound: impl FnOnce() -> Bound) -> i64 {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(bound)) {
+        Ok(b) if b.bounded() => b.worst,
+        _ => i64::MAX,
+    }
 }
 
 /// The worst case of `f` in master cycles with the code of `snapshot` finished as the pipeline
@@ -625,13 +664,10 @@ where
     // two worst cases counts: the function keeps its switches where Widths would make it larger.
     let mut without = code_lf.clone();
     let widths_weights = lir_weights(&code_lf, mir_weights_early);
-    let changed = widths::run(&mut code_lf, result_in_a, &widths_weights, true) > 0;
+    let changed = widths::run(&mut code_lf, result_in_a, &widths_weights, code.fast_rom) > 0;
     let ds = DeadStores::new(own_bits);
     let worst_of = |lf: &mut LFunction| -> i64 {
-        high_byte_zero::run(lf, zero_extended_fn);
-        known_carry::run(lf);
-        ds.run(lf);
-        ds.sink(lf);
+        after_widths(lf, zero_extended_fn, &ds);
         // every callee counts as zero cycles (Java's `callee -> new Timing.Bound(0, 0)`)
         let bound: Bound = timing::of(f, lf, loop_bounds, order, ranges, code, &|_| Bound::zero());
         if bound.worst < TIMING_UNBOUNDED { bound.worst } else { i64::MAX }

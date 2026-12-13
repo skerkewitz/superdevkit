@@ -212,7 +212,7 @@ impl RedundantLoads {
                 } else {
                     items.len()
                 };
-                let new = LInstr::new_full(load.mnemonic.clone(), Some(op.text()), None, load.m16, load.x16, false);
+                let new = LInstr::new_full(load.mnemonic.clone(), Some(op.text()), None, load.m16, load.x16, false).with_owner(load.owner.clone());
                 items.insert(at, LItem::Instr(new));
                 changed += 1;
             }
@@ -321,7 +321,7 @@ impl RedundantLoads {
                 } else {
                     items.len()
                 };
-                let new = LInstr::new_full("lda", Some(op.text()), None, true, load.x16, false);
+                let new = LInstr::new_full("lda", Some(op.text()), None, true, load.x16, false).with_owner(load.owner.clone());
                 items.insert(at, LItem::Instr(new));
             }
             // remove load from b: find it by identity (first instruction)

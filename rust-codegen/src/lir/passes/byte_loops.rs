@@ -278,24 +278,10 @@ fn convert(
                             new_items.push(LItem::Directive(directive(DirectiveKind::A16, ".a16")));
                         } else {
                             // non-Imm narrow instruction: just flip m16
-                            new_items.push(LItem::Instr(LInstr::new_full(
-                                in_.mnemonic.clone(),
-                                in_.operand.clone(),
-                                in_.comment.clone(),
-                                false,
-                                in_.x16,
-                                in_.relaxable,
-                            )));
+                            new_items.push(LItem::Instr(in_.with_m16(false)));
                         }
                     } else if in_.m16 {
-                        new_items.push(LItem::Instr(LInstr::new_full(
-                            in_.mnemonic.clone(),
-                            in_.operand.clone(),
-                            in_.comment.clone(),
-                            false,
-                            in_.x16,
-                            in_.relaxable,
-                        )));
+                        new_items.push(LItem::Instr(in_.with_m16(false)));
                     } else {
                         new_items.push(LItem::Instr(in_));
                     }
@@ -401,14 +387,7 @@ fn drop_pairs(b: &mut LBlock) {
                         // run the instructions between in the width before the pair
                         for i_idx in (k + 1)..j {
                             if let LItem::Instr(x) = &b.items[i_idx] {
-                                b.items[i_idx] = LItem::Instr(LInstr::new_full(
-                                    x.mnemonic.clone(),
-                                    x.operand.clone(),
-                                    x.comment.clone(),
-                                    w_m16_before,
-                                    x.x16,
-                                    x.relaxable,
-                                ));
+                                b.items[i_idx] = LItem::Instr(x.with_m16(w_m16_before));
                             }
                         }
                         b.items.remove(j);
