@@ -36,7 +36,8 @@ pub fn compile(args: &Arguments) -> Result<Assembly, Failure> {
         program::Error::NotPorted(what) => Failure::NotPorted(what),
         program::Error::Other(message) => Failure::Other(message),
     })?;
-    assembly.warnings.extend(budgets);
+    let warnings = checked.warnings.iter().map(|(pos, message)| format!("{pos}: warning: {message}"));
+    assembly.warnings.splice(..0, warnings.chain(budgets));
     Ok(assembly)
 }
 

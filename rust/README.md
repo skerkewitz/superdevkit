@@ -30,8 +30,11 @@ without it). A test that includes the kit's headers needs `-I lib/include`.
 - `src/pp/` — dampf's preprocessor, a port of `dampf.frontend.pp`. `pp::preprocess` is the one
   function a driver calls: source file, include folders and definitions in, text or error out.
 - `src/lex.rs` — hand-written C lexer; reads the preprocessed text and its line markers.
-- `src/parse.rs` — hand-written recursive-descent parser.
-- `src/check.rs` — type check, integer promotions, implicit conversion insertion, const fold.
+  `lex/literal.rs`: constants and strings.
+- `src/parse.rs` — hand-written recursive-descent parser: declarations and statements. It types, checks,
+  converts and folds as it reads, as dampf's `AstBuilder` does, so it finds dampf's errors in dampf's
+  order. `parse/expr.rs`: the expressions; `parse/value.rs`: the conversions and their errors and warnings.
+- `src/check.rs` — the types of operations, constant folding, and the check for recursion.
 - `src/dump.rs` — AST dump in the format that matches `rust/java-side/AstDump.java`.
 - `src/source.rs` — source positions.
 - `src/main.rs` — CLI entry point.

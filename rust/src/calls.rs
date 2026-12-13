@@ -84,7 +84,6 @@ fn expression(e: &Expr, out: &mut Vec<Edge>) {
         Expr::Decay { array, .. } => expression(array, out),
         Expr::PointerAdd { pointer, offset, .. } => { expression(pointer, out); expression(offset, out); }
         Expr::Unsupported { operands, .. } => for op in operands { expression(op, out); },
-        Expr::LvalueCompoundAssign { target, rhs, .. } => { expression(target, out); expression(rhs, out); }
         Expr::Const { .. } | Expr::EnumConst { .. } | Expr::Var { .. } => {}
     }
 }

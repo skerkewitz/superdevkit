@@ -16,8 +16,8 @@ use crate::asm::asm_function::SourceError;
 use crate::asm_functions::{self, AsmFunction};
 use crate::backend::mir_codegen::CodegenError;
 use crate::backend::timing::Bound;
-use crate::backend::variable_banks;
-use crate::codegen;
+use crate::backend::variable_banks::{self, Overflow};
+use crate::codegen::{self, globals::MAX_OBJECT};
 use crate::target::master_cycles::Code;
 
 /// Why there is no code.
@@ -41,6 +41,7 @@ impl From<CodegenError> for Error {
         match e {
             CodegenError::Unsupported(what) => Error::NotPorted(what),
             CodegenError::Fail(message) => Error::Other(message),
+            CodegenError::Program(pos, message) => Error::Program(pos, message),
         }
     }
 }
@@ -54,7 +55,11 @@ pub struct Lowered {
     pub contexts: Contexts,
     /// The functions written in assembly (DAMPF_ASM).
     pub asm: Vec<AsmFunction>,
+    /// The variables in RAM, for the error when they do not fit.
+    variables: Vec<RamVariable>,
 }
+
+struct RamVariable { symbol: String, name: String, pos: SourcePos }
 
 /// Checks what concerns the program as a whole, gives each interrupt its own copy of the functions it
 /// shares with other code, and lowers the program to MIR. `entry` must be defined.
@@ -69,7 +74,9 @@ pub fn lower(mut program: Program, entry: &str, fast_rom: bool) -> Result<Lowere
     let module = catch_unwind(AssertUnwindSafe(|| lower_with_assembly(&program, &locals)))
         .map_err(|e| Error::NotPorted(format!("a construct that the step from C to MIR does not know: {}",
             e.downcast_ref::<String>().map_or("see above", String::as_str))))?;
-    Ok(Lowered { module, entry, contexts, asm })
+    let variables = program.globals.iter().filter(|v| !v.read_only)
+        .map(|v| RamVariable { symbol: mir_label(&v.label), name: v.name.clone(), pos: v.pos.clone() }).collect();
+    Ok(Lowered { module, entry, contexts, asm, variables })
 }
 
 impl Lowered {
@@ -92,8 +99,32 @@ impl Lowered {
         optimizer::run(&mut self.module);
         let need_code = reachable::need_code(&self.module, &roots);
         let without_code = self.module.functions.iter().map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
-        let second_bank = variable_banks::second_bank(&self.module, &asm_functions::named(&self.asm)).map_err(Error::Other)?;
+        let second_bank = variable_banks::second_bank(&self.module, &asm_functions::named(&self.asm))
+            .map_err(|e| self.no_room(e))?;
         Ok((Code::with_ram_long(fast_rom, second_bank), without_code))
+    }
+
+    /// The error for variables that do not fit, at the largest one left over.
+    fn no_room(&self, overflow: Overflow) -> Error {
+        let left = overflow.symbol.and_then(|symbol| self.variables.iter().find(|v| v.symbol == symbol));
+        match left.or(self.variables.first()) {
+            None => Error::Other(overflow.message),
+            Some(v) if left.is_none() => Error::Program(v.pos.clone(), overflow.message),
+            Some(v) => {
+                let size = self.module.globals.iter().find(|g| g.symbol == v.symbol).map_or(0, |g| g.size);
+                Error::Program(v.pos.clone(), format!("{} ('{}', {size} bytes, finds no room in either)", overflow.message, v.name))
+            }
+        }
+    }
+
+    /// One object must fit into a bank of the ROM.
+    fn check_object_sizes(&self) -> Result<(), Error> {
+        let Some(g) = self.module.globals.iter().find(|g| g.size > MAX_OBJECT) else { return Ok(()) };
+        let message = format!("'{}' is {} bytes; objects can be at most 32 KB (docs/memory-map.md)", g.symbol, g.size);
+        Err(match self.module.function(&self.entry).and_then(|f| f.pos.clone()) {
+            Some(pos) => Error::Program(pos, message),
+            None => Error::Other(message),
+        })
     }
 
     /// The best and worst case of each function in assembly.
@@ -118,6 +149,7 @@ pub fn compile(program: Program, entry: &str, fast_rom: bool, debug_name: &dyn F
     let mut warnings: Vec<String> = irq_warning(&program).into_iter().collect();
     let mut lowered = lower(program, entry, fast_rom)?;
     let (code, without_code) = lowered.optimise(fast_rom)?;
+    lowered.check_object_sizes()?;
     let mut modules = codegen::emit_module(&lowered.module, &lowered.entry, &without_code, &code, &lowered.contexts,
         &lowered.asm_bounds(), debug_name)?;
     for a in lowered.asm {

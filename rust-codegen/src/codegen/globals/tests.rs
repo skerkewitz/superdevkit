@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::backend::mir_codegen::CodegenError;
 use crate::codegen::emit_module;
 use rust_mir::context_copies::Contexts;
 use crate::target::master_cycles::Code;
@@ -66,13 +65,6 @@ _v:
 
 fn program(globals: &str) -> Module {
     parse(&format!("{globals}func @_main() -> void {{\nentry:\n    ret\n}}\n"))
-}
-
-#[test]
-fn an_object_may_fill_a_bank_but_not_more() {
-    let emit = |size: i32| emit_module(&program(&format!("global @_v : {size}\n")), "_main", &HashSet::new(), &Code::fast(), &Contexts::default(), &HashMap::new(), &str::to_string);
-    assert!(emit(0x8000).is_ok());
-    assert!(matches!(emit(0x8001), Err(CodegenError::Fail(m)) if m.starts_with("'_v' is 32769 bytes")));
 }
 
 #[test]

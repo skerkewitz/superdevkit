@@ -20,9 +20,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use dampf_rs::source::SourcePos;
 use rust_mir::analysis::Ranges;
 use rust_mir::context_copies::Contexts;
-use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId, SlotId};
+use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, ParamId, SlotId};
 
 use crate::backend::contexts::{self, Pages};
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
@@ -52,6 +53,8 @@ pub enum CodegenError {
     Unsupported(String),
     /// A real failure (missing entry, bad input, I/O). Treat as hard failure (exit 1).
     Fail(String),
+    /// The C program is the reason, at this place.
+    Program(SourcePos, String),
 }
 
 impl std::fmt::Display for CodegenError {
@@ -59,6 +62,7 @@ impl std::fmt::Display for CodegenError {
         match self {
             CodegenError::Unsupported(m) => write!(f, "unsupported: {m}"),
             CodegenError::Fail(m) => write!(f, "{m}"),
+            CodegenError::Program(pos, m) => write!(f, "{pos}: error: {m}"),
         }
     }
 }
@@ -93,6 +97,17 @@ pub fn emit_module_functions(
     emit_placed(&module, &ranges, code, contexts, asm).map(|(code, _)| code)
 }
 
+/// The code of a function must not run on into what lies behind it. `unreachable()` is no code, so it
+/// cannot be the end, which dampf has no message for.
+fn check_end(f: &Function) -> Result<(), CodegenError> {
+    let last = f.blocks.last().and_then(|b| b.instrs.last()).map(|id| &f.nodes[id.0]);
+    match last {
+        Some(i) if matches!(i.op, Op::Unreachable) => Err(CodegenError::Program(i.pos.clone(),
+            "unreachable() cannot be the end of a function's code".to_string())),
+        _ => Ok(()),
+    }
+}
+
 /// The frames must fit between the start of `dampf_frame` and the stack.
 fn check_frame_total(total: i32) -> Result<(), CodegenError> {
     if total > snes::MAX_FRAME {
@@ -114,6 +129,7 @@ fn emit_placed(
     if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
         return Err(CodegenError::Unsupported(format!("function '{}' has no blocks", f.name)));
     }
+    module.functions.iter().filter(|f| !f.is_asm).try_for_each(check_end)?;
 
     // Globals: the ROM symbols go into Selection.rom for every function.
     let rom: HashSet<String> = module

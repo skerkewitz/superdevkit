@@ -89,8 +89,14 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   tasks say whether code differs; **this one says whether it is wrong.** A program with interrupt
   handlers also runs under `java-side/InterruptCheck.java`: an interrupt may not touch what the main
   code holds. `fixtures/interrupts/` is for that.
-- `rustRefusedDiff` — a program dampf refuses, `rust-codegen compile` and `build` refuse with the same
-  message at the same line. For every `.c` file in `rust-codegen/fixtures/refused/`, all about handlers.
+- `rustRefusedDiff` — what dampf refuses or warns about, `rust-codegen build` does as well: the same
+  text, places included, and the same exit code. The cases are in `rust-codegen/fixtures/refused/`:
+  `every-error.txt` has one for each place in dampf that gives an error or a warning, `java-tests.txt`
+  the programs of Java's own tests, and the `.c` files (about handlers) also go through `compile`.
+  `java-side/RefusedDump.java` describes the format. Where dampf itself is wrong, `java-faults.txt` has the
+  program and `expected-differences.txt` names each case in which Rust does something else. The execution tests and random programs
+  (`-PrefusedSeeds=N`) go through as well: Rust may not refuse what dampf accepts. Where a file is no C
+  at all only the line and the exit code are compared, for ANTLR words those messages.
 - `rustLirRawMirRunDiff` — the same with the MIR optimizer off. It only reports and is not part
   of `check`.
 - `rustWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with

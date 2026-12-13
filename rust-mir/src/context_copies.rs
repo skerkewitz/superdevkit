@@ -453,12 +453,6 @@ fn rewrite_expr(
             operands: operands.iter().map(|o| rewrite_expr(o, vars, calls)).collect(),
             label: label.clone(),
         },
-        Expr::LvalueCompoundAssign { target, op, rhs, pos } => Expr::LvalueCompoundAssign {
-            target: Box::new(rewrite_expr(target, vars, calls)),
-            op: *op,
-            rhs: Box::new(rewrite_expr(rhs, vars, calls)),
-            pos: pos.clone(),
-        },
     }
 }
 
