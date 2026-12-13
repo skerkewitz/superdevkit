@@ -106,14 +106,18 @@ fn cmd_lir_dump(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}")).and_then(|src| {
+    let mir = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}")).and_then(|src| {
         let mut module = raw_mir(path, &src, "test_main")?;
         let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main")? };
-        rust_codegen::codegen::emit_module_lir_text(&module, &code)
+        Ok((module, code))
     });
+    let text = mir.map_err(CodegenError::Unsupported)
+        .and_then(|(module, code)| rust_codegen::codegen::emit_module_lir_text(&module, &code));
     match text {
         Ok(text) => { print!("{text}"); ExitCode::SUCCESS }
-        Err(e) => { eprintln!("skip: {e}"); ExitCode::from(2) }
+        Err(CodegenError::Unsupported(e)) => { eprintln!("skip: {e}"); ExitCode::from(2) }
+        // not a skip: the gates must show a test whose code would be wrong
+        Err(CodegenError::Fail(e)) => { eprintln!("{e}"); ExitCode::from(1) }
     }
 }
 
