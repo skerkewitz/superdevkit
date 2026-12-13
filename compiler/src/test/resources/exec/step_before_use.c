@@ -6,6 +6,8 @@
  * runs with the starts and bounds of starts[] and bounds[], which the compiler does not know:
  * 0, 1, 2, 12 and 255 rounds. The loops on recs130 to recs300 have elements for which 255 times
  * the size passes 32,767 or 65,535; wraps_up and wraps_down want the index to wrap in its byte.
+ * past_127 and down_signed have byte counters on both sides of 127, compared as int (rust-mir
+ * took their values for signed bytes).
  */
 #include <stdint.h>
 
@@ -347,6 +349,30 @@ static uint16_t up_300(uint8_t n, uint8_t m)
     return s;
 }
 
+uint16_t r_past_127;
+static uint16_t past_127(void)
+{
+    uint16_t s = 0;
+    for (uint8_t y = 120; y < 140; y += 20) {
+        for (uint8_t x = y; x < y + 20; x++) {
+            s = (uint16_t)(s * 3u + words[x]);
+        }
+    }
+    return s;
+}
+
+uint16_t r_down_signed[2];
+static uint16_t down_signed(uint8_t n, int8_t m)
+{
+    uint16_t s = 0;
+    uint8_t i = n;
+    while (i >= m) {
+        s = (uint16_t)(s + words[i]);
+        i--;
+    }
+    return s;
+}
+
 uint16_t r_known;
 uint16_t r_rows;
 
@@ -418,6 +444,9 @@ void test_main(void)
         records(t);
         records((uint8_t)(t + 1));
     }
+    r_past_127 = past_127();
+    r_down_signed[0] = down_signed(200, 1);
+    r_down_signed[1] = down_signed(254, 12);
     /* the count is known */
     uint8_t i = 12;
     while (i != 0) {

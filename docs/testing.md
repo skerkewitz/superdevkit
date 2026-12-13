@@ -128,7 +128,13 @@ boundary values like −32768, where sign and overflow handling go wrong:
 A failure names its seed and the command that runs that program alone (`-PrandomSeed=S
 -Prandom=1`); `dev/bisect_passes.sh` with that command names the pass that broke it.
 `dev/random_soak.sh` runs 5,000 of each before a release, in shares that run at once (as many
-as half the cores, `JOBS=n` to change it).
+as half the cores, `JOBS=n` to change it). One find of the soak is known and counted apart: `Licm`
+hoists a load of a global out of a loop body that may not run, also where the index is then
+outside the array. Nothing uses the value, but the MIR interpreter reports "an access outside its
+object", and on the SNES such a read can also reach a hardware register. The soak prints it as
+`KNOWN` only if the pass that brings it in is `Licm`, the values are right with any number in its
+place and every other check passes (`HoistedLoad`); any other access outside an object fails.
+The fixed seeds of the counting programs (4 and 33 have such a load) follow the same rule.
 
 **The examples** (`ExamplesTest`, ADR-6F60Z67N) build each example in `examples/` for the SNES
 and play the input of its `check.txt` in dampf's emulator, through the kit's own main loop; where

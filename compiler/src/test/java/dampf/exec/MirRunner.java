@@ -34,6 +34,11 @@ final class MirRunner {
         if (check != null) {
             in.observe(check);
         }
+        return values(in, program, entry, globals);
+    }
+
+    /** Calls the entry function and reads the globals. */
+    static Map<String, Long> values(Interpreter in, Program program, String entry, List<Observed> globals) {
         in.call(program.function(entry).label(), List.of());
         Map<String, Long> values = new LinkedHashMap<>();
         for (Observed o : globals) {

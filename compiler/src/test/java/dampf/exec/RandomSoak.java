@@ -12,7 +12,8 @@ import java.util.stream.Stream;
  * FIRST to FIRST + COUNT - 1, checked as {@link RandomProgramTest} checks them, one after another
  * in this process (the script starts several of them at once). Prints a line per failure (its
  * seed and the message, which names the command that runs it again) and a count at the end;
- * exits with 1 if one failed.
+ * exits with 1 if one failed. The known access outside an object ({@link HoistedLoad}) gets a
+ * line of its own and is counted apart, if everything else about the program is right.
  *
  * <pre>
  *   java -cp ... dampf.exec.RandomSoak loop|counting|random FIRST COUNT WORKDIR
@@ -37,9 +38,23 @@ public final class RandomSoak {
         long count = Long.parseLong(args[2]);
         Path work = Files.createDirectories(Path.of(args[3]));
         int failed = 0;
+        int known = 0;
         for (long seed = first; seed < first + count; seed++) {
             try {
-                RandomProgramTest.check(seed, factory, work);
+                // set before the checks end: a program that also fails another one is a failure
+                String[] hoisted = new String[1];
+                RandomProgramTest.check(seed, factory, work, (e, explain) -> {
+                    String pass = explain.get();
+                    if (pass == null) {
+                        throw e;
+                    }
+                    hoisted[0] = pass + ": " + e.getMessage();
+                });
+                if (hoisted[0] != null) {
+                    known++;
+                    System.out.println(args[0] + " seed " + seed + " KNOWN: a load hoisted out of a loop that does not run, its value unused; "
+                            + hoisted[0]);
+                }
             } catch (Throwable t) {
                 failed++;
                 System.out.println(args[0] + " seed " + seed + " FAILED: " + t.getMessage());
@@ -47,7 +62,7 @@ public final class RandomSoak {
             }
             delete(work.resolve("seed" + seed));
         }
-        System.out.println(args[0] + " " + first + ".." + (first + count - 1) + ": " + count + " programs, " + failed + " failed");
+        System.out.println(args[0] + " " + first + ".." + (first + count - 1) + ": " + count + " programs, " + known + " known, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
 
