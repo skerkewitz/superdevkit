@@ -33,7 +33,7 @@ pub enum Failure {
 
 const USAGE: &str = "\
 usage: rust-codegen build @file ...   (or --config file: options from an argument file; a folder means its .c files)
-       rust-codegen build [-I dir] [-D name[=value]] [--entry name] [--slowrom] [--sram bytes] [--headers-dir dir] -o out.sfc file.c ... [--lib file.c ...]
+       rust-codegen build [-I dir] [-D name[=value]] [--entry name] [--replace fn=file.s] [--slowrom] [--sram bytes] [--opt-limit n] [--headers-dir dir] -o out.sfc file.c ... [--lib file.c ...]
        (--lib: a library's file or folder, compiled without the -D defines;
         --headers-dir dir: where the debug information says that stdint.h, string.h and dampf.h are)";
 
@@ -51,10 +51,11 @@ pub fn build(args: &[String]) -> ExitCode {
 fn compile(args: &[String]) -> Result<(), Failure> {
     let arguments = arguments::read(args)?;
     let assembly = compiler::compile(&arguments)?;
+    let written = output::write(&arguments, &assembly).map_err(Failure::Other)?;
+    assembly.check_asm()?;
     for warning in &assembly.warnings {
         eprintln!("{warning}");
     }
-    let written = output::write(&arguments, &assembly).map_err(Failure::Other)?;
     eprintln!("wrote {} and {}", written.rom, written.dbg);
     Ok(())
 }

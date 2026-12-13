@@ -1,9 +1,7 @@
 //! The functions of a program written in assembly (DAMPF_ASM): where their files are, what
 //! [`asm_function`] found in them, and what the rest of the compiler needs to know of them. Port of
 //! `dampf.AsmFunctions` and of what `dampf.Compiler` does with them.
-//!
-//! Not ported: the check of the assembly against its C body (`dampf.emu.AsmCheck`), which runs in
-//! dampf's emulator and does not change the ROM, and `--replace`.
+//! The check of the assembly against its C body is [`crate::asm_check`].
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -14,6 +12,7 @@ use rust_mir::context_copies::Contexts;
 use rust_mir::lower::{CHECK_PREFIX, mir_label};
 
 use crate::asm::asm_function::{self, Analysis, LOCALS, Param, SourceError, Spec};
+use crate::asm_check::{Param as CheckedParam, of_program};
 use crate::backend::timing::Bound;
 
 /// One function written in assembly.
@@ -29,21 +28,32 @@ pub struct AsmFunction {
     /// The file's text; `None` where an earlier function has the same file.
     pub text: Option<String>,
     pub analysis: Analysis,
+    /// What the check against the C body calls the function with, the bytes of its result, and the
+    /// labels of the variables the C body reads or writes.
+    pub params: Vec<CheckedParam>,
+    pub result_size: usize,
+    pub reads: HashSet<String>,
 }
 
-/// Finds, reads and analyses the program's assembly functions, in the program's order.
-pub fn collect(program: &Program, entry: &str, fast_rom: bool) -> Result<Vec<AsmFunction>, SourceError> {
+/// Finds, reads and analyses the program's assembly functions, in the program's order: those that
+/// DAMPF_ASM declares, and those with a file in `replacements` (C name to file, `--replace`).
+pub fn collect(
+    program: &Program, entry: &str, fast_rom: bool, replacements: &HashMap<String, String>,
+) -> Result<Vec<AsmFunction>, SourceError> {
     let mut out = Vec::new();
     let mut seen: HashSet<PathBuf> = HashSet::new();
     for f in program.functions.iter().filter(|f| f.body.is_some()) {
-        let Some(asm_file) = &f.asm_file else { continue };
         let error = |message: String| SourceError { pos: f.definition_pos.clone(), message };
+        let in_folder = |file| Path::new(f.definition_pos.file.as_str()).parent().unwrap_or(Path::new("")).join(file);
+        let (path, hint) = match (replacements.get(&f.name), &f.asm_file) {
+            (Some(file), _) => (PathBuf::from(file), ""),
+            (None, Some(file)) => (in_folder(file), " (DAMPF_ASM names it relative to the C file)"),
+            (None, None) => continue,
+        };
         check(f, entry)?;
-        let path = Path::new(f.definition_pos.file.as_str()).parent().unwrap_or(Path::new("")).join(asm_file);
         let shown = path.display().to_string();
         if !path.is_file() {
-            return Err(error(format!("the assembly of '{}', {shown}, does not exist (DAMPF_ASM names it relative to the C \
-                file)", f.name)));
+            return Err(error(format!("the assembly of '{}', {shown}, does not exist{hint}", f.name)));
         }
         let text = std::fs::read_to_string(&path).map_err(|e| error(format!("{shown}: {e}")))?;
         let spec = spec(program, f);
@@ -56,6 +66,9 @@ pub fn collect(program: &Program, entry: &str, fast_rom: bool) -> Result<Vec<Asm
             file: shown,
             text: first.then_some(text),
             analysis,
+            params: of_program::params(program, f),
+            result_size: of_program::size_of(program, &f.return_type),
+            reads: of_program::globals_of(program, f),
         });
     }
     Ok(out)
@@ -92,14 +105,9 @@ pub fn param_symbol(label: &str, name: &str) -> String {
 }
 
 fn spec(program: &Program, f: &Function) -> Spec {
-    let size = |t: &Type| match t {
-        Type::Int(i) => i.byte_size() as i32,
-        Type::Enum { display, .. } => program.enum_sizes.get(display).copied().unwrap_or(4),
-        _ => 4,
-    };
     let label = mir_label(&f.label);
     let params = f.params.iter()
-        .map(|p| Param { symbol: param_symbol(&label, &p.name), bytes: asm_function::param_bytes(size(&p.ty)) }).collect();
+        .map(|p| Param { symbol: param_symbol(&label, &p.name), bytes: asm_function::param_bytes(of_program::size_of(program, &p.ty) as i32) }).collect();
     let mut other_frames = HashSet::new();
     for g in program.functions.iter().filter(|g| g.label != f.label && g.body.is_some()) {
         let other = mir_label(&g.label);

@@ -13,6 +13,7 @@ pub mod lower;
 pub mod mir;
 pub mod optimizer;
 pub mod parser;
+pub mod pass_limit;
 pub mod passes;
 pub mod printer;
 pub mod range;

@@ -82,6 +82,8 @@ fn wrong_arguments_exit_with_2() {
         ("-o x.sfc ~/a.c --sram 32769", "dampf: --sram takes the bytes of save RAM, 0 to 32768: 32769"),
         ("-o x.sfc ~/a.c --lib ~/none", "dampf: --lib: no such file or folder: ~/none"),
         ("-o x.sfc ~/a.c --opt-limit many", "--opt-limit many: a number of pass applications, 0 or more"),
+        ("-o x.sfc ~/a.c --opt-limit -1", "--opt-limit -1: a number of pass applications, 0 or more"),
+        ("-o x.sfc ~/a.c --replace f", "--replace f: a function and its assembly file, as name=file.s"),
         ("--config", "dampf: --config needs a file"),
         ("@~/none", "dampf: no argument file ~/none"),
         ("@~/two.args @~/two.args", "dampf: only one argument file per call (~/two.args and ~/two.args)"),
@@ -97,7 +99,7 @@ fn wrong_arguments_exit_with_2() {
 #[test]
 fn an_option_without_its_code_is_refused_by_name() {
     let f = Folder::with("options", &[("a.c", MAIN)]);
-    for option in ["--replace f=f.s", "--block-counts x", "--assembler ca65", "--backend mir", "--opt-limit 3"] {
+    for option in ["--block-counts x", "--assembler ca65", "--backend mir"] {
         let name = option.split(' ').next().unwrap();
         assert_eq!(f.refused(&format!("-o ~/x.sfc ~/a.c {option}")), (2, format!("dampf: {name} is not ported to the Rust compiler yet")));
     }
@@ -145,7 +147,7 @@ fn a_handler_gets_a_copy_of_the_function_of_its_own_file() {
     ]);
     let sources = ["a.c", "b.c"].map(|name| front_end::Source { path: f.path(name), options: Default::default() });
     let program = front_end::program(&sources).unwrap_or_else(|e| panic!("{}", e[0])).program;
-    let lowered = crate::program::lower(program, "main", true).unwrap_or_else(|_| panic!("lowers"));
+    let lowered = crate::program::lower(program, &crate::program::Options::new("main")).unwrap_or_else(|_| panic!("lowers"));
     let names: Vec<&str> = lowered.module.functions.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["_tick", "_step", "_main", "_step_2", "_on_irq", "__irq_step_2"]);
     let of = |name: &str| lowered.contexts.of.get(name).copied();

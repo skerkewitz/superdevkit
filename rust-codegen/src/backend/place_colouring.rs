@@ -12,6 +12,7 @@
 //! The places of a mark ([`crate::lir::LMark`]) are one group. Java's `LCopy` is a pair of
 //! instructions here (see [`crate::lir::LInstr::from_copy`]).
 
+use rust_mir::pass_limit::PassLimit;
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::lir::{LFunction, LInstr, LItem, LMark, LOperand, MarkCopy, FRAME};
@@ -282,8 +283,9 @@ pub fn partner(g: &Group, groups: &[Group]) -> Option<i32> {
 /// they do not conflict (the copy is then no code). A conflict with a coalesced member becomes
 /// a conflict with the coalesced group.
 ///
-/// Returns the number of coalescings applied. Mutates the group slice in place.
-pub fn coalesce(copies: &[(usize, usize)], groups: &mut Vec<Group>) -> usize {
+/// Every two places coalesced are one application of `limit` in the code of `function`. Returns the
+/// number of coalescings applied. Mutates the group slice in place.
+pub fn coalesce(copies: &[(usize, usize)], groups: &mut Vec<Group>, limit: &PassLimit, function: &str) -> usize {
     let mut applied = 0usize;
     for &(ai, bi) in copies {
         let mut a = rep(groups, ai);
@@ -297,6 +299,10 @@ pub fn coalesce(copies: &[(usize, usize)], groups: &mut Vec<Group>) -> usize {
         {
             continue;
         }
+        if !limit.allows() {
+            break;
+        }
+        limit.count("Coalesce", function);
         // The fixed one stays; else the one the code names first.
         if groups[b].fixed.is_some() || (groups[a].fixed.is_none() && groups[b].index < groups[a].index) {
             std::mem::swap(&mut a, &mut b);
@@ -640,6 +646,16 @@ pub fn analyse(
     tracked: &dyn Fn(&str, bool) -> bool,
     lookup: &OwnerLookup,
 ) -> Analysis {
+    analyse_limited(lf, tracked, lookup, &PassLimit::none())
+}
+
+/// [`analyse`], where `limit` counts the places coalesced and stops that at its limit.
+pub fn analyse_limited(
+    lf: &LFunction,
+    tracked: &dyn Fn(&str, bool) -> bool,
+    lookup: &OwnerLookup,
+    limit: &PassLimit,
+) -> Analysis {
     let mut interner = Interner::new();
     let mut group_of: HashMap<Place, usize> = HashMap::new();
     let mut groups: Vec<Group> = Vec::new();
@@ -712,7 +728,7 @@ pub fn analyse(
         place_info,
     };
     let copies = interfere(lf, tracked, &mut an, units);
-    coalesce(&copies, &mut an.groups);
+    coalesce(&copies, &mut an.groups, limit, lf.name());
     an
 }
 
@@ -1186,7 +1202,7 @@ mod tests {
             Group { members: vec![p0], bytes: 2, index: 0, ..Group::new() },
             Group { members: vec![p1], bytes: 2, index: 1, ..Group::new() },
         ];
-        let applied = coalesce(&[(0, 1)], &mut groups);
+        let applied = coalesce(&[(0, 1)], &mut groups, &PassLimit::none(), "f");
         assert_eq!(applied, 1);
         // After coalescing one group becomes a representative, the other points into it.
         let r0 = rep(&groups, 0);

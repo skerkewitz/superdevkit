@@ -84,10 +84,7 @@ pub fn fixed_at(sel: &mut Selection, a: &Address, k: i32, mnemonic: &str) -> Opt
     let y_form = abs_y_set.contains(mnemonic)
         && f.width != Width::Dp
         && f.width != Width::Long;
-    let prefer_y = match sel_mod::ValueKey::of(&ix_through) {
-        Some(k) => sel.y_indexes.contains(&k),
-        None => false,
-    };
+    let prefer_y = sel.y_indexes.contains(&ix_through);
 
     // In Java this is `sel.xHolds != null && !(sel.xHolds instanceof LOperand.Imm)` — a
     // non-immediate value is "committed" to X.

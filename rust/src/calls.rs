@@ -13,80 +13,79 @@ pub struct Edge {
     pub pos: SourcePos,
 }
 
-/// Every function's direct calls, in the order of `dampf.check.CallGraph`: a statement's own
-/// expressions before the statements in it, and a call after the calls in its arguments. The order
-/// decides in which order the copies are appended.
+/// Every function's direct calls, in the order of `dampf.check.CallGraph`, which is that of
+/// [`each_expression`]. It decides in which order the copies are appended.
 pub fn graph(functions: &[Function]) -> HashMap<String, Vec<Edge>> {
     let mut g = HashMap::new();
     for f in functions {
         let mut out = Vec::new();
         if let Some(body) = &f.body {
-            statement(body, &mut out);
+            each_expression(body, &mut |e| if let Expr::Call { label: Some(l), pos, .. } = e {
+                out.push(Edge { callee: l.clone(), pos: pos.clone() });
+            });
         }
         g.insert(f.label.clone(), out);
     }
     g
 }
 
-fn statement(s: &Stmt, out: &mut Vec<Edge>) {
+/// Calls `visit` with every expression in a statement: a statement's own expressions before the
+/// statements in it, and an expression after those it is made of.
+pub fn each_expression(s: &Stmt, visit: &mut dyn FnMut(&Expr)) {
     match s {
-        Stmt::Block { statements, .. } => for s in statements { statement(s, out); },
-        Stmt::Expr { expr, .. } => expression(expr, out),
-        Stmt::Return { value: Some(e), .. } => expression(e, out),
+        Stmt::Block { statements, .. } => for s in statements { each_expression(s, visit); },
+        Stmt::Expr { expr, .. } => expression(expr, visit),
+        Stmt::Return { value: Some(e), .. } => expression(e, visit),
         Stmt::Return { value: None, .. } => {}
         Stmt::If { cond, then, otherwise, .. } => {
-            expression(cond, out);
-            statement(then, out);
-            if let Some(e) = otherwise { statement(e, out); }
+            expression(cond, visit);
+            each_expression(then, visit);
+            if let Some(e) = otherwise { each_expression(e, visit); }
         }
         Stmt::While { cond, body, .. } | Stmt::DoWhile { body, cond, .. } => {
-            expression(cond, out);
-            statement(body, out);
+            expression(cond, visit);
+            each_expression(body, visit);
         }
         Stmt::For { init, cond, step, body, .. } => {
-            if let Some(c) = cond { expression(c, out); }
-            for s in step { expression(s, out); }
-            if let Some(i) = init { statement(i, out); }
-            statement(body, out);
+            if let Some(c) = cond { expression(c, visit); }
+            for s in step { expression(s, visit); }
+            if let Some(i) = init { each_expression(i, visit); }
+            each_expression(body, visit);
         }
         Stmt::Switch { value, body, .. } => {
-            expression(value, out);
-            for s in body { statement(s, out); }
+            expression(value, visit);
+            for s in body { each_expression(s, visit); }
         }
         Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Case { .. }
         | Stmt::Range { .. } | Stmt::Unreachable { .. } | Stmt::Fallthrough { .. } => {}
     }
 }
 
-fn expression(e: &Expr, out: &mut Vec<Edge>) {
+fn expression(e: &Expr, visit: &mut dyn FnMut(&Expr)) {
     match e {
-        Expr::Call { args, label, pos, .. } => {
-            for a in args { expression(a, out); }
-            if let Some(l) = label {
-                out.push(Edge { callee: l.clone(), pos: pos.clone() });
-            }
-        }
-        Expr::Binary { left, right, .. } => { expression(left, out); expression(right, out); }
-        Expr::Unary { operand, .. } => expression(operand, out),
-        Expr::LogicalNot { operand, .. } => expression(operand, out),
-        Expr::Logical { left, right, .. } => { expression(left, out); expression(right, out); }
+        Expr::Call { args, .. } => for a in args { expression(a, visit); },
+        Expr::Binary { left, right, .. } => { expression(left, visit); expression(right, visit); }
+        Expr::Unary { operand, .. } => expression(operand, visit),
+        Expr::LogicalNot { operand, .. } => expression(operand, visit),
+        Expr::Logical { left, right, .. } => { expression(left, visit); expression(right, visit); }
         Expr::Conditional { cond, then, otherwise, .. } => {
-            expression(cond, out); expression(then, out); expression(otherwise, out);
+            expression(cond, visit); expression(then, visit); expression(otherwise, visit);
         }
-        Expr::Convert { operand, .. } => expression(operand, out),
-        Expr::ToEnum { operand, .. } => expression(operand, out),
-        Expr::Assign { target, value, .. } => { expression(target, out); expression(value, out); }
-        Expr::PostIncDec { target, .. } => expression(target, out),
-        Expr::Index { base, index, .. } => { expression(base, out); expression(index, out); }
-        Expr::Member { base, .. } => expression(base, out),
-        Expr::Deref { pointer, .. } => expression(pointer, out),
-        Expr::AddressOf { lvalue, .. } => expression(lvalue, out),
-        Expr::Decay { array, .. } => expression(array, out),
-        Expr::PointerAdd { pointer, offset, .. } => { expression(pointer, out); expression(offset, out); }
-        Expr::Unsupported { operands, .. } => for op in operands { expression(op, out); },
-        Expr::LvalueCompoundAssign { target, rhs, .. } => { expression(target, out); expression(rhs, out); }
+        Expr::Convert { operand, .. } => expression(operand, visit),
+        Expr::ToEnum { operand, .. } => expression(operand, visit),
+        Expr::Assign { target, value, .. } => { expression(target, visit); expression(value, visit); }
+        Expr::PostIncDec { target, .. } => expression(target, visit),
+        Expr::Index { base, index, .. } => { expression(base, visit); expression(index, visit); }
+        Expr::Member { base, .. } => expression(base, visit),
+        Expr::Deref { pointer, .. } => expression(pointer, visit),
+        Expr::AddressOf { lvalue, .. } => expression(lvalue, visit),
+        Expr::Decay { array, .. } => expression(array, visit),
+        Expr::PointerAdd { pointer, offset, .. } => { expression(pointer, visit); expression(offset, visit); }
+        Expr::Unsupported { operands, .. } => for op in operands { expression(op, visit); },
+        Expr::LvalueCompoundAssign { target, rhs, .. } => { expression(target, visit); expression(rhs, visit); }
         Expr::Const { .. } | Expr::EnumConst { .. } | Expr::Var { .. } => {}
     }
+    visit(e);
 }
 
 /// An error that names the cycle, e.g. `update_bubble → pop_chain → update_bubble`, at the call

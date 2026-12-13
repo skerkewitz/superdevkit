@@ -10,14 +10,16 @@ use dampf_rs::source::SourcePos;
 use rust_mir::context_copies::{self, Contexts};
 use rust_mir::lower::{lower_with_assembly, mir_label};
 use rust_mir::mir::Module;
+use rust_mir::pass_limit::PassLimit;
 use rust_mir::{optimizer, reachable};
 
 use crate::asm::asm_function::SourceError;
+use crate::asm_check::of_program::{Check, Globals};
 use crate::asm_functions::{self, AsmFunction};
 use crate::backend::mir_codegen::CodegenError;
 use crate::backend::timing::Bound;
 use crate::backend::variable_banks;
-use crate::codegen;
+use crate::codegen::{self, Modules};
 use crate::target::master_cycles::Code;
 
 /// Why there is no code.
@@ -54,12 +56,32 @@ pub struct Lowered {
     pub contexts: Contexts,
     /// The functions written in assembly (DAMPF_ASM).
     pub asm: Vec<AsmFunction>,
+    /// The program's variables, for the check of the assembly.
+    pub globals: Globals,
+}
+
+/// What the command line says about the compilation.
+pub struct Options {
+    pub entry: String,
+    pub fast_rom: bool,
+    /// The assembly files of functions, by their names in C (`--replace`).
+    pub replacements: HashMap<String, String>,
+    /// How many applications of the passes may run (`--opt-limit`).
+    pub pass_limit: PassLimit,
+}
+
+impl Options {
+    /// The defaults, for a program that starts at `entry`.
+    pub fn new(entry: &str) -> Options {
+        Options { entry: entry.to_string(), fast_rom: true, replacements: HashMap::new(), pass_limit: PassLimit::none() }
+    }
 }
 
 /// Checks what concerns the program as a whole, gives each interrupt its own copy of the functions it
-/// shares with other code, and lowers the program to MIR. `entry` must be defined.
-pub fn lower(mut program: Program, entry: &str, fast_rom: bool) -> Result<Lowered, Error> {
-    let asm = asm_functions::collect(&program, entry, fast_rom)?;
+/// shares with other code, and lowers the program to MIR. The entry must be defined.
+pub fn lower(mut program: Program, options: &Options) -> Result<Lowered, Error> {
+    let entry = options.entry.as_str();
+    let asm = asm_functions::collect(&program, entry, options.fast_rom, &options.replacements)?;
     let contexts = context_copies::run(&mut program, entry).map_err(|e| Error::Program(e.pos, e.msg))?;
     asm_functions::check_interrupts(&asm, &contexts, &program)?;
     let entry = program.functions.iter().find(|f| f.name == entry).expect("the entry is defined");
@@ -69,7 +91,7 @@ pub fn lower(mut program: Program, entry: &str, fast_rom: bool) -> Result<Lowere
     let module = catch_unwind(AssertUnwindSafe(|| lower_with_assembly(&program, &locals)))
         .map_err(|e| Error::NotPorted(format!("a construct that the step from C to MIR does not know: {}",
             e.downcast_ref::<String>().map_or("see above", String::as_str))))?;
-    Ok(Lowered { module, entry, contexts, asm })
+    Ok(Lowered { module, entry, contexts, asm, globals: Globals::of(&program) })
 }
 
 impl Lowered {
@@ -85,11 +107,11 @@ impl Lowered {
     /// Drops the functions and variables that nothing reaches and runs the optimizer. Returns the
     /// speeds of the code's accesses, which say which variables live in bank $7F, and the functions
     /// that need no code of their own, because they are inlined at every call.
-    pub fn optimise(&mut self, fast_rom: bool) -> Result<(Code, HashSet<String>), Error> {
+    pub fn optimise(&mut self, fast_rom: bool, limit: &PassLimit) -> Result<(Code, HashSet<String>), Error> {
         let roots = self.roots();
         let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
         reachable::run(&mut self.module, &roots);
-        optimizer::run(&mut self.module);
+        optimizer::run_limited(&mut self.module, limit);
         let need_code = reachable::need_code(&self.module, &roots);
         let without_code = self.module.functions.iter().map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
         let second_bank = variable_banks::second_bank(&self.module, &asm_functions::named(&self.asm)).map_err(Error::Other)?;
@@ -110,22 +132,38 @@ pub struct Assembly {
     pub interrupts: Vec<Interrupt>,
     /// What dampf would have checked and nobody did.
     pub warnings: Vec<String>,
+    fast_rom: bool,
+    /// For a program with functions in assembly, what their check needs.
+    asm_check: Option<Check>,
 }
 
-/// Compiles `program` from its function `entry` on, as dampf does. `debug_name` makes the name of a C
-/// file in the debug information from its path.
-pub fn compile(program: Program, entry: &str, fast_rom: bool, debug_name: &dyn Fn(&str) -> String) -> Result<Assembly, Error> {
-    let mut warnings: Vec<String> = irq_warning(&program).into_iter().collect();
-    let mut lowered = lower(program, entry, fast_rom)?;
-    let (code, without_code) = lowered.optimise(fast_rom)?;
-    let mut modules = codegen::emit_module(&lowered.module, &lowered.entry, &without_code, &code, &lowered.contexts,
-        &lowered.asm_bounds(), debug_name)?;
-    for a in lowered.asm {
-        warnings.push(format!("{}: warning: the assembly of '{}', {}, is not checked against its C body: not ported to the \
-            Rust compiler yet", a.pos, a.name, a.file));
-        modules.extend(a.text); // (a file with several functions once)
+impl Assembly {
+    /// Runs the functions written in assembly against their C bodies. dampf does it last, when the ROM
+    /// is written.
+    pub fn check_asm(&self) -> Result<(), Error> {
+        self.asm_check.as_ref().map_or(Ok(()), |check| check.run(&self.modules, self.fast_rom, &self.interrupts))
     }
-    Ok(Assembly { modules, interrupts: lowered.contexts.handlers.into_keys().collect(), warnings })
+}
+
+/// Compiles `program` from its entry on, as dampf does. `debug_name` makes the name of a C file in the
+/// debug information from its path.
+pub fn compile(program: Program, options: &Options, debug_name: &dyn Fn(&str) -> String) -> Result<Assembly, Error> {
+    let warnings = irq_warning(&program).into_iter().collect();
+    let mut lowered = lower(program, options)?;
+    let (code, without_code) = lowered.optimise(options.fast_rom, &options.pass_limit)?;
+    let Modules { mut modules, check, checked_params } = codegen::emit_module(&lowered.module, &lowered.entry, &without_code, &code, &lowered.contexts,
+        &lowered.asm_bounds(), debug_name, &options.pass_limit)?;
+    for a in &mut lowered.asm {
+        modules.extend(a.text.take()); // (a file with several functions once)
+    }
+    let asm_check = check.map(|module| Check {
+        module,
+        c_params: checked_params,
+        functions: lowered.asm,
+        globals: lowered.globals,
+    });
+    let interrupts = lowered.contexts.handlers.into_keys().collect();
+    Ok(Assembly { modules, interrupts, warnings, fast_rom: options.fast_rom, asm_check })
 }
 
 /// The runtime calls the entry without arguments and ignores a result.

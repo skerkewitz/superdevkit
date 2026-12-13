@@ -19,7 +19,7 @@ fn lower(src: &str) -> (Module, Vec<Ranges>) {
 fn compile(src: &str) -> (Module, ModuleLayout, PlacedFrames) {
     let (module, ranges) = lower(src);
     let layout = ModuleLayout::build(&module, &ranges);
-    let (code, placed) = emit_placed(&module, &ranges, &Code::fast(), &Contexts::default(), &HashMap::new()).expect("compiles");
+    let (code, placed) = emit_placed(&module, &ranges, &Code::fast(), &Contexts::default(), &HashMap::new(), &PassLimit::none()).expect("compiles");
     check_disjoint(&module, &layout, &placed, &code.functions);
     (module, layout, placed)
 }
@@ -166,7 +166,7 @@ fn large_frame(array: i32) -> (Module, Vec<Ranges>) {
 #[test]
 fn frames_may_reach_the_stack_but_not_into_it() {
     let (module, ranges) = large_frame(7624);
-    let (_, placed) = emit_placed(&module, &ranges, &Code::fast(), &Contexts::default(), &HashMap::new()).expect("fits");
+    let (_, placed) = emit_placed(&module, &ranges, &Code::fast(), &Contexts::default(), &HashMap::new(), &PassLimit::none()).expect("fits");
     assert_eq!(placed.total, snes::MAX_FRAME);
 
     // Proposed 7648 bytes, which fit; `length` comes out 2 bytes larger.
@@ -174,7 +174,7 @@ fn frames_may_reach_the_stack_but_not_into_it() {
     assert_eq!(ModuleLayout::build(&module, &ranges).proposed_total(), snes::MAX_FRAME);
     for (array, total) in [(7626, 7650), (7628, 7650)] {
         let (module, ranges) = large_frame(array);
-        match emit_placed(&module, &ranges, &Code::fast(), &Contexts::default(), &HashMap::new()) {
+        match emit_placed(&module, &ranges, &Code::fast(), &Contexts::default(), &HashMap::new(), &PassLimit::none()) {
             Err(CodegenError::Fail(m)) => assert_eq!(m, format!("the frames need {total} bytes, more than 7648")),
             Err(e) => panic!("{e}"),
             Ok(_) => panic!("{array} bytes must not fit"),
@@ -248,7 +248,7 @@ fn optimised_code(src: &str, function: &str) -> Vec<String> {
     rust_mir::optimizer::run(&mut module);
     let ranges: Vec<Ranges> = module.functions.iter().map(Ranges::analyze).collect();
     let code = Code::with_ram_long(true, crate::backend::variable_banks::second_bank(&module, &HashSet::new()).unwrap());
-    let (code, _) = emit_placed(&module, &ranges, &code, &Contexts::default(), &HashMap::new()).expect("compiles");
+    let (code, _) = emit_placed(&module, &ranges, &code, &Contexts::default(), &HashMap::new(), &PassLimit::none()).expect("compiles");
     let f = code.functions.iter().flatten().find(|f| f.name() == function).expect("the function has code");
     assert!(f.items().iter().all(|it| !matches!(it, crate::lir::LItem::Mark(_))), "a mark is left");
     f.instrs().iter().map(|i| format!("{} {}", i.mnemonic, i.operand.as_deref().unwrap_or("")).trim_end().to_string()).collect()

@@ -22,9 +22,10 @@ use std::rc::Rc;
 
 use dampf_rs::ast::Program;
 use dampf_rs::pp;
-use rust_codegen::program::{self, Lowered};
+use rust_codegen::program::{self, Lowered, Options};
 use rust_codegen::rom::Interrupt;
 use rust_codegen::target::master_cycles::Code;
+use rust_mir::pass_limit::PassLimit;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -83,7 +84,7 @@ fn main() -> ExitCode {
 /// Preprocessor, front end and [`program::lower`] of one file. What the port cannot do yet is a skip;
 /// a program dampf refuses fails.
 fn lowered(path: &str, options: &pp::Options, entry: &str) -> Result<Lowered, CompileError> {
-    Ok(program::lower(front_end(path, options, entry)?, entry, true)?)
+    Ok(program::lower(front_end(path, options, entry)?, &Options::new(entry))?)
 }
 
 /// Preprocessor, lexer, parser and checker of one file, which must define `entry`.
@@ -114,7 +115,7 @@ fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
         }
     };
     let text = lowered(path, options, "test_main").and_then(|mut l| {
-        let code = if raw { Code::fast() } else { l.optimise(true)?.0 };
+        let code = if raw { Code::fast() } else { l.optimise(true, &PassLimit::none())?.0 };
         rust_codegen::codegen::emit_module_lir_text(&l.module, &code, &l.contexts, &l.asm_bounds())
             .map_err(|e| program::Error::from(e).into())
     });
@@ -274,7 +275,7 @@ impl From<program::Error> for CompileError {
 }
 
 fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Result<(), CompileError> {
-    let assembly = program::compile(front_end(input, options, entry)?, entry, true, &str::to_string)?;
+    let assembly = program::compile(front_end(input, options, entry)?, &Options::new(entry), &str::to_string)?;
     for warning in &assembly.warnings {
         eprintln!("{warning}");
     }
@@ -284,7 +285,8 @@ fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Res
         let path = format!("{}.s", rust_codegen::rom::module_name(base, i, assembly.modules.len()));
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
     }
-    link(&assembly.modules, output, &assembly.interrupts).map_err(CompileError::Fail)
+    link(&assembly.modules, output, &assembly.interrupts).map_err(CompileError::Fail)?;
+    Ok(assembly.check_asm()?)
 }
 
 fn link(modules: &[String], output: &str, interrupts: &[Interrupt]) -> Result<(), String> {

@@ -163,8 +163,8 @@ impl FrameLayout {
                 }
             }
         }
-        this.live_out_ = this.compute_live_out(f);
-        let g = this.interference(f);
+        this.live_out_ = this.compute_live_out(f, ranges);
+        let g = this.interference(f, ranges);
         this.colour(f, g);
         for b in &f.blocks {
             for iid in &b.instrs {
@@ -483,7 +483,7 @@ impl FrameLayout {
         }
     }
 
-    fn compute_live_out(&mut self, f: &Function) -> HashMap<BlockId, BitSet> {
+    fn compute_live_out(&mut self, f: &Function, ranges: &Ranges) -> HashMap<BlockId, BitSet> {
         let n = self.values.len();
         let mut r_in: HashMap<BlockId, BitSet> = HashMap::new();
         let mut r_out: HashMap<BlockId, BitSet> = HashMap::new();
@@ -492,8 +492,6 @@ impl FrameLayout {
             r_out.insert(BlockId(bi), BitSet::with_len(n));
         }
         let mut changed = true;
-        // We need Ranges for reads_into inside the loop, but Ranges only reads block-local
-        // context for `address`. The `address` lookups match Java's behaviour.
         while changed {
             changed = false;
             for k in (0..f.blocks.len()).rev() {
@@ -506,8 +504,7 @@ impl FrameLayout {
                     if let Some(&d) = self.index.get(&iid) {
                         live.clear(d);
                     }
-                    // reads_into needs &Ranges but we don't have it here. We'll stash a reference.
-                    self.reads_into_internal(f, iid, &mut live);
+                    self.reads(f, ranges, iid, &mut live);
                 }
                 if &live != r_in.get(&bid).unwrap() {
                     r_in.insert(bid, live);
@@ -519,19 +516,23 @@ impl FrameLayout {
         r_out
     }
 
-    /// Variant of `reads_into` that does not need `Ranges`: during liveness we only consult
-    /// `fused`/`folded`/`index`, not the ranged `address()` decomposition. For loads and stores
-    /// the operand set to track is still the same under the address lowering (base + optional
-    /// index), so we walk the operand list directly. That matches Java: `address(v)` is called
-    /// inside `reads`, but every value it returns is either in `v`'s operand tree (base, index)
-    /// or a constant (which contributes nothing to the live set).
-    fn reads_into_internal(&self, f: &Function, iid: InstrId, out: &mut BitSet) {
+    /// The values the code for instruction `iid` reads (where it reads them). A load or store reads
+    /// the base and the index of its address itself, also where the pointer has a place of its own.
+    fn reads(&self, f: &Function, ranges: &Ranges, iid: InstrId, out: &mut BitSet) {
         let n = &f.nodes[iid.0];
         if self.fused.contains(&iid) || self.folded.contains(&iid) || matches!(n.op, Op::Phi { .. }) {
-            return;
+            return; // read where they are used, or at the end of the predecessors
         }
-        for v in &n.ops {
-            self.read_value(f, v, out);
+        for (k, v) in n.ops.iter().enumerate() {
+            if k == 0 && matches!(n.op, Op::Load { .. } | Op::Store { .. }) {
+                let a = self.address(f, ranges, v);
+                self.read_value(f, &a.base, out);
+                if let Some(index) = &a.index {
+                    self.read_value(f, index, out);
+                }
+            } else {
+                self.read_value(f, v, out);
+            }
         }
     }
 
@@ -561,7 +562,7 @@ impl FrameLayout {
 
     // -------------------------------------------------- interference and colouring
 
-    fn interference(&self, f: &Function) -> Vec<BitSet> {
+    fn interference(&self, f: &Function, ranges: &Ranges) -> Vec<BitSet> {
         let n = self.values.len();
         let mut g: Vec<BitSet> = (0..n).map(|_| BitSet::with_len(n)).collect();
         for (bi, b) in f.blocks.iter().enumerate() {
@@ -574,7 +575,7 @@ impl FrameLayout {
                     break;
                 }
                 let mut used = BitSet::with_len(n);
-                self.reads_into_internal(f, iid, &mut used);
+                self.reads(f, ranges, iid, &mut used);
                 if let Some(&d) = self.index.get(&iid) {
                     interfere(&mut g, d, &live);
                     if bytes(f.nodes[iid.0].ty) == 4 {

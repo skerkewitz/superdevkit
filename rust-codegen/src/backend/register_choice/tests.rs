@@ -621,7 +621,7 @@ fn run_promotes_simple_lda_sta_sequence_to_x() {
     let tracked = |_: &Owner| true;
     let weights: HashMap<usize, f64> = HashMap::new();
     let loops: Vec<HashSet<usize>> = Vec::new();
-    let n = run(&mut lf, &analyse, &tracked, &weights, &loops, no_shape());
+    let n = run(&mut lf, &analyse, &tracked, &weights, &loops, no_shape(), &PassLimit::none());
     assert!(n >= 1, "expected at least one group to go to a register (got {n})");
     // After `run`, no plain LDA / STA of the frame slot should remain.
     for i in lf.instrs() {
@@ -649,7 +649,7 @@ fn run_leaves_untracked_groups_alone() {
     let tracked = |_: &Owner| false;
     let weights: HashMap<usize, f64> = HashMap::new();
     let loops: Vec<HashSet<usize>> = Vec::new();
-    let n = run(&mut lf, &analyse, &tracked, &weights, &loops, no_shape());
+    let n = run(&mut lf, &analyse, &tracked, &weights, &loops, no_shape(), &PassLimit::none());
     assert_eq!(n, 0);
     let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
     assert_eq!(mnems, vec!["lda", "sta", "rtl"]);
@@ -753,7 +753,7 @@ fn a_copy_from_a_value_in_x_is_one_stx() {
         for g in &mut an.groups { g.into = None; } // judged as two places
         an
     };
-    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape());
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape(), &PassLimit::none());
     assert_eq!(n, 1);
     assert_eq!(mnemonics(&lf), ["ldx", "txa", "sta", "stx", "jsl", "lda", "sta", "rtl"]);
     // the store keeps its owner: the colouring gives it its address by it
@@ -780,7 +780,7 @@ fn loads_on_the_way_into_a_loop_name_their_place() {
     let in_loop = lf.blocks.iter().position(|b| b.label().is_some_and(|l| l.name == "loop")).unwrap();
     let weights = HashMap::from([(in_loop, 64.0)]);
     let analyse = |lf: &LFunction| analyse_values(lf, &[("i1", false)]);
-    let n = run(&mut lf, &analyse, &|_: &Owner| true, &weights, &[HashSet::from([in_loop])], no_shape());
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &weights, &[HashSet::from([in_loop])], no_shape(), &PassLimit::none());
     assert_eq!(n, 1);
     let ldx = lf.instrs().into_iter().find(|i| i.mnemonic == "ldx").expect("a load before the loop").clone();
     assert_eq!(ldx.owner, Some(Owner { key: "i1".to_string(), incoming: false, word: 0 }));
@@ -810,7 +810,7 @@ fn a_stepped_value_goes_to_x_with_its_mark() {
         ins_i("rtl", None),
     ]);
     let analyse = |lf: &LFunction| analyse_values(lf, &[("i1", false), ("i2", false)]);
-    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape());
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape(), &PassLimit::none());
     assert_eq!(n, 1);
     assert!(mnemonics(&lf).contains(&"inx".to_string()), "{:?}", mnemonics(&lf));
     assert!(lf.instrs().iter().all(|i| i.owner.is_none()), "a place is left");
@@ -877,7 +877,7 @@ fn a_store_at_a_blank_line_goes_to_that_line_only() {
     let in_loop = lf.blocks.iter().position(|b| b.label().is_some_and(|l| l.name == "loop")).unwrap();
     let analyse = |lf: &LFunction| analyse_values(lf, &[("i1", false)]);
     let weights = HashMap::from([(in_loop, 64.0)]);
-    let n = run(&mut lf, &analyse, &|_: &Owner| true, &weights, &[HashSet::from([in_loop])], no_shape());
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &weights, &[HashSet::from([in_loop])], no_shape(), &PassLimit::none());
     assert_eq!(n, 1);
     assert_eq!(mnemonics(&lf), ["sta", "jsl", "ldx", "txa", "eor", "tax", "bne", "stx", "jsl", "lda", "sta", "rtl"]);
     assert_eq!(lf.items().iter().filter(|it| **it == blank()).count(), 4);
@@ -903,7 +903,7 @@ fn plans_apart_share_a_round_with_a_blank_line_in_each() {
         rounds.set(rounds.get() + 1);
         analyse_values(lf, &[("i1", false), ("i2", false)])
     };
-    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape());
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape(), &PassLimit::none());
     assert_eq!((n, mnemonics(&lf)), (2, ["ldx", "stx", "ldx", "stx", "rtl"].map(str::to_string).to_vec()));
     assert_eq!(rounds.get(), 3); // both at once, then nothing more for X, nothing for Y
 }

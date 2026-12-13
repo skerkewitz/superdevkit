@@ -378,34 +378,26 @@ pub fn find_y_indexes(sel: &mut Selection) {
     let f_clone = sel.function.clone();
     let loops_found = loops::find(&f_clone);
     for loop_ in &loops_found {
-        let mut indexes: HashSet<ValueKey> = HashSet::new();
+        let mut indexes: HashSet<Value> = HashSet::new();
         for b in &loop_.blocks {
             for iid in &f_clone.blocks[b.0].instrs {
                 let node = &f_clone.nodes[iid.0];
                 if matches!(node.op, Op::Load { .. } | Op::Store { .. }) {
                     let a = sel.address(&node.ops[0]);
                     if let Some(idx) = &a.index {
-                        let t = through_copies(idx, &f_clone);
-                        if let Some(k) = ValueKey::of(t) {
-                            indexes.insert(k);
-                        }
+                        indexes.insert(through_copies(idx, &f_clone).clone());
                     }
                 }
             }
         }
         if indexes.len() < 2 { continue; }
-        for k in indexes {
-            let outside = match k {
-                ValueKey::Instr(iid) => {
-                    f_clone.nodes[iid.0].block.map(|b| !loop_.contains(b)).unwrap_or(true)
-                }
-                _ => true,
+        for v in indexes {
+            let (outside, in_x) = match &v {
+                Value::Instr(iid) => (f_clone.nodes[iid.0].block.is_none_or(|b| !loop_.contains(b)), sel.x_resident.contains_key(iid)),
+                _ => (true, false),
             };
-            if outside {
-                let is_x_resident = matches!(k, ValueKey::Instr(iid) if sel.x_resident.contains_key(&iid));
-                if !is_x_resident {
-                    sel.y_indexes.insert(k);
-                }
+            if outside && !in_x {
+                sel.y_indexes.insert(v);
             }
         }
     }

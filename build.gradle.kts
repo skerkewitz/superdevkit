@@ -14,8 +14,7 @@ allprojects {
 
 // rust-emu/: the Rust port of dampf's SNES emulator (Track B). The task shells out to `cargo`
 // and skips cleanly when the toolchain is not installed, so Java-only builds stay green. Not yet
-// wired into `check`: a later slice adds the cycle-match diff against the Java emulator and
-// hooks that into `check` (see rust-emu/README.md).
+// wired into `check`: rustEmuDiff, below, is.
 val rustEmuDir = layout.projectDirectory.dir("rust-emu")
 
 fun cargoAvailable(): Boolean =
@@ -1534,7 +1533,7 @@ val rustExamplesDiff = tasks.register("rustExamplesDiff") {
     val classpathRoots = listOf("compiler", "cli").flatMap { listOf("$it/build/classes/java/main", "$it/build/resources/main") }
         .map { rootProject.file(it) }
     inputs.property("jobs", jobs)
-    listOf("rust", "rust-mir", "rust-codegen").forEach {
+    listOf("rust", "rust-mir", "rust-emu", "rust-codegen").forEach {
         inputs.dir(rootProject.file("$it/src"))
         inputs.file(rootProject.file("$it/Cargo.toml"))
     }
@@ -1569,13 +1568,14 @@ val rustExamplesDiff = tasks.register("rustExamplesDiff") {
 }
 
 // rustRefusedDiff: a program dampf refuses, rust-codegen refuses as well, with the same message at
-// the same line. For every rust-codegen/fixtures/refused/*.c, all of them about interrupt handlers.
+// the same line. For every rust-codegen/fixtures/refused/*.c: interrupt handlers, and assembly that does
+// not do what its C body does.
 // The column is not compared: after a macro dampf counts it in the expanded line.
 val rustRefusedDiff = tasks.register("rustRefusedDiff") {
     val refused = rustCodegenFixturesDir.resolve("refused")
     group = "verification"
     description = "Checks that rust-codegen refuses the programs dampf refuses, with the same message"
-    listOf("rust", "rust-mir", "rust-codegen").forEach { inputs.dir(rootProject.file("$it/src")) }
+    listOf("rust", "rust-mir", "rust-emu", "rust-codegen").forEach { inputs.dir(rootProject.file("$it/src")) }
     inputs.dir(refused)
     outputs.dir(layout.buildDirectory.dir("rustRefusedDiff"))
     dependsOn(":compiler:compileJava", ":compiler:processResources")
@@ -1622,6 +1622,104 @@ val rustRefusedDiff = tasks.register("rustRefusedDiff") {
     }
 }
 
+// rustArgumentsDiff: command lines of `build` in both compilers: --replace, --opt-limit and the check of
+// assembly against its C body. For every line of rust-codegen/fixtures/arguments/cases.txt what they
+// print, their exit code and the ROM must be the same.
+val rustArgumentsDiff = tasks.register("rustArgumentsDiff") {
+    val fixtures = rustCodegenFixturesDir
+    val cases = fixtures.resolve("arguments/cases.txt")
+    group = "verification"
+    description = "Runs the command lines of fixtures/arguments/cases.txt in dampf and in rust-codegen and compares all they do"
+    listOf("rust", "rust-mir", "rust-emu", "rust-codegen").forEach { inputs.dir(rootProject.file("$it/src")) }
+    inputs.dir(fixtures)
+    inputs.dir(execDir)
+    outputs.dir(layout.buildDirectory.dir("rustArgumentsDiff"))
+    dependsOn(":compiler:compileJava", ":compiler:processResources")
+    onlyIf { cargoAvailable() }
+    doLast {
+        val cargoStatus = ProcessBuilder("cargo", "build", "--release")
+            .directory(rustCodegenDir.asFile).inheritIO().start().waitFor()
+        if (cargoStatus != 0) {
+            throw GradleException("cargo build --release failed (exit $cargoStatus)")
+        }
+        val antlr = fileTree(file(System.getProperty("user.home")).resolve(".gradle/caches")) { include("**/antlr4-runtime-*.jar") }
+            .files.firstOrNull() ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        val cp = (listOf("classes/java/main", "resources/main").map { rootProject.file("compiler/build/$it") } + antlr)
+            .joinToString(File.pathSeparator) { it.absolutePath }
+        val out = layout.buildDirectory.dir("rustArgumentsDiff").get().asFile
+        val kit = rootProject.file("lib/include").absolutePath
+        val compilers = listOf(listOf("java", "-cp", cp, "dampf.Main"),
+            listOf(rustCodegenDir.file("target/release/rust-codegen").asFile.absolutePath))
+
+        // what a compiler prints for the case, its exit code and its ROM
+        fun result(compiler: List<String>, case: String): Pair<String, ByteArray?> {
+            val (variables, arguments) = case.split(" ").partition { it.matches(Regex("[A-Z_]+=.*")) }
+            out.deleteRecursively()
+            out.mkdirs()
+            val rom = out.resolve("out.sfc")
+            val process = ProcessBuilder(compiler + listOf("build", "-I", kit, "--entry", "test_main", "-o", rom.absolutePath) + arguments)
+                .directory(cases.parentFile).redirectErrorStream(true)
+            process.environment().keys.removeAll { it.startsWith("DAMPF_") }
+            variables.forEach { process.environment()[it.substringBefore("=")] = it.substringAfter("=") }
+            val running = process.start()
+            val text = running.inputStream.bufferedReader().readText().replace("usage: rust-codegen", "usage: dampf")
+                .lineSequence().takeWhile { !it.startsWith("usage: ") }.joinToString("\n")
+            return "$text\nexit ${running.waitFor()}" to rom.takeIf { it.exists() }?.readBytes()
+        }
+        val lines = cases.readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+        val wrong = lines.mapNotNull { case ->
+            val (dampf, rust) = compilers.map { result(it, case) }
+            when {
+                dampf.first != rust.first -> "$case\n--- dampf:\n${dampf.first}\n--- rust-codegen:\n${rust.first}"
+                !(dampf.second contentEquals rust.second) -> "$case\n    another ROM"
+                else -> null
+            }
+        }
+        println()
+        println("rustArgumentsDiff: ${lines.size - wrong.size} of ${lines.size} command lines do the same in both compilers")
+        wrong.forEach { println("    * $it") }
+        if (wrong.isNotEmpty()) {
+            throw GradleException("rustArgumentsDiff: ${wrong.size} command line(s) differ; see above")
+        }
+    }
+}
+
+// rustEmuDiff: the ROMs dampf makes of the exec tests (rustRomDiff writes them), each run to its end in
+// dampf's emulator and in rust-emu: clock, cycles, registers, interrupts and all of RAM must be the
+// same. A program that starts the SPC700, which rust-emu does not have, counts as "sound" in both.
+val rustEmuDiff = tasks.register("rustEmuDiff") {
+    val javaSide = rustEmuDir.file("java-side/EmuState.java").asFile
+    val roms = fileTree(layout.buildDirectory.dir("rustRomDiff")) { include("java-*/*.sfc"); exclude("**/*.linked.sfc") }
+    group = "verification"
+    description = "Runs dampf's ROMs of the exec tests in its emulator and in rust-emu and compares the state they end in"
+    inputs.files(fileTree(rustEmuDir) { include("src/**", "Cargo.toml") }, javaSide)
+    inputs.files(roms)
+    outputs.dir(layout.buildDirectory.dir("rustEmuDiff"))
+    dependsOn(":compiler:compileJava", rustRomDiff, rustEmulatorBuild)
+    onlyIf { cargoAvailable() }
+    doLast {
+        val out = layout.buildDirectory.dir("rustEmuDiff").get().asFile
+        val cp = rootProject.file("compiler/build/classes/java/main").path
+        fun lines(vararg command: String): List<String> {
+            val process = ProcessBuilder(*command).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+            val lines = process.inputStream.bufferedReader().readLines()
+            if (process.waitFor() != 0) throw GradleException("rustEmuDiff: ${command.take(5)} failed")
+            return lines
+        }
+        val files = roms.files.map { it.path }.sorted().toTypedArray()
+        lines("javac", "-cp", cp, "-d", out.path, javaSide.path)
+        val dampf = lines("java", "-cp", "$out${File.pathSeparator}$cp", "EmuState", *files)
+        val rust = lines(rustEmuDir.file("target/release/rust-emu").asFile.path, "state", *files)
+        val wrong = dampf.zip(rust).filter { (a, b) -> a != b }
+        println()
+        println("rustEmuDiff: ${dampf.size - wrong.size} of ${files.size} ROMs end in the same state in both emulators")
+        wrong.forEach { (a, b) -> println("    * dampf:    $a\n      rust-emu: $b") }
+        if (files.isEmpty() || dampf.size != files.size || rust.size != files.size || wrong.isNotEmpty()) {
+            throw GradleException("rustEmuDiff: not every ROM ends in the same state; see above")
+        }
+    }
+}
+
 // Wire all into `check` so a regression on a known-passing sample fails the build.
 subprojects {
     plugins.withId("java") {
@@ -1636,6 +1734,8 @@ subprojects {
             dependsOn(rustLirRunDiff)
             dependsOn(rustExamplesDiff)
             dependsOn(rustRefusedDiff)
+            dependsOn(rustArgumentsDiff)
+            dependsOn(rustEmuDiff)
         }
     }
 }
