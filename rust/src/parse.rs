@@ -542,7 +542,8 @@ impl Parser {
                 for _ in ["(", "file", ")"] {
                     self.bump();
                 }
-                Ok(file)
+                // (the lexer has a string's bytes, one in each char)
+                Ok(String::from_utf8_lossy(&literal_bytes(&file)).into_owned())
             }
             _ => Err(error(&pos, "DAMPF_ASM needs one string, the assembly file: DAMPF_ASM(\"asm/f.s\")")),
         }
@@ -614,7 +615,9 @@ impl Parser {
         if !dims.is_empty() {
             object_const = const_elements(&ty, base_const, object_const);
         }
-        self.skip_attributes()?;
+        if self.attributes()?.is_some() {
+            return Err(misplaced_asm(&pos));
+        }
         if self.peek() == &TokKind::Colon {
             return Err(self.err("bit fields are not supported"));
         }
@@ -1364,6 +1367,8 @@ impl Parser {
                         self.bump(); self.bump();
                         break;
                     }
+                    TokKind::Ident(n) if n == "dampf" && matches!(self.peek_at(3), TokKind::Ident(n) if n == "asm") =>
+                        return Err(misplaced_asm(&pos)),
                     TokKind::Ident(n) => {
                         if attr_name.is_none() { attr_name = Some(n); }
                         self.bump();

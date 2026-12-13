@@ -44,10 +44,8 @@ Rust took `lda 1/0` for an expression without a value yet and accepted the file;
 
 - `--replace f=file.s` of the command line.
 - `an escape \q is not supported` in the file's name: Rust's lexer has already read the escapes.
-- The attribute inside a function, in front of a statement: Java names it, Rust's parser reports
-  an unexpected token.
-- A struct as a parameter or result is refused by `AsmFunctions`; Java's front end refuses it
-  earlier, for every function. Rust's front end does not have that rule.
+- The attribute inside a function, in front of a statement: Rust names it, Java's parser reports
+  a token it did not expect.
 
 ## Part 2: the code around it
 
@@ -112,6 +110,25 @@ with #235. `asm_functions` was already in the lists of the other three, with its
 the assembly. It stays identical and right with the assembly. The 3 programs still skipped have
 interrupt handlers. `known-passing.txt` gets only the two programs of this slice; slice
 3u-regchoice adds the other ROMs that are identical.
+
+### With the new preprocessor and parser (#243, #244)
+
+`rust/src/parse.rs` was rewritten in #244, so the attribute went into the new parser by hand. It no longer
+needs a list of functions written in assembly: the attribute is refused on a prototype, so such a
+function always has a body.
+
+- Headers come through the preprocessor now, and a definition's position names the header it is in.
+  The assembly file is looked for next to that header, never in the folders of `-I`; a test has both.
+- The new parser read over the attribute in front of a statement and accepted the program. It is
+  an error.
+- A file name with a letter outside ASCII was not found: the lexer has a string's bytes, one in
+  each `char`. They are put together again for the name.
+- Structs by value are refused by the front end now, in Java's words.
+
+By hand, 19 small programs through both compilers (the attribute in each place, in a header, its
+name from a macro): the same ROM where dampf builds one, and the same first message elsewhere, except
+for the escape and the statement under "What is not as in Java". The gates' counts on this state are
+in pull request #239.
 
 ### For the next slices
 

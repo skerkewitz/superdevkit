@@ -9,7 +9,6 @@
 
 use crate::dead_code;
 use crate::mir::*;
-use crate::passes::pointer_params;
 use crate::range::Range;
 use std::collections::HashMap;
 

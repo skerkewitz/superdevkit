@@ -39,11 +39,14 @@ impl Files {
         Files { dir }
     }
 
-    /// (`<dampf.h>` is not found from here, so the programs spell the attributes out.)
+    /// (Not preprocessed, so the programs spell the attributes out.)
     fn program(&self, src: &str) -> Program {
+        self.parse(&format!("typedef unsigned char uint8_t; typedef unsigned short uint16_t;\n{src}"))
+    }
+
+    fn parse(&self, src: &str) -> Program {
         let file = Rc::new(self.dir.join("p.c").display().to_string());
-        let src = format!("typedef unsigned char uint8_t; typedef unsigned short uint16_t;\n{src}");
-        let tokens = dampf_rs::lex::lex(&src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
+        let tokens = dampf_rs::lex::lex(src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
         let mut program = dampf_rs::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
         dampf_rs::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
         program
@@ -80,6 +83,36 @@ fn the_file_is_found_next_to_the_c_file_and_its_bounds_are_dampfs() {
     assert_eq!(asm[0].text.as_deref(), Some(TWICE_PLUS));
     // the bounds dampf's own test expects
     assert_eq!((asm[0].analysis.locals_bytes, asm[0].analysis.best, asm[0].analysis.worst), (0, 168, 168));
+}
+
+/// The folder is that of the file with the definition, also when that is a header. `-I` is for
+/// headers only.
+#[test]
+fn the_file_is_next_to_the_header_that_defines_the_function() {
+    let files = Files::new("header", "not this one");
+    let folder = files.dir.join("kit");
+    std::fs::create_dir_all(folder.join("asm")).unwrap();
+    std::fs::write(folder.join("asm/f.s"), TWICE_PLUS).unwrap();
+    std::fs::write(folder.join("asm/only_kit.s"), TWICE_PLUS).unwrap();
+    std::fs::write(folder.join("f.h"), "
+        #include <stdint.h>
+        #include <dampf.h>
+        static inline uint16_t twice_plus(uint16_t x, uint8_t k) DAMPF_ASM(\"asm/f.s\") { return x + x + k; }").unwrap();
+    let collect = |src: &str| {
+        let source = files.dir.join("p.c");
+        std::fs::write(&source, src).unwrap();
+        let options = dampf_rs::pp::Options { include_dirs: vec![folder.display().to_string()], ..Default::default() };
+        let text = dampf_rs::pp::preprocess(&source.display().to_string(), &options).unwrap_or_else(|e| panic!("{e}"));
+        asm_functions::collect(&files.parse(&text), "test_main", true).map_err(|e| files.without_folder(&e.to_string()))
+    };
+
+    let asm = collect("#include <f.h>\nvoid test_main(void) { twice_plus(3, 4); }\n").expect("analysed");
+    assert_eq!(files.without_folder(&asm[0].file), "kit/asm/f.s");
+    assert_eq!(asm[0].text.as_deref(), Some(TWICE_PLUS));
+
+    let e = collect("#include <f.h>\nuint16_t g(void) DAMPF_ASM(\"asm/only_kit.s\") { return 1; }\nvoid test_main(void) { g(); }\n");
+    assert_eq!(e.expect_err("must be refused"),
+        "p.c:2:10: error: the assembly of 'g', asm/only_kit.s, does not exist (DAMPF_ASM names it relative to the C file)");
 }
 
 #[test]

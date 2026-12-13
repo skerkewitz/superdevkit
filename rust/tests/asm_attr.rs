@@ -23,6 +23,8 @@ fn the_file_is_on_the_definition() {
     assert_eq!((f.pos.to_string(), f.definition_pos.to_string()), ("t.c:2:5".to_string(), "t.c:3:5".to_string()));
     let g = prog.functions.iter().find(|f| f.name == "g").unwrap();
     assert_eq!(g.asm_file, None);
+    let prog = parse("int f(void) [[dampf::asm(\"asm/ä.s\")]] { return 0; }").unwrap();
+    assert_eq!(prog.functions[0].asm_file.as_deref(), Some("asm/ä.s"));
 }
 
 #[test]
@@ -44,5 +46,7 @@ fn it_belongs_after_a_definitions_parameters() {
     rejected("int f(int x) [[dampf::asm(\"f.s\")]];", "t.c:1:5", why);
     rejected("[[dampf::asm(\"f.s\")]] int f(int x) { return x; }", "t.c:1:1", why);
     rejected("[[dampf::asm(\"f.s\")]] int x;", "t.c:1:1", why);
+    rejected("int x [[dampf::asm(\"f.s\")]] = 1;", "t.c:1:5", why);
+    rejected("int f(int x) { [[dampf::asm(\"f.s\")]] return x; }", "t.c:1:16", why);
     rejected("int f([[dampf::asm(\"f.s\")]] int x) { return x; }", "t.c:1:7", why);
 }
