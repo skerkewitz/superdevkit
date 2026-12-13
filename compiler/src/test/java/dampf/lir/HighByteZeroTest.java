@@ -40,6 +40,23 @@ class HighByteZeroTest {
     }
 
     @Test
+    void notABlockMoveWhichLeavesBAtFf() {
+        // in 8 bits LDA _b would keep the $FF that MVN leaves in B, and TAX would copy it into X
+        String code = """
+                        sep #$20
+                        sta _a
+                        rep #$20
+                        lda #$0007
+                        mvn #^_table,#$7E
+                        lda _b
+                        and #$00FF
+                        tax
+                        rtl
+                """;
+        assertEquals(code(LParser.parse(".proc f\n" + code + "\n.endproc\n").functions().getFirst()), code(run(code)));
+    }
+
+    @Test
     void notWhereBIsNotKnown() {
         LFunction f = run("""
                         lda _w

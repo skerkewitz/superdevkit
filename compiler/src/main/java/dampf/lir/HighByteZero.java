@@ -238,6 +238,9 @@ public final class HighByteZero {
         int state = zeroBefore.getOrDefault(i, 0);
         boolean zb = (state & A) != 0;
         boolean za = (after(i, state, ext) & A) != 0;
+        if (BlockMoves.isMove(i)) {
+            return false;   // it ends with A at $FFFF: B is not 0 for the 8-bit instructions after it
+        }
         if (READ_C.contains(m)) {
             return zb;   // it copies B, which is 0 then in both widths
         }
