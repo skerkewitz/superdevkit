@@ -1,28 +1,29 @@
-# Slice-3u-regchoice: the register choice takes what Java takes (optimised: 65→71 of 94)
+# Slice-3u-regchoice: the register choice takes what Java takes (optimised: 80→89 of 94)
 
 Two causes, both traced in slice 3t-marks, and a bug in Java's register choice found on the way.
 
 ## Counts
 
-Before is `develop` at 8d5ab9c (#237).
+Measured with `develop` at 2c04849 (#235, #236) merged; before is that `develop`.
 
 | What | Pipeline | Before | After |
 |---|---|---|---|
-| `rustLirDiff`, identical | optimised MIR | 65 of 94 | **71 of 94** (20 differ, 3 skipped) |
-| `rustLirRawMirDiff`, identical | raw MIR | 83 of 94 | **84 of 94** (7 differ, 3 skipped) |
-| `rustLirRunDiff`, right | optimised MIR | 86 of 90 | 86 of 90 (4 wrong, 3 skipped) |
+| `rustLirDiff`, identical | optimised MIR | 80 of 94 | **89 of 94** (2 differ, 3 skipped) |
+| `rustLirRawMirDiff`, identical | raw MIR | 89 of 94 | **90 of 94** (1 differs, 3 skipped) |
+| `rustLirRunDiff`, right | optimised MIR | 90 of 90 | 90 of 90 (3 skipped) |
+| `rustRomDiff`, identical | optimised MIR | 83 of 97 | **92 of 97** (1 differs, 4 skipped) |
 
-The four wrong ones are those of before, `compare`, `loop_collapse`, `multiply_runtime` and
-`romdata`: the multiplier's bank, #235.
+New on optimised MIR are nine of the ten tests slice 3t-marks named: `compare_zero`, `licm_likely`,
+`mul_by_256`, `pair_loops`, `pointer_index`, `register_part_of_loop`, `regress_do_conditional`,
+`regress_phi_copy_flags`, `regress_y_index_range`. The tenth, `loop_bounds`, came with #235. New on
+raw MIR: `strings`. Without #235 the first six were identical (71 of 94); the last three needed
+`HighByteZero` to know the owners as well.
 
-New on optimised MIR: `compare_zero`, `licm_likely`, `mul_by_256`, `pair_loops`, `pointer_index`,
-`register_part_of_loop`. New on raw MIR: `strings`.
+What still differs: `regress_phi_overlap` (biased compares, not ported) and `string_h`, whose `.dbg`
+lines have a temporary path in them. The ROM of `string_h` is identical.
 
-The other four of the ten wait for #235: `loop_bounds`, `regress_do_conditional`,
-`regress_phi_copy_flags`, `regress_y_index_range`. What is left in them is `HighByteZero`, which
-cannot ask for an operand's owner before #235. Merged with #235 (at 90a576a) in a trial, 89 are
-identical on optimised MIR and 90 on raw MIR; `regress_phi_overlap` (biased compares) and
-`string_h` (a temporary path in its `.dbg` lines) are what differs, on raw MIR `string_h` alone.
+`known-passing.txt` had 39 C tests of the 83 identical ROMs; the other 44 could have been lost
+without a gate failing. All 92 are in it now.
 
 ## One position for all blank lines
 
@@ -50,12 +51,12 @@ to go wrong, only possible.
 ## The owner of a moved load
 
 `RedundantLoads::hoist` and `hoist_over_test` build a new load and now give it the owner of the old
-one. Nobody reads owners after the colouring before #235, so this changes no count here. The two
-lines are the same as in #235.
+one. Only since #235 does anybody read owners after the colouring (`loop_bounds` needs both). The two
+lines were in #235 as well.
 
 The other passes, against Java: `DeadStores::sink`, `ByteLoops` (three places), `Widths` (three),
-`HighByteZero::as8` lose the owner where Java keeps it, and `LInstr::with_operand` keeps it where Java
-drops it. #235 corrects all of them; they are not touched here. `ByteStretches::narrow` drops it in
+`HighByteZero::as8` lost the owner where Java keeps it, and `LInstr::with_operand` kept it where Java
+drops it. #235 corrected all of them. `ByteStretches::narrow` drops it in
 Java as well. `Peephole`, `KnownCarry`, `BranchRelax` and `LocalLabels` build only instructions
 without a frame operand, or with a new one.
 
