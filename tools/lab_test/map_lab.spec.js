@@ -1,5 +1,5 @@
-// The tests of tools/map_lab.html in a real browser (Chromium, headless), on the level file of
-// examples/catchme: opening, painting, undoing and saving. README.md in this folder says how to
+// The tests of tools/map_lab.html in a real browser (Chromium, headless), on the level files of
+// examples/catchme and examples/steinschlag: opening, painting, undoing and saving. README.md in this folder says how to
 // run them.
 //
 // "Open game folder" gets a stand-in for the File System Access API (window.__files, path to
@@ -295,4 +295,98 @@ test("a browser that cannot write into a folder downloads the file", async ({ pa
   const [download] = await Promise.all([page.waitForEvent("download"), page.click("#save")]);
   expect(download.suggestedFilename()).toBe("maze.map.json");
   expect(fs.readFileSync(await download.path(), "utf8")).toBe(mapText.replace('"#..............#"', '"# .............#"'));
+});
+
+/* ---- Steinschlag: several levels, kinds there is one of, numbers per level ---- */
+
+const CAVES_DIR = path.join(ROOT, "examples/steinschlag"), CAVES = "assets/caves.map.json";
+const cavesText = fs.readFileSync(path.join(CAVES_DIR, CAVES), "utf8");
+async function openCaves(page, text = cavesText) {
+  const files = { [CAVES]: text };
+  for (const n of ["cave_a", "cave_b", "cave_c", "miner"]) files[`assets/${n}_gfx.png`] = fs.readFileSync(path.join(CAVES_DIR, `assets/${n}_gfx.png`));
+  await page.evaluate(f => { window.__files = f; },
+    Object.fromEntries(Object.entries(files).map(([p, d]) => [p, Buffer.from(d).toString("base64")])));
+  await opening(page, () => page.click("#open"));
+}
+const where = async (page, c) => (await rows(page)).flatMap((r, y) => [...r].flatMap((k, x) => k === c ? [[x, y]] : []));
+
+// Until the build makes the game's tables from the level file, the caves are in both.
+test("the level file of Steinschlag holds the caves of cave.c", () => {
+  const c = fs.readFileSync(path.join(CAVES_DIR, "src/cave.c"), "utf8");
+  const maps = /MAPS\[.*?= \{(.*?)\n\};/s.exec(c)[1], numbers = n => new RegExp(n + "\\[CAVES\\]\\s*= \\{(.*?)\\}").exec(c)[1].split(",").map(Number);
+  const levels = JSON.parse(cavesText).levels;
+  expect(levels.flatMap(l => l.rows)).toEqual([...maps.matchAll(/"(.*)"/g)].map(m => m[1]));
+  expect(levels.map(l => l.values["gems needed"])).toEqual(numbers("NEEDED"));
+  expect(levels.map(l => l.values.seconds)).toEqual(numbers("SECONDS"));
+});
+
+test("the miner moves: painting or dragging it leaves one, and one undo brings it back", async ({ page }) => {
+  await openCaves(page);
+  expect(await errors(page)).toEqual([]);
+  const before = await rows(page);
+  expect(await where(page, "M")).toEqual([[3, 2]]);
+  await kind(page, "miner").click();
+  await page.mouse.move(...await at(page, 2, 4));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, 12, 4));
+  await page.mouse.up();
+  expect(await where(page, "M")).toEqual([[12, 4]]);
+  const after = await rows(page);
+  expect(after[2]).toBe(before[2].replace("M", " "));          // space where it was
+  expect(after[4].replace("M", before[4][12])).toBe(before[4]);   // and no trail
+  await page.click("#undo");
+  expect(await rows(page)).toEqual(before);
+  await page.click("#fill");                                    // filling with it moves it, too
+  await click(page, 5, 1);
+  expect(await where(page, "M")).toEqual([[5, 1]]);
+});
+
+test("a level without its miner is marked", async ({ page }) => {
+  await openCaves(page);
+  const count = kind(page, "miner").locator(".count");
+  await expect(count).not.toHaveClass(/wrong/);
+  await click(page, 3, 2, "right");
+  await expect(count).toHaveText("0");
+  await expect(count).toHaveClass(/wrong/);
+  await page.click("#undo");
+  await expect(count).not.toHaveClass(/wrong/);
+});
+
+test("the numbers belong to their level, with undo, and are saved", async ({ page }) => {
+  await openCaves(page);
+  const gems = page.getByLabel("gems needed"), seconds = page.getByLabel("seconds");
+  await expect(gems).toHaveValue("10");
+  await gems.fill("12");
+  await page.click("#save");                                   // straight from the field
+  await page.waitForFunction(() => !saving);
+  await expect(page.locator("#save")).toBeDisabled();
+  expect(await saved(page, CAVES)).toBe(cavesText.replace('"gems needed": 10', '"gems needed": 12'));
+  await page.selectOption("#level", { label: "cave 3" });
+  await expect(gems).toHaveValue("18");
+  await seconds.fill("200");
+  await seconds.press("Control+s");
+  await page.waitForFunction(() => !isDirty());
+  expect(JSON.parse(await saved(page, CAVES)).levels.map(l => l.values.seconds)).toEqual([150, 150, 200]);
+  await page.click("#undo");
+  await expect(seconds).toHaveValue("180");
+  await page.click("#undo");                                   // goes back to cave 1
+  await expect(page.locator("#level")).toHaveValue("0");
+  await expect(gems).toHaveValue("10");
+});
+
+test("a number out of range is not taken", async ({ page }) => {
+  await openCaves(page);
+  const seconds = page.getByLabel("seconds");
+  for (const bad of ["0", "256", "1.5", ""]) {
+    await seconds.fill(bad);
+    await seconds.press("Enter");
+    await expect(seconds).toHaveValue("150");
+    await expect(page.locator("#status")).toHaveText("seconds has to be a whole number from 1 to 255.");
+  }
+  await expect(page.locator("#undo")).toBeDisabled();
+  await expect(page.locator("#save")).toBeDisabled();
+  const doc = JSON.parse(cavesText);
+  doc.levels[1].values.seconds = 300;
+  await openCaves(page, JSON.stringify(doc));
+  expect(await errors(page)).toEqual(["level cave 2: seconds has to be a number from 1 to 255"]);
 });

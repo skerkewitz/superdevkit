@@ -40,7 +40,7 @@ body {
 }
 .bar h1 { font-size: 18px; margin: 0 8px 0 0; }
 .grow { flex: 1; }
-button, select {
+button, select, input[type=number] {
   font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
   border-radius: 8px; padding: 5px 10px;
 }
@@ -53,14 +53,16 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 #errors { margin: 0; padding: 8px 14px 8px 32px; color: var(--warn); }
 #errors:empty { display: none; }
 #work { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px 1fr; }
-#kinds {
-  list-style: none; margin: 0; padding: 10px; overflow: auto; background: var(--panel);
-  border-right: 1px solid var(--line);
-}
+#side { padding: 10px; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); }
+#kinds { list-style: none; margin: 0; padding: 0; }
+#values label { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+#values input { width: 84px; }
+#values:not(:empty) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 #kinds button {
   width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 6px;
 }
 #kinds canvas { width: 32px; height: 32px; image-rendering: pixelated; border: 1px solid var(--line); }
+#kinds .count.wrong { color: var(--warn); font-weight: 600; }
 #kinds .count { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 #view { overflow: auto; padding: 16px; }
 #stage { position: relative; width: max-content; touch-action: none; cursor: crosshair; }
@@ -96,7 +98,7 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 </div>
 <ul id="errors" role="alert"></ul>
 <div id="work">
-  <ul id="kinds" aria-label="Kinds of cell"></ul>
+  <div id="side"><ul id="kinds" aria-label="Kinds of cell"></ul><div id="values"></div></div>
   <div id="view"><div id="stage" hidden>
     <canvas id="map"></canvas><div id="grid"></div><div id="hover" hidden></div>
   </div></div>
@@ -132,6 +134,7 @@ function check(doc, sheetTiles) {
     if (typeof k.char !== "string" || !/^[ -~]$/.test(k.char)) errors.push(who + ": \"char\" has to be one ASCII character");
     else if (chars.has(k.char)) errors.push(who + ": the character '" + k.char + "' is taken");
     chars.add(k.char);
+    if (k.unique !== undefined && typeof k.unique !== "boolean") errors.push(who + ": \"unique\" has to be true or false");
     if (k.tiles === undefined && k.edges === undefined) return;
     if (k.tiles !== undefined && k.edges !== undefined) { errors.push(who + " has both \"tiles\" and \"edges\""); return; }
     if (!Object.hasOwn(sheetTiles, k.sheet)) { errors.push(who + ": no sheet " + JSON.stringify(k.sheet)); return; }
@@ -144,10 +147,22 @@ function check(doc, sheetTiles) {
       errors.push(who + ": a tile is not in the sheet, which has " + room);
     }
   });
+  if (doc.kinds[0].unique) errors.push("the first kind is what erasing leaves, it cannot be unique");
+  const values = doc.values === undefined ? {} : doc.values;
+  if (!isObject(values)) return [...errors, "\"values\" has to be an object"];
+  for (const [name, range] of Object.entries(values)) {
+    if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isInteger) || range[0] > range[1]) {
+      return [...errors, "value " + name + " needs its smallest and its largest number"];
+    }
+  }
   doc.levels.forEach((l, i) => {
     const who = "level " + (isObject(l) && l.name || i + 1);
     if (!isObject(l) || !Array.isArray(l.rows) || !l.rows.length || !l.rows.every(r => typeof r === "string" && r.length)) {
       errors.push(who + ": \"rows\" has to be a list of texts"); return;
+    }
+    for (const [name, [min, max]] of Object.entries(values)) {
+      const v = l.values?.[name];
+      if (!Number.isInteger(v) || v < min || v > max) errors.push(who + ": " + name + " has to be a number from " + min + " to " + max);
     }
     l.rows.forEach((r, y) => {
       if (r.length !== l.rows[0].length) errors.push(who + ", row " + (y + 1) + ": " + r.length + " cells, the first row has " + l.rows[0].length);
@@ -178,7 +193,7 @@ let kindOf = new Map();    // character -> its kind
 let cells = [];            // the open level: rows of characters
 let current = 0;           // the kind one paints with, an index of doc.kinds
 let tool = "paint";
-let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }] }
+let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }], value: { name, from, to } or none }
 let savedAt = null;        // the last edit of undoList when the file was saved, null: none
 
 const isDirty = () => (undoList.at(-1) || null) !== savedAt;
@@ -235,7 +250,7 @@ async function openProject(p) {
 function close() {
   doc = null; path = null; cells = [];
   undoList = []; redoList = []; savedAt = null;
-  $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren();
+  $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren(); $("values").replaceChildren();
   update();
 }
 
@@ -372,7 +387,7 @@ function showLevel(i) {
   map.width = cells[0].length * doc.cell; map.height = cells.length * doc.cell;
   for (let y = 0; y < cells.length; y++) for (let x = 0; x < cells[0].length; x++) drawAround(x, y);
   $("stage").hidden = false; $("hover").hidden = true;
-  layout(); renderKinds(); update();
+  layout(); renderKinds(); renderValues(); update();
 }
 
 function layout() {
@@ -397,6 +412,29 @@ function renderKinds() {
   }));
 }
 
+/* The numbers of the level: a field for each entry of "values". */
+function renderValues() {
+  $("values").replaceChildren(...Object.entries(doc.values || {}).map(([name, [min, max]]) => {
+    const label = document.createElement("label"), input = document.createElement("input");
+    Object.assign(input, { type: "number", min, max, step: 1, name });
+    input.oninput = () => { $("save").disabled = false; };       // so that a click on Save ends the typing and saves
+    input.onchange = () => setValue(name, input.valueAsNumber);
+    label.append(name, input);
+    return label;
+  }));
+}
+
+function setValue(name, to) {
+  const from = doc.levels[level].values[name], [min, max] = doc.values[name];
+  if (Number.isInteger(to) && to >= min && to <= max && to !== from) {
+    doc.levels[level].values[name] = to;
+    finish({ level, cells: [], value: { name, from, to } });
+  } else {
+    if (to !== from) $("status").textContent = name + " has to be a whole number from " + min + " to " + max + ".";
+    update();                                                    // shows the old number again
+  }
+}
+
 /* The buttons and counts, after anything changed. */
 function update() {
   $("save").disabled = !doc || !isDirty();
@@ -408,8 +446,12 @@ function update() {
   for (const r of cells) for (const c of r) count[c] = (count[c] || 0) + 1;
   [...$("kinds").querySelectorAll("button")].forEach((b, i) => {
     b.setAttribute("aria-pressed", i === current);
-    b.querySelector(".count").textContent = count[doc.kinds[i].char] || 0;
+    const k = doc.kinds[i], n = count[k.char] || 0, c = b.querySelector(".count");
+    c.textContent = n;
+    c.classList.toggle("wrong", !!k.unique && n !== 1);
+    c.title = k.unique && n !== 1 ? "The level needs exactly one" : "";
   });
+  for (const input of $("values").querySelectorAll("input")) input.value = doc.levels[level].values[input.name];
 }
 
 function choose(i) { if (doc && doc.kinds[i]) { current = i; update(); } }
@@ -431,8 +473,22 @@ function change(edit, x, y, c) {
   put(x, y, c);
 }
 
+/* Paints cell (x, y). A unique kind moves there: the stroke begins anew, so that dragging it leaves
+   no trail, and where it was before the stroke the first kind is left. */
+function paint(edit, x, y, c) {
+  if (cells[y]?.[x] === undefined) return;
+  if (kindOf.get(c).unique) {
+    for (const e of edit.cells.reverse()) put(e.x, e.y, e.from);
+    edit.cells = [];
+    cells.forEach((row, cy) => row.forEach((other, cx) => {
+      if (other === c && (cx !== x || cy !== y)) change(edit, cx, cy, doc.kinds[0].char);
+    }));
+  }
+  change(edit, x, y, c);
+}
+
 function finish(edit) {
-  if (!edit.cells.length) return;
+  if (!edit.cells.length && !edit.value) return;
   undoList.push(edit); redoList = [];
   update();
 }
@@ -442,6 +498,7 @@ function step(from, to, back) {
   const edit = from.pop();
   if (edit.level !== level) showLevel(edit.level);
   for (const c of back ? [...edit.cells].reverse() : edit.cells) put(c.x, c.y, back ? c.from : c.to);
+  if (edit.value) doc.levels[level].values[edit.value.name] = back ? edit.value.from : edit.value.to;
   to.push(edit);
   update();
 }
@@ -489,16 +546,16 @@ stage.onpointerdown = e => {
   if (e.button === 1) { choose(doc.kinds.indexOf(kindOf.get(cells[p.y][p.x]))); return; }
   if (e.button !== 0 && e.button !== 2) return;
   const edit = { level, cells: [] }, char = doc.kinds[e.button === 2 ? 0 : current].char;   // the first kind erases
-  if (tool === "fill") { floodFill(edit, p.x, p.y, char); finish(edit); hover(p); return; }
+  if (tool === "fill" && !kindOf.get(char).unique) { floodFill(edit, p.x, p.y, char); finish(edit); hover(p); return; }
   stage.setPointerCapture(e.pointerId);
   stroke = { edit, char, at: p };
-  change(edit, p.x, p.y, char);
+  paint(edit, p.x, p.y, char);
   hover(p);
 };
 stage.onpointermove = e => {
   if (!doc) return;
   const p = cellAt(e);
-  if (stroke) { line(stroke.at, p, (x, y) => change(stroke.edit, x, y, stroke.char)); stroke.at = p; }
+  if (stroke) { line(stroke.at, p, (x, y) => paint(stroke.edit, x, y, stroke.char)); stroke.at = p; }
   hover(p);
 };
 stage.onpointerup = stage.onpointercancel = () => {
@@ -527,7 +584,11 @@ for (const s of document.querySelectorAll("select")) s.addEventListener("change"
 
 window.addEventListener("keydown", e => {
   const key = e.key.toLowerCase();
+  const typing = e.target.tagName === "INPUT";
+  if (typing && key === "enter") { e.target.blur(); return; }
   if (e.ctrlKey || e.metaKey) {
+    if (typing && key !== "s") return;                           // the field's own undo
+    if (typing) e.target.blur();                                 // takes over what was typed
     if (key === "s") save();
     else if (key === "z") (e.shiftKey ? redo : undo)();
     else if (key === "y") redo();
@@ -535,7 +596,7 @@ window.addEventListener("keydown", e => {
     e.preventDefault();
     return;
   }
-  if (e.altKey || e.target.tagName === "SELECT") return;
+  if (e.altKey || typing || e.target.tagName === "SELECT") return;
   if (/^[1-9]$/.test(key)) choose(+key - 1);
   else if (key === "b") setTool("paint");
   else if (key === "f") setTool("fill");

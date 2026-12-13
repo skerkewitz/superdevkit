@@ -16,7 +16,7 @@ the cell above and below, Steinschlag's cells one tile a kind. The kit had no ed
 - The page keeps the keys it does not know, so that a game or a later version can add to the file.
 - `superdevkit build` will make the game's data from the file, as C tables or for `#embed`.
   That is a later step, and its form is not decided here.
-- Steinschlag's caves become fixed maps.
+- Steinschlag's caves are fixed maps, the ones its seeds gave.
 
 **Alternatives.**
 
@@ -26,8 +26,8 @@ the cell above and below, Steinschlag's cells one tile a kind. The kit had no ed
   and the game, which changes cells while it runs, needs the kinds and the rules anyway.
 
 **Consequences.** Until the build reads the files, a game's level is in its C source and in the
-`.map.json`; a test compares the two for CatchMe. The format grows with the games: Steinschlag
-needs objects and numbers per level, Er-Tüp blocks with a top, middle and bottom, waves and
-checkpoints. Steinschlag no longer shows how a cave is made from a seed; Gruft has random levels.
+`.map.json`; a test compares the two for CatchMe and Steinschlag. The format grows with the games:
+Steinschlag brought kinds a level has once and numbers per level, Er-Tüp needs blocks with a top,
+middle and bottom, waves and checkpoints. Steinschlag no longer shows how a cave is made from a seed; Gruft has random levels.
 The editor for smart objects off the tile grid ([proposal](../studio-editor-proposal.md)) stays a
 separate, later idea.

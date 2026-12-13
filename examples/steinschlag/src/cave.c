@@ -1,9 +1,8 @@
 /*
  * The caves and their physics.
  *
- * A cave is made from a seed: dirt everywhere, boulders and gems at random with the cave's own
- * shares, then walls of brick where the cave says, steel around it, the exit, the beetles and a
- * space for the miner to start in. The same seed always gives the same cave.
+ * The caves are written below as text, one character a cell. assets/caves.map.json holds the same
+ * caves for the Map Lab (tools/map_lab.md), and a test compares the two until the build reads it.
  *
  * The physics runs in ticks, a few frames apart (game.c). One tick looks at every cell once, top
  * to bottom: a boulder or a gem falls into the space below it, rolls off another boulder, a gem
@@ -15,28 +14,86 @@
  */
 #include "steinschlag.h"
 
-typedef struct {
-    uint16_t seed;
-    uint8_t boulders, gems, spaces;  /* shares out of 256 of the cells inside */
-    uint8_t needed;                  /* gems to open the exit */
-    uint8_t seconds;
-    uint8_t start_x, start_y, exit_x, exit_y;
-    const uint8_t *walls;            /* x, y, length, 1 vertical or 0 horizontal; ends with 0 */
-    const uint8_t *beetles;          /* x, y pairs; ends with 0 */
-} CaveDef;
-
-static const uint8_t WALLS_1[] = { 8, 6, 14, 0, 18, 12, 14, 0, 30, 3, 8, 1, 0 };
-static const uint8_t BEETLES_1[] = { 34, 16, 0 };
-static const uint8_t WALLS_2[] = { 5, 5, 30, 0, 5, 11, 30, 0, 5, 17, 30, 0, 20, 1, 4, 1, 0 };
-static const uint8_t BEETLES_2[] = { 10, 8, 28, 14, 0 };
-static const uint8_t WALLS_3[] = { 10, 1, 9, 1, 20, 12, 9, 1, 30, 1, 9, 1, 2, 10, 6, 0, 32, 10, 6, 0, 0 };
-static const uint8_t BEETLES_3[] = { 15, 5, 25, 16, 35, 5, 0 };
-
-static const CaveDef CAVE_DEFS[CAVES] = {
-    { 0x1A2B, 40, 20, 14, 10, 150, 3, 2, 37, 19, WALLS_1, BEETLES_1 },
-    { 0x7C31, 56, 22, 10, 14, 150, 2, 2, 37, 2, WALLS_2, BEETLES_2 },
-    { 0x4E95, 64, 24, 8, 18, 180, 20, 20, 20, 2, WALLS_3, BEETLES_3 },
+/* ' ' space, '.' dirt, '%' brick, '#' steel, 'O' boulder, '*' gem, 'E' the exit, 'B' a beetle, 'M' the
+ * miner's start. Steel is all around; the physics relies on it. */
+static const char MAPS[CAVES][CAVE_H][CAVE_W + 1] = {
+    {
+        "########################################",
+        "#.... ........*O...*..OO. O. ..*.......#",
+        "#..M...*OO......*OOOOO....*..... ...*O.#",
+        "#.....*O. ..*..OO.........*...%........#",
+        "#.......*.................*OOO%.... ..O#",
+        "#............*O. ............*%.O..... #",
+        "#..*O...%%%%%%%%%%%%%%......*O%. OO. ..#",
+        "#*OO.......*..OO. ..*OO. O....%..*OO. .#",
+        "#.......*OO. OOOO...*..O......%. ..O. .#",
+        "#.*....*O...*..... OOO. OO....%........#",
+        "#.....................*O. ..*O%O. O....#",
+        "#*.........*..OO....*O...*...*OOOOO. OO#",
+        "#....*.........*O.%%%%%%%%%%%%%%. O...*#",
+        "#........*OO. ....*O. OOOO. O. ........#",
+        "#*..OOOO. O. ..*.......*...............#",
+        "#O. OOO. OO. O....*O.........*OOO   ...#",
+        "#.......*.....*OO. .......... O.  B *..#",
+        "# O. O.....*OOOOOO. ...*O. OO. OO   ...#",
+        "#..... O......*O...*OOO. OO. ..........#",
+        "#....*OO...*OO. ..*O......*O........*E.#",
+        "#........ OOOO....*.........*O. O. OOOO#",
+        "########################################",
+    },
+    {
+        "########################################",
+        "#....OOOO.*.........%.*OOO.*OOOO.......#",
+        "#.M..........*O.*...%..O.*O.*O.*OO.*.EO#",
+        "#..........O.*O...O.%.... O.*OOOO......#",
+        "#.*....*........O.*.%O.................#",
+        "#....%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%OO.*#",
+        "#OOO...... ...OO......*.....*O.........#",
+        "#OOO.....   *OOO.*O.*O.*O.*OO.*OOOOOOOO#",
+        "#......OO B .....*OOOO.......O......O..#",
+        "#.OO.*O.*   ..O....*O.....OO.*OOOO....*#",
+        "#.......*O.*...O....*O.*O...O.*OOO.....#",
+        "#.*. %%%%%%%%%%%%%%%%%%%%%%%%%%%%%% . .#",
+        "#.*OOOOOOO.*. O...OOO.*O.....*...O.*...#",
+        "#..OOO...O...........OO.*..   .......OO#",
+        "#*. . O.*OOOOO.*O...O.*. .  B  OO....*O#",
+        "#O.*. OOOO.....O...O.......   OOO......#",
+        "#......O.*. O.*...O.*.............OOOOO#",
+        "#..*O%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%.*OO#",
+        "#.......*. O.*...O.....*O.*...O.....O.*#",
+        "#..OO.....OO.*O.*O....*....*OO...O.*. O#",
+        "#*...O........O...O...O.*. OOOOOOOO....#",
+        "########################################",
+    },
+    {
+        "########################################",
+        "#O...OOO..%...OOO.... ...... .%.....OOO#",
+        "#..O.*....%....O....EO.*.....O%... .*OO#",
+        "#..O..... %O...OO.*.*OO.*.*.*.%....... #",
+        "#OO...OOO.%OO.   ....O....O.*O%*.*   O.#",
+        "#OO.....OO%*O. B .*.*O...OO...%... B .*#",
+        "#O....O...%. O   O.*.*.*O.*O..%..    .O#",
+        "#... O...O%*O.......OO.*O.....%....... #",
+        "#OOOOOOOO.%.. O.*OOO....... O.%O.*....O#",
+        "#*OOO.*O.*%O....OO.*OO...OOOOO%..... ..#",
+        "#.%%%%%%.......O.*O.*.........OO%%%%%%O#",
+        "#.... ...O.*.............OO.*OOO.*.*...#",
+        "#..OOO.*...O...O.*OO%...OOOO.*.*O......#",
+        "#O...... .*O......OO%*..... O.... OO...#",
+        "#.....O.*.*OOO.*O.*.%...OOO.*O.*OOO.*.*#",
+        "#*OO.*OOO....O......%.*O   ............#",
+        "#O.*O.*....O.*O.*O.*%.*. B OOOOOOO.*...#",
+        "#.OOO.*OOOO..... O..%...   *O.... .....#",
+        "#.*......OO.*...OO..%.O.*O....OOOO...O.#",
+        "#OO......OOOO.*OO.............O.*O.....#",
+        "#....O.....O.*.*.*O.M.......O..... .*..#",
+        "########################################",
+    },
 };
+
+/* For each cave the gems that open the exit, and the seconds. */
+static const uint8_t NEEDED[CAVES]  = { 10, 14, 18 };
+static const uint8_t SECONDS[CAVES] = { 150, 150, 180 };
 
 uint8_t cave[CAVE_H][CAVE_W];
 uint8_t gems_needed, gems_got;
@@ -45,19 +102,10 @@ uint8_t miner_x, miner_y;
 uint8_t miner_dead, cave_won;
 
 static uint8_t parity;               /* DONE or 0: what the DONE bit of a cell handled in this tick holds */
-static uint8_t exit_x, exit_y;
 static uint8_t push_wait;            /* ticks the miner has pushed against a boulder */
-static uint16_t rng = 0x1234;
 
 static const int8_t DX[4] = { 1, 0, -1, 0 };
 static const int8_t DY[4] = { 0, -1, 0, 1 };
-
-uint16_t random16()
-{
-    uint16_t bit = (uint16_t)(((rng >> 0) ^ (rng >> 2) ^ (rng >> 3) ^ (rng >> 5)) & 1);
-    rng = (uint16_t)((rng >> 1) | (bit << 15));
-    return rng;
-}
 
 static void set(uint8_t x, uint8_t y, uint8_t value)
 {
@@ -65,75 +113,42 @@ static void set(uint8_t x, uint8_t y, uint8_t value)
     cell_changed(x, y);
 }
 
+static uint8_t kind_of(char c)
+{
+    switch (c) {
+    case '.': return K_DIRT;
+    case '%': return K_BRICK;
+    case '#': return K_STEEL;
+    case 'O': return K_BOULDER;
+    case '*': return K_GEM;
+    case 'E': return K_EXIT;
+    case 'B': return K_BEETLE;
+    case 'M': return K_MINER;
+    default:  return K_SPACE;
+    }
+}
+
 void cave_start(uint8_t number)
 {
-    const CaveDef *d = &CAVE_DEFS[number];
-    const uint8_t *w;
-    uint8_t x, y, i, n;
+    uint8_t x, y;
 
-    rng = d->seed;
     for (y = 0; y < CAVE_H; y++) {
         for (x = 0; x < CAVE_W; x++) {
-            uint8_t r = (uint8_t)random16();
-            uint8_t k = K_DIRT;
-            if (x == 0 || y == 0 || x == CAVE_W - 1 || y == CAVE_H - 1) {
-                k = K_STEEL;
-            } else if (r < d->boulders) {
-                k = K_BOULDER;
-            } else if (r < d->boulders + d->gems) {
-                k = K_GEM;
-            } else if (r < d->boulders + d->gems + d->spaces) {
-                k = K_SPACE;
-            }
+            uint8_t k = kind_of(MAPS[number][y][x]);
             cave[y][x] = k;
-        }
-    }
-    for (w = d->walls; w[0] != 0; w += 4) {
-        for (i = 0; i < w[2]; i++) {
-            x = (uint8_t)(w[0] + (w[3] ? 0 : i));
-            y = (uint8_t)(w[1] + (w[3] ? i : 0));
-            if (x < CAVE_W - 1 && y < CAVE_H - 1) {
-                cave[y][x] = K_BRICK;
+            if (k == K_MINER) {
+                miner_x = x;
+                miner_y = y;
             }
         }
     }
-    for (w = d->beetles; w[0] != 0; w += 2) {           /* a beetle in a small room of its own */
-        for (y = (uint8_t)(w[1] - 1); y <= w[1] + 1; y++) {
-            for (x = (uint8_t)(w[0] - 1); x <= w[0] + 1; x++) {
-                cave[y][x] = K_SPACE;
-            }
-        }
-        cave[w[1]][w[0]] = K_BEETLE;
-    }
-    for (y = (uint8_t)(d->start_y - 1); y <= d->start_y + 1; y++) {   /* nothing falls on the start */
-        for (x = (uint8_t)(d->start_x - 1); x <= d->start_x + 1; x++) {
-            if (KIND(cave[y][x]) != K_STEEL) {
-                cave[y][x] = K_DIRT;
-            }
-        }
-    }
-    miner_x = d->start_x;
-    miner_y = d->start_y;
-    cave[miner_y][miner_x] = K_MINER;
-    exit_x = d->exit_x;
-    exit_y = d->exit_y;
-    cave[exit_y][exit_x] = K_EXIT;
-    n = 0;
-    for (y = 0; y < CAVE_H; y++) {
-        for (x = 0; x < CAVE_W; x++) {
-            if (KIND(cave[y][x]) == K_GEM) {
-                n++;
-            }
-        }
-    }
-    gems_needed = d->needed < n ? d->needed : n;
+    gems_needed = NEEDED[number];
     gems_got = 0;
-    time_left = d->seconds;
+    time_left = SECONDS[number];
     miner_dead = 0;
     cave_won = 0;
     push_wait = 0;
     parity = 0;
-    rng = (uint16_t)(rng ^ 0x5A5A);
 }
 
 void cave_tick_begin()

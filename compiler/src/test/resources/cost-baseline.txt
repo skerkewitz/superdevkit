@@ -1019,7 +1019,7 @@ steinschlag _approach 834
 steinschlag _blast 3075600
 steinschlag _camera 1900
 steinschlag _cave_scan_rows 2458160274
-steinschlag _cave_start -1
+steinschlag _cave_start 1287190
 steinschlag _cave_tick_begin 142
 steinschlag _cell_changed 1784
 steinschlag _crawl 3079558
@@ -1039,6 +1039,7 @@ steinschlag _hud_number -1
 steinschlag _hud_score -1
 steinschlag _hud_text -1
 steinschlag _hud_time -1
+steinschlag _kind_of 394
 steinschlag _main -1
 steinschlag _miner_input -1
 steinschlag _miner_step -1
@@ -1046,7 +1047,6 @@ steinschlag _music_load -1
 steinschlag _music_start -1
 steinschlag _next_to_miner 3530
 steinschlag _play -1
-steinschlag _random16 688
 steinschlag _round_top 196
 steinschlag _sdevkit__frame -1
 steinschlag _sdevkit__read_pads -1
