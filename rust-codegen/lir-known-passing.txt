@@ -100,3 +100,9 @@ array_sizes
 constant_expressions
 expression_types
 names_in_scope
+copy_before_phi
+copy_loops
+copy_then_index
+ram_copy
+rom_copy
+rom_copy_7f

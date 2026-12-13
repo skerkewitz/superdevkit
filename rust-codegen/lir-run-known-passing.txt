@@ -109,3 +109,9 @@ loop_collapse
 multiply_runtime
 names_in_scope
 romdata
+copy_before_phi
+copy_loops
+copy_then_index
+ram_copy
+rom_copy
+rom_copy_7f

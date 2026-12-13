@@ -38,6 +38,9 @@ calls
 compare_sum
 constant_expressions
 constexpr_objects
+copy_before_phi
+copy_loops
+copy_then_index
 data
 data_layout
 data_second_bank
@@ -50,10 +53,13 @@ many_objects
 names_in_scope
 pointer_to_int
 prototypes
+ram_copy
 regress_byte_high_byte
 regress_local_array_index
 regress_phi_through_cast
 regress_pointer_index_sum
+rom_copy
+rom_copy_7f
 shift_constant
 sizeof_types
 source_lines
