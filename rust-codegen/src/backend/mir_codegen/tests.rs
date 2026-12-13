@@ -50,7 +50,12 @@ fn check_disjoint(module: &Module, layout: &ModuleLayout, placed: &PlacedFrames,
             if !m.frame() {
                 continue;
             }
-            let owner = i.owner.as_ref().unwrap_or_else(|| panic!("{}: no owner: {}", f.name, m.text()));
+            let Some(owner) = &i.owner else {
+                // a pass made the operand from its text (a load fused with the operation after it)
+                assert!(m.offset >= frame.base && m.offset < frame.end() || arguments.values().any(|at| *at == m.offset),
+                    "{}: {} {} is outside its frame {frame:?}", f.name, i.mnemonic, m.text());
+                continue;
+            };
             match arguments.get(&owner.key) {
                 Some(at) => assert_eq!(m.offset, at + owner.word, "{}: {} {}", f.name, i.mnemonic, m.text()),
                 None => assert!(m.offset >= frame.base && m.offset < frame.end(),
@@ -175,6 +180,63 @@ fn frames_may_reach_the_stack_but_not_into_it() {
             Ok(_) => panic!("{array} bytes must not fit"),
         }
     }
+}
+
+/// The byte values of the function `name` that [`zero_extended_keys`] names and those it does not,
+/// by their operations, and all the keys.
+fn bytes_by_cleanness(src: &str, name: &str) -> (Vec<String>, Vec<String>, HashSet<String>) {
+    let (module, ranges) = lower(&format!("typedef unsigned char uint8_t; typedef unsigned short uint16_t; {src}"));
+    let fi = module.functions.iter().position(|f| f.name == name).unwrap();
+    let f = &module.functions[fi];
+    let mut sel = Selection::analyse(f.clone(), ranges[fi].clone());
+    crate::backend::selection_plan::find_masks(&mut sel);
+    let layout = ModuleLayout::build(&module, &ranges);
+    let keys = zero_extended_keys(f, &module, layout.callees.get(name).map_or(&[], Vec::as_slice), &sel.clean);
+    let (mut clean, mut dirty) = (Vec::new(), Vec::new());
+    for iid in f.blocks.iter().flat_map(|b| &b.instrs) {
+        let node = &f.nodes[iid.0];
+        if node.ty == MType::I8 {
+            let to = if keys.contains(&format!("i{}", iid.0)) { &mut clean } else { &mut dirty };
+            to.push(format!("{:?}", node.op));
+        }
+    }
+    (clean, dirty, keys)
+}
+
+#[test]
+fn byte_that_only_byte_code_reads_is_not_zero_extended() {
+    // the shifted word is stored as a byte and nothing else: no mask, so its place has any high byte
+    let (clean, dirty, _) = bytes_by_cleanness("
+        uint8_t g; uint16_t w;
+        void test_main(void) { g = (uint8_t)(w >> 3); }", "_test_main");
+    assert_eq!((clean.len(), dirty.len()), (0, 1), "{clean:?} {dirty:?}");
+}
+
+#[test]
+fn byte_that_is_widened_is_zero_extended() {
+    let (clean, _, _) = bytes_by_cleanness("
+        uint8_t g; uint16_t w;
+        void test_main(void) { w = (uint8_t)(w >> 3); }", "_test_main");
+    assert!(clean.iter().any(|op| op.contains("Trunc")), "{clean:?}");
+}
+
+#[test]
+fn byte_parameters_are_zero_extended_and_wider_ones_not() {
+    let (_, _, keys) = bytes_by_cleanness("
+        uint8_t g; uint16_t w;
+        uint8_t callee(uint16_t a, uint8_t b) { return (uint8_t)(a + b); }
+        void caller(uint8_t a, uint16_t b) { g = callee(b, a); }
+        void test_main(void) { caller(g, w); }", "_caller");
+    let mut parameters: Vec<&String> = keys.iter().filter(|k| !k.starts_with('i')).collect();
+    parameters.sort();
+    assert_eq!(parameters, ["c__callee_p1", "p0"]);
+}
+
+#[test]
+fn code_without_a_worst_case_is_never_better() {
+    assert_eq!(worst_or_max(|| Bound::new(10, 20)), 20);
+    assert_eq!(worst_or_max(Bound::unbounded), i64::MAX);
+    assert_eq!(worst_or_max(|| panic!("no bound for this code")), i64::MAX);
 }
 
 /// The operands of `function`'s instructions, `mnemonic operand` each, in the code dampf writes:

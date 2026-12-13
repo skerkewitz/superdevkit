@@ -79,9 +79,10 @@ pub fn imm(v: i64) -> Imm {
     Imm::new(format!("${:04X}", (v & 0xFFFF) as u32))
 }
 
-/// Memory operand for an address given as a number (a hardware register).
+/// The operand for an address given as a number (a hardware register): long, since the data bank
+/// is work RAM and an absolute `$2100` would reach `$7E:2100`. Java: `Selection.number`.
 pub fn number_mem(address: i64) -> Mem {
-    Mem::new(Width::None, format!("${:06X}", (address & 0xFFFFFF) as u64), 0, Index::None, false)
+    Mem::new(width_for(snes::number_reach()), format!("${:06X}", (address & 0xFFFFFF) as u64), 0, Index::None, false)
 }
 
 /// A register of the runtime in the direct page (`z:R0`).
@@ -820,9 +821,7 @@ impl SelectionCtx for Selection {
     fn mark_copy(&mut self, to: &Owner, from: &Owner, bytes: i32) {
         self.out.mark(vec![MarkCopy { to: to.clone(), from: from.clone(), bytes }]);
     }
-    fn loop_bound(&mut self, _loop_label: &str, _bound: u32) {
-        // AsmWriter.loopBound deferred.
-    }
+    fn loop_bound(&mut self, loop_label: &str, bound: u32) { self.out.loop_bound(loop_label, bound); }
 }
 
 // --------------------------------------------- tests
@@ -1077,5 +1076,28 @@ mod tests {
         let s = mk(f);
         let m = s.fixed(&Value::GlobalAddr("_g".to_string()), 0).unwrap();
         assert_eq!(m.width, Width::None);
+    }
+
+    #[test]
+    fn a_number_is_addressed_long() {
+        // through the data bank ($7E) a hardware register's address reaches work RAM
+        let s = mk(fresh_fn("t"));
+        let register = Value::constant(MType::Ptr, 0x2100);
+        assert_eq!(s.fixed(&register, 0).unwrap().text(), "f:$002100");
+        assert_eq!(s.fixed(&register, 0x15).unwrap().text(), "f:$002115");
+        assert_eq!(number_mem(0x80_4216).text(), "f:$804216");
+    }
+
+    #[test]
+    fn loop_of_a_shift_by_a_variable_has_a_bound() {
+        // without it the function has no worst case, and Widths nothing to compare
+        let mut f = fresh_fn("t");
+        let (p, q) = (f.add_param("p".into(), MType::I16), f.add_param("q".into(), MType::I16));
+        let shift = f.add(BlockId(0), Instr {
+            op: Op::Bin(rust_mir::mir::BinOp::Shl), ty: MType::I16, ops: vec![Value::Param(p), Value::Param(q)], pos: pos(), block: Some(BlockId(0)),
+        });
+        let mut s = mk(f);
+        crate::backend::arith_selection::shift(&mut s, shift);
+        assert_eq!(s.out.loop_bounds.values().copied().collect::<Vec<_>>(), [16]);
     }
 }
