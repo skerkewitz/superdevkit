@@ -101,9 +101,9 @@ change closes fails the test until its line is removed. The costs are written to
 `compiler/build/reports/spelling.txt`.
 
 **Random programs** (`RandomProgramTest`) run like the execution tests, without the block counts
-and without Mesen. Two generators make programs free of undefined behaviour by construction
-(divisors made odd, shift counts masked, wide arithmetic in `uint32_t`) and favour boundary
-values like −32768, where sign and overflow handling go wrong:
+and without Mesen. Four generators make programs free of undefined behaviour (the first two by
+construction: divisors made odd, shift counts masked, wide arithmetic in `uint32_t`) and favour
+boundary values like −32768, where sign and overflow handling go wrong:
 
 - `RandomProgram` (version 1): global scalars, expressions, `if` and short loops; seeds 1 to 50
   in every build, always the same programs.
@@ -117,11 +117,27 @@ values like −32768, where sign and overflow handling go wrong:
   array's bounds or an expression modulo its length; calls are whole statements, so no
   result depends on the order of evaluation. 50 seeds a build, new every day
   (`LocalDate.now().toEpochDay() * 1000` onwards).
+- `RandomCountingProgram` (version 3): 24 small counting loops a program, each a function called
+  with several starts and bounds. Where version 2 makes a loop from the values its counter shall
+  take and steps at the end of the round, here counter, start, step, test and the place of the
+  step are drawn freely: steps that pass the bound, counters that wrap, two steps in a round, no
+  round at all, indexes `i - 1` and `(uint8_t)(i - 1)`, structs for which 255 times the size
+  passes 16 bits. The generator runs every call itself and keeps those that end and stay inside
+  their arrays. Seeds 1 to 50 in every build, always the same programs.
+- `RandomCopyProgram` (version 4): struct copies of 3 to 300 bytes between constant data,
+  variables and locals, among byte and word code in branches and loops: what a block move
+  (`MVN`) overwrites, and the width of A around it. 20 seeds in every build, always the same.
 
 A failure names its seed and the command that runs that program alone (`-PrandomSeed=S
 -Prandom=1`); `dev/bisect_passes.sh` with that command names the pass that broke it.
 `dev/random_soak.sh` runs 5,000 of each before a release, in shares that run at once (as many
-as half the cores, `JOBS=n` to change it).
+as half the cores, `JOBS=n` to change it). One find of the soak is known and counted apart: `Licm`
+hoists a load of a global out of a loop body that may not run, also where the index is then
+outside the array. Nothing uses the value, but the MIR interpreter reports "an access outside its
+object", and on the SNES such a read can also reach a hardware register. The soak prints it as
+`KNOWN` only if the pass that brings it in is `Licm`, the values are right with any number in its
+place and every other check passes (`HoistedLoad`); any other access outside an object fails.
+The fixed seeds of the counting programs (4 and 33 have such a load) follow the same rule.
 
 **The examples** (`ExamplesTest`, ADR-6F60Z67N) build each example in `examples/` for the SNES
 and play the input of its `check.txt` in dampf's emulator, through the kit's own main loop; where

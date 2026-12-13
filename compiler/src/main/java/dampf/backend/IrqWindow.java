@@ -1,5 +1,6 @@
 package dampf.backend;
 
+import dampf.lir.BlockMoves;
 import dampf.lir.LBlock;
 import dampf.lir.LFunction;
 import dampf.lir.LInstr;
@@ -215,9 +216,12 @@ public final class IrqWindow {
         final LFunction f;
         final List<LItem> items = new ArrayList<>();
         final Map<String, Integer> labelAt = new HashMap<>();
+        /** The bytes its block moves copy. */
+        final Map<LInstr, Integer> moves;
 
         Code(LFunction f) {
             this.f = f;
+            this.moves = BlockMoves.bytes(f);
             for (LBlock b : f.blocks()) {
                 for (LItem i : b.items()) {
                     if (i instanceof LInstr || i instanceof LLabel) {
@@ -297,7 +301,7 @@ public final class IrqWindow {
             if (readsHvbjoy(in) || in.isCall() && isWait(in.operand())) {
                 return new Step(Reach.NOTHING, CLEAN);   // another wait: its writes count from its own end
             }
-            long own = in.master(code).worst();
+            long own = Timing.cost(in, code, c.moves).worst();
             long write = writesPpu(in) ? own : NONE;
             long ret = NONE;
             List<long[]> next = new ArrayList<>();   // {item, cost to get there}

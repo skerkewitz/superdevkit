@@ -271,7 +271,7 @@ impl Loop {
                 }
             };
             let invariant = self.exit_invariant(e, f);
-            if let Some(fct) = fact(e.stay, k.c, if e.stepped { 1 } else { 0 }, s, y, all.lo, all.hi, w, unsigned, invariant) {
+            if let Some(fct) = fact(e.stay, k.c, if e.stepped { 1 } else { 0 }, s, y, all.lo, all.hi, w, counter_unsigned, invariant) {
                 out.push(fct);
             }
         }

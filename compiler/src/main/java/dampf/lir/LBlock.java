@@ -57,6 +57,11 @@ public final class LBlock {
         return false;
     }
 
+    /** Whether a label after its items starts a new block: they have code, or a φ copy, which only this way in makes. */
+    boolean endsAtLabel() {
+        return label() != null || hasCode() || items.stream().anyMatch(i -> i instanceof LCopy || i instanceof LMark);
+    }
+
     /** A block of data without code (a jump table of a {@code switch}): control never enters it. */
     public boolean isData() {
         if (hasCode()) {

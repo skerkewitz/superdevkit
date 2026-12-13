@@ -625,13 +625,15 @@ impl Affine {
         sb
     }
 
-    /// Leaf (or any affine value) `v` with `i` replaced by `n`, computed at the end of `at`.
+    /// `a * n + b`: leaf (or any affine value) `v` with `i` replaced by `n`, computed at the end
+    /// of `at`. `n` is a 16-bit value, for a byte counter its zero extension (`wide`), and the
+    /// counter's step becomes `n + c` in 16 bits: in the byte it would wrap where the loop's own
+    /// steps do not (at a start value for which no round runs, or at the bound).
     fn clone_val(
         &self,
         f: &mut Function,
         v: &Value,
         n: &Value,
-        wide: bool,
         at: BlockId,
         pos: &SourcePos,
         memo: &mut HashMap<InstrId, Value>,
@@ -648,23 +650,18 @@ impl Affine {
             out = n.clone();
         } else if let Op::Cast(CastKind::Zext) = f.nodes[iid.0].op {
             let op0 = f.nodes[iid.0].ops[0].clone();
-            if wide {
-                out = self.clone_val(f, &op0, n, true, at, pos, memo);
-            } else {
-                let inner = self.clone_val(f, &op0, n, false, at, pos, memo);
-                out = zext_at(f, &inner, at, pos);
-            }
+            out = self.clone_val(f, &op0, n, at, pos, memo);
         } else {
             let (bop, ops0, ops1, bty) = match &f.nodes[iid.0].op {
                 Op::Bin(b) => (*b, f.nodes[iid.0].ops[0].clone(), f.nodes[iid.0].ops[1].clone(), f.nodes[iid.0].ty),
                 _ => unreachable!("affine must be Cast(Zext) or Bin"),
             };
-            let x = self.clone_val(f, &ops0, n, wide, at, pos, memo);
-            let mut y = self.clone_val(f, &ops1, n, wide, at, pos, memo);
-            let t = if wide && iid == self.step { MType::I16 } else { bty };
-            if wide && iid == self.step {
+            let x = self.clone_val(f, &ops0, n, at, pos, memo);
+            let mut y = self.clone_val(f, &ops1, n, at, pos, memo);
+            let t = MType::I16;
+            if iid == self.step {
                 if let Value::Const { bits, .. } = y {
-                    y = Value::constant(MType::I16, t.signed(bty.signed(bits)));
+                    y = Value::constant(t, bty.signed(bits));
                 }
             }
             let folded: Option<Value> = match (&x, &y) {
@@ -766,7 +763,12 @@ fn ins_before_term(f: &mut Function, b: BlockId, instr: Instr) -> InstrId {
     f.insert_before(term, instr)
 }
 
-fn zext_at(f: &mut Function, v: &Value, at: BlockId, pos: &SourcePos) -> Value {
+/// A value of the counter's type `ty` as `clone_val` takes it: 16 bits, a byte zero-extended at
+/// the end of `at`.
+fn wide(f: &mut Function, v: &Value, ty: MType, at: BlockId, pos: &SourcePos) -> Value {
+    if ty == MType::I16 {
+        return v.clone();
+    }
     if let Value::Const { bits, .. } = v {
         return Value::constant(MType::I16, *bits & 0xFF);
     }
@@ -1008,6 +1010,7 @@ fn variable(f: &mut Function, af: &Affine, h: BlockId, c: i64, l: InstrId) -> In
         Op::Phi { from } => (from.clone(), f.nodes[af.i.0].ops.clone()),
         _ => panic!("af.i is not a Phi"),
     };
+    let i_ty = f.nodes[af.i.0].ty;
     for n in 0..i_from.len() {
         let pred = i_from[n];
         let v = i_ops[n].clone();
@@ -1017,13 +1020,15 @@ fn variable(f: &mut Function, af: &Affine, h: BlockId, c: i64, l: InstrId) -> In
             } else if matches!(v, Value::Undef(_)) {
                 (pred, Value::Undef(MType::I16))
             } else {
-                let cloned = af.clone_val(f, &Value::Instr(l), &v, false, pred, &pos, &mut HashMap::new());
+                let start = wide(f, &v, i_ty, pred, &pos);
+                let cloned = af.clone_val(f, &Value::Instr(l), &start, pred, &pos, &mut HashMap::new());
                 (pred, cloned)
             }
         } else if matches!(v, Value::Undef(_)) {
             (pred, Value::Undef(MType::I16))
         } else {
-            let cloned = af.clone_val(f, &Value::Instr(l), &v, false, pred, &pos, &mut HashMap::new());
+            let start = wide(f, &v, i_ty, pred, &pos);
+            let cloned = af.clone_val(f, &Value::Instr(l), &start, pred, &pos, &mut HashMap::new());
             (pred, cloned)
         };
         if let Op::Phi { from } = &mut f.nodes[o.0].op {
@@ -1221,22 +1226,9 @@ fn move_leaf(
             } else { false }
         } else { false }
     };
-    let mut memo: HashMap<InstrId, Value> = HashMap::new();
-    if widened {
-        for (iid, _) in &af.a {
-            if let Op::Cast(CastKind::Zext) = f.nodes[iid.0].op {
-                if let Value::Instr(src) = &f.nodes[iid.0].ops[0] {
-                    if *src == af.i {
-                        memo.insert(*iid, bound.clone());
-                    }
-                }
-            }
-        }
-        if memo.is_empty() {
-            return;
-        }
-    }
-    let nb = af.clone_val(f, &Value::Instr(l), &bound, widened, at, &pos, &mut memo);
+    // l at the bound, which has the type of what the test reads (16 bits for a widened test)
+    let wide_bound = wide(f, &bound, f.nodes[test_reads_iid.0].ty, at, &pos);
+    let nb = af.clone_val(f, &Value::Instr(l), &wide_bound, at, &pos, &mut HashMap::new());
     let lhs: Value = if stepped {
         // l(i + c) = o + a*c, taken from the operand of `o` at the first latch.
         let latch = loops[li].latches()[0];

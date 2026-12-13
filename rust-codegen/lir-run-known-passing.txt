@@ -55,6 +55,7 @@ regress_pointer_index_sum
 shift_constant
 sizeof_types
 split_words
+step_before_use
 strings
 switch_narrow
 switch_table
@@ -117,3 +118,9 @@ interrupt_anywhere
 interrupts
 published
 regress_store_at_blank_line
+copy_before_phi
+copy_loops
+copy_then_index
+ram_copy
+rom_copy
+rom_copy_7f

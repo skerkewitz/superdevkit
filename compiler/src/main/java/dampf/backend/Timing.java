@@ -1,5 +1,6 @@
 package dampf.backend;
 
+import dampf.lir.BlockMoves;
 import dampf.lir.LBlock;
 import dampf.lir.LFunction;
 import dampf.lir.LInstr;
@@ -27,8 +28,9 @@ import java.util.function.Function;
  * SlowROM.
  *
  * <p>Within a block the code is straight, except for forward branches over a few instructions
- * and the small loops the code generator marks with their bound (shifts, copies). Every way out
- * of a block (to another block, or the return) gets a cost interval; a jump table of a switch is
+ * and the small loops the code generator marks with their bound (shifts, copies). A block move
+ * (MVN) costs its cycles once per byte it moves ({@link BlockMoves}); where that number is not known
+ * there is no worst case. Every way out of a block (to another block, or the return) gets a cost interval; a jump table of a switch is
  * a way out to each of its entries.
  *
  * <p>Across blocks: the loops of the function, innermost first, each collapsed into one node. A
@@ -158,6 +160,7 @@ final class Timing {
                 labelAt.put(l.name(), i);
             }
         }
+        Map<LInstr, Integer> moves = BlockMoves.bytes(code);
         // every block's ways out
         Map<Block, Map<Object, Bound>> exits = new IdentityHashMap<>();
         for (int k = 0; k < order.size(); k++) {
@@ -165,7 +168,7 @@ final class Timing {
             int from = labelAt.get(b.name());
             int to = k + 1 < order.size() ? labelAt.get(order.get(k + 1).name()) : items.size();
             Block next = k + 1 < order.size() ? order.get(k + 1) : null;
-            exits.put(b, block(items, from + 1, to, labelAt, loopBounds, byName, next, fastRom, callees, code::tableTargets));
+            exits.put(b, block(items, from + 1, to, labelAt, loopBounds, byName, next, fastRom, moves, callees, code::tableTargets));
         }
         // loops, innermost first, become single nodes
         Map<Block, Node> node = new IdentityHashMap<>();
@@ -281,8 +284,8 @@ final class Timing {
     /** The ways out of one block's code, items [from, to), with their cost intervals. */
     private static Map<Object, Bound> block(List<LItem> items, int from, int to, Map<String, Integer> labelAt,
                                             Map<String, Integer> loopBounds, Map<String, Block> byName, Block next,
-                                            dampf.target.MasterCycles.Code fastRom, Function<String, Bound> callees,
-                                            Function<String, List<String>> tables) {
+                                            dampf.target.MasterCycles.Code fastRom, Map<LInstr, Integer> moves,
+                                            Function<String, Bound> callees, Function<String, List<String>> tables) {
         int n = to - from;
         long[] min = new long[n + 1];
         long[] max = new long[n + 1];
@@ -302,7 +305,7 @@ final class Timing {
                     int back = backBranch(items, from + i, to, label.name());
                     Bound body = new Bound(0, 0);
                     for (int j = from + i + 1; j < back; j++) {
-                        body = body.plus(cost(((LInstr) items.get(j)).master(fastRom)));
+                        body = body.plus(cost((LInstr) items.get(j), fastRom, moves));
                     }
                     LInstr br = (LInstr) items.get(back);
                     Bound last = body.plus(cost(br.master(fastRom)));
@@ -318,7 +321,7 @@ final class Timing {
             String m = it.mnemonic();
             String op = it.operand();
             Block target = op == null ? null : byName.get(op);
-            Bound own = cost(it.master(fastRom));
+            Bound own = cost(it, fastRom, moves);
             if (it.isConditionalBranch()) {
                 Bound taken = a.plus(cost(it.masterTaken(fastRom)));
                 if (target != null) {
@@ -383,6 +386,19 @@ final class Timing {
         return new Bound(r.best(), r.worst());
     }
 
+    /**
+     * The cost of an instruction, a conditional branch not taken. A block move costs its cycles once
+     * per byte; if {@code moves} does not know how many, at least one byte and no worst case.
+     */
+    static Bound cost(LInstr i, dampf.target.MasterCycles.Code fastRom, Map<LInstr, Integer> moves) {
+        Bound one = cost(i.master(fastRom));
+        if (!BlockMoves.isMove(i)) {
+            return one;
+        }
+        Integer bytes = moves.get(i);
+        return bytes == null ? new Bound(one.best(), UNBOUNDED) : new Bound(times(bytes, one.best()), times(bytes, one.worst()));
+    }
+
     private static int backBranch(List<LItem> items, int label, int to, String name) {
         for (int j = label + 1; j < to; j++) {
             if (!(items.get(j) instanceof LInstr it)) {
@@ -414,9 +430,11 @@ final class Timing {
      * case and taken for the worst; an unconditional jump at its fixed cost. A line with a label
      * gets no sum: entry from a branch or jump skips the instructions before the label, so the
      * cost depends on where the line is entered from (the bounds of the whole function cover those
-     * paths). Calls count only the call itself and are marked "+ calls".
+     * paths), and neither does one with a block move of unknown length. Calls count only the call itself
+     * and are marked "+ calls".
      */
     static void lineCosts(LFunction f, dampf.target.MasterCycles.Code fastRom) {
+        Map<LInstr, Integer> moves = BlockMoves.bytes(f);
         LSourceLine header = null;
         Bound sum = new Bound(0, 0);
         boolean labeled = false;
@@ -438,7 +456,7 @@ final class Timing {
                             dampf.target.MasterCycles.Range t = in.masterTaken(fastRom);
                             sum = sum.plus(new Bound(nt.best(), t.worst()));
                         } else {
-                            sum = sum.plus(cost(in.master(fastRom)));
+                            sum = sum.plus(cost(in, fastRom, moves));
                         }
                         calls |= in.isCall();
                     }
@@ -451,7 +469,7 @@ final class Timing {
 
     private static void setCost(LSourceLine header, Bound sum, boolean labeled, boolean calls) {
         if (header != null) {
-            header.setCycles(!labeled && sum.worst() > 0
+            header.setCycles(!labeled && sum.worst() > 0 && sum.bounded()
                     ? new dampf.target.MasterCycles.Range((int) sum.best(), (int) sum.worst()) : null, calls);
         }
     }

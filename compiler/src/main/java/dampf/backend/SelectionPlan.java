@@ -572,6 +572,7 @@ final class SelectionPlan {
             for (Instr i : b.instrs()) {
                 boolean bad = switch (i) {
                     case Instr.Call c -> true;
+                    case Instr.Copy c -> sel.memory.moves(c);
                     case Instr.Bin x -> switch (x.op) {
                         case MUL -> Selection.words(x.type()) == 2 || !(x.op(0) instanceof Value.Const || x.op(1) instanceof Value.Const);
                         case UDIV, UREM, SDIV, SREM -> true;
