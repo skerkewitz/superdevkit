@@ -212,8 +212,9 @@ pub struct Selection {
     /// Instructions the selector does not compute (folded into a load/store operand).
     pub folded: HashSet<InstrId>,
 
-    /// Whether the branch selector currently uses a biased subtraction (for signed compares
-    /// through the carry flag). Deferred to slice-3h; stays `false` here.
+    /// Signed comparisons of 16-bit values in the biased form, as unsigned ones of `x ^ $8000` and
+    /// `y ^ $8000`, instead of by subtraction. `mir_codegen` selects a function that has one both
+    /// ways and keeps the form with the smaller worst case.
     pub branch_biased: bool,
 }
 
@@ -709,7 +710,7 @@ impl Selection {
     /// in 16-bit mode; in 8-bit mode uses lda/sta).
     ///
     /// Both halves are flagged `from_copy`, so
-    /// [`crate::backend::place_colouring::assign_places`] can drop the pair once colouring
+    /// [`crate::backend::place_colouring::assign_places`] can make the pair a mark once colouring
     /// has placed the two sides at the same address (Java's `LCopy` expands to nothing in
     /// that case; the Rust LIR has no `LCopy`, so the pair stays until the elision pass).
     pub fn copy(&mut self, to: Mem, from: Mem) {

@@ -19,13 +19,14 @@ pub struct CheckError {
 
 /// Walks the program and rewrites expressions to their typed form.
 pub fn check(prog: &mut Program) -> Result<(), CheckError> {
-    for f in &mut prog.functions {
-        if let Some(body) = f.body.take() {
-            let checked = check_stmt(body, &f.return_type)?;
-            f.body = Some(checked);
-        }
-    }
     // Static initialisers are checked where the parser builds them (`Parser::scalar_init`).
+    prog.functions.iter_mut().try_for_each(check_function)
+}
+
+pub(crate) fn check_function(f: &mut Function) -> Result<(), CheckError> {
+    if let Some(body) = f.body.take() {
+        f.body = Some(check_stmt(body, &f.return_type)?);
+    }
     Ok(())
 }
 
@@ -225,7 +226,7 @@ pub(crate) fn check_expr(e: Expr) -> Result<Expr, CheckError> {
             match target.ty() {
                 Type::Int(_) | Type::Pointer { .. } => {}
                 Type::Enum { display, .. } => return error(&pos, format!(
-                    "'{op}' cannot be used on an object of type {display}: it takes only its enumerators")),
+                    "'{op}' cannot be used on an object of type {}: it takes only its enumerators", shown(&display))),
                 _ => return error(&pos, format!("'{op}' needs a number or a pointer")),
             }
             Ok(Expr::PostIncDec { target: Box::new(target), increment, step, pos })

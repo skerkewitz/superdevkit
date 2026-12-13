@@ -191,22 +191,21 @@ impl DeadStores {
             return 0;
         }
         // Apply: insert copies at target block starts, remove source stores.
-        // Order: do inserts first so source indexes remain valid, since inserts and removes
-        // live in different blocks.
+        // The removals come first: a block can give a store away and get one in the same round,
+        // and an insertion would move the store to remove. (Java replaces by object.)
         let n = plans.len();
-        // 1) Insert copies at each target block's anchor position.
+        // 1) Remove the source stores: one per block and round, so each index still holds.
+        for p in &plans {
+            f.blocks[p.source_bi].items.remove(p.source_k);
+        }
+        // 2) Insert the copies. A block gets one per round at most, and its place is looked up in
+        //    the block as it is now.
         for p in &plans {
             for &t in &p.into {
                 let items = &mut f.blocks[t].items;
                 let pos = anchor_pos(items);
                 items.insert(pos, LItem::Instr(p.copy.clone()));
             }
-        }
-        // 2) Remove source stores.
-        //    Multiple plans never share a source block (one per block per round), so simple
-        //    removal by (bi, k) is safe.
-        for p in &plans {
-            f.blocks[p.source_bi].items.remove(p.source_k);
         }
         // 3) Rebuild to normalize.
         let flat = f.items();
@@ -523,5 +522,37 @@ mod tests {
         let after = |m: Vec<LItem>| [vec![LItem::Instr(st.clone())], m, vec![instr("bra", Some("a"), true)]].concat();
         assert!(ds.between(&st, &after(vec![]), 0));
         assert!(!ds.between(&st, &after(vec![mark]), 0));
+    }
+
+    /// A chain of tests (a `switch`) after three stores, one for each way out. Each round moves the
+    /// stores one test further, so the second test gets one and gives one away at the same time.
+    /// `name`: the label of the block of the second test, or none.
+    fn chain(name: Option<&str>) -> LFunction {
+        let stz = |at: i32| instr("stz", Some(&format!("z:dampf_frame+{at}")), true);
+        let way = |l: &str, at: i32| vec![label(l), instr("lda", Some(&format!("z:dampf_frame+{at}")), true), instr("rtl", None, true)];
+        let mut second: Vec<LItem> = name.map(label).into_iter().collect();
+        second.extend([instr("cpx", Some("#$0001"), true), instr("beq", Some("two"), true)]);
+        mk_fn(vec![
+            vec![label("a"), stz(0), stz(2), stz(4), instr("cpx", Some("#$0000"), true), instr("beq", Some("one"), true)],
+            second,
+            way("three", 4),
+            way("one", 0),
+            way("two", 2),
+        ])
+    }
+
+    /// The stores left in each block.
+    fn stores(f: &LFunction) -> Vec<Vec<String>> {
+        f.blocks.iter().map(|b| b.instrs().iter().filter(|i| i.mnemonic == "stz").map(|i| i.operand.clone().unwrap()).collect()).collect()
+    }
+
+    #[test]
+    fn a_block_that_gets_a_store_and_gives_one_away_loses_none() {
+        for name in [Some("next"), None] {
+            let mut f = chain(name);
+            DeadStores::new(own_range(0, 8)).sink(&mut f);
+            let at = |k: i32| vec![format!("z:dampf_frame+{k}")];
+            assert_eq!(stores(&f), vec![vec![], vec![], at(4), at(0), at(2)], "second block: {name:?}");
+        }
     }
 }

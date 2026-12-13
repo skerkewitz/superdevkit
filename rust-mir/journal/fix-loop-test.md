@@ -42,9 +42,9 @@ then for each file compare `rust-mir mir-opt <file>` with `java-side/MirOptText.
 
 ## Tests
 
-- `exec/step_before_use.c` is in every list but two: `lir-known-passing.txt` (its LIR differs
-  in the choice of registers) and `known-passing.txt` of rust-codegen (so its ROM does too). It is
-  in `lir-run-known-passing.txt`: Rust's code for it computes the right values.
+- `exec/step_before_use.c` is in every list. Its LIR and its ROM are Java's since slice 3u-regchoice
+  gave the port Java's choice of registers; before that only the values were right
+  (`rustLirRunDiff`).
 - Known and left alone: `Licm` hoists a load of a global from a body that may not run, also where
   the index is then outside the array (seeds 4 and 33, same in Java). See docs/testing.md, Random
   programs.

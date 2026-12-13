@@ -102,7 +102,7 @@ public final class LParser {
     /** One line; {@code m16}: the accumulator width an instruction on it runs in. */
     public static LItem line(String text, boolean m16) {
         if (text.isEmpty()) {
-            return LDirective.BLANK_LINE;
+            return LDirective.blankLine();
         }
         if (text.startsWith(";")) {
             Matcher s = SOURCE_LINE.matcher(text);

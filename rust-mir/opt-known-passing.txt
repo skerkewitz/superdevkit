@@ -102,6 +102,7 @@ array_sizes
 constant_expressions
 expression_types
 names_in_scope
+regress_store_at_blank_line
 copy_before_phi
 copy_loops
 copy_then_index

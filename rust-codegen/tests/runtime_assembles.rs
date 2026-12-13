@@ -1,18 +1,12 @@
 //! Smoke test: the Rust Assembler accepts dampf's full runtime.s without errors.
 
 use rust_codegen::asm::assembler::assemble;
-use std::collections::HashMap;
 
 const RUNTIME: &str = include_str!("../../compiler/src/main/resources/dampf/snes/runtime.s");
 
 #[test]
 fn runtime_assembles_without_interrupts() {
-    let mut defines = HashMap::new();
-    defines.insert("DAMPF_FASTROM".to_string(), 1);
-    defines.insert("DAMPF_BSS7F".to_string(), 0);
-    defines.insert("DAMPF_DATA7F".to_string(), 0);
-    defines.insert("DAMPF_NMI".to_string(), 0);
-    defines.insert("DAMPF_IRQ".to_string(), 0);
+    let defines = [("DAMPF_FASTROM", 1), ("DAMPF_BSS7F", 0), ("DAMPF_DATA7F", 0), ("DAMPF_NMI", 0), ("DAMPF_IRQ", 0)];
     let obj = assemble("dampf_runtime.s", RUNTIME, &defines).expect("runtime.s must assemble");
     // Basic sanity: STARTUP has bytes.
     assert!(obj.section("STARTUP").map(|s| s.size() > 0).unwrap_or(false),

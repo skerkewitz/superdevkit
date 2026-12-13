@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>Four generators: {@link RandomProgram} (version 1: scalars, expressions, short loops) and
  * {@link RandomCountingProgram} (version 3: 24 counting loops a program, any start, step and test)
  * with the fixed seeds 1 to 50, the same programs in every build; {@link RandomCopyProgram}
- * (version 4: struct copies) with the fixed seeds 61 to 80; and {@link RandomLoopProgram}
+ * (version 4: struct copies) with the fixed seeds 1 to 20; and {@link RandomLoopProgram}
  * (version 2: arrays, counted loops, helpers, pointers, the optimizer's loop passes) with 50 seeds
  * a day, from {@code LocalDate.now().toEpochDay() * 1000}, so every day tries new programs.
  * In the counting programs a load that {@link HoistedLoad} recognises is reported, not a failure.
@@ -86,17 +86,9 @@ class RandomProgramTest {
         };
     }
 
-    /**
-     * The first seed of a generator when none is given: 1, today's for the loop programs, 61 for
-     * the copy programs (seeds 20 and 55 meet a bug of RegisterChoice that has nothing to do with
-     * copies: a store anchored at one blank line is written at every one).
-     */
+    /** The first seed of a generator when none is given: today's for the loop programs, else 1. */
     static long firstSeed(String factory) {
-        return switch (factory) {
-            case LOOP -> LocalDate.now().toEpochDay() * 1000;
-            case COPY -> 61;
-            default -> 1;
-        };
+        return factory.equals(LOOP) ? LocalDate.now().toEpochDay() * 1000 : 1;
     }
 
     /**

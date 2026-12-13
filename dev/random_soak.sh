@@ -1,7 +1,7 @@
 #!/bin/sh
 # A long run of random programs before a release (docs/testing.md, Random programs): N programs of
 # each generator (default 5,000), starting at a seed (default: today's, as the build takes it for
-# the loop programs; version 4 starts at 61, the others at 1). A failure names its seed and the command that runs
+# the loop programs; the others start at 1). A failure names its seed and the command that runs
 # that program alone; dev/bisect_passes.sh then names the pass that broke it.
 #   dev/random_soak.sh                 5,000 of each, today's seeds
 #   dev/random_soak.sh 20000           20,000 of each

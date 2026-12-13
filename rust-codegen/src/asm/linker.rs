@@ -31,8 +31,14 @@ pub struct Placed {
 #[derive(Debug)]
 pub struct Image {
     pub rom: Vec<u8>,
+    /// Every exported symbol, in the order of the files, behind the linker's own.
     pub globals: Vec<(String, i64)>,
+    /// The symbols of each file.
     pub locals: Vec<HashMap<String, i64>>,
+    /// Where each segment's part of a file lies, in the order of the files.
+    pub parts: Vec<Placed>,
+    /// The files it was linked from.
+    pub objects: Vec<ObjectFile>,
 }
 
 pub fn sizes(objects: &[ObjectFile]) -> HashMap<String, usize> {
@@ -204,13 +210,15 @@ impl Linker {
         for (oi, n) in equates {
             self.value(oi, &n, &mut HashSet::new())?;
         }
-        let exporters: Vec<(String, usize)> = self.exporter.iter().map(|(k, &v)| (k.clone(), v)).collect();
+        let exporters: Vec<(String, usize)> = self.objects.iter().enumerate()
+            .flat_map(|(oi, obj)| obj.exports.iter().map(move |e| (e.clone(), oi))).collect();
         for (name, oi) in exporters {
             let v = self.value(oi, &name, &mut HashSet::new())?;
             self.globals.push((name, v));
         }
 
         // Now apply fixups and copy bytes.
+        let mut parts = Vec::new();
         for oi in 0..self.objects.len() {
             let section_count = self.objects[oi].sections.len();
             for si in 0..section_count {
@@ -221,6 +229,7 @@ impl Linker {
                 let p = self.placed.get(&(oi, s_name.clone()))
                     .ok_or_else(|| format!("{}: section {s_name} not placed", self.objects[oi].name))?
                     .clone();
+                parts.push(p.clone());
                 let mut bytes = s_bytes.clone();
                 for f in &s_fixups {
                     let mut v = f.expr.eval(&mut |n| self.lookup_for(oi, n)).ok_or_else(|| {
@@ -264,6 +273,8 @@ impl Linker {
             rom,
             globals: std::mem::take(&mut self.globals),
             locals: std::mem::take(&mut self.locals),
+            parts,
+            objects: std::mem::take(&mut self.objects),
         })
     }
 
@@ -390,7 +401,7 @@ mod tests {
             "_main:\n",
             "        rtl\n",
         );
-        let obj = assemble("t.s", src, &HashMap::new()).unwrap();
+        let obj = assemble("t.s", src, &[]).unwrap();
         let banks: Vec<Vec<String>> = vec![vec![]];
         let image = link(vec![obj], &banks).unwrap();
         // ROM padded to 1 bank = 32KB.

@@ -377,7 +377,24 @@ Three of the game's kit findings are done (findings 16, 17 and 18 of `docs/kit-f
 What the game would change: the test code that now calls `sdevkit__reset` before
 `sdevkit_sfx_init` can keep the call (it is still correct) or drop it.
 
-## 16. Wrong code: a byte counter that steps before it is used as an index (2026-12-13)
+## 16. Build the game again: dampf could compute wrong values after a struct copy in a loop (2026-12-13)
+
+dampf had a bug that gives wrong results without any message. It could happen in a function with
+a loop that copies a small `struct` (`*q = *p` under 8 bytes, or any size through a pointer) and
+has more C lines after the copy in the loop. A variable that dampf kept in X or Y in that loop was
+written back to memory in several places of the function instead of one, and later code read a
+wrong value. Whether a function is hit depends on its other variables too; most loops of this
+shape were compiled correctly.
+
+It is corrected in the kit's development branch. The code that causes it is in the releases from
+0.8.0 to 0.12.0. Whether the game has such a function was not checked.
+
+What the game would change: nothing in its C. Build it again with the corrected kit and run its
+checks and replays; if a replay on the SNES differs from before, compare with the PC first, since
+the old result may have been the wrong one. The code of many functions changes a little. The kit's
+examples take between 0.7 % less and 0.04 % more time.
+
+## 17. Wrong code: a byte counter that steps before it is used as an index (2026-12-13)
 
 Every kit from 0.8.0 to 0.12.0 can compile a counting loop wrongly, without a message. Hit are
 loops with an 8-bit counter (`uint8_t`, or `int8_t` indexed through a cast to `uint8_t`) that
@@ -404,7 +421,7 @@ or write `while (i--)` until the new kit is in, then either spelling is right. O
 loops were always right, so a difference between PC and SNES in code near such a loop may have
 been this.
 
-## 17. Build with the fixed kit: struct copies out of ROM read RAM (2026-12-13)
+## 18. Build with the fixed kit: struct copies out of ROM read RAM (2026-12-13)
 
 dampf 0.12.0 computes wrong values for a struct or array of 8 bytes and more that is copied out
 of constant data. It copies with one block move (`MVN`) and named the bank of the variables,

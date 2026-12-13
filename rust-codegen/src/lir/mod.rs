@@ -12,6 +12,7 @@ pub mod layout;
 pub mod operand;
 pub mod parser;
 pub mod passes;
+pub mod place_check;
 pub mod printer;
 pub mod reg_contents;
 
@@ -72,7 +73,7 @@ pub struct LInstr {
     /// Marks the `lda` or `sta` half of the pair
     /// [`crate::backend::selection::Selection::copy`] emits for a φ copy. The Rust LIR has no
     /// `LCopy` node (Java models these as a single expand-later item); this flag is the port's
-    /// bridge, so [`crate::backend::place_colouring::assign_places`] can drop the pair when
+    /// bridge, so [`crate::backend::place_colouring::assign_places`] can make the pair a mark when
     /// colouring placed the two sides at the same address. Cleared after `assign_places`
     /// runs; no LIR pass needs to preserve it.
     pub from_copy: bool,
