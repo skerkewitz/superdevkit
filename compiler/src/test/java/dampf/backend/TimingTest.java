@@ -83,4 +83,24 @@ class TimingTest {
                 .filter(i -> i instanceof LSourceLine).findFirst().orElseThrow();
         assertNull(header.cycles());
     }
+
+    /** The cycles of the only C line of this code, or null. */
+    private static MasterCycles.Range line(String code) {
+        LFunction f = LParser.parse(".proc f\n; a.c:3   b = a;\n" + code + "        rtl\n.endproc\n").functions().getFirst();
+        Timing.lineCosts(f, MasterCycles.Code.FAST);
+        return ((LSourceLine) f.blocks().getFirst().items().stream().filter(i -> i instanceof LSourceLine).findFirst().orElseThrow()).cycles();
+    }
+
+    @Test
+    void aBlockMoveCostsItsCyclesForEveryByte() {
+        int rest = line("        lda #$0027\n").worst();
+        assertEquals(MasterCycles.Range.of(rest + 40 * 46), line("        lda #$0027\n        mvn #$7E,#$7E\n"));
+        // out of constant data in FastROM one of the two accesses is faster
+        assertEquals(MasterCycles.Range.of(rest + 40 * 44), line("        lda #$0027\n        mvn #^_table,#$7E\n"));
+    }
+
+    @Test
+    void aBlockMoveOfUnknownLengthHasNoWorstCase() {
+        assertNull(line("        lda _n\n        mvn #$7E,#$7E\n"));
+    }
 }

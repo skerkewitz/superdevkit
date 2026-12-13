@@ -547,7 +547,7 @@ metasprite _commit_registers 12694
 metasprite _dma0 582
 metasprite _dma_source 398
 metasprite _game_init 22394
-metasprite _game_tick 172646
+metasprite _game_tick 195462
 metasprite _game_vblank 14230
 metasprite _main -1
 metasprite _sdevkit__frame -1

@@ -50,7 +50,7 @@ public final class LFunction implements LItem {
     void append(LItem item) {
         switch (item) {
             case LLabel l -> {
-                if (open == null || open.hasCode() || open.label() != null) {
+                if (open == null || open.endsAtLabel()) {
                     open = newBlock();
                 }
                 open.add(l);

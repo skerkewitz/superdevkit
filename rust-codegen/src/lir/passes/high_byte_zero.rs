@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
-use crate::lir::{DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand, Owner};
+use crate::lir::{block_moves, DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand, Owner};
 
 /// The bits of the dataflow state: the high byte of A (B), of X, of Y is known to be 0.
 pub const A: u32 = 1;
@@ -351,6 +351,9 @@ where
     let state = zero_before.get(&(bi, k)).copied().unwrap_or(0);
     let zb = (state & A) != 0;
     let za = (after(i, state, zero_extended) & A) != 0;
+    if block_moves::is_move(i) {
+        return false; // it ends with A at $FFFF: B is not 0 for the 8-bit instructions after it
+    }
     if read_c(m) {
         return zb;
     }

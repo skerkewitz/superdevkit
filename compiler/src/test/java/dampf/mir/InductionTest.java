@@ -428,4 +428,130 @@ class InductionTest {
                     new Interpreter(optimized, 1_000_000).call("_words", List.of()));
         }
     }
+
+    /**
+     * A byte counter that steps before its index is made, {@code i += C; s = s * 3 + (uint16_t)i * F},
+     * tested at the head ({@code while (i PRED B)}) or after the round ({@code do}).
+     */
+    private static String stepFirst(boolean after, int factor, int step, String pred, int bound) {
+        String test = "%2 = cmp " + pred + " i8 " + (after ? "%3" : "%0") + ", " + (byte) bound + "\n    br %2, " + (after ? "b1" : "b2") + ", b3";
+        return """
+                func @_f(i8 %n) -> i16 {
+                b0_entry:
+                    jump b1
+                b1:
+                    %0 = phi i8 [b0_entry, %n], [LATCH, %3]
+                    %1 = phi i16 [b0_entry, 0], [LATCH, %7]
+                HEAD    %3 = add i8 %0, STEP
+                    %4 = zext i8 %3 to i16
+                    %5 = mul i16 %4, FACTOR
+                    %6 = mul i16 %1, 3
+                    %7 = add i16 %6, %5
+                    TAIL
+                b3:
+                    ret i16 RESULT
+                }
+                """.replace("LATCH", after ? "b1" : "b2").replace("HEAD", after ? "" : "    " + test + "\nb2:\n")
+                .replace("STEP", "" + step).replace("FACTOR", "" + factor).replace("TAIL", after ? test : "jump b1")
+                .replace("RESULT", after ? "%7" : "%1");
+    }
+
+    private static boolean holds(String pred, int i, int bound) {
+        int x = pred.startsWith("s") ? (byte) i : i;
+        int y = pred.startsWith("s") ? (byte) bound : bound;
+        return switch (pred.substring(pred.length() - 2)) {
+            case "ne" -> x != y;
+            case "eq" -> x == y;
+            case "lt" -> x < y;
+            case "le" -> x <= y;
+            case "gt" -> x > y;
+            default -> x >= y;
+        };
+    }
+
+    /** What {@link #stepFirst} returns, or -1 if it does not end (a byte has 256 values). */
+    private static long stepFirstResult(boolean after, int factor, int step, String pred, int bound, int start) {
+        int i = start;
+        long s = 0;
+        for (int rounds = 0; rounds <= 256; rounds++) {
+            if ((!after || rounds > 0) && !holds(pred, i, bound)) {
+                return s;
+            }
+            i = i + step & 0xFF;
+            s = s * 3 + (long) i * factor & 0xFFFF;
+        }
+        return -1;
+    }
+
+    /**
+     * The moved test and the index's start are right wherever the loop ends: with no round, where
+     * the step misses the bound or wraps on purpose, and with element sizes for which 255 times
+     * the size passes 32,767 and 65,535. (Before, the index at the bound and at the start was
+     * computed in the counter's byte: 0 - 1 was 255.)
+     */
+    @Test
+    void aCounterThatStepsBeforeItsIndexKeepsEveryRound() {
+        int moved = 0;
+        for (int factor : new int[] {1, 2, 3, 128, 129, 130, 200, 256, 257, 258, 300}) {
+            for (boolean after : new boolean[] {false, true}) {
+                moved += stepFirstLoops(after, factor);
+            }
+        }
+        assertTrue(moved > 500, "the test moves to the index in only " + moved + " loops");
+    }
+
+    /** Checks the loops of one form and element size, all in one module; returns in how many the counter went. */
+    private static int stepFirstLoops(boolean after, int factor) {
+        record Case(int step, String pred, int bound) {}
+        List<Case> cases = new java.util.ArrayList<>();
+        StringBuilder text = new StringBuilder();
+        for (int step : new int[] {-1, 1, -2, 3, -7}) {
+            for (String pred : List.of("ne", "eq", "ult", "ule", "ugt", "uge", "slt", "sle", "sgt", "sge")) {
+                for (int bound : new int[] {0, 1, 2, 5, 127, 128, 250, 254, 255}) {
+                    text.append(stepFirst(after, factor, step, pred, bound).replace("@_f", "@_f" + cases.size())).append('\n');
+                    cases.add(new Case(step, pred, bound));
+                }
+            }
+        }
+        MModule m = MirParser.parse(text.toString());
+        int moved = 0;
+        for (MFunction f : m.functions()) {
+            // the pass alone: the whole optimizer takes minutes for all of them
+            for (int again = 0; again < 4 && Induction.run(f); again++) {
+                DeadCode.run(f);
+            }
+            moved += Printer.print(f).contains("phi i8") ? 0 : 1;
+        }
+        Interpreter in = new Interpreter(m, 100_000_000);
+        in.observe(Ranges.checker(m));
+        for (int k = 0; k < cases.size(); k++) {
+            Case c = cases.get(k);
+            MFunction f = m.functions().get(k);
+            for (int start : new int[] {0, 1, 2, 3, 6, 12, 126, 127, 128, 129, 253, 254, 255}) {
+                long want = stepFirstResult(after, factor, c.step, c.pred, c.bound, start);
+                if (want >= 0) {
+                    assertEquals(want, in.call(f.name(), List.of((long) start)), () -> c + ", n = " + start + "\n"
+                            + stepFirst(after, factor, c.step, c.pred, c.bound) + "became\n" + Printer.print(f));
+                }
+            }
+        }
+        return moved;
+    }
+
+    @Test
+    void theTestMovesToAnIndexBelowZeroButNotWhereTheOffsetLeavesSixteenBits() {
+        // while (i != 0) { i--; ... w[i] }: the index runs from i * 2 - 2 down to -2
+        for (int factor : new int[] {1, 2, 3, 128}) {
+            MModule m = MirParser.parse(stepFirst(false, factor, -1, "ne", 0));
+            Optimizer.run(m, true, false);
+            assertFalse(Printer.print(m).contains("phi i8"), Printer.print(m));
+        }
+        // 254 * 300 is more than 16 bits: the counter keeps its test; 254 * 200 - 200 has no
+        // reading, signed or not, that holds -200 and 50,800
+        for (int factor : new int[] {200, 300}) {
+            MModule m = MirParser.parse(stepFirst(false, factor, -1, "ne", 0));
+            Optimizer.run(m, true, false);
+            assertTrue(Printer.print(m).contains("phi i8"), Printer.print(m));
+        }
+    }
 }

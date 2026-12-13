@@ -50,6 +50,9 @@ const_elements
 constant_expressions
 constexpr_objects
 control
+copy_before_phi
+copy_loops
+copy_then_index
 data
 data_layout
 data_second_bank
@@ -84,6 +87,7 @@ pointer_to_array
 pointer_to_int
 pointers
 prototypes
+ram_copy
 register_part_of_loop
 regress_branch_phis
 regress_branch_reads_phi
@@ -101,12 +105,15 @@ regress_x_step_address
 regress_x_two_entries
 regress_y_index_range
 returns
+rom_copy
+rom_copy_7f
 romdata
 shift_constant
 signed_compare
 sizeof_types
 source_lines
 split_words
+step_before_use
 string_h
 strings
 switch_narrow

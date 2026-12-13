@@ -312,6 +312,14 @@ pub fn store(sel: &mut Selection, iid: InstrId) {
 
 // ---------------------------------------------------------------- copy
 
+/// Whether a copy becomes a block move: 8 bytes or more, both banks known, the destination's the
+/// one DBR has (MVN changes DBR to it). It needs A, X and Y. Mirrors `MemorySelection.moves`.
+pub fn moves(sel: &Selection, dst: &Value, src: &Value, size: i32) -> bool {
+    size >= MVN_THRESHOLD
+        && bank_operand(sel, src).is_some()
+        && bank_operand(sel, dst) == Some(bank(snes::FRAME_BANK as i32))
+}
+
 /// Select the LIR for a `copy` MIR instruction. Mirrors `MemorySelection.copy(Instr.Copy c)`.
 pub fn copy(sel: &mut Selection, iid: InstrId) {
     let instr = sel.function.nodes[iid.0].clone();
@@ -320,13 +328,9 @@ pub fn copy(sel: &mut Selection, iid: InstrId) {
     };
     let dst = instr.ops[0].clone();
     let src = instr.ops[1].clone();
-    let src_bank = static_bank(sel, &src);
-    let dst_bank = static_bank(sel, &dst);
-    if let (Some(s), Some(d)) = (src_bank, dst_bank) {
-        if d == snes::FRAME_BANK as i32 && size >= MVN_THRESHOLD {
-            emit_mvn(sel, &src, &dst, size, s, d);
-            return;
-        }
+    if moves(sel, &dst, &src, size) {
+        emit_mvn(sel, &src, &dst, size);
+        return;
     }
 
     // Pointer-based copy.
@@ -355,20 +359,25 @@ pub fn copy(sel: &mut Selection, iid: InstrId) {
     }
 }
 
-fn emit_mvn(sel: &mut Selection, src: &Value, dst: &Value, size: i32, src_bank: i32, dst_bank: i32) {
+/// `mvn source, destination` copies A + 1 bytes from X in the one bank to Y in the other. The bank
+/// read is the operand's, not DBR; DBR becomes the destination's, which it is already.
+fn emit_mvn(sel: &mut Selection, src: &Value, dst: &Value, size: i32) {
+    let banks = format!("{},{}", bank_operand(sel, src).expect("known"), bank_operand(sel, dst).expect("known"));
     let s0 = sel.operand_of(src, 0);
     sel.ins("ldx", Some(s0));
     let d0 = sel.operand_of(dst, 0);
     sel.ins("ldy", Some(d0));
     sel.ins("lda", Some(LOperand::Imm(imm((size - 1) as i64))));
-    sel.ins("mvn", Some(LOperand::Raw(Raw { text: format!("#${:02X},#${:02X}", src_bank & 0xFF, dst_bank & 0xFF) })));
+    sel.ins("mvn", Some(LOperand::Raw(Raw { text: banks })));
     sel.x_holds = None;
     sel.y_holds = None;
 }
 
-/// The bank byte a pointer value is known to point into, or `None` when it is not statically
-/// knowable. Mirrors `MemorySelection.staticBank(Value)`.
-fn static_bank(sel: &Selection, v: &Value) -> Option<i32> {
+/// The bank of an address as an operand of MVN, or `None` if it is only known at run time. The
+/// address is followed back to its base: an object never crosses a bank, so a byte offset stays in
+/// it. Variables and slots have a fixed bank (`#$7E`, or `#$7F` for the second bank); constant data
+/// lies in the ROM bank the linker gives it (`#^symbol`). Mirrors `MemorySelection.bankOperand`.
+fn bank_operand(sel: &Selection, v: &Value) -> Option<String> {
     let mut base = v.clone();
     loop {
         match &base {
@@ -384,10 +393,15 @@ fn static_bank(sel: &Selection, v: &Value) -> Option<i32> {
         }
     }
     match &base {
-        Value::GlobalAddr(sym) => Some(sel.bank_of(sym)),
-        Value::SlotAddr(_) => Some(snes::FRAME_BANK as i32),
+        Value::GlobalAddr(sym) if sel.rom.contains(sym) => Some(format!("#^{sym}")),
+        Value::GlobalAddr(sym) => Some(bank(sel.bank_of(sym))),
+        Value::SlotAddr(_) => Some(bank(snes::FRAME_BANK as i32)),
         _ => None,
     }
+}
+
+fn bank(bank: i32) -> String {
+    format!("#${:02X}", bank & 0xFF)
 }
 
 // ---------------------------------------------------------------- tests
@@ -661,6 +675,21 @@ mod tests {
     }
 
     #[test]
+    fn copy_out_of_rom_reads_the_bank_of_the_data() {
+        let mut f = fresh_fn("t");
+        let iid = f.add(BlockId(0), Instr {
+            op: Op::Copy { size: 8 }, ty: MType::Void,
+            ops: vec![Value::GlobalAddr("_dst".into()), Value::GlobalAddr("_table".into())],
+            pos: pos(), block: Some(BlockId(0)),
+        });
+        let mut s = mk(f);
+        s.rom.insert("_table".into());
+        copy(&mut s, iid);
+        let at = mnemonics(&s).iter().position(|m| m == "mvn").expect("a block move");
+        assert_eq!(operands(&s)[at].as_deref(), Some("#^_table,#$7E"));
+    }
+
+    #[test]
     fn copy_records_loop_bound() {
         let mut f = fresh_fn("t");
         let pid_src = f.add_param("src".into(), MType::Ptr);
@@ -678,10 +707,10 @@ mod tests {
         assert_eq!(s.out.loop_bounds.values().copied().collect::<Vec<_>>(), vec![3]);
     }
 
-    // ---- static_bank ------------------------------------------
+    // ---- bank_operand -----------------------------------------
 
     #[test]
-    fn static_bank_follows_ptradd_back_to_global() {
+    fn bank_operand_follows_ptradd_back_to_global() {
         let mut f = fresh_fn("t");
         let add = f.add(BlockId(0), Instr {
             op: Op::PtrAdd, ty: MType::Ptr,
@@ -689,17 +718,17 @@ mod tests {
             pos: pos(), block: Some(BlockId(0)),
         });
         let s = mk(f);
-        let b = static_bank(&s, &Value::Instr(add));
-        assert_eq!(b, Some(snes::VARIABLE_BANK as i32));
+        let b = bank_operand(&s, &Value::Instr(add));
+        assert_eq!(b.as_deref(), Some("#$7E"));
     }
 
     #[test]
-    fn static_bank_global_in_second_bank() {
+    fn bank_operand_global_in_second_bank() {
         let f = fresh_fn("t");
         let mut s = mk(f);
         s.second_bank.insert("_sb".into());
-        let b = static_bank(&s, &Value::GlobalAddr("_sb".into()));
-        assert_eq!(b, Some(snes::SECOND_VARIABLE_BANK as i32));
+        let b = bank_operand(&s, &Value::GlobalAddr("_sb".into()));
+        assert_eq!(b.as_deref(), Some("#$7F"));
     }
 
     // ---- silence unused imports warning

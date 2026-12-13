@@ -118,3 +118,10 @@ regress_do_conditional
 regress_phi_copy_flags
 regress_store_at_blank_line
 regress_y_index_range
+copy_before_phi
+copy_loops
+copy_then_index
+ram_copy
+rom_copy
+rom_copy_7f
+step_before_use

@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use dampf_rs::ast::LineHdma;
 
 use crate::backend::timing::{self, Bound, UNBOUNDED};
-use crate::lir::{LFunction, LInstr, LItem};
+use crate::lir::{block_moves, LFunction, LInstr, LItem};
 use crate::target::master_cycles::{self, Code as Speeds};
 
 /// The master cycles from the latest return of the wait to the last moment a write still shows
@@ -85,7 +85,7 @@ impl<'a> IrqWindow<'a> {
         let code = Code::new(handler);
         let mut window = Window { waits: false, worst: None };
         for i in 0..code.items.len() {
-            let Item::Instr(instr) = code.items[i] else { continue };
+            let Item::Instr(instr, _) = code.items[i] else { continue };
             let (start, first) = if let Some(wait) = self.wait_called(instr) {
                 (i + 1, self.wait_tail(wait))
             } else if let Some(exit) = code.wait_exit(i) {
@@ -160,7 +160,8 @@ fn reads_hvbjoy(instr: &LInstr) -> bool {
 
 #[derive(Clone, Copy)]
 enum Item<'a> {
-    Instr(&'a LInstr),
+    /// An instruction, and the bytes it copies if it is a block move of known length.
+    Instr(&'a LInstr, Option<i64>),
     Label,
 }
 
@@ -174,9 +175,11 @@ struct Code<'a> {
 impl<'a> Code<'a> {
     fn new(f: &'a LFunction) -> Self {
         let mut code = Code { f, items: Vec::new(), label_at: HashMap::new() };
-        for item in f.blocks.iter().flat_map(|b| &b.items) {
+        let moves = block_moves::bytes(f);
+        let items = f.blocks.iter().enumerate().flat_map(|(b, block)| block.items.iter().enumerate().map(move |(i, item)| ((b, i), item)));
+        for (at, item) in items {
             match item {
-                LItem::Instr(i) => code.items.push(Item::Instr(i)),
+                LItem::Instr(i) => code.items.push(Item::Instr(i, moves.get(&at).copied())),
                 LItem::Label(l) => {
                     code.label_at.insert(&l.name, code.items.len());
                     code.items.push(Item::Label);
@@ -191,11 +194,11 @@ impl<'a> Code<'a> {
     /// read that goes back to it or before it (the loop goes on while the flag is clear), or at the
     /// target of one that goes forward; `None` if there is no such read or it is in no such loop.
     fn wait_exit(&self, at: usize) -> Option<usize> {
-        if !matches!(self.items[at], Item::Instr(i) if reads_hvbjoy(i)) {
+        if !matches!(self.items[at], Item::Instr(i, _) if reads_hvbjoy(i)) {
             return None;
         }
         let (j, branch) = self.items.iter().enumerate().skip(at + 1).take(8).find_map(|(j, item)| match item {
-            Item::Instr(i) if i.is_conditional_branch() => Some((j, i)),
+            Item::Instr(i, _) if i.is_conditional_branch() => Some((j, i)),
             _ => None,
         })?;
         let target = self.target(branch)?;
@@ -254,11 +257,11 @@ impl<'w, 'a> Walk<'w, 'a> {
     }
 
     fn step(&mut self, i: usize) -> Step {
-        let Item::Instr(instr) = self.code.items[i] else { return self.visit(i + 1) };
+        let Item::Instr(instr, moved) = self.code.items[i] else { return self.visit(i + 1) };
         if reads_hvbjoy(instr) || self.window.wait_called(instr).is_some() {
             return (Reach::default(), None); // another wait: its writes count from its own end
         }
-        let own = i64::from(instr.master(self.window.speeds).worst);
+        let own = timing::cost_of(instr, self.window.speeds, moved).worst;
         let mut reach = Reach { last_write: writes_ppu(instr).then_some(own), to_return: None };
         let mut next: Vec<(Option<usize>, i64)> = Vec::new(); // the item, the cost to get there
         if instr.is_return() {

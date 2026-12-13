@@ -245,6 +245,8 @@ pub fn of(opcode: u8, mode: &str, operand: Option<&str>, m16: bool, x16: bool, t
     let data = match mode {
         "long" | "long,x" => long_operand(operand, mode == "long,x", c),
         "[dp]" | "[dp],y" => POINTER,
+        // a block move out of constant data: one access to the ROM and one to WRAM for each byte
+        _ if operand.is_some_and(|o| o.starts_with("#^")) => Range::of((code_speed + SLOW) / 2),
         _ => speeds(
             snes_target::DATA_BANK << 16,
             (snes_target::DATA_BANK << 16) | 0xFFFF,
@@ -403,6 +405,16 @@ mod tests {
         // bne: not taken 2 cycles (2 program bytes → 12), taken 3 cycles (12 program + 6 io).
         assert_eq!(nt, Range::of(12));
         assert_eq!(tk, Range::of(18));
+    }
+
+    #[test]
+    fn of_a_block_move_by_where_it_reads() {
+        let op = cycles65816::opcode("mvn", "").unwrap();
+        let of_bank = |o: &str, c: &Code| of(op, "", Some(o), true, true, false, c);
+        // 7 cycles a byte: 3 program, 2 data, 2 io.
+        assert_eq!(of_bank("#$7E,#$7E", &Code::fast()), Range::of(46));
+        assert_eq!(of_bank("#^_table,#$7E", &Code::fast()), Range::of(44));
+        assert_eq!(of_bank("#^_table,#$7E", &Code::slow()), Range::of(52));
     }
 
     #[test]
