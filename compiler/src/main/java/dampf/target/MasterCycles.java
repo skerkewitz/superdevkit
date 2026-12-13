@@ -226,6 +226,8 @@ public final class MasterCycles {
         Range data = switch (mode) {
             case "long", "long,x" -> longOperand(operand, mode.equals("long,x"), c);
             case "[dp]", "[dp],y" -> POINTER;
+            // a block move out of constant data: one access to the ROM and one to WRAM for each byte
+            case String m when operand != null && operand.startsWith("#^") -> Range.of((code + SLOW) / 2);
             default -> speeds(SnesTarget.DATA_BANK << 16, SnesTarget.DATA_BANK << 16 | 0xFFFF, fastRom);
         };
         Range table = mode.equals("(abs,x)") ? Range.of(code) : Range.of(SLOW);

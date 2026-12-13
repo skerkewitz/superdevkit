@@ -173,13 +173,18 @@ final class MemorySelection {
         return first ? Selection.VIA_P : Selection.VIA_Q;
     }
 
+    /**
+     * Whether a copy becomes a block move: 8 bytes or more, both banks known, the destination's the
+     * one DBR has (MVN changes DBR to it). It needs A, X and Y.
+     */
+    boolean moves(Instr.Copy c) {
+        return c.size >= MVN_THRESHOLD && bankOperand(c.op(1)) != null && bank(SnesTarget.FRAME_BANK).equals(bankOperand(c.op(0)));
+    }
+
     void copy(Instr.Copy c) {
         int size = c.size;
-        Integer srcBank = staticBank(c.op(1));
-        Integer dstBank = staticBank(c.op(0));
-        if (srcBank != null && dstBank != null && dstBank == SnesTarget.FRAME_BANK
-                && size >= MVN_THRESHOLD) {
-            emitMvn(c, srcBank, dstBank);
+        if (moves(c)) {
+            emitMvn(c);
             return;
         }
         sel.pointer(c.op(1), Selection.P);
@@ -214,35 +219,37 @@ final class MemorySelection {
     private static final int MVN_THRESHOLD = 8;
 
     /**
-     * The bank byte a pointer value is known to point into, or null when it is not statically
-     * knowable: pointer parameters, and pointers made from a number ({@code (uint8_t *)0x1234}).
-     * Follows {@link Instr.PtrAdd} back to its base: adding a byte offset within the kit's
-     * variable areas (globals in bank $7E, slots in bank $7E) stays in the same bank.
+     * The bank of an address as an operand of MVN, or null if it is only known at run time. The
+     * address is followed back through {@link Instr.PtrAdd} to its base: an object never crosses a
+     * bank, so a byte offset stays in it. Variables and slots have a fixed bank ({@code #$7E}, or
+     * {@code #$7F} for the second bank); constant data lies in the ROM bank the linker gives it
+     * ({@code #^symbol}).
      */
-    private Integer staticBank(Value v) {
+    private String bankOperand(Value v) {
         Value base = v;
         while (base instanceof Instr.PtrAdd p) {
             base = p.op(0);
         }
         if (base instanceof Value.GlobalAddr g) {
-            return sel.bankOf(g.symbol());
+            return sel.rom.contains(g.symbol()) ? "#^" + g.symbol() : bank(sel.bankOf(g.symbol()));
         }
-        if (base instanceof Value.SlotAddr) {
-            return SnesTarget.FRAME_BANK;
-        }
-        return null;
+        return base instanceof Value.SlotAddr ? bank(SnesTarget.FRAME_BANK) : null;
+    }
+
+    private static String bank(int bank) {
+        return String.format("#$%02X", bank);
     }
 
     /**
-     * MVN for a copy whose source and destination banks are known: {@code mvn srcBank, dstBank}
-     * copies A + 1 bytes from (srcBank:X) to (dstBank:Y). The destination bank must equal DBR,
-     * which the kit keeps at {@link SnesTarget#FRAME_BANK} ($7E); MVN leaves it set to dstBank.
+     * MVN for a copy whose source and destination banks are known ({@link #moves}): {@code mvn
+     * source, destination} copies A + 1 bytes from X in the one to Y in the other. The bank read is
+     * the operand's, not DBR; DBR becomes the destination's, which it is already.
      */
-    private void emitMvn(Instr.Copy c, int srcBank, int dstBank) {
+    private void emitMvn(Instr.Copy c) {
         sel.ins("ldx", sel.operand(c.op(1), 0));
         sel.ins("ldy", sel.operand(c.op(0), 0));
         sel.ins("lda", Selection.imm(c.size - 1));
-        sel.ins("mvn", new LOperand.Raw(String.format("#$%02X,#$%02X", srcBank, dstBank)));
+        sel.ins("mvn", new LOperand.Raw(bankOperand(c.op(1)) + "," + bankOperand(c.op(0))));
         sel.xHolds = null;   // X and Y advance by c.size bytes; A ends at $FFFF.
         sel.yHolds = null;
     }
