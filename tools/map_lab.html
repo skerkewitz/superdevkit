@@ -41,7 +41,7 @@ body {
 }
 .bar h1 { font-size: 18px; margin: 0 8px 0 0; }
 .grow { flex: 1; }
-button, select, input[type=number] {
+button, select, input[type=number], input[type=text] {
   font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
   border-radius: 8px; padding: 5px 10px;
 }
@@ -85,6 +85,24 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 .variants canvas { display: block; width: 32px; height: 32px; image-rendering: pixelated; }
 .moves { display: flex; gap: 4px; width: 100%; }
 #rules details label { display: block; }
+#rules .field { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+#rules .field input:not([type=checkbox]), #rules .field select { width: 130px; margin: 0; min-width: 0; }
+#rules .field input[type=number] { width: 78px; }
+#rules .field.wide input { flex: 1; width: auto; }
+#rules section { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+#rules .choice { cursor: pointer; border: 1px solid transparent; border-radius: 8px; padding: 3px; }
+#rules .choice.chosen { border-color: var(--accent); background: var(--sel); }
+#rules .choice canvas { width: 32px; height: 32px; image-rendering: pixelated; object-fit: contain; flex: none; }
+#rules .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#rules .warn { color: var(--warn); font-size: 13px; }
+#rules .path { font-size: 13px; overflow-wrap: anywhere; }
+#side > button { flex: none; margin-top: 4px; }
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); min-width: 340px; padding: 18px; }
+dialog::backdrop { background: #0006; }
+dialog h2 { font-size: 17px; margin: 0 0 12px; }
+dialog label { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+dialog input, dialog select { width: 200px; }
+dialog div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 #values label { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 #values input { width: 84px; }
 #types button { width: 100%; display: flex; justify-content: space-between; margin-bottom: 6px; }
@@ -119,7 +137,9 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
   <button id="open" class="primary">Open game folder</button>
   <input id="files" type="file" webkitdirectory multiple hidden>
   <select id="file" aria-label="Level file" hidden></select>
+  <button id="newFile" hidden>New file</button>
   <select id="level" aria-label="Level" hidden></select>
+  <button id="levels" disabled title="Name and size, a new one, a copy, delete">Level...</button>
   <button id="save" disabled title="Ctrl+S">Save</button>
   <span id="folder" class="note">Open the folder of a game, where its superdevkit.toml is.</span>
   <span class="grow"></span>
@@ -127,7 +147,8 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
   <button id="fill" aria-pressed="false" title="F">Fill</button>
   <button id="undo" disabled title="Ctrl+Z">Undo</button>
   <button id="redo" disabled title="Ctrl+Y or Ctrl+Shift+Z">Redo</button>
-  <button id="showRules" aria-pressed="false" title="R">Auto-tiling</button>
+  <button id="showRules" aria-pressed="false" title="R">Settings</button>
+  <button id="showSheets" aria-pressed="false" title="P">Pictures</button>
   <button id="showGrid" aria-pressed="true" title="G">Grid</button>
   <label class="note">Zoom
     <select id="zoom"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>6</option></select>
@@ -135,12 +156,14 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 </div>
 <ul id="errors" role="alert"></ul>
 <div id="work">
-  <div id="side"><div id="layers" aria-label="Layers"></div><ul id="kinds" aria-label="Kinds of cell"></ul><div id="types"></div><div id="object"></div><div id="pictures"></div><div id="values"></div></div>
+  <div id="side"><div id="layers" aria-label="Layers"></div><ul id="kinds" aria-label="Kinds of cell"></ul><div id="types"></div><div id="object"></div><div id="pictures"></div><button id="add" hidden></button><div id="values"></div></div>
   <div id="view"><div id="stage" hidden>
     <canvas id="behind"></canvas><canvas id="map"></canvas><canvas id="objects"></canvas><div id="grid"></div><div id="hover" hidden></div>
   </div></div>
-  <div id="rules" aria-label="Auto-tiling" hidden></div>
+  <div id="rules" aria-label="Settings" hidden></div>
 </div>
+<dialog id="ask"></dialog>
+<input id="picture" type="file" accept="image/png" multiple hidden>
 <div id="status" class="note">Left button: paint. Right button: erase. Middle button: take the kind under the pointer. Keys 1 to 9: choose a kind.</div>
 
 <script>
@@ -232,11 +255,17 @@ function check(doc, sheetTiles, sheetWidth) {
       rows.flat().forEach(c => { if (/^\d+m?$/.test(c)) block(who, p.sheet, parseInt(c)); else errors.push(who + ": " + JSON.stringify(c) + " is no block"); });
     });
   }
+  const pictureIn = (who, pic) => {
+    const [w, h] = pic.size || [1, 1];
+    block(who, pic.sheet, pic.block);
+    block(who, pic.sheet, pic.block + (h - 1) * Math.floor(sheetWidth[pic.sheet] / doc.cell) + w - 1);
+  };
   const types = doc.objects === undefined ? {} : doc.objects;
   if (!isObject(types)) return [...errors, "\"objects\" has to be an object"];
   const isRange = x => Array.isArray(x) && x.length === 2 && x.every(Number.isInteger) && x[0] <= x[1];
   for (const [name, t] of Object.entries(types)) {
     if (!isObject(t) || !Number.isInteger(t.snap) || t.snap < 1) return [...errors, "object " + name + ": \"snap\" (pixels) has to be 1 or more"];
+    if (t.sheet !== undefined) pictureIn("object " + name, t);
     if (t.count !== undefined && !isRange(t.count)) return [...errors, "object " + name + ": \"count\" needs the smallest and the largest number"];
     if (t.fields !== undefined && !isObject(t.fields)) return [...errors, "object " + name + ": \"fields\" has to be an object"];
     for (const [field, f] of Object.entries(t.fields || {})) {
@@ -246,10 +275,7 @@ function check(doc, sheetTiles, sheetWidth) {
         return [...errors, "object " + name + ": " + field + " needs two numbers (smallest, largest) or its choices"];
       }
       for (const [choice, pic] of Object.entries(f)) {
-        if (pic.sheet === undefined) continue;
-        const [w, h] = pic.size || [1, 1];
-        block("object " + name + ", " + choice, pic.sheet, pic.block);
-        block("object " + name + ", " + choice, pic.sheet, pic.block + (h - 1) * Math.floor(sheetWidth[pic.sheet] / doc.cell) + w - 1);
+        if (pic.sheet !== undefined) pictureIn("object " + name + ", " + choice, pic);
       }
     }
     for (const [key, range] of [["picture", false], ["carries", false], ["repeat", true]]) {
@@ -327,8 +353,12 @@ let picture = 0;           // the picture behind whose sheet is open
 let stamp = { x: 0, y: 0, w: 1, h: 1 };   // the blocks of it one paints with, in blocks of the sheet
 let mirrored = false;      // and whether they are mirrored
 let rule = 0;              // the chosen rule of the current kind
+let choice = null;         // the chosen choice of a field of the current type: [field, choice], null: the type itself
+let notes = {};            // name -> what is odd about the picture of the sheet, a list of sentences
+let panel = null;          // what is open at the right: "settings", "sheets" or null
 let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }], value: { name, from, to } or none,
-                           // objects, behind, kinds: { from, to } (the whole of it before and after) or none }
+                           // objects, behind, kinds: { from, to } (the whole of it before and after) or none,
+                           // doc: { from, to, levelFrom, levelTo } (the whole document) or none }
 let savedAt = null;        // the last edit of undoList when the file was saved, null: none
 
 const isDirty = () => (undoList.at(-1) || null) !== savedAt;
@@ -339,33 +369,34 @@ const SKIP = new Set(["build", "node_modules"]);   // and everything that starts
 const skipped = name => name.startsWith(".") || SKIP.has(name);
 
 async function projectOfHandle(root) {
-  const found = [];
-  async function walk(dir, prefix) {
+  async function list(end, dir = root, prefix = "") {
+    const found = [];
     for await (const [name, h] of dir.entries()) {
-      if (h.kind === "directory") { if (!skipped(name)) await walk(h, prefix + name + "/"); }
-      else if (name.endsWith(".map.json")) found.push(prefix + name);
+      if (h.kind === "directory") { if (!skipped(name)) found.push(...await list(end, h, prefix + name + "/")); }
+      else if (name.toLowerCase().endsWith(end)) found.push(prefix + name);
     }
+    return found;
   }
-  await walk(root, "");
-  async function handle(p) {
+  async function handle(p, create = false) {
     const parts = p.split("/");
     let dir = root;
-    for (const d of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(d);
-    return dir.getFileHandle(parts.at(-1));
+    for (const d of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(d, { create });
+    return dir.getFileHandle(parts.at(-1), { create });
   }
   return {
-    name: root.name, maps: found,
+    name: root.name, maps: await list(".map.json"), pictures: () => list(".png"),
     read: async p => { try { return await (await handle(p)).getFile(); } catch (e) { return null; } },
-    write: async (p, text) => { const w = await (await handle(p)).createWritable(); await w.write(text); await w.close(); },
+    write: async (p, data) => { const w = await (await handle(p, true)).createWritable(); await w.write(data); await w.close(); },
   };
 }
 
 /* A browser that only reads folders: the files as the input element lists them. */
 function projectOfFiles(list) {
   const files = new Map([...list].map(f => [f.webkitRelativePath.split("/").slice(1).join("/"), f]));
+  const ending = end => [...files.keys()].filter(p => p.toLowerCase().endsWith(end) && !p.split("/").some(skipped));
   return {
     name: list[0].webkitRelativePath.split("/")[0],
-    maps: [...files.keys()].filter(p => p.endsWith(".map.json") && !p.split("/").some(skipped)),
+    maps: ending(".map.json"), pictures: async () => ending(".png"),
     read: async p => files.get(p) || null, write: null,
   };
 }
@@ -375,16 +406,21 @@ const mayLeave = () => !isDirty() || confirm("The changes in " + path + " are no
 async function openProject(p) {
   project = p;
   maps = p.maps.sort();
-  $("file").replaceChildren(...maps.map(m => new Option(m)));
-  $("file").hidden = maps.length < 2;
+  listFiles();
+  $("newFile").hidden = !p.write;
   if (maps.length) { await openFile(maps[0]); return; }
   close();
-  showErrors([p.name + " has no level file: a file whose name ends in .map.json"]);
+  $("folder").textContent = p.name;
+  showErrors([p.name + " has no level file: a file whose name ends in .map.json" + (p.write ? ". New file makes one." : "")]);
+}
+function listFiles() {
+  $("file").replaceChildren(...maps.map(m => new Option(m)));
+  $("file").hidden = maps.length < 2;
 }
 
 function close() {
   doc = null; path = null; cells = []; objects = []; selected = null; type = null;
-  picture = 0; stamp = { x: 0, y: 0, w: 1, h: 1 }; mirrored = false; rule = 0;
+  picture = 0; stamp = { x: 0, y: 0, w: 1, h: 1 }; mirrored = false; rule = 0; choice = null; notes = {}; pending = [];
   for (const id of ["layers", "pictures", "rules"]) $(id).replaceChildren();
   undoList = []; redoList = []; savedAt = null;
   $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren(); $("values").replaceChildren(); $("types").replaceChildren(); $("object").replaceChildren();
@@ -406,21 +442,41 @@ async function openFile(p) {
   errors.push(...check(d, read.sizes, read.widths));
   showErrors(errors);
   if (errors.length) return;
-  doc = d; sheets = read.sheets; backdrop = read.backdrop; seen = read.seen;
-  kindOf = new Map(doc.kinds.map(k => [k.char, k]));
-  if (layer !== "level" && !doc[layer]) layer = "level";
-  type = Object.keys(doc.objects || {})[0] || null;
-  if (!type && layer === "objects") layer = "level";
-  $("stage").style.backgroundColor = backdrop;
+  doc = d; takeSheets(read);
   current = Math.min(1, doc.kinds.length - 1);
+  showDoc(0);
+}
+
+/* Shows the document after it was opened or changed as a whole. */
+function showDoc(at) {
+  kindOf = new Map(doc.kinds.map(k => [k.char, k]));
+  current = Math.min(current, doc.kinds.length - 1);
+  if (!doc.objects?.[type]) type = Object.keys(doc.objects || {})[0] || null;
+  if (choice && !doc.objects?.[type]?.fields?.[choice[0]]?.[choice[1]]) choice = null;
+  if (!hasLayer(layer)) layer = "level";
+  if (doc.behind) picture = Math.min(picture, doc.behind.pictures.length - 1);
   $("level").replaceChildren(...doc.levels.map((l, i) => new Option(l.name || "level " + (i + 1), i)));
   $("level").hidden = doc.levels.length < 2;
-  showLevel(0);
+  const view = $("view"), x = view.scrollLeft, y = view.scrollTop;
+  showLevel(Math.min(at, doc.levels.length - 1));
+  view.scrollLeft = x; view.scrollTop = y;
+}
+
+/* Sheets taken out of the document stay in memory, for undo. */
+function takeSheets(read) {
+  sheets = { ...sheets, ...read.sheets }; seen = { ...seen, ...read.seen }; notes = { ...notes, ...read.notes };
+  backdrop = read.backdrop;
+  $("stage").style.backgroundColor = backdrop;
+}
+function sheetSizes() {
+  const own = Object.keys(doc.sheets || {}).filter(n => sheets[n]), of = f => Object.fromEntries(own.map(n => [n, f(sheets[n])]));
+  return [of(s => Math.floor(s.width / TILE) * Math.floor(s.height / TILE)), of(s => s.width)];
 }
 
 async function readSheets(d) {
-  const r = { sheets: {}, sizes: {}, widths: {}, seen: {}, errors: [], backdrop: "#000" };
-  let first = true;
+  const r = { sheets: {}, sizes: {}, widths: {}, seen: {}, notes: {}, errors: [], backdrop: "#000" };
+  let first = true, toml = "";
+  try { toml = await (await project.read("superdevkit.toml")).text(); } catch (e) { /* none: no note about it */ }
   for (const [name, file] of Object.entries(d && d.sheets || {})) {
     try {
       const f = await project.read(String(file));
@@ -429,7 +485,10 @@ async function readSheets(d) {
       r.sizes[name] = Math.floor(r.sheets[name].width / TILE) * Math.floor(r.sheets[name].height / TILE);
       r.widths[name] = r.sheets[name].width;
       r.seen[name] = f.lastModified;
-      if (first) r.backdrop = colour0(new Uint8Array(await f.arrayBuffer())) || r.backdrop;
+      const png = new Uint8Array(await f.arrayBuffer());
+      r.notes[name] = about(png, r.sheets[name], d.cell);
+      if (toml && !toml.includes('"' + file + '"')) r.notes[name].push("Not in superdevkit.toml yet: the game gets it once it is listed there, under [graphics].");
+      if (first) r.backdrop = colour0(png) || r.backdrop;
     } catch (e) { r.errors.push("sheet " + name + " (" + file + "): " + e.message); }
     first = false;
   }
@@ -440,7 +499,7 @@ async function readSheets(d) {
    level file when it was changed there and has no changes here. */
 let refreshing = false;
 async function refresh() {
-  if (!doc || !project.write || refreshing || saving || stroke) return;
+  if (!doc || !project.write || refreshing || saving || stroke || $("ask").open || pending.length) return;
   refreshing = true;
   try {
     const d = doc, p = path, f = await project.read(p);
@@ -462,13 +521,21 @@ async function refresh() {
     const errors = [...read.errors, ...(read.errors.length ? [] : check(d, read.sizes, read.widths))];
     showErrors(errors);
     if (errors.length) return;                                   // the old pictures stay until the file is right
-    sheets = read.sheets; backdrop = read.backdrop; seen = read.seen;
-    $("stage").style.backgroundColor = backdrop;
+    takeSheets(read);
     drawLevel(); renderKinds(); renderPictures(); renderRules(); update();
     $("status").textContent = "The pictures have changed and were read again.";
   } finally { refreshing = false; }
 }
 window.addEventListener("focus", refresh);
+
+/* What would keep the game from using a picture as tiles. */
+function about(png, image, cell) {
+  const list = [], size = image.width + " x " + image.height;
+  if (png[25] !== 3) list.push("Not an indexed PNG: the build needs one with a palette of at most 16 colours. The Pixel Lab makes one.");
+  if (image.width % TILE || image.height % TILE) list.push("Its size, " + size + ", is not a multiple of 8.");
+  else if (image.width < cell || image.height < cell) list.push("Smaller than a cell: it has no block.");
+  return list;
+}
 
 /* Colour 0 of an indexed PNG, which the SNES shows where every layer is transparent. */
 function colour0(png) {
@@ -502,6 +569,7 @@ $("level").onchange = e => showLevel(+e.target.value);
 
 let saving = false;        // a save is on its way; a second one would take its file for someone else's
 async function save() {
+  flush();
   if (!doc || !isDirty() || saving) return;
   saving = true;
   try { await saveNow(); } finally { saving = false; }
@@ -642,12 +710,18 @@ function drawBehind() {
 
 /* ---- objects: where they are and how they look ---- */
 
+/* An object's picture: the one of its choice, or of its type; without a sheet it is a frame. */
+function pictureOf(o) {
+  const t = doc.objects[o.type], own = t.picture && t.fields[t.picture][o[t.picture]];
+  return own && own.sheet ? own : t.sheet ? t : own || {};
+}
+
 /* The boxes an object covers, in pixels of the level: the first is the object, the others its
    repetitions. A picture has its middle in the middle of the cell at (x, y). */
 function boxes(o) {
   const t = doc.objects[o.type], c = doc.cell;
   if (t.line) return [{ x: o.x - 2, y: 0, w: 4, h: $("map").height }];
-  const pic = t.picture ? t.fields[t.picture][o[t.picture]] : {}, [w, h] = pic.size || [1, 1];
+  const pic = pictureOf(o), [w, h] = pic.size || [1, 1];
   return Array.from({ length: t.repeat ? Math.max(1, o[t.repeat]) : 1 }, (_, i) =>
     ({ x: o.x + c / 2 - w * c / 2 + i * (pic.gap || c), y: o.y + c / 2 - h * c / 2, w: w * c, h: h * c }));
 }
@@ -661,12 +735,12 @@ function drawObjects() {
   const g = $("objects").getContext("2d");
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   for (const o of objects) {
-    const t = doc.objects[o.type], all = boxes(o), pic = t.picture && t.fields[t.picture][o[t.picture]];
+    const t = doc.objects[o.type], all = boxes(o), pic = pictureOf(o);
     const carried = t.carries && t.fields[t.carries][o[t.carries]];
     if (t.line) { g.fillStyle = "#ff4fd8"; g.fillRect(o.x, 0, 1, g.canvas.height); }
     all.forEach((b, i) => {
       g.globalAlpha = i ? .6 : 1;
-      if (pic && pic.sheet) drawPicture(g, pic, b.x, b.y);
+      if (pic.sheet) drawPicture(g, pic, b.x, b.y);
       else if (!t.line) { g.strokeStyle = "#ff4fd8"; g.strokeRect(b.x + .5, b.y + .5, b.w - 1, b.h - 1); }
     });
     g.globalAlpha = 1;
@@ -727,14 +801,16 @@ function renderLayers() {
     row.append(b, eye);
     return row;
   }));
+  if (!LAYERS.every(([id]) => hasLayer(id))) $("layers").append(el("div", {}, button("Add a layer", "", addLayer)));
 }
 
 function setLayer(id) {
   if (!doc || !hasLayer(id) || stroke) return;
+  flush();
   layer = id; hidden.delete(id);
   if (id !== "objects" && selected) select(null);
   $("hover").hidden = true;
-  update(); drawBehind();
+  renderRules(); update(); drawBehind();
 }
 
 /* A sheet to choose blocks from. marks: the rectangles that are chosen, in blocks; pick gets the
@@ -822,21 +898,20 @@ function showKinds() {
 
 const NEIGHBOURS = ["above left", "above", "above right", "left", "itself", "right", "below left", "below", "below right"];
 const MEANS = { "?": "anything", "+": "joins", "-": "does not join" };
-function renderRules() {
-  const k = doc.kinds[current], el = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
-  const button = (text, title, f) => el("button", { textContent: text, title, onclick: e => { e.stopPropagation(); f(); } });
-  const head = el("h2", { textContent: "Auto-tiling: " + k.name });
+function rulesPart() {
+  const k = doc.kinds[current], head = el("h2", { textContent: "Auto-tiling: " + k.name });
   if (!k.auto) {
     const rules = asRules(k), about = k.edges !== undefined ? "It already joins its neighbours, with 16 tiles of its own (\"edges\" in the level file)."
       : !rules ? "Its tiles are not one block of the sheet, so rules cannot draw it."
       : k.blocks?.length === 3 ? "It has a top, a middle and a bottom block." : k.sheet ? "It is one block everywhere." : "It shows nothing.";
     const more = rules ? [button("Draw it with rules", "", () => editKinds(() => {
       delete k.blocks; delete k.tiles;
-      if (!k.sheet) k.sheet = Object.keys(sheets)[0];
+      if (!k.sheet) k.sheet = sheetNames()[0];
       k.auto = rules; rule = 0;
     }))] : [];
-    $("rules").replaceChildren(head, el("p", { className: "note", textContent: about }), ...more);
-    return;
+    if (!sheetNames().length) return [head, el("p", { className: "note", textContent: "There is no picture yet: Pictures, at the top, adds one." })];
+    const look = k.edges !== undefined || k.blocks?.length === 3 ? [] : lookPart(k, rules && k.sheet ? rules[0].blocks[0] : null);
+    return [head, el("p", { className: "note", textContent: about }), ...look, ...more];
   }
   rule = Math.min(rule, k.auto.length - 1);
   const rows = k.auto.map((a, n) => {
@@ -890,7 +965,7 @@ function renderRules() {
     const room = Math.floor(sheets[sheet.value].width / doc.cell) * Math.floor(sheets[sheet.value].height / doc.cell);
     k.sheet = sheet.value;
     for (const a of k.auto) a.blocks = a.blocks.map(b => b < room ? b : 0);
-  }) }, ...Object.keys(sheets).map(n => new Option(n)));
+  }) }, ...sheetNames().map(n => new Option(n)));
   sheet.value = k.sheet; sheet.setAttribute("aria-label", "Sheet");
   const across = Math.floor(sheets[k.sheet].width / doc.cell);
   const picker = sheetPicker(k.sheet, k.auto[rule].blocks.map(b => ({ x: b % across, y: Math.floor(b / across), w: 1, h: 1 })), false, (area, block, e) =>
@@ -903,16 +978,399 @@ function renderRules() {
       }) });
       return el("label", {}, tick, " " + o.name);
     }));
-  $("rules").replaceChildren(head, el("div", { className: "blocks" }, sheet, picker),
+  return [head, el("div", { className: "blocks" }, sheet, picker),
     el("p", { className: "note", textContent: "Click: the block of the chosen rule. Shift+click: one more, the cells get them at random." }),
-    ...rows, add, el("p", { className: "note", textContent: "The first rule that fits draws the cell." }), joins);
+    ...rows, add, el("p", { className: "note", textContent: "The first rule that fits draws the cell." }), joins];
 }
-function toggleRules() {
-  $("rules").hidden = !$("rules").hidden;
-  $("showRules").setAttribute("aria-pressed", !$("rules").hidden);
-  $("work").classList.toggle("ruled", !$("rules").hidden);
+
+/* ---- the settings at the right: pictures, the kind, the type of object, the layer behind ---- */
+
+function el(tag, props, ...inside) { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; }
+const button = (text, title, f) => el("button", { textContent: text, title, onclick: e => { e.stopPropagation(); flush(); f(); } });
+const sheetNames = () => Object.keys(doc.sheets || {});
+const say = text => { $("status").textContent = text; };
+
+function showPanel(which) {
+  flush();
+  panel = panel === which ? null : which;
+  $("rules").hidden = !panel;
+  $("showRules").setAttribute("aria-pressed", panel === "settings"); $("showSheets").setAttribute("aria-pressed", panel === "sheets");
+  $("work").classList.toggle("ruled", !!panel);
+  if (doc) renderRules();
   drawBehind();
 }
+
+function renderRules() {
+  if (!panel) { $("rules").replaceChildren(); return; }
+  const name = $("rules").contains(document.activeElement) && document.activeElement.name, top = $("rules").scrollTop;
+  $("rules").replaceChildren(...(panel === "sheets" ? sheetsPart() : layer === "objects" ? typePart() : layer === "behind" ? behindPart()
+    : [...kindPart(), el("section", {}, ...rulesPart())]));
+  $("rules").scrollTop = top;
+  if (name) [...$("rules").querySelectorAll("input")].find(i => i.name === name)?.focus();
+}
+
+/* What was typed in a field is taken over after the click that ended the typing, for taking it over
+   builds the panel anew and the click would miss its button. */
+let pending = [], pressed = false;
+function later(f) { pending.push(f); if (!pressed) setTimeout(flush); }
+function flush() { const list = pending; pending = []; for (const f of list) f(); }
+window.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => { pressed = false; setTimeout(flush); }, true);
+
+/* Changes the document by f, as one edit. A change that check does not like is taken back. */
+function editDoc(f, to = level) {
+  const before = structuredClone(doc), from = level;
+  f();
+  const [first] = check(doc, ...sheetSizes());
+  if (first) { doc = before; showDoc(from); say("Not possible: " + first + "."); return false; }
+  if (JSON.stringify(before) === JSON.stringify(doc)) { renderRules(); return true; }
+  undoList.push({ level, cells: [], doc: { from: before, to: structuredClone(doc), levelFrom: from, levelTo: to } });
+  redoList = [];
+  showDoc(to);                                                   // not finish: the lists still show the old document
+  return true;
+}
+
+/* A setting with its name before it; take gets the new value. */
+function field(text, value, take, props = {}, options = null) {
+  const input = options ? el("select", {}, ...options.map(([v, t]) => new Option(t ?? v, v))) : el("input", { type: typeof value === "boolean" ? "checkbox" : typeof value === "number" ? "number" : "text" });
+  Object.assign(input, { name: text, autocomplete: "off" }, props);
+  input.setAttribute("aria-label", text);
+  if (typeof value === "boolean") input.checked = value; else input.value = value;
+  if (!options && typeof value !== "boolean") input.oninput = () => { $("save").disabled = false; };
+  input.onchange = () => {
+    const v = typeof value === "boolean" ? input.checked : typeof value === "number" ? input.valueAsNumber : input.value.trim();
+    if (options) input.blur();
+    later(() => {
+      if (typeof value === "number" && !Number.isFinite(v)) { say(text + " has to be a number."); renderRules(); update(); } else take(v);
+      update();
+    });
+  };
+  return el("label", { className: "field" }, text, input);
+}
+
+/* obj with the key from called to, in the same place. */
+function renameKey(obj, from, to) {
+  const all = Object.entries(obj);
+  for (const [k] of all) delete obj[k];
+  for (const [k, v] of all) obj[k === from ? to : k] = v;
+}
+const freeName = (base, taken) => { let n = base, i = 2; while (taken.includes(n)) n = base + " " + i++; return n; };
+
+/* A picture's sheet and block: the fields of a kind, a type or a choice. take(sheet, block, size) */
+function lookFields(sheet, block, size, several, take) {
+  const choose = el("select", { onchange: () => take(choose.value || null, 0, [1, 1]) }, new Option("no picture", ""), ...sheetNames().map(n => new Option(n)));
+  choose.value = sheet || ""; choose.setAttribute("aria-label", "Sheet");
+  if (!sheet) return [choose];
+  const across = Math.floor(sheets[sheet].width / doc.cell);
+  const marks = block === null ? [] : [{ x: block % across, y: Math.floor(block / across), w: size[0], h: size[1] }];
+  return [choose, sheetPicker(sheet, marks, several, (area, b) => take(sheet, b, [area.w, area.h]))];
+}
+function lookPart(k, block) {
+  return lookFields(k.sheet, block, [1, 1], false, (sheet, b) => editDoc(() => {
+    delete k.tiles; delete k.blocks; delete k.sheet;
+    if (sheet) { k.sheet = sheet; k.blocks = [b]; }
+  }));
+}
+
+/* ---- the kind of cell ---- */
+
+const KIND_KEYS = ["char", "name", "sheet", "tiles", "edges", "blocks", "auto", "joins", "unique"];
+function kindPart() {
+  const k = doc.kinds[current];
+  /* what the game has put into the file itself, such as "solid" */
+  const own = [...new Set(doc.kinds.flatMap(o => Object.keys(o).filter(n => !KIND_KEYS.includes(n) && typeof o[n] === "boolean")))];
+  const remove = button("Delete", "Its cells become the first kind", () => {
+    const n = doc.levels.reduce((sum, l) => sum + l.rows.join("").split(k.char).length - 1, 0), empty = doc.kinds[0].char;
+    if (editDoc(() => {
+      doc.kinds.splice(current, 1);
+      for (const l of doc.levels) l.rows = l.rows.map(r => r.replaceAll(k.char, () => empty));
+      for (const o of doc.kinds) if (o.joins) { o.joins = o.joins.filter(j => j !== k.name); if (!o.joins.length) delete o.joins; }
+    })) say(k.name + " is deleted" + (n ? ", " + n + " cells are " + doc.kinds[0].name + " now. Undo brings them back." : "."));
+  });
+  remove.disabled = current === 0;
+  return [el("h2", { textContent: "Kind of cell" }),
+    field("Name", k.name, v => editDoc(() => { for (const o of doc.kinds) if (o.joins) o.joins = o.joins.map(j => j === k.name ? v : j); k.name = v; })),
+    field("Character", k.char, v => {
+      if (doc.kinds.some(o => o !== k && o.char === (v || " "))) { say("Not possible: the character '" + (v || " ") + "' is taken."); renderRules(); return; }
+      editDoc(() => { const c = v || " ", old = k.char; k.char = c; if (c.length === 1) for (const l of doc.levels) l.rows = l.rows.map(r => r.replaceAll(old, () => c)); });
+    }, { maxLength: 1 }),
+    field("Only once in a level", !!k.unique, v => editDoc(() => { if (v) k.unique = true; else delete k.unique; })),
+    ...own.map(n => field(n, !!k[n], v => editDoc(() => { k[n] = v; }))),
+    el("div", { className: "buttons" }, remove)];
+}
+async function addKind() {
+  const a = await ask("New kind of cell", [{ name: "Name", value: freeName("new", doc.kinds.map(k => k.name)) }], ["Add"]);
+  if (!a) return;
+  const taken = doc.kinds.map(k => k.char), like = doc.kinds[current], name = a.Name.trim();
+  const all = [...(name + name.toUpperCase() + name.toLowerCase()), ...Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i))];
+  const k = { char: all.find(c => /^[!-~]$/.test(c) && !taken.includes(c) && c !== '"' && c !== "\\"), name };
+  const sheet = like.sheet || sheetNames()[0];
+  if (sheet) { k.sheet = sheet; k.blocks = [0]; }
+  for (const [key, v] of Object.entries(like)) if (!KIND_KEYS.includes(key)) k[key] = structuredClone(v);
+  const was = current;
+  current = doc.kinds.length; rule = 0;
+  if (!editDoc(() => { doc.kinds.push(k); })) { current = was; renderRules(); update(); return; }
+  if (panel !== "settings") showPanel("settings");
+  $("kinds").lastChild.scrollIntoView({ block: "nearest" });
+}
+
+/* ---- the type of object ---- */
+
+function typePart() {
+  const t = doc.objects[type], own = () => doc.levels.flatMap(l => (l.objects || []).filter(o => o.type === type));
+  const thumb = pic => {
+    const [w, h] = pic.size || [1, 1], c = el("canvas", { width: w * doc.cell, height: h * doc.cell });
+    if (pic.sheet) drawPicture(c.getContext("2d"), pic, 0, 0);
+    return c;
+  };
+  const look = (pic, whose) => lookFields(pic.sheet, pic.sheet ? pic.block : null, pic.size || [1, 1], true, (sheet, block, size) => editDoc(() => {
+    const p = whose();
+    delete p.sheet; delete p.block; delete p.size;
+    if (sheet) { p.sheet = sheet; p.block = block; if (size[0] * size[1] > 1) p.size = size; }
+  }));
+  const fields = Object.entries(t.fields || {}).map(([name, f]) => {
+    const drop = button("\u00d7", "Delete the field " + name, () => editDoc(() => {
+      delete t.fields[name];
+      for (const key of ["picture", "repeat", "carries"]) if (t[key] === name) delete t[key];
+      for (const o of own()) delete o[name];
+    }));
+    const named = field("Field", name, v => {
+      if (!v || v !== name && Object.hasOwn(t.fields, v)) { say("Not possible: the field needs a name of its own."); renderRules(); return; }
+      editDoc(() => {
+        renameKey(t.fields, name, v);
+        for (const key of ["picture", "repeat", "carries"]) if (t[key] === name) t[key] = v;
+        for (const o of own()) renameKey(o, name, v);
+      });
+    }, { name: "Field " + name });
+    named.append(drop);
+    if (Array.isArray(f)) {
+      const range = i => v => editDoc(() => { f[i] = v; for (const o of own()) o[name] = Math.max(f[0], Math.min(f[1], o[name])); });
+      return el("section", {}, named, field("Smallest", f[0], range(0), { step: 1, name: "Smallest " + name }), field("Largest", f[1], range(1), { step: 1, name: "Largest " + name }));
+    }
+    const rows = Object.entries(f).map(([c, pic]) => {
+      const x = button("\u00d7", "Delete the choice " + c, () => {
+        const n = own().filter(o => o[name] === c).length;
+        if (editDoc(() => { delete f[c]; for (const o of own()) if (o[name] === c) o[name] = Object.keys(f)[0]; })) say(c + " is deleted" + (n ? ", " + n + " objects have " + Object.keys(doc.objects[type].fields[name])[0] + " now." : "."));
+      });
+      x.disabled = Object.keys(f).length === 1;
+      const input = field("", c, v => {
+        if (!v || v !== c && Object.hasOwn(f, v)) { say("Not possible: the choice needs a name of its own."); renderRules(); return; }
+        editDoc(() => { renameKey(f, c, v); for (const o of own()) if (o[name] === c) o[name] = v; choice = [name, v]; });
+      }, { name: name + " " + c }).lastChild;
+      input.setAttribute("aria-label", "Choice " + c);
+      const chosen = choice && choice[0] === name && choice[1] === c;
+      const row = el("div", { className: "field wide choice" + (chosen ? " chosen" : "") }, thumb(pic), input, x);
+      row.dataset.choice = c;
+      row.onclick = e => { if (e.target !== input || !chosen) { choice = chosen ? null : [name, c]; renderRules(); } };
+      return chosen ? el("div", {}, row, ...look(pic, () => f[c])) : row;
+    });
+    const add = button("Add a choice", "", () => { const c = freeName("new", Object.keys(f)); choice = [name, c]; editDoc(() => { f[c] = {}; }); });
+    return el("section", {}, named, ...rows, el("div", { className: "buttons" }, add),
+      field("Is the object's picture", t.picture === name, v => editDoc(() => { if (v) t.picture = name; else delete t.picture; }), { name: "Picture " + name }));
+  });
+  const addField = (base, value, first) => button(base === "number" ? "Add a number" : "Add choices", "", () => {
+    const name = freeName(base, Object.keys(t.fields || {}));
+    editDoc(() => { t.fields = { ...t.fields, [name]: value() }; for (const o of own()) o[name] = first; });
+  });
+  return [el("h2", { textContent: "Type of object" }),
+    field("Name", type, v => {
+      if (!v || v !== type && Object.hasOwn(doc.objects, v)) { say("Not possible: the type needs a name of its own."); renderRules(); return; }
+      const was = type;
+      if (v !== was) editDoc(() => { const all = own(); renameKey(doc.objects, was, v); for (const o of all) o.type = v; type = v; });
+    }),
+    field("Grid, in pixels", t.snap, v => editDoc(() => { t.snap = v; }), { min: 1, step: 1 }),
+    field("At least", t.count?.[0] ?? 0, v => editDoc(() => { t.count = [v, Math.max(v, t.count?.[1] ?? 9999)]; }), { min: 0, step: 1 }),
+    field("At most", t.count?.[1] ?? 9999, v => editDoc(() => { t.count = [Math.min(v, t.count?.[0] ?? 0), v]; }), { min: 0, step: 1 }),
+    field("A line across the level", !!t.line, v => editDoc(() => { for (const o of own()) if (v) delete o.y; else o.y = 0; if (v) t.line = true; else delete t.line; })),
+    ...(t.line || t.picture ? [] : [el("p", { className: "note", textContent: "Its picture; drag over several blocks for a larger one." }), ...look(t, () => t)]),
+    ...fields,
+    el("section", {}, el("div", { className: "buttons" }, addField("number", () => [0, 255], 0), addField("choice", () => ({ none: {} }), "none"),
+      button("Delete " + type, "With its objects", () => {
+        const name = type, n = own().length;
+        editDoc(() => { for (const l of doc.levels) if (l.objects) l.objects = l.objects.filter(o => o.type !== name); delete doc.objects[name]; });
+        say(name + " is deleted" + (n ? " with " + n + " objects. Undo brings them back." : "."));
+      })))];
+}
+async function addType() {
+  const a = await ask("New type of object", [{ name: "Name", value: freeName("new", Object.keys(doc.objects || {})) }], ["Add"]);
+  if (!a) return;
+  const name = a.Name.trim();
+  if (!name || Object.hasOwn(doc.objects || {}, name)) { say("Not possible: the type needs a name of its own."); return; }
+  const t = { snap: doc.cell }, sheet = sheetNames().at(-1);
+  if (sheet) Object.assign(t, { sheet, block: 0 });
+  if (!editDoc(() => { doc.objects = { ...doc.objects, [name]: t }; })) return;
+  type = name; choice = null;
+  if (panel !== "settings") showPanel("settings");
+  if (layer !== "objects") setLayer("objects"); else { renderRules(); update(); }
+}
+
+/* ---- the layer behind ---- */
+
+function behindPart() {
+  const b = doc.behind, p = b.pictures[picture], rows = p.rows.map(r => r.split(" "));
+  const size = (w, h) => editDoc(() => {
+    p.rows = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => rows[y]?.[x] ?? "0").join(" "));
+  });
+  const whole = (v, f) => { if (Number.isInteger(v) && v >= 1 && v <= 1024) f(v); else { say("Not possible: it has to be a whole number from 1 to 1024."); renderRules(); } };
+  return [el("h2", { textContent: "Layer behind" }),
+    field("Speed (1: the level's)", b.speed, v => editDoc(() => { b.speed = v; }), { min: 0, max: 1, step: "any" }),
+    el("section", {}, el("h2", { textContent: "Picture " + p.sheet }),
+      ...(picture ? [field("From cell", p.from, v => editDoc(() => { p.from = v; }), { min: 1, step: 1 })] : []),
+      field("Blocks across", rows[0].length, v => whole(v, n => size(n, rows.length)), { min: 1, step: 1 }),
+      field("Blocks down", rows.length, v => whole(v, n => size(rows[0].length, n)), { min: 1, step: 1 }),
+      el("div", { className: "buttons" }, button("Delete it", "The layer goes with its last picture", () => editDoc(() => {
+        b.pictures.splice(picture, 1);
+        if (!b.pictures.length) delete doc.behind; else b.pictures[0].from = 0;
+      })))),
+    el("section", {}, button("Add a picture", "", async () => {
+      const a = await ask("New picture behind", [{ name: "Sheet", value: p.sheet, options: sheetNames() },
+        { name: "From cell", value: b.pictures.at(-1).from + 16, min: 1 }], ["Add"]);
+      if (a) editDoc(() => {
+        const q = { from: a["From cell"], sheet: a.Sheet, rows: p.rows.map(() => rows[0].map(() => "0").join(" ")) };
+        b.pictures.push(q); b.pictures.sort((x, y) => x.from - y.from); picture = b.pictures.indexOf(q);
+        stamp = { x: 0, y: 0, w: 1, h: 1 };
+      });
+    }))];
+}
+
+/* What the layer list lacks: the first type of object, the layer behind. */
+async function addLayer() {
+  const missing = [...(hasLayer("objects") ? [] : ["Objects"]), ...(doc.behind ? [] : ["Behind"])];
+  const a = missing.length > 1 ? await ask("New layer", [{ name: "Layer", value: missing[0], options: missing }], ["Add"]) : { Layer: missing[0] };
+  if (!a) return;
+  if (a.Layer === "Objects") { await addType(); return; }
+  if (!sheetNames().length) { say("The layer behind needs a picture first: Pictures, at the top."); return; }
+  const b = await ask("New layer behind", [{ name: "Sheet", value: sheetNames()[0], options: sheetNames() }], ["Add"]);
+  if (!b) return;
+  const row = Array(Math.ceil(256 / doc.cell)).fill("0").join(" ");
+  if (editDoc(() => { doc.behind = { speed: 0.5, pictures: [{ from: 0, sheet: b.Sheet, rows: doc.levels[level].rows.map(() => row) }] }; })) setLayer("behind");
+}
+
+/* ---- pictures ---- */
+
+function usesOf(name) {
+  const list = doc.kinds.filter(k => k.sheet === name).map(k => k.name);
+  for (const [t, o] of Object.entries(doc.objects || {})) if (o.sheet === name || Object.values(o.fields || {}).some(f => !Array.isArray(f) && Object.values(f).some(c => c.sheet === name))) list.push(t);
+  if (doc.behind?.pictures.some(p => p.sheet === name)) list.push("the layer behind");
+  return list;
+}
+function sheetsPart() {
+  const all = Object.entries(doc.sheets || {}).map(([name, file]) => {
+    const uses = usesOf(name), x = button("\u00d7", uses.length ? "Used by " + uses.join(", ") : "Take it out of this level file; the picture stays in the folder", () => editDoc(() => { delete doc.sheets[name]; }));
+    x.disabled = !!uses.length;
+    const pic = el("canvas", { width: sheets[name].width, height: sheets[name].height });
+    const g = pic.getContext("2d");
+    g.fillStyle = backdrop; g.fillRect(0, 0, pic.width, pic.height); g.drawImage(sheets[name], 0, 0);
+    const part = el("section", {}, el("div", { className: "field" }, el("strong", { textContent: name }), x), el("div", { className: "sheet" }, pic),
+      el("p", { className: "note path", textContent: file + ", " + pic.width + " x " + pic.height }), ...(notes[name] || []).map(n => el("p", { className: "warn", textContent: n })));
+    part.dataset.name = name;
+    return part;
+  });
+  return [el("h2", { textContent: "Pictures" }),
+    el("p", { className: "note", textContent: "The sheets the kinds, the objects and the layer behind take their blocks from." }),
+    el("div", { className: "buttons" }, button("From the game's folder", "", pickSheet),
+      ...(project.write ? [button("From elsewhere", "Copies it into assets/", () => $("picture").click())] : [])),
+    el("p", { className: "note", textContent: project.write ? "Or drop a PNG on the page." : "This browser cannot write into the folder: put a new picture there, then open the folder again." }), ...all];
+}
+async function pickSheet() {
+  const used = Object.values(doc.sheets || {}), free = (await project.pictures()).filter(p => !used.includes(p)).sort();
+  if (!free.length) { say("Every PNG of the folder is here already."); return; }
+  const a = await ask("Add a picture", [{ name: "Picture", value: free[0], options: free }], ["Add"]);
+  if (a) await addSheet(a.Picture);
+}
+async function addSheet(file) {
+  const d = doc, taken = [...sheetNames(), ...Object.keys(sheets)];
+  const name = freeName(file.split("/").at(-1).replace(/\.png$/i, "").replace(/_gfx$/, ""), taken).replace(/ (\d+)$/, "_$1");
+  const read = await readSheets({ cell: d.cell, sheets: { ...d.sheets, [name]: file } });
+  if (d !== doc) return;
+  if (read.errors.length) { showErrors(read.errors); return; }
+  showErrors([]);
+  takeSheets(read);
+  editDoc(() => { doc.sheets = { ...doc.sheets, [name]: file }; });
+  if (panel !== "sheets") showPanel("sheets");
+  $("rules").querySelector('[data-name="' + CSS.escape(name) + '"]')?.scrollIntoView({ block: "nearest" });
+  say(name + " is added. Now choose its blocks: for a kind of cell, an object or the layer behind.");
+}
+/* Pictures from outside the folder are copied into it. */
+async function importPictures(files) {
+  if (!doc || !project.write) { say("Open a game folder and a level file first, in Chrome or Edge."); return; }
+  for (const f of files) {
+    if (!/\.png$/i.test(f.name)) { say(f.name + " is no PNG."); continue; }
+    const p = "assets/" + f.name, there = await project.read(p);
+    if (there && !confirm(p + " is there already. Overwrite it?")) continue;
+    try { await project.write(p, f); } catch (e) { showErrors([p + " was not written: " + e.message]); return; }
+    if (Object.values(doc.sheets || {}).includes(p)) await refresh(); else await addSheet(p);
+  }
+}
+$("picture").onchange = async e => { const list = [...e.target.files]; e.target.value = ""; await importPictures(list); };
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files.length) importPictures([...e.dataTransfer.files]); });
+
+/* ---- a question with fields: the values and the button, or null when it was cancelled ---- */
+function ask(title, fields, buttons) {
+  const box = $("ask");
+  const inputs = fields.map(f => {
+    const input = f.options ? el("select", {}, ...f.options.map(o => new Option(o))) : el("input", { type: typeof f.value === "number" ? "number" : "text", min: f.min ?? "", max: f.max ?? "", required: true, autocomplete: "off" });
+    input.name = f.name; input.value = f.value; input.setAttribute("aria-label", f.name);
+    return input;
+  });
+  const form = el("form", { method: "dialog" }, el("h2", { textContent: title }), ...inputs.map(i => el("label", {}, i.name, i)),
+    el("div", {}, ...buttons.map((b, i) => el("button", { value: b, textContent: b, className: i ? "" : "primary" })), el("button", { type: "button", textContent: "Cancel", onclick: () => box.close("") })));
+  box.replaceChildren(form);
+  box.returnValue = "";
+  box.showModal();
+  inputs[0]?.select?.();
+  return new Promise(done => {
+    box.onclose = () => done(box.returnValue ? { button: box.returnValue, ...Object.fromEntries(inputs.map(i => [i.name, i.type === "number" ? i.valueAsNumber : i.value])) } : null);
+  });
+}
+
+/* ---- levels and files ---- */
+
+/* A level's rows and objects in another size; dx, dy: how many cells come in at the left and top. */
+function resize(l, w, h, dx, dy) {
+  const empty = doc.kinds[0].char, c = doc.cell;
+  l.rows = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => l.rows[y - dy]?.[x - dx] ?? empty).join(""));
+  if (!l.objects) return;
+  for (const o of l.objects) { o.x += dx * c; if (o.y !== undefined) o.y += dy * c; }
+  l.objects = l.objects.filter(o => o.x >= 0 && o.x < w * c && (o.y === undefined || o.y >= 0 && o.y < h * c));
+}
+async function levelDialog() {
+  flush();
+  const l = doc.levels[level], w = l.rows[0].length, h = l.rows.length, EDGES = ["right and bottom", "left and top"];
+  const a = await ask("Level " + (l.name || level + 1), [{ name: "Name", value: l.name || "level " + (level + 1) }, { name: "Cells across", value: w, min: 1, max: 1024 },
+    { name: "Cells down", value: h, min: 1, max: 1024 }, { name: "Grow or cut at", value: EDGES[0], options: EDGES }],
+  ["Apply", "New level", "Duplicate", ...(doc.levels.length > 1 ? ["Delete"] : [])]);
+  if (!a) return;
+  const names = doc.levels.map(o => o.name || ""), at = level + 1;
+  if (a.button === "Delete") { editDoc(() => { doc.levels.splice(level, 1); }, Math.max(0, level - 1)); say((l.name || "The level") + " is deleted. Undo brings it back."); return; }
+  if (a.button === "Duplicate") { editDoc(() => { doc.levels.splice(at, 0, { ...structuredClone(l), name: freeName(l.name || "level", names) }); }, at); return; }
+  if (a.button === "New level") {
+    const n = { name: freeName(a.Name, names), rows: Array(a["Cells down"]).fill(doc.kinds[0].char.repeat(a["Cells across"])) };
+    if (l.values) n.values = structuredClone(l.values);
+    editDoc(() => { doc.levels.splice(at, 0, n); }, at);
+    return;
+  }
+  const W = a["Cells across"], H = a["Cells down"], end = a["Grow or cut at"] === EDGES[1], before = objects.length;
+  editDoc(() => { l.name = a.Name; if (W !== w || H !== h) resize(l, W, H, end ? W - w : 0, end ? H - h : 0); });
+  if (objects.length < before) say(before - objects.length + " objects were outside and are gone. Undo brings them back.");
+}
+$("levels").onclick = levelDialog;
+
+$("newFile").onclick = async () => {
+  if (!mayLeave()) return;
+  const a = await ask("New level file", [{ name: "Name", value: "level" }, { name: "Cell, in pixels", value: "16", options: ["8", "16", "32"] },
+    { name: "Cells across", value: 16, min: 1, max: 1024 }, { name: "Cells down", value: 14, min: 1, max: 1024 }], ["Create"]);
+  if (!a) return;
+  const name = a.Name.trim().replace(/\.map\.json$/, "").replace(/[^\w-]+/g, "_"), p = "assets/" + name + ".map.json";
+  if (await project.read(p)) { showErrors([p + " is there already."]); return; }
+  const text = write({ map_lab: 1, cell: +a["Cell, in pixels"], sheets: {}, kinds: [{ char: " ", name: "empty" }],
+    levels: [{ name, rows: Array(a["Cells down"]).fill(" ".repeat(a["Cells across"])) }] });
+  try { await project.write(p, text); } catch (e) { showErrors([p + " was not written: " + e.message]); return; }
+  maps.push(p); maps.sort(); listFiles();
+  await openFile(p);
+  if (panel !== "sheets") showPanel("sheets");
+};
 
 /* The types of object, to place one; and the fields of the chosen object. */
 function renderTypes() {
@@ -920,7 +1378,7 @@ function renderTypes() {
     const b = document.createElement("button"), count = document.createElement("span");
     count.className = "count";
     b.append(name, count); b.dataset.type = name;
-    b.onclick = () => { type = name; if (selected && selected.type !== name) select(null); update(); };
+    b.onclick = () => { flush(); type = name; choice = null; renderRules(); if (selected && selected.type !== name) select(null); update(); };
     return b;
   }));
 }
@@ -957,7 +1415,11 @@ function renderObject() {
   $("object").replaceChildren(...rows, del);
 }
 
-function select(o) { selected = o; if (o) type = o.type; renderObject(); drawObjects(); }
+function select(o) {
+  selected = o;
+  if (o && type !== o.type) { type = o.type; choice = null; renderRules(); }
+  renderObject(); drawObjects();
+}
 
 function renderKinds() {
   $("kinds").replaceChildren(...doc.kinds.map((k, i) => {
@@ -1005,6 +1467,8 @@ function update() {
   for (const [id, of] of [["kinds", "level"], ["types", "objects"], ["object", "objects"], ["pictures", "behind"]]) $(id).hidden = layer !== of;
   for (const b of $("layers").querySelectorAll("[data-layer]")) b.setAttribute("aria-pressed", b.dataset.layer === layer);
   for (const b of $("layers").querySelectorAll("[data-eye]")) b.setAttribute("aria-pressed", !hidden.has(b.dataset.eye));
+  $("add").hidden = !doc || layer === "behind"; $("add").textContent = layer === "objects" ? "Add a type" : "Add a kind";
+  $("levels").disabled = !doc;
   for (const t of ["paint", "fill"]) $(t).setAttribute("aria-pressed", layer !== "objects" && tool === t);
   document.title = (isDirty() ? "* " : "") + (path ? path.split("/").at(-1) + " - " : "") + "Map Lab";
   if (!doc) return;
@@ -1029,6 +1493,7 @@ function update() {
 
 function choose(i) {
   if (!doc || !doc.kinds[i]) return;
+  flush();
   if (current !== i) { current = i; rule = 0; renderRules(); }
   if (layer !== "level") setLayer("level"); else update();
 }
@@ -1068,14 +1533,21 @@ function paint(edit, x, y, c) {
 }
 
 function finish(edit) {
-  if (!edit.cells.length && !edit.value && !edit.objects && !edit.behind && !edit.kinds) return;
+  if (!edit.cells.length && !edit.value && !edit.objects && !edit.behind && !edit.kinds && !edit.doc) return;
   undoList.push(edit); redoList = [];
   update();
 }
 
 function step(from, to, back) {
+  flush();
   if (stroke || !from.length) return;
   const edit = from.pop();
+  if (edit.doc) {
+    doc = structuredClone(back ? edit.doc.from : edit.doc.to);
+    to.push(edit);
+    showDoc(back ? edit.doc.levelFrom : edit.doc.levelTo);
+    return;
+  }
   if (edit.level !== level) showLevel(edit.level);
   for (const c of back ? [...edit.cells].reverse() : edit.cells) put(c.x, c.y, back ? c.from : c.to);
   if (edit.value) doc.levels[level].values[edit.value.name] = back ? edit.value.from : edit.value.to;
@@ -1083,7 +1555,7 @@ function step(from, to, back) {
     objects = doc.levels[level].objects = structuredClone(back ? edit.objects.from : edit.objects.to);
     select(null);
   }
-  if (edit.behind) { doc.behind = structuredClone(back ? edit.behind.from : edit.behind.to); drawBehind(); }
+  if (edit.behind) { doc.behind = structuredClone(back ? edit.behind.from : edit.behind.to); drawBehind(); renderRules(); }
   if (edit.kinds) { doc.kinds = structuredClone(back ? edit.kinds.from : edit.kinds.to); showKinds(); }
   to.push(edit);
   update();
@@ -1321,7 +1793,9 @@ $("fill").onclick = () => setTool("fill");
 $("undo").onclick = undo;
 $("redo").onclick = redo;
 $("showGrid").onclick = toggleGrid;
-$("showRules").onclick = toggleRules;
+$("showRules").onclick = () => showPanel("settings");
+$("showSheets").onclick = () => showPanel("sheets");
+$("add").onclick = () => { if (layer === "objects") addType(); else addKind(); };
 $("zoom").onchange = layout;
 $("view").onscroll = drawBehind;
 window.addEventListener("resize", drawBehind);
@@ -1333,6 +1807,7 @@ $("view").addEventListener("wheel", e => {                       // a long level
 for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => s.blur());   // the keys are the editor's again
 
 window.addEventListener("keydown", e => {
+  if ($("ask").open) return;
   const key = e.key.toLowerCase();
   const typing = e.target.tagName === "INPUT" && e.target.type !== "checkbox";
   if (typing && key === "enter") { e.target.blur(); return; }
@@ -1351,7 +1826,8 @@ window.addEventListener("keydown", e => {
   else if (key === "b") setTool("paint");
   else if (key === "f") setTool("fill");
   else if (key === "g") toggleGrid();
-  else if (key === "r") toggleRules();
+  else if (key === "r") showPanel("settings");
+  else if (key === "p") showPanel("sheets");
   else if (key === "x" && layer === "behind" && doc) mirror();
   else if (LAYERS.some(l => l[2] === key.toUpperCase())) setLayer(LAYERS.find(l => l[2] === key.toUpperCase())[0]);
   else if (key === "delete" && selected && !stroke) removeObject(selected);

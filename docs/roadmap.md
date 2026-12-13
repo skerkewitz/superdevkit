@@ -167,7 +167,7 @@ Later, bigger pieces (an ADR when decided):
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y). Next: `superdevkit build` making the
   games' data from the level files, as C tables or for `#embed`, so that the levels leave the C
-  source; adding and resizing levels; the cats and the mouse of CatchMe as objects.
+  source; palettes apart from the tiles, so that one sheet serves several places; the cats and the mouse of CatchMe as objects.
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES

@@ -15,7 +15,11 @@ const MAP = "assets/maze.map.json", SHEET = "assets/maze_gfx.png";
 const mapText = fs.readFileSync(path.join(GAME, MAP), "utf8");
 const sheet = fs.readFileSync(path.join(GAME, SHEET));
 
+let crashes = [];
+test.afterEach(() => { expect(crashes).toEqual([]); });
 test.beforeEach(async ({ page }) => {
+  crashes = [];
+  page.on("pageerror", e => crashes.push(e.stack));
   await page.addInitScript(() => {
     const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
     const disk = () => new Promise(done => setTimeout(done, window.__disk || 0));   // how slow it is, in ms
@@ -24,8 +28,11 @@ test.beforeEach(async ({ page }) => {
       kind: "file",
       getFile: async () => { await disk(); return new File([bytes(window.__files[p])], p, { lastModified: window.__changed?.[p] || 1 }); },
       createWritable: async () => {
-        let text = "";
-        return { write: async t => { text += t; }, close: async () => { await disk(); window.__files[p] = btoa(text); } };
+        const parts = [];
+        return { write: async t => { parts.push(t); }, close: async () => {
+          await disk();
+          window.__files[p] = btoa([...new Uint8Array(await new Blob(parts).arrayBuffer())].map(b => String.fromCharCode(b)).join(""));
+        } };
       },
     });
     const folder = prefix => ({
@@ -40,7 +47,7 @@ test.beforeEach(async ({ page }) => {
         }
       },
       getDirectoryHandle: async name => folder(prefix + name + "/"),
-      getFileHandle: async name => { if (!(prefix + name in window.__files)) throw missing(); return file(prefix + name); },
+      getFileHandle: async (name, o) => { if (!(prefix + name in window.__files) && !o?.create) throw missing(); return file(prefix + name); },
     });
     window.showDirectoryPicker = async () => folder("");
   });
@@ -743,7 +750,7 @@ test("a kind gets rules: made, changed, ordered and undone", async ({ page }) =>
   await openStage(page, 1);
   const before = await pixels(page);
   await page.keyboard.press("r");
-  await expect(page.locator("#rules h2")).toHaveText("Auto-tiling: floor");
+  await expect(page.locator("#rules section h2")).toHaveText("Auto-tiling: floor");
   await page.getByText("Draw it with rules").click();
   expect((await firstKind(page)).auto).toEqual([{ around: "?-? ?+? ???", blocks: [1] }, { around: "??? ?+? ?-?", blocks: [2] }, { around: "??? ?+? ???", blocks: [2] }]);
   expect(await pixels(page)).toBe(before);
@@ -840,4 +847,250 @@ test("mistakes in rules are named", async ({ page }) => {
     await opening(page, () => page.click("#open"));
     expect(await errors(page)).toContain(message);
   }
+});
+
+/* ---- new content: pictures, kinds, types of object, levels, files ---- */
+
+const text = page => page.evaluate(() => write(doc));
+const setting = (page, name) => page.locator("#rules").getByLabel(name, { exact: true });
+const answer = async (page, button, values = {}) => {
+  for (const [name, v] of Object.entries(values)) {
+    const input = page.locator("#ask").getByLabel(name, { exact: true });
+    if (await input.evaluate(i => i.tagName) === "SELECT") await input.selectOption(v); else await input.fill(String(v));
+  }
+  await page.locator("#ask button", { hasText: new RegExp("^" + button + "$") }).click();
+  await page.evaluate(() => new Promise(done => setTimeout(done, 50)));   // the dialog tells its answer a moment later
+};
+const png = fs.readFileSync(path.join(ERTUEP, "assets/stage_brew.png"));
+/* Takes everything back: the file has to be as it was. */
+async function undoAll(page, want) {
+  while (await page.locator("#undo").isEnabled()) await page.click("#undo");
+  expect(await text(page)).toBe(want);
+}
+
+test("a picture of the folder becomes a sheet, and a new kind is drawn with it", async ({ page }) => {
+  await openStage(page, 1);
+  await page.evaluate(([p, d]) => { window.__files[p] = d; }, ["assets/new/stage_brew.png", png.toString("base64")]);
+  await page.keyboard.press("p");
+  await page.getByText("From the game's folder").click();
+  await expect(page.locator("#ask option")).toHaveText(["assets/new/stage_brew.png"]);   // the others are in use
+  await answer(page, "Add");
+  await expect(page.locator("#rules [data-name=stage_brew]")).toContainText("assets/new/stage_brew.png, 128 x 64");
+  await page.locator("#add").click();
+  await answer(page, "Add", { Name: "kettle" });
+  await expect(setting(page, "Name")).toHaveValue("kettle");
+  await page.locator("#rules").getByLabel("Sheet").selectOption("stage_brew");
+  await page.mouse.click(...await inSheet(page, "#rules", 7, 0));
+  expect(await page.evaluate(() => doc.kinds.at(-1))).toEqual({ char: "k", name: "kettle", solid: true, sheet: "stage_brew", blocks: [7] });
+  await setting(page, "solid").uncheck();
+  await click(page, 5, 5);
+  expect((await rows(page))[5][5]).toBe("k");
+  await page.keyboard.press("Control+s");
+  await page.waitForFunction(() => !saving && !isDirty());
+  const file = await saved(page, stageFile(1));
+  expect(file).toContain('"stage_brew": "assets/new/stage_brew.png"');
+  expect(file).toContain('{ "char": "k", "name": "kettle", "solid": false, "sheet": "stage_brew", "blocks": [7] }');
+  await page.keyboard.press("p");
+  await expect(page.locator("#rules [data-name=stage_brew]").getByRole("button")).toBeDisabled();   // in use
+  await undoAll(page, stageText(1));
+  await page.click("#redo");                                   // the picture is still there to draw with
+  expect(await page.evaluate(() => Object.keys(doc.sheets).at(-1))).toBe("stage_brew");
+});
+
+test("a PNG from elsewhere is copied into assets, and what the game cannot use is said", async ({ page }) => {
+  await openStage(page, 1);
+  await page.evaluate(() => { window.__files["superdevkit.toml"] = btoa('tiles = ["assets/stage_bar.png"]'); });
+  await page.keyboard.press("p");
+  await page.locator("#picture").setInputFiles({ name: "brew.png", mimeType: "image/png", buffer: png });
+  await expect(page.locator("#rules [data-name=brew]")).toContainText("Not in superdevkit.toml yet");
+  expect(await page.evaluate(() => window.__files["assets/brew.png"])).toBe(png.toString("base64"));
+  const colours = await page.evaluate(async () => {            // not indexed, and 20 wide
+    const b = await new OffscreenCanvas(20, 16).convertToBlob().catch(() => null) || await (() => { const c = new OffscreenCanvas(20, 16); c.getContext("2d"); return c.convertToBlob(); })();
+    return [...new Uint8Array(await b.arrayBuffer())];
+  });
+  await page.evaluate(d => {                                   // dropped on the page
+    const t = new DataTransfer();
+    t.items.add(new File([new Uint8Array(d)], "photo.png", { type: "image/png" }));
+    window.dispatchEvent(new DragEvent("drop", { dataTransfer: t, cancelable: true }));
+  }, colours);
+  const part = page.locator("#rules [data-name=photo]");
+  await expect(part).toContainText("Not an indexed PNG");
+  await expect(part).toContainText("20 x 16, is not a multiple of 8");
+  let asked = "";
+  page.once("dialog", d => { asked = d.message(); d.dismiss(); });
+  await page.locator("#picture").setInputFiles({ name: "brew.png", mimeType: "image/png", buffer: Buffer.from("other") });
+  await expect.poll(() => asked).toContain("assets/brew.png is there already");
+  expect(await page.evaluate(() => window.__files["assets/brew.png"])).toBe(png.toString("base64"));
+  await part.getByRole("button").click();
+  await expect(part).toHaveCount(0);
+});
+
+test("a kind is renamed, gets another character and is deleted, in every level", async ({ page }) => {
+  const d = JSON.parse(cavesText);
+  d.kinds[2].joins = ["dirt"];
+  await openCaves(page, JSON.stringify(d));
+  const before = await text(page), cells = await rows(page);
+  await page.keyboard.press("r");
+  await setting(page, "Name").fill("earth");
+  await setting(page, "Name").press("Enter");
+  await expect(kind(page, "earth")).toBeVisible();
+  expect(await page.evaluate(() => doc.kinds[2].joins)).toEqual(["earth"]);
+  await setting(page, "Character").fill("$");
+  await setting(page, "Character").press("Enter");
+  await page.waitForFunction(() => doc.kinds[1].char === "$");
+  expect(await rows(page)).toEqual(cells.map(r => r.replaceAll(".", "$")));
+  await setting(page, "Character").fill("#");                  // the steel's
+  await setting(page, "Character").press("Enter");
+  await expect(page.locator("#status")).toContainText("is taken");
+  await expect(setting(page, "Character")).toHaveValue("$");
+  await setting(page, "Name").fill("steel");
+  await setting(page, "Name").press("Enter");
+  await expect(page.locator("#status")).toContainText("kind steel is there twice");
+  await expect(setting(page, "Name")).toHaveValue("earth");
+  await page.locator("#rules").getByText("Delete", { exact: true }).click();
+  expect(await page.evaluate(() => [doc.kinds.length, doc.kinds[1].joins, doc.levels.some(l => /[$]/.test(l.rows.join("")))])).toEqual([8, undefined, false]);
+  expect(await rows(page)).toEqual(cells.map(r => r.replaceAll(".", " ")));
+  await undoAll(page, before);
+});
+
+test("what is typed counts when the next click is on a button of the panel, or on Save", async ({ page }) => {
+  await openCaves(page);
+  await page.keyboard.press("r");
+  await setting(page, "Name").fill("soil");
+  await page.locator("#rules").getByText("Draw it with rules").click();   // one click does both
+  await page.waitForFunction(() => doc.kinds[1].auto && doc.kinds[1].name === "soil");
+  await setting(page, "Name").fill("mud");
+  await page.click("#save");
+  await page.waitForFunction(() => !saving && !isDirty());
+  expect(await saved(page, CAVES)).toContain('"name": "mud"');
+});
+
+test("a new enemy and a new type of object get their sprites", async ({ page }) => {
+  await openStage(page, 1);
+  await page.keyboard.press("o");
+  await page.keyboard.press("r");
+  await page.locator("#rules section", { has: page.locator("[name='Field enemy']") }).getByText("Add a choice").click();
+  await page.locator("#rules").getByLabel("Choice new").fill("wasp");
+  await page.locator("#rules").getByLabel("Choice new").press("Enter");
+  await expect(page.locator("#rules .choice.chosen")).toHaveAttribute("data-choice", "wasp");
+  await page.locator("#rules").getByLabel("Sheet").selectOption("sprites_b");
+  const b = await page.locator("#rules .sheet canvas").boundingBox(), size = b.width / 8;
+  await page.mouse.move(b.x + size * 2.5, b.y + size * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(b.x + size * 3.5, b.y + size * 1.5);
+  await page.mouse.up();
+  expect(await page.evaluate(() => doc.objects.wave.fields.enemy.wasp)).toEqual({ sheet: "sprites_b", block: 2, size: [2, 2] });
+  await page.locator("#rules").getByLabel("Choice fly").click();   // the name opens the sprite, too
+  await expect(page.locator("#rules .choice.chosen")).toHaveAttribute("data-choice", "fly");
+  await expect(page.locator("#rules").getByLabel("Choice fly")).toBeFocused();
+  await click(page, 3, 5);
+  await page.locator("#object select[name=enemy]").selectOption("wasp");
+  expect((await list(page, "wave"))[0].enemy).toBe("wasp");
+  await page.locator("#rules").getByTitle("Delete the choice wasp").click();
+  expect((await list(page, "wave"))[0].enemy).toBe("beermat");   // the first choice
+
+  await page.locator("#add").click();
+  await answer(page, "Add", { Name: "door" });
+  await expect(setting(page, "Name")).toHaveValue("door");
+  await page.locator("#rules").getByLabel("Sheet").first().selectOption("stage_bar");
+  await page.mouse.click(...await inSheet(page, "#rules", 4, 0));
+  await page.locator("#rules").getByText("Add a number").click();
+  await setting(page, "Field").fill("key");
+  await setting(page, "Field").press("Enter");
+  await setting(page, "Largest").fill("3");
+  await setting(page, "Largest").press("Enter");
+  await page.waitForFunction(() => doc.objects.door.fields.key?.[1] === 3);
+  await click(page, 5, 5);
+  expect(await list(page, "door")).toEqual([{ type: "door", x: 80, y: 80, key: 0 }]);
+  expect(await page.evaluate(() => doc.objects.door)).toEqual({ snap: 16, sheet: "stage_bar", block: 4, fields: { key: [0, 3] } });
+  await setting(page, "Name").fill("gate");
+  await setting(page, "Name").press("Enter");
+  await page.waitForFunction(() => doc.objects.gate);
+  expect(await list(page, "gate")).toEqual([{ type: "gate", x: 80, y: 80, key: 0 }]);
+  await page.locator("#rules").getByText("Delete gate").click();
+  expect(await page.evaluate(() => [Object.keys(doc.objects), doc.levels[0].objects.some(o => o.type === "gate")])).toEqual([["wave", "checkpoint"], false]);
+  await undoAll(page, stageText(1));
+});
+
+test("levels: renamed, resized on either side, added, copied, deleted", async ({ page }) => {
+  await openStage(page, 1);
+  const before = await rows(page), waves = await list(page, "wave");
+  await page.click("#levels");
+  await answer(page, "Apply", { Name: "bar", "Cells across": 226, "Cells down": 15, "Grow or cut at": "left and top" });
+  let now = await rows(page);
+  expect([now.length, now[0], now[1]]).toEqual([15, " ".repeat(226), "  " + before[0]]);
+  expect((await list(page, "wave"))[0]).toMatchObject({ x: waves[0].x + 32, y: waves[0].y + 16 });
+  await page.click("#levels");
+  await answer(page, "Apply", { "Cells across": 40 });
+  await expect(page.locator("#status")).toContainText("objects were outside");
+  expect((await list(page, "wave")).length).toBe(waves.filter(w => w.x + 32 < 640).length);
+  await page.click("#levels");
+  await answer(page, "Duplicate");
+  await expect(page.locator("#level option")).toHaveText(["bar", "bar 2"]);
+  await expect(page.locator("#level")).toHaveValue("1");
+  await click(page, 5, 5, "right");
+  await page.click("#levels");
+  await answer(page, "New level", { Name: "cellar", "Cells across": 20, "Cells down": 14 });
+  await expect(page.locator("#level")).toHaveValue("2");
+  expect(await rows(page)).toEqual(Array(14).fill(" ".repeat(20)));
+  await page.click("#levels");
+  await answer(page, "Delete");
+  await expect(page.locator("#level option")).toHaveText(["bar", "bar 2"]);
+  await page.click("#undo");
+  await expect(page.locator("#level")).toHaveValue("2");
+  await undoAll(page, stageText(1));
+  await expect(page.locator("#level")).toBeHidden();
+});
+
+test("a new level keeps the numbers every level has", async ({ page }) => {
+  await openCaves(page);
+  await page.click("#levels");
+  await answer(page, "New level", { Name: "cave 4" });
+  expect(await page.evaluate(() => [level, doc.levels[1].name, doc.levels[1].values])).toEqual([1, "cave 4", { "gems needed": 10, seconds: 150 }]);
+  await undoAll(page, cavesText);
+});
+
+test("from an empty folder to a level with every layer", async ({ page }) => {
+  await page.evaluate(d => { window.__files = { "superdevkit.toml": btoa(""), "art/stage.png": d }; }, png.toString("base64"));
+  await page.click("#open");
+  await expect(page.locator("#errors")).toContainText("New file makes one");
+  await page.click("#newFile");
+  await opening(page, () => answer(page, "Create", { Name: "my level", "Cells across": 20 }));
+  expect(await errors(page)).toEqual([]);
+  const p = "assets/my_level.map.json";
+  await expect(page.locator("#folder")).toContainText(p);
+  await page.getByText("From the game's folder").click();      // the pictures come with a new file
+  await answer(page, "Add");
+  await expect(page.locator("#rules [data-name=stage]")).toBeVisible();
+  await page.locator("#add").click();
+  await answer(page, "Add", { Name: "wall" });
+  await click(page, 2, 2);
+  await page.getByText("Add a layer").click();
+  await answer(page, "Add", { Layer: "Behind" });
+  await answer(page, "Add");
+  await expect(page.locator("#layers [data-layer]")).toHaveText(["Level", "Behind"]);
+  expect(await page.evaluate(() => [doc.behind.speed, doc.behind.pictures[0].rows.length, doc.behind.pictures[0].rows[0].split(" ").length])).toEqual([0.5, 14, 16]);
+  await setting(page, "Speed (1: the level's)").fill("2");
+  await setting(page, "Speed (1: the level's)").press("Enter");
+  await expect(page.locator("#status")).toContainText("needs a speed above 0 and up to 1");
+  await setting(page, "Speed (1: the level's)").fill("0.25");
+  await setting(page, "Speed (1: the level's)").press("Enter");
+  await setting(page, "Blocks across").fill("8");
+  await setting(page, "Blocks across").press("Enter");
+  await page.waitForFunction(() => doc.behind.speed === 0.25 && doc.behind.pictures[0].rows[0].split(" ").length === 8);
+  await page.locator("#rules").getByText("Add a picture").click();
+  await answer(page, "Add", { "From cell": 10 });
+  await expect(setting(page, "From cell")).toHaveValue("10");
+  await page.getByText("Add a layer").click();                 // only the objects are missing
+  await answer(page, "Add", { Name: "door" });
+  await click(page, 4, 4);
+  await expect(page.getByText("Add a layer")).toHaveCount(0);
+  await page.keyboard.press("Control+s");
+  await page.waitForFunction(() => !saving && !isDirty());
+  const d = JSON.parse(await saved(page, p));
+  expect(d.levels[0].objects).toEqual([{ type: "door", x: 64, y: 64 }]);
+  expect(d.levels[0].rows[2]).toBe("  w" + " ".repeat(17));
+  expect(d.behind.pictures.map(q => q.from)).toEqual([0, 10]);
+  await opening(page, () => page.click("#open"));              // and it is a file the page takes
+  expect(await errors(page)).toEqual([]);
 });

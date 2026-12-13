@@ -18,7 +18,10 @@ When the file was changed on disk since it was opened, Save asks before it overw
 | Show or hide a layer | its eye |
 | Choose blocks for the layer behind | click one in the sheet at the left, or drag over several |
 | Mirror them | `X` |
-| The rules of auto-tiling | `R` |
+| Settings of the chosen kind, type of object or layer behind | `R` |
+| The pictures | `P` |
+| Name and size of the level, a new one, a copy, delete | **Level...** |
+| A new level file | **New file** (Chrome and Edge) |
 | Choose a level | the list at the top, when the file has several |
 | Place an object (a wave, a checkpoint) | in the layer Objects: its type, then click an empty place; the new one is like the last chosen |
 | Choose, move an object | in the layer Objects: click it, drag it |
@@ -54,7 +57,7 @@ Where the level has several pictures, a click on another one opens its sheet fir
 
 ## Auto-tiling
 
-**Auto-tiling** shows how the chosen kind is drawn. "Draw it with rules" turns its blocks into rules that
+**Settings** shows how the chosen kind is drawn. "Draw it with rules" turns its blocks into rules that
 draw the same; from there one adds corners, sides and variants. The first rule that fits a cell draws
 it, so special cases stand above general ones; the status line names the rule of the cell under the
 pointer.
@@ -69,8 +72,28 @@ a floor runs into.
 Rules choose whole blocks. A wall like CatchMe's, whose 8 x 8 tiles each join on their own, has its
 16 `edges` instead.
 
-What it cannot do yet: add, remove or resize a level, add a kind or a layer, or change where a picture
-behind begins and how fast the layer moves. Edit the file for that.
+## New pictures, kinds, sprites and levels
+
+1. **Pictures** lists the sheets of the level file. "From the game's folder" adds a PNG that is there;
+   "From elsewhere", or dropping a PNG on the page, copies it into `assets/` first. The list says what the
+   game could not use (no palette, a size that is no multiple of 8) and whether `superdevkit.toml` lacks
+   the picture. The page does not write into `superdevkit.toml`.
+2. **Add a kind**, in the layer Level, makes a kind of cell. Its sheet and block are chosen in the settings;
+   it starts with the game's own keys of the kind chosen before, such as `solid`.
+3. **Add a type**, in the layer Objects, makes a type of object with a sprite. A new enemy of Er-Tüp is a
+   choice instead: the settings of `wave`, "Add a choice" at the field `enemy`, then its sheet and its
+   blocks. Dragging over several blocks takes a larger sprite.
+4. **Add a layer** is there while the file has no objects or no layer behind.
+
+A deleted kind leaves the first kind in its cells, a deleted type takes its objects with it, and cutting a level
+drops the objects outside. Undo brings all of it back. A change the format does not allow is refused, and the
+status line says why.
+
+The editor knows only how things look. A new enemy or kind does nothing in the game until the game's code
+knows it.
+
+What it cannot do yet: add numbers every level has (`values`), make a wall of 16 `edges`, or order the
+kinds. Edit the file for that.
 
 `superdevkit build` does not read the level files yet. The game's own source still holds the level
 it plays, so a level changed here has to be carried over by hand; a test fails while the two differ
@@ -161,7 +184,7 @@ A type of object, here the waves of Er-Tüp, shortened:
 | `count` | how many a level may have, smallest and largest; outside it the count turns red |
 | `line` | `true`: the object is a place along the level, with an `x` only |
 | `fields` | the settings of an object: two numbers (smallest, largest), or the choices by name |
-| `sheet`, `block`, `size` | the picture of a choice: a block, or `size` blocks wide and high (`[2, 2]`) |
+| `sheet`, `block`, `size` | the picture of a choice, or of the type itself when no field is its `picture`: a block, or `size` blocks wide and high (`[2, 2]`) |
 | `picture` | the field whose choice is the picture of the object |
 | `repeat` | the field that says how often the picture is repeated to the right, `gap` pixels apart |
 | `carries` | the field whose picture is shown above the object |
