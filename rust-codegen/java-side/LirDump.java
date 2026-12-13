@@ -4,6 +4,9 @@
  * every function (its post-selection LFunction) through `dampf.lir.LPrinter.print(unit, code)`
  * — the same bytes a Rust `rust-codegen lir-dump <file>` is expected to produce.
  *
+ * A program with interrupt handlers (DAMPF_INTERRUPT) goes through ContextCopies before Lower, as in
+ * dampf.Compiler. Its text begins with the equates of each context's frames and direct page.
+ *
  * Between Lower and MirCodeGen it does what dampf.Compiler does: Reachable, Optimizer and
  * VariableBanks. With --raw-mir it does none of them: more shapes of MIR for the tests, but code
  * dampf never generates (the rustLirRawMirDiff harness).
@@ -20,7 +23,7 @@
  *
  * Exit codes:
  *   0   success, LIR text on stdout
- *   2   skip (program uses features outside this slice, e.g. interrupt handler or no test_main)
+ *   2   skip (program uses features outside this slice, e.g. no test_main)
  *   1   hard failure (compile error from the frontend)
  */
 
@@ -29,7 +32,9 @@ package dampf.backend;
 import dampf.AsmPrograms;
 import dampf.Compiler;
 import dampf.ast.Function;
+import dampf.ast.Interrupt;
 import dampf.ast.Program;
+import dampf.check.ContextCopies;
 import dampf.frontend.CompileError;
 import dampf.lir.LUnit;
 import dampf.mir.Lower;
@@ -38,11 +43,16 @@ import dampf.mir.MModule;
 import dampf.mir.Optimizer;
 import dampf.mir.Reachable;
 import dampf.target.MasterCycles;
+import dampf.target.SnesTarget;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class LirDump {
@@ -81,6 +91,9 @@ public final class LirDump {
         } catch (Skip e) {
             System.err.println("skip: " + e.getMessage());
             System.exit(2);
+        } catch (CompileError e) {
+            e.diagnostics().forEach(System.err::println);
+            System.exit(1);
         }
     }
 
@@ -95,23 +108,33 @@ public final class LirDump {
 
     /**
      * dampf's code for a program: the LIR of every function as text, the modules of its ROM that
-     * dampf generates, and those written by hand (DAMPF_ASM).
+     * dampf generates, those written by hand (DAMPF_ASM), and the interrupts it handles.
      */
-    public record Code(String lir, List<String> modules, List<String> assembly) {}
+    public record Code(String lir, List<String> modules, List<String> assembly, Set<Interrupt> interrupts) {}
 
-    public static Code of(Program program, boolean raw) throws Skip {
-        if (program.functions().stream().anyMatch(f -> f.interrupt() != null)) {
-            throw new Skip("program has an interrupt handler (DAMPF_INTERRUPT)");
-        }
+    public static Code of(Program source, boolean raw) throws Skip, CompileError {
+        Program program = source;
         Function entry = program.function("test_main");
         if (entry == null || !entry.isDefined()) {
             throw new Skip("no test_main");
         }
 
         AsmPrograms asm;
-        MModule mir;
         try {
             asm = AsmPrograms.of(program, entry);
+        } catch (Exception e) {
+            throw new Skip("the assembly functions: " + e);
+        }
+        ContextCopies.Result copies = ContextCopies.of(program, entry);
+        program = copies.program();
+        Map<String, Interrupt> contexts = new HashMap<>();
+        copies.contexts().forEach((f, c) -> contexts.put(f.label(), c));
+        Map<Interrupt, String> handlers = new EnumMap<>(Interrupt.class);
+        program.functions().stream().filter(f -> f.interrupt() != null && f.isDefined())
+                .forEach(f -> handlers.put(f.interrupt(), f.label()));
+
+        MModule mir;
+        try {
             mir = Lower.lower(program, asm.locals(), true);
         } catch (Exception e) {
             throw new Skip("lower failed: " + e);
@@ -122,7 +145,7 @@ public final class LirDump {
         Set<String> secondBank = Set.of();
         try {
             if (!raw) {
-                Reachable.run(mir, asm.roots());
+                Reachable.run(mir, asm.roots(handlers.values()));
                 Optimizer.run(mir, false, true, dampf.util.PassLimit.none());
                 Set<String> named = asm.named();
                 secondBank = VariableBanks.secondBank(mir.globals().stream().filter(g -> !g.readOnly())
@@ -130,7 +153,7 @@ public final class LirDump {
             }
             gen = new MirCodeGen(mir, entry.label(),
                     f -> f, null, dampf.util.PassLimit.none())   // null: no profile, as without --profile
-                    .fastRom(true).secondBank(secondBank);
+                    .fastRom(true).secondBank(secondBank).interrupts(contexts, handlers);
             asm.tell(gen);
             modules = gen.generate();
         } catch (Exception e) {
@@ -150,6 +173,10 @@ public final class LirDump {
             Timing.lineCosts(w.code(), code);
             unit.add(w.code());
         }
-        return new Code(dampf.lir.LPrinter.print(unit, code), modules, asm.texts());
+        StringBuilder text = new StringBuilder();
+        gen.directPage.forEach((c, page) -> text.append(
+                String.format("%s_%s = $%04X%n", Selection.FRAME, c.key, page + SnesTarget.FRAME_START)));
+        gen.directPage.forEach((c, page) -> text.append(String.format("dampf_%s_dp = $%04X%n", c.key, page)));
+        return new Code(text + dampf.lir.LPrinter.print(unit, code), modules, asm.texts(), handlers.keySet());
     }
 }

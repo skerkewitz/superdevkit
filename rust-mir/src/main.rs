@@ -71,7 +71,9 @@ fn prepare(path: &str, options: &pp::Options) -> Prepared {
     }
     // ADR-6FQ4NSHE: duplicate helpers that an interrupt handler and the main code both
     // reach, so each context gets its own frames. A no-op when there is no handler.
-    rust_mir::context_copies::run(&mut prog);
+    if let Err(e) = rust_mir::context_copies::run(&mut prog, "test_main") {
+        return Prepared::Skip(format!("{}: {}", e.pos, e.msg));
+    }
     Prepared::Ok(prog)
 }
 

@@ -11,16 +11,20 @@
 //! the highest frame of the functions it calls ends, as the colouring left them. A frame can come
 //! out smaller or larger than proposed, so a caller placed on the proposed sizes could overlap it.
 //!
+//! A function with a signed comparison of 16-bit values is selected twice, with the comparisons by
+//! subtraction and in the biased form; the form with the smaller worst case is placed.
+//!
 //! What this orchestration does **not** cover (deferred to later slices):
-//! * The biased signed-compare retry.
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
 //! * `SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`.
 
 use std::collections::{HashMap, HashSet};
 
 use rust_mir::analysis::Ranges;
+use rust_mir::context_copies::Contexts;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId, SlotId};
 
+use crate::backend::contexts::{self, Pages};
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::backend::mir_prelude;
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
@@ -28,13 +32,14 @@ use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place
 use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::{Selection, ValueKey};
 use crate::backend::timing::{self, Bound, UNBOUNDED as TIMING_UNBOUNDED};
-use crate::backend::{line_costs, visitor_driver};
+use crate::backend::{branch_selection, line_costs, visitor_driver};
 use crate::codegen::asm_frames;
 use crate::lir::passes::{
     branch_relax, byte_loops, byte_stretches, dead_stores::DeadStores, high_byte_zero,
     known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
 };
-use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Owner, FRAME};
+use crate::lir::place_check;
+use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Owner};
 use crate::snes;
 use crate::target::master_cycles::Code;
 use crate::weights;
@@ -68,14 +73,24 @@ struct Selected {
     loop_bounds: HashMap<String, i64>,
 }
 
-/// Emit the LIR for every function in `module`, in `module.functions` order; `None` for one written
-/// in assembly, which has no code here.
-/// The variables in `code.ram_long` are the ones in WRAM's second bank. `asm`: the best and worst
-/// case of each function written in assembly.
-pub fn emit_module_functions(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<Vec<Option<LFunction>>, CodegenError> {
+/// The code of a module.
+pub struct Emitted {
+    /// The LIR of every function, in `module.functions` order; `None` for one written in assembly,
+    /// which has no code here.
+    pub functions: Vec<Option<LFunction>>,
+    /// The direct page of each interrupt context.
+    pub pages: Pages,
+}
+
+/// Emit the LIR for every function in `module`. The variables in `code.ram_long` are the ones in
+/// WRAM's second bank; `contexts` says which functions interrupt handlers reach. `asm`: the best
+/// and worst case of each function written in assembly.
+pub fn emit_module_functions(
+    module: &Module, code: &Code, contexts: &Contexts, asm: &HashMap<String, Bound>,
+) -> Result<Emitted, CodegenError> {
     let mut module = module.clone();
     let ranges = mir_prelude::run(&mut module);
-    emit_placed(&module, &ranges, code, asm).map(|(code, _)| code)
+    emit_placed(&module, &ranges, code, contexts, asm).map(|(code, _)| code)
 }
 
 /// The frames must fit between the start of `dampf_frame` and the stack.
@@ -93,8 +108,9 @@ fn emit_placed(
     module: &Module,
     ranges: &[Ranges],
     code: &Code,
+    contexts: &Contexts,
     asm: &HashMap<String, Bound>,
-) -> Result<(Vec<Option<LFunction>>, PlacedFrames), CodegenError> {
+) -> Result<(Emitted, PlacedFrames), CodegenError> {
     if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
         return Err(CodegenError::Unsupported(format!("function '{}' has no blocks", f.name)));
     }
@@ -109,15 +125,19 @@ fn emit_placed(
 
     let module_layout = ModuleLayout::build(module, ranges);
     check_frame_total(module_layout.proposed_total())?;
+    contexts::check_calls(module, &module_layout, contexts).map_err(CodegenError::Fail)?;
     let empty = HashMap::new();
 
-    let mut selected: Vec<Option<Selected>> = module
+    // A function with signed comparisons of 16-bit values in both forms; each selection starts
+    // from nothing, so neither sees what the other left.
+    let mut selected: Vec<Option<(Selected, Option<Selected>)>> = module
         .functions
         .iter()
         .zip(ranges)
         .map(|(f, ranges)| {
             let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
-            (!f.is_asm).then(|| select(f, ranges, module, &module_layout, arg_in_place, &rom, code))
+            let form = |biased| select(f, ranges, module, &module_layout, arg_in_place, &rom, code, contexts, biased);
+            (!f.is_asm).then(|| (form(false), branch_selection::has_signed_compare(f).then(|| form(true))))
         })
         .collect();
 
@@ -133,11 +153,16 @@ fn emit_placed(
             continue;
         }
         let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
-        let s = selected[fi].take().expect("each function is placed once");
-        out[fi] = Some(place_and_finish(f, &ranges[fi], s, module, &module_layout, arg_in_place, &mut placed, &mut bounds, code));
+        let (s, biased) = selected[fi].take().expect("each function is placed once");
+        out[fi] = Some(place_and_finish(f, &ranges[fi], s, biased, module, &module_layout, arg_in_place, &mut placed, &mut bounds, code)?);
     }
-    check_frame_total(placed.total)?;
-    Ok((out, placed))
+    let pages = if contexts.handlers.is_empty() {
+        check_frame_total(placed.total)?;
+        Pages::new()
+    } else {
+        contexts::place(module, contexts, &placed).map_err(CodegenError::Fail)?
+    };
+    Ok((Emitted { functions: out, pages }, placed))
 }
 
 /// The end of the frame of a function written in assembly: a leaf's, so it begins at dampf_frame.
@@ -153,7 +178,9 @@ fn asm_frame_end(f: &Function, layouts: &ModuleLayout) -> i32 {
     layout.slots_end
 }
 
-/// MIR → LIR of one function, with the proposed frame bases.
+/// MIR → LIR of one function, with the proposed frame bases. `biased`: signed comparisons of 16-bit
+/// values as unsigned ones of `x ^ $8000` and `y ^ $8000`, instead of by subtraction.
+#[allow(clippy::too_many_arguments)]
 fn select(
     f: &Function,
     ranges: &Ranges,
@@ -162,6 +189,8 @@ fn select(
     arg_in_place: &HashMap<InstrId, CalleeParam>,
     rom: &HashSet<String>,
     code: &Code,
+    contexts: &Contexts,
+    biased: bool,
 ) -> Selected {
     // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
     // function's frame base so operands print with their absolute frame offset.
@@ -177,7 +206,11 @@ fn select(
         sel.place.insert(FrameKey::Instr(iid), module_layout.proposed_param(p));
     }
     sel.rom = rom.clone();
+    let context = contexts.of.get(&f.name).copied();
+    sel.abs_frame = contexts::frame_symbol(context);
+    sel.interrupt = context.is_some();
     sel.second_bank = code.ram_long.iter().cloned().collect();
+    sel.branch_biased = biased;
 
     // Drive MIR → LIR (visitor driver). No profile counts for now.
     let order = visitor_driver::drive_function(&mut sel, module, &module_layout.into_callee_frames(), None);
@@ -188,21 +221,24 @@ fn select(
 
 /// Chooses the registers of `f`, gives its places their addresses above the frames of all it calls
 /// (Java's `colourPlaces`; the callees must be in `placed`, `f` is added to it) and runs the LIR
-/// passes. `bounds`: the best and worst case of the runtime's routines and of every function
-/// finished so far, `f`'s callees among them; `f`'s are added.
+/// passes. `biased`: `f` with its signed comparisons in the biased form, taken instead where the
+/// form by subtraction would make the worst case larger. `bounds`: the best and worst case of the
+/// runtime's routines and of every function finished so far, `f`'s callees among them; `f`'s are
+/// added.
 #[allow(clippy::too_many_arguments)]
 fn place_and_finish(
     f: &Function,
     ranges: &Ranges,
     selected: Selected,
+    biased: Option<Selected>,
     module: &Module,
     module_layout: &ModuleLayout,
     arg_in_place: &HashMap<InstrId, CalleeParam>,
     placed: &mut PlacedFrames,
     bounds: &mut HashMap<String, Bound>,
     code: &Code,
-) -> LFunction {
-    let Selected { sel, mut lf, order, loop_bounds } = selected;
+) -> Result<LFunction, CodegenError> {
+    let Selected { sel, mut lf, order, mut loop_bounds } = selected;
     let layout = &module_layout.layouts[&f.name];
     let base = placed.base_above_callees(&f.name, module_layout);
 
@@ -228,11 +264,8 @@ fn place_and_finish(
         returns_x: matches!(f.result, MType::I32 | MType::Ptr),
     };
     let analyse = |lf: &LFunction| place_colouring::analyse(lf, &tracked_cb, &lookup);
-    let rc_weights = lir_weights(&lf, &depth_weights);
-    let rc_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
     let own_for_choice = own_keys.clone();
     let tracked_owner: Box<dyn Fn(&Owner) -> bool> = Box::new(move |o: &Owner| own_for_choice.contains(&o.key));
-    register_choice::run(&mut lf, &analyse, &tracked_owner, &rc_weights, &rc_loops, shape);
 
     // --- Second RegisterChoice phase: `run_parts` (Java's `runParts`). A tracked group may
     // take X or Y for the part of a loop that leaves the register alone, loaded on entry
@@ -248,13 +281,13 @@ fn place_and_finish(
     let zero_extended_fn = |o: &Owner| zero_extended.contains(&o.key);
     let code_model = code.clone();
     let fn_name_for_err = f.name.clone();
-    let finished_worst = |snapshot: &LFunction| -> i64 {
+    let finished_worst = |snapshot: &LFunction, loop_bounds: &HashMap<String, i64>| -> i64 {
         finished_worst(
             snapshot,
             f,
             &order,
             ranges,
-            &loop_bounds,
+            loop_bounds,
             &code_model,
             &tracked_cb,
             &lookup,
@@ -264,20 +297,37 @@ fn place_and_finish(
             arg_in_place,
             &fn_name_for_err,
             &mir_weights_early,
+            &sel.abs_frame,
         )
     };
-    // (the first phase cut the code into new blocks)
-    let rc_part_weights = lir_weights(&lf, &mir_weights_early);
-    let rc_part_loops: Vec<HashSet<usize>> = lir_loops_for(f, &lf);
-    register_choice::run_parts(
-        &mut lf,
-        &analyse,
-        &tracked_owner,
-        &rc_part_weights,
-        Some(&finished_worst),
-        &rc_part_loops,
-        shape,
-    );
+    let choose_registers = |lf: &mut LFunction, loop_bounds: &HashMap<String, i64>| {
+        let weights = lir_weights(lf, &depth_weights);
+        let loops = lir_loops_for(f, lf);
+        register_choice::run(lf, &analyse, &tracked_owner, &weights, &loops, shape);
+        // (the first phase cut the code into new blocks)
+        let weights = lir_weights(lf, &mir_weights_early);
+        let loops = lir_loops_for(f, lf);
+        let worst = |lf: &LFunction| finished_worst(lf, loop_bounds);
+        register_choice::run_parts(lf, &analyse, &tracked_owner, &weights, Some(&worst), &loops, shape);
+    };
+    // The places are checked twice: before a register can take one, and with their addresses.
+    let is_own = |o: &Owner| own_keys.contains(&o.key);
+    let is_parameter = |o: &Owner| o.key.starts_with('p');
+    let check_written = |lf: &LFunction| report(&f.name, place_check::written(lf, &is_own, &is_parameter));
+    check_written(&lf)?;
+    choose_registers(&mut lf, &loop_bounds);
+    if let Some(mut biased) = biased {
+        // Each form with the registers chosen for it. Equal worst cases, two unbounded ones too,
+        // keep the form by subtraction. (`order` and `sel` serve both: the block order and what
+        // is read of `sel` below do not depend on the form. The loop bounds do, their labels are
+        // the selection's.)
+        check_written(&biased.lf)?;
+        choose_registers(&mut biased.lf, &biased.loop_bounds);
+        if finished_worst(&biased.lf, &biased.loop_bounds) < finished_worst(&lf, &loop_bounds) {
+            lf = biased.lf;
+            loop_bounds = biased.loop_bounds;
+        }
+    }
 
     // Re-analyse after RegisterChoice (the LIR shape changed) and colour.
     let mut an_post = analyse(&lf);
@@ -289,7 +339,8 @@ fn place_and_finish(
     // Parameter notes: one `; parameter <type> <name> at <place>` line at the start of
     // every function, matching Java's `MirCodeGen.parameterNotes`.
     prepend_parameter_notes(&mut lf, f, &sel, layout, base);
-    place_colouring::assign_places(&mut lf, &an_post, FRAME);
+    place_colouring::assign_places(&mut lf, &an_post, &sel.abs_frame);
+    report(&f.name, place_check::check(&lf, &is_own, &is_parameter))?;
     lf.drop_marks();
 
     // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
@@ -300,7 +351,7 @@ fn place_and_finish(
 
     // RedundantLoads, Peephole, ByteStretches, ByteLoops (one pass each per Java).
     RedundantLoads::new(result_in_a).run(&mut lf);
-    Peephole::new().run(&mut lf);
+    Peephole::with_absolute_frame(&sel.abs_frame).run(&mut lf);
     byte_stretches::run(&mut lf);
     byte_loops::run(&mut lf, result_in_a);
 
@@ -343,7 +394,17 @@ fn place_and_finish(
     // LirDump harness calls `Timing.lineCosts` so we must too).
     line_costs::set(&mut lf, code);
 
-    lf
+    Ok(lf)
+}
+
+/// What [`place_check`] found in `function` (five problems at most) as an error: a bug of the
+/// selection, the marks or the colouring, whose code would compute wrong values.
+fn report(function: &str, problems: Vec<String>) -> Result<(), CodegenError> {
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(CodegenError::Fail(format!(
+        "the frame places of {function} are wrong: {}", problems[..problems.len().min(5)].join("; "))))
 }
 
 /// The end of a function's frame whose coloured places begin at `start`: after the highest of its
@@ -558,7 +619,7 @@ fn worst_or_max(bound: impl FnOnce() -> Bound) -> i64 {
 /// `MirCodeGen.worstOf` that uses `Long.MAX_VALUE` as "unbounded" so comparisons treat any
 /// bounded code as better.
 ///
-/// Mirrors `dampf.backend.MirCodeGen.finishedWorst` (without the biased-signed-compare retry).
+/// Mirrors `dampf.backend.MirCodeGen.finishedWorst`.
 #[allow(clippy::too_many_arguments)]
 fn finished_worst<T, Z>(
     snapshot: &LFunction,
@@ -575,6 +636,7 @@ fn finished_worst<T, Z>(
     argument_of: &HashMap<InstrId, CalleeParam>,
     fn_name: &str,
     mir_weights_early: &HashMap<String, f64>,
+    abs_frame: &str,
 ) -> i64
 where
     T: Fn(&str, bool) -> bool + std::panic::RefUnwindSafe,
@@ -602,6 +664,7 @@ where
             argument_of,
             fn_name,
             mir_weights_early,
+            abs_frame,
         )
     }));
     result.unwrap_or(i64::MAX)
@@ -623,6 +686,7 @@ fn finished_worst_inner<T, Z>(
     argument_of: &HashMap<InstrId, CalleeParam>,
     fn_name: &str,
     mir_weights_early: &HashMap<String, f64>,
+    abs_frame: &str,
 ) -> i64
 where
     T: Fn(&str, bool) -> bool,
@@ -635,7 +699,7 @@ where
     // PlaceColouring.colour on a fresh analysis.
     let mut an = place_colouring::analyse(&code_lf, tracked_cb, lookup);
     place_colouring::colour(&mut an, start, fn_name);
-    place_colouring::assign_places(&mut code_lf, &an, FRAME);
+    place_colouring::assign_places(&mut code_lf, &an, abs_frame);
     code_lf.drop_marks();
 
     // Own-byte set from the post-colouring analysis (see the main pipeline's comment).
@@ -643,7 +707,7 @@ where
 
     // Pre-widths passes.
     RedundantLoads::new(result_in_a).run(&mut code_lf);
-    Peephole::new().run(&mut code_lf);
+    Peephole::with_absolute_frame(abs_frame).run(&mut code_lf);
     byte_stretches::run(&mut code_lf);
     byte_loops::run(&mut code_lf, result_in_a);
 

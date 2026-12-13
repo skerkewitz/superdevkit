@@ -181,7 +181,10 @@ final class RegisterChoice {
             Analysis an = PlaceColouring.analyse(lf, tracked, frame);
             Map<LItem, Integer> position = new IdentityHashMap<>();
             for (LItem it : lf.items()) {
-                position.put(it, position.size());
+                if (position.put(it, position.size()) != null) {
+                    // what goes to it would go to each place it has (see LDirective.blankLine)
+                    throw new IllegalStateException("one object twice in the code of " + lf.name() + ": " + it);
+                }
             }
             Round round = new Round(RedundantLoads.flagsLiveOut(lf), registerLiveOut(lf, r), readUnits(an), position, named(lf, an),
                     freeLoads(lf), aLiveOut(lf), registerLiveOut(lf, r.other()));

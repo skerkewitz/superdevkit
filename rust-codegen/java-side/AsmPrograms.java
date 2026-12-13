@@ -39,10 +39,10 @@ public final class AsmPrograms {
         return out;
     }
 
-    /** What Reachable starts from; the program has no interrupt handlers. */
-    public Set<String> roots() throws Exception {
+    /** What Reachable starts from; {@code handlers}: the labels of the interrupt handlers. */
+    public Set<String> roots(Collection<String> handlers) throws Exception {
         Method m = Compiler.class.getDeclaredMethod("roots", Function.class, Collection.class, Collection.class);
-        return strings(m, entry, List.of(), functions);
+        return strings(m, entry, handlers, functions);
     }
 
     /** The C symbols the assembly names: those variables stay in bank $7E. */

@@ -121,7 +121,7 @@ pub fn analyse(file: &str, text: &str, spec: &Spec, fast_rom: bool) -> Checked<A
 
 /// The file assembled on its own; what the assembler does not read is an error at its line.
 pub fn assemble(file: &str, text: &str) -> Checked<ObjectFile> {
-    assembler::assemble(file, text, &HashMap::new()).map_err(|e| {
+    assembler::assemble(file, text, &[]).map_err(|e| {
         let at_line = e.strip_prefix(&format!("{file}:")).and_then(|rest| rest.split_once(": "))
             .and_then(|(line, why)| Some((line.parse::<usize>().ok()?, why)));
         let (line, why) = at_line.unwrap_or((1, &e));

@@ -105,7 +105,7 @@ final class AsmWriter {
     }
 
     void blank() {
-        unit.add(LDirective.BLANK_LINE);
+        unit.add(LDirective.blankLine());
     }
 
     /** Appends what another writer wrote. */

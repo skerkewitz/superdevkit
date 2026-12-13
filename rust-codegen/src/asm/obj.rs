@@ -1,9 +1,8 @@
 //! The `ObjectFile` produced by the assembler and consumed by the linker. Ported from
 //! `dampf.asm.ObjectFile` (~100 Java LOC). Keeps only what the slice-2 pipeline needs for a
 //! byte-identical `.sfc`: sections with bytes and fixups, symbols, imports/exports, and the
-//! `.proc` list (for the linker's optional `.lbl` output). Debug-info records (`.dbg file`,
-//! `.dbg line`, `.dbg func`, `.dbg sym`) are collected so the Assembler has somewhere to put
-//! them, but the linker does not need them for the ROM bytes.
+//! `.proc` list. The lines, files and procedures are for the debug file ([`crate::asm::dbg_writer`]);
+//! the ROM's bytes do not need them.
 //!
 //! Collections preserve insertion order (as Java's `LinkedHashMap` does) via `Vec` + a
 //! `HashMap<String, usize>` for name-based lookup.
@@ -86,6 +85,22 @@ pub struct AsmLine {
     pub size: usize,
 }
 
+/// The bytes a line of the C source made (from `.dbg line`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CLine {
+    pub file: String,
+    pub line: usize,
+    pub bytes: AsmLine,
+}
+
+/// A file from `.dbg file`, with its size and the time of its last change (seconds).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DbgFile {
+    pub name: String,
+    pub size: u64,
+    pub mtime: u64,
+}
+
 /// Insertion-order preserving set of strings with O(1) membership test.
 #[derive(Debug, Default, Clone)]
 pub struct OrderedSet {
@@ -119,7 +134,9 @@ pub struct ObjectFile {
     pub imports: OrderedSet,
     pub procs: Vec<Proc>,
     pub asm_lines: Vec<AsmLine>,
-    /// Line number where each symbol is defined (for error messages).
+    pub c_lines: Vec<CLine>,
+    pub dbg_files: Vec<DbgFile>,
+    /// Line number where each symbol is defined.
     pub def_line: HashMap<String, usize>,
 }
 

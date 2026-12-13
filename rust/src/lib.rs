@@ -1,8 +1,10 @@
 //! dampf-rs: port of the dampf frontend to Rust.
 
 pub mod ast;
+pub mod calls;
 pub mod check;
 pub mod dump;
+pub mod front_end;
 pub mod lex;
 pub mod parse;
 pub mod pp;
