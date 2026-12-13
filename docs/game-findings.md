@@ -376,3 +376,30 @@ Three of the game's kit findings are done (findings 16, 17 and 18 of `docs/kit-f
 
 What the game would change: the test code that now calls `sdevkit__reset` before
 `sdevkit_sfx_init` can keep the call (it is still correct) or drop it.
+
+## 16. Wrong code: a byte counter that steps before it is used as an index (2026-12-13)
+
+Every kit from 0.8.0 to 0.12.0 can compile a counting loop wrongly, without a message. Hit are
+loops with an 8-bit counter (`uint8_t`, or `int8_t` indexed through a cast to `uint8_t`) that
+change the counter first and index with the changed value. The kit's development branch has the fix; the release after
+0.12.0 will have it. Until the game is built with that release, look for these forms (`i` a byte
+counter, `a` any array, also of structs, also `a[i].field` or through a pointer):
+
+| C | What it does on the SNES |
+| --- | --- |
+| `while (i != 0) { i--; ... a[i] ... }`, also with `i > 0` or `i >= 1` | the loop never runs, also where the count is a constant |
+| `do { i--; ... a[i] ... } while (i != 0);`, also with `i > 0` | runs once |
+| `for (i = n; i != 0; i--) ... a[(uint8_t)(i - 1)] ...` | never runs |
+| `while (i > k) { i--; ... }`, `while (i >= 4) { i -= 4; ... a[i] ... }` | runs too often where it should run no round at all |
+| `while (i < n) { i++; ... a[i] ... }`, also with `i != 255` | can run without end |
+| `for (;;) { ... a[i + 3] ...; if (i == 0) break; i--; ... a[i] ... }` | too few rounds, or wrong elements |
+
+The same inside another loop, in a small function that is inlined, and where the loop also adds
+the counter to something. Right in every kit: `uint16_t` and `int16_t` counters, `while (i--)`,
+a step at the end of the round (`for (i = n; i != 0; i--)` with `a[i]` or `a[i - 1]`), and a
+pointer walked along the array.
+
+What the game would change: nothing for good. Where such a loop is found, count with `uint16_t`
+or write `while (i--)` until the new kit is in, then either spelling is right. On the PC the
+loops were always right, so a difference between PC and SNES in code near such a loop may have
+been this.

@@ -55,6 +55,7 @@ regress_pointer_index_sum
 shift_constant
 sizeof_types
 split_words
+step_before_use
 strings
 switch_narrow
 switch_table

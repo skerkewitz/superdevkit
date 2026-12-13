@@ -20,11 +20,12 @@ import org.junit.jupiter.api.io.TempDir;
  * dampf's emulator), and all globals must match. A failure names its seed and the command that
  * runs that program again, and prints the program.
  *
- * <p>Two generators: {@link RandomProgram} (version 1: scalars, expressions, short loops) with
- * the fixed seeds 1 to 50, the same programs in every build; and {@link RandomLoopProgram}
+ * <p>Three generators: {@link RandomProgram} (version 1: scalars, expressions, short loops) and
+ * {@link RandomCountingProgram} (version 3: 16 counting loops a program, any start, step and test)
+ * with the fixed seeds 1 to 50, the same programs in every build; and {@link RandomLoopProgram}
  * (version 2: arrays, counted loops, helpers, pointers, the optimizer's loop passes) with 50 seeds
  * a day, from {@code LocalDate.now().toEpochDay() * 1000}, so every day tries new programs.
- * {@code -Prandom=N} runs N programs of each, {@code -PrandomSeed=S} starts both at seed S;
+ * {@code -Prandom=N} runs N programs of each, {@code -PrandomSeed=S} starts all at seed S;
  * {@code dev/random_soak.sh} runs thousands before a release, in shares at once ({@link RandomSoak}).
  */
 class RandomProgramTest {
@@ -37,12 +38,20 @@ class RandomProgramTest {
 
     static final String RANDOM = "randomProgramsMatchGcc";
     static final String LOOP = "loopProgramsMatchGcc";
+    static final String COUNTING = "countingProgramsMatchGcc";
 
     @TestFactory
     Stream<DynamicTest> randomProgramsMatchGcc() {
         long first = Long.getLong("dampf.random.seed", firstSeed(RANDOM));
         return LongStream.range(first, first + count()).mapToObj(seed -> DynamicTest.dynamicTest("seed " + seed,
                 () -> check(seed, RANDOM, tmp)));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> countingProgramsMatchGcc() {
+        long first = Long.getLong("dampf.random.seed", firstSeed(COUNTING));
+        return LongStream.range(first, first + count()).mapToObj(seed -> DynamicTest.dynamicTest("seed " + seed,
+                () -> check(seed, COUNTING, tmp)));
     }
 
     @TestFactory
@@ -62,7 +71,11 @@ class RandomProgramTest {
      * and on the SNES, in a folder of its own under tmp; throws (an AssertionError) if they differ.
      */
     static void check(long seed, String factory, Path tmp) {
-        String program = factory.equals(LOOP) ? new RandomLoopProgram(seed).generate() : new RandomProgram(seed).generate(10, 30);
+        String program = switch (factory) {
+            case LOOP -> new RandomLoopProgram(seed).generate();
+            case COUNTING -> new RandomCountingProgram(seed).generate();
+            default -> new RandomProgram(seed).generate(10, 30);
+        };
         String again = "seed " + seed + " (again: ./gradlew :compiler:test --tests 'dampf.exec.RandomProgramTest." + factory
                 + "' -PrandomSeed=" + seed + " -Prandom=1)";
         assertTimeoutPreemptively(java.time.Duration.ofMinutes(2), () -> {

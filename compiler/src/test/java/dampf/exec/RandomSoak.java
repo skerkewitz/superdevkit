@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.List;
 import java.util.stream.Stream;
 
 /**
@@ -14,8 +15,8 @@ import java.util.stream.Stream;
  * exits with 1 if one failed.
  *
  * <pre>
- *   java -cp ... dampf.exec.RandomSoak loop|random FIRST COUNT WORKDIR
- *   java -cp ... dampf.exec.RandomSoak first loop|random      the first seed when none is given
+ *   java -cp ... dampf.exec.RandomSoak loop|counting|random FIRST COUNT WORKDIR
+ *   java -cp ... dampf.exec.RandomSoak first loop|counting|random      the first seed when none is given
  * </pre>
  */
 public final class RandomSoak {
@@ -24,14 +25,14 @@ public final class RandomSoak {
 
     public static void main(String[] args) throws IOException {
         if (args.length == 2 && args[0].equals("first")) {
-            System.out.println(RandomProgramTest.firstSeed(args[1].equals("loop") ? RandomProgramTest.LOOP : RandomProgramTest.RANDOM));
+            System.out.println(RandomProgramTest.firstSeed(factory(args[1])));
             return;
         }
-        if (args.length != 4 || !args[0].equals("loop") && !args[0].equals("random")) {
-            System.err.println("usage: RandomSoak loop|random FIRST COUNT WORKDIR");
+        if (args.length != 4 || !List.of("loop", "counting", "random").contains(args[0])) {
+            System.err.println("usage: RandomSoak loop|counting|random FIRST COUNT WORKDIR");
             System.exit(2);
         }
-        String factory = args[0].equals("loop") ? RandomProgramTest.LOOP : RandomProgramTest.RANDOM;
+        String factory = factory(args[0]);
         long first = Long.parseLong(args[1]);
         long count = Long.parseLong(args[2]);
         Path work = Files.createDirectories(Path.of(args[3]));
@@ -48,6 +49,14 @@ public final class RandomSoak {
         }
         System.out.println(args[0] + " " + first + ".." + (first + count - 1) + ": " + count + " programs, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    private static String factory(String generator) {
+        return switch (generator) {
+            case "loop" -> RandomProgramTest.LOOP;
+            case "counting" -> RandomProgramTest.COUNTING;
+            default -> RandomProgramTest.RANDOM;
+        };
     }
 
     private static void delete(Path dir) throws IOException {

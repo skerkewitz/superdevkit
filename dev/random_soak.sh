@@ -1,7 +1,7 @@
 #!/bin/sh
 # A long run of random programs before a release (docs/testing.md, Random programs): N programs of
 # each generator (default 5,000), starting at a seed (default: today's, as the build takes it for
-# the loop programs; version 1 starts at 1). A failure names its seed and the command that runs
+# the loop programs; the others start at 1). A failure names its seed and the command that runs
 # that program alone; dev/bisect_passes.sh then names the pass that broke it.
 #   dev/random_soak.sh                 5,000 of each, today's seeds
 #   dev/random_soak.sh 20000           20,000 of each
@@ -24,7 +24,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 JAVA="java -Xmx2g ${JAVA_OPTS:--XX:+UseSerialGC} -Ddampf.include=compiler/src/main/resources/dampf/include -cp $CP dampf.exec.RandomSoak"
 SHARE=$(( (COUNT + JOBS - 1) / JOBS ))
-for gen in loop random; do
+for gen in loop counting random; do
     first=${2:-$($JAVA first $gen)}
     done=0
     while [ "$done" -lt "$COUNT" ]; do
@@ -49,4 +49,4 @@ if [ "$(grep -l " failed$" "$OUT"/*.log | wc -l)" -ne "$(wc -l < "$OUT/shares.tx
     echo "a share did not finish (see $OUT/*.log)"
     exit 1
 fi
-echo "random programs: all $(( COUNT * 2 )) passed"
+echo "random programs: all $(( COUNT * 3 )) passed"
