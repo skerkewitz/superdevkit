@@ -1126,11 +1126,15 @@ fun registerRustLirDiff(
     flags: List<String> = listOf(),
 ) = tasks.register(taskName) {
     val rustCodegenLirKnownPassing = rustCodegenDir.file(knownPassingFileName).asFile
+    // dampf's own headers, for Java: without the property it unpacks them to /tmp/dampf-include<random>,
+    // and that path ends up in the LIR text. Rust finds them here.
+    val ownHeaders = rootProject.file("compiler/src/main/resources/dampf/include")
     group = "verification"
     description = "Diffs rust-codegen's LIR ($pipeline) against dampf's on every exec test and fixture"
     inputs.dir(rustCodegenDir.dir("src"))
     inputs.file(rustCodegenDir.file("Cargo.toml"))
     inputs.file(rustCodegenDir.file("java-side/LirDump.java"))
+    inputs.dir(ownHeaders)
     inputs.file(rustCodegenLirKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     if (rustCodegenFixturesDir.exists()) {
@@ -1201,7 +1205,7 @@ fun registerRustLirDiff(
             }
 
             val (jc, jerr) = run(
-                listOf("java", "-cp", runCp, "dampf.backend.LirDump") + flags
+                listOf("java", "-Ddampf.include=${ownHeaders.absolutePath}", "-cp", runCp, "dampf.backend.LirDump") + flags
                     + listOf(c.absolutePath, rootProject.file("lib/include").absolutePath),
                 javaOut,
             )

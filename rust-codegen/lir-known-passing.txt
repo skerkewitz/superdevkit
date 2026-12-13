@@ -72,6 +72,7 @@ regress_x_step_address
 returns
 signed_compare
 split_words
+string_h
 strings
 switch_narrow
 tables
