@@ -101,7 +101,7 @@ change closes fails the test until its line is removed. The costs are written to
 `compiler/build/reports/spelling.txt`.
 
 **Random programs** (`RandomProgramTest`) run like the execution tests, without the block counts
-and without Mesen. Two generators make programs free of undefined behaviour by construction
+and without Mesen. Three generators make programs free of undefined behaviour by construction
 (divisors made odd, shift counts masked, wide arithmetic in `uint32_t`) and favour boundary
 values like −32768, where sign and overflow handling go wrong:
 
@@ -117,6 +117,9 @@ values like −32768, where sign and overflow handling go wrong:
   array's bounds or an expression modulo its length; calls are whole statements, so no
   result depends on the order of evaluation. 50 seeds a build, new every day
   (`LocalDate.now().toEpochDay() * 1000` onwards).
+- `RandomCopyProgram` (version 3): struct copies of 3 to 300 bytes between constant data,
+  variables and locals, among byte and word code in branches and loops: what a block move
+  (`MVN`) overwrites, and the width of A around it. 20 seeds in every build, always the same.
 
 A failure names its seed and the command that runs that program alone (`-PrandomSeed=S
 -Prandom=1`); `dev/bisect_passes.sh` with that command names the pass that broke it.

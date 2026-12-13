@@ -14,8 +14,8 @@ import java.util.stream.Stream;
  * exits with 1 if one failed.
  *
  * <pre>
- *   java -cp ... dampf.exec.RandomSoak loop|random FIRST COUNT WORKDIR
- *   java -cp ... dampf.exec.RandomSoak first loop|random      the first seed when none is given
+ *   java -cp ... dampf.exec.RandomSoak loop|random|copy FIRST COUNT WORKDIR
+ *   java -cp ... dampf.exec.RandomSoak first loop|random|copy      the first seed when none is given
  * </pre>
  */
 public final class RandomSoak {
@@ -24,14 +24,14 @@ public final class RandomSoak {
 
     public static void main(String[] args) throws IOException {
         if (args.length == 2 && args[0].equals("first")) {
-            System.out.println(RandomProgramTest.firstSeed(args[1].equals("loop") ? RandomProgramTest.LOOP : RandomProgramTest.RANDOM));
+            System.out.println(RandomProgramTest.firstSeed(factory(args[1])));
             return;
         }
-        if (args.length != 4 || !args[0].equals("loop") && !args[0].equals("random")) {
-            System.err.println("usage: RandomSoak loop|random FIRST COUNT WORKDIR");
+        if (args.length != 4 || factory(args[0]) == null) {
+            System.err.println("usage: RandomSoak loop|random|copy FIRST COUNT WORKDIR");
             System.exit(2);
         }
-        String factory = args[0].equals("loop") ? RandomProgramTest.LOOP : RandomProgramTest.RANDOM;
+        String factory = factory(args[0]);
         long first = Long.parseLong(args[1]);
         long count = Long.parseLong(args[2]);
         Path work = Files.createDirectories(Path.of(args[3]));
@@ -48,6 +48,16 @@ public final class RandomSoak {
         }
         System.out.println(args[0] + " " + first + ".." + (first + count - 1) + ": " + count + " programs, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    /** The test of a generator by its name here, or null. */
+    private static String factory(String generator) {
+        return switch (generator) {
+            case "loop" -> RandomProgramTest.LOOP;
+            case "random" -> RandomProgramTest.RANDOM;
+            case "copy" -> RandomProgramTest.COPY;
+            default -> null;
+        };
     }
 
     private static void delete(Path dir) throws IOException {
