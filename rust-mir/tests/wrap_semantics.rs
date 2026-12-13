@@ -54,6 +54,7 @@ fn stores_truncated_value() {
         return_type: a::Type::Void,
         param_types: vec![],
         pos: pos(),
+        definition_pos: pos(),
         params: vec![],
         locals: vec![],
         body: Some(a::Stmt::Block {
@@ -96,6 +97,7 @@ fn signed_right_shift_sign_extends() {
         return_type: a::Type::Void,
         param_types: vec![],
         pos: pos(),
+        definition_pos: pos(),
         params: vec![],
         locals: vec![],
         body: Some(a::Stmt::Block {

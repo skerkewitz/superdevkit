@@ -110,11 +110,10 @@ struct Parser {
     /// Exposed through `Program.has_interrupt_handler`; MIR lowering reads it to match
     /// Java's "skip interrupt handlers" rule.
     saw_interrupt: bool,
-    /// The `kind` from the most recent `[[dampf::interrupt(kind)]]` the parser saw at the
-    /// start of a top-level declaration; `function_def` picks it up and clears it so it
-    /// lands on the right `Function`. Matches Java's AstBuilder flow, which carries the
-    /// attribute from `top_decl` down to the function definition.
-    pending_interrupt: Option<Interrupt>,
+    /// The `[[dampf::interrupt(kind)]]` in front of the top-level declaration being parsed, with
+    /// its place; the function definition takes it. One that is left when the declaration ends
+    /// stood in front of something else, which is an error.
+    pending_interrupt: Option<(Interrupt, SourcePos)>,
 }
 
 impl Parser {
@@ -160,6 +159,8 @@ impl Parser {
         let mut prog = Program::default();
         while self.peek() != &TokKind::Eof {
             self.top_decl(&mut prog)?;
+            let left = self.pending_interrupt.take();
+            reject_interrupt(left)?;
         }
         // Expose the structural tables the MIR lowering needs. Byte size = sum of field
         // sizes (no padding, matches Java `Type.StructDef.size()`); field layout = (name,
@@ -183,7 +184,7 @@ impl Parser {
 
     /// Top-level declaration: either a typedef, a function or a global variable.
     fn top_decl(&mut self, prog: &mut Program) -> Result<(), ParseError> {
-        self.skip_attributes()?;
+        self.pending_interrupt = self.attributes()?;
         // C11 `_Static_assert` / C23 `static_assert(cond[, "msg"]);`: compile-time check,
         // no runtime effect, no dump. Skip the whole statement.
         if matches!(self.peek(), TokKind::Ident(n) if n == "_Static_assert" || n == "static_assert") {
@@ -478,21 +479,31 @@ impl Parser {
         Ok(())
     }
 
-    /// Consume any sequence of `[[ ... ]]` attributes (C23). The dump records nothing about
-    /// them (except `nodiscard`, which only affects warnings, not the AST shape).
+    /// Consume any sequence of `[[ ... ]]` attributes (C23) where none of them can be an
+    /// interrupt handler's, which belongs in front of a function definition.
     fn skip_attributes(&mut self) -> Result<(), ParseError> {
+        let interrupt = self.attributes()?;
+        reject_interrupt(interrupt)
+    }
+
+    /// Consume any sequence of `[[ ... ]]` attributes (C23). The dump records nothing about
+    /// them (except `nodiscard`, which only affects warnings, not the AST shape). Returns the
+    /// interrupt of a `dampf::interrupt(kind)` among them, and where it stands.
+    fn attributes(&mut self) -> Result<Option<(Interrupt, SourcePos)>, ParseError> {
+        let mut interrupt = None;
         while self.peek() == &TokKind::LBracket && self.peek_at(1) == &TokKind::LBracket {
             self.bump(); self.bump();
             // Scan until the matching ]]. Attributes can nest parentheses with argument lists
-            // like [[deprecated("msg")]]; the lexer gives us those tokens. On the way, record
-            // `dampf::interrupt(kind)` on `pending_interrupt` so `function_def` can attach it
-            // to the right Function.
+            // like [[deprecated("msg")]]; the lexer gives us those tokens.
             let mut depth: usize = 0;
-            let mut seen_dampf = false;
-            let mut after_interrupt = false;
-            let mut after_lparen = false;
-            let mut kind: Option<Interrupt> = None;
             loop {
+                if self.at_interrupt_attribute() {
+                    let pos = self.peek_pos().clone();
+                    self.i += 4;
+                    interrupt = Some((self.interrupt_kind(&pos)?, pos));
+                    self.saw_interrupt = true;
+                    continue;
+                }
                 match self.peek() {
                     TokKind::LBracket => { depth += 1; self.bump(); }
                     TokKind::RBracket if depth > 0 => { depth -= 1; self.bump(); }
@@ -500,26 +511,31 @@ impl Parser {
                         self.bump(); self.bump(); break;
                     }
                     TokKind::Eof => return Err(self.err("unterminated attribute")),
-                    TokKind::LParen if after_interrupt => { after_lparen = true; self.bump(); }
-                    TokKind::Ident(n) => {
-                        if n == "dampf" { seen_dampf = true; }
-                        if n == "interrupt" && seen_dampf { after_interrupt = true; }
-                        if after_lparen && kind.is_none() {
-                            kind = Interrupt::of(n.as_str());
-                        }
-                        self.bump();
-                    }
                     _ => { self.bump(); }
                 }
             }
-            if after_interrupt {
-                self.saw_interrupt = true;
-                if let Some(k) = kind {
-                    self.pending_interrupt = Some(k);
-                }
-            }
         }
-        Ok(())
+        Ok(interrupt)
+    }
+
+    /// Whether the next four tokens are `dampf::interrupt`.
+    fn at_interrupt_attribute(&self) -> bool {
+        let ident = |k: usize, name: &str| matches!(self.toks.get(self.i + k).map(|t| &t.kind), Some(TokKind::Ident(n)) if n == name);
+        let colon = |k: usize| matches!(self.toks.get(self.i + k).map(|t| &t.kind), Some(TokKind::Colon));
+        ident(0, "dampf") && colon(1) && colon(2) && ident(3, "interrupt")
+    }
+
+    /// The `(nmi)` or `(irq)` after `dampf::interrupt` at `pos`; any other argument is an error.
+    fn interrupt_kind(&mut self, pos: &SourcePos) -> Result<Interrupt, ParseError> {
+        let kind = match (self.peek(), self.peek_at(1), self.peek_at(2)) {
+            (TokKind::LParen, TokKind::Ident(n), TokKind::RParen) => Interrupt::of(n),
+            _ => None,
+        };
+        let kind = kind.ok_or_else(|| ParseError {
+            pos: pos.clone(), msg: "DAMPF_INTERRUPT needs 'nmi' or 'irq'".to_string(),
+        })?;
+        self.i += 3;
+        Ok(kind)
     }
 
     fn one_global(
@@ -891,10 +907,8 @@ impl Parser {
     }
 
     fn function_def(&mut self, prog: &mut Program, ret_ty: Type, name: String, pos: SourcePos) -> Result<(), ParseError> {
-        // Pick up the interrupt kind the top-level attribute parser stashed, if any; later
-        // `skip_attributes` calls (after the parameter list, inside the body) must not
-        // reattach it to the wrong thing.
-        let interrupt = self.pending_interrupt.take();
+        // The interrupt in front of the definition. A prototype leaves it where it is, and
+        // `program` reports it.
         self.expect(&TokKind::LParen, "(")?;
         // Remember the function name so local-variable labels can include it.
         let prev_function_name = std::mem::replace(&mut self.current_function_name, Some(name.clone()));
@@ -964,6 +978,7 @@ impl Parser {
         // from a header (e.g. `game_init` in `sdevkit/loop.h`) appear in the dump before any
         // of the functions declared later.
         let is_prototype = self.eat(&TokKind::Semi);
+        let mut interrupt = None;
         let (body, locals, params) = if is_prototype {
             self.scopes.pop();
             (None, Vec::new(), std::mem::take(&mut self.current_params))
@@ -971,6 +986,10 @@ impl Parser {
             if let Some(pos) = unnamed {
                 return Err(ParseError { pos, msg: format!("a parameter of '{name}' has no name") });
             }
+            if self.pending_interrupt.is_some() && (ret_ty != Type::Void || !param_types.is_empty()) {
+                return Err(ParseError { pos, msg: format!("an interrupt handler must be 'void {name}(void)' (DAMPF_INTERRUPT)") });
+            }
+            interrupt = self.pending_interrupt.take().map(|(kind, _)| kind);
             let body = self.block()?;
             let locals = std::mem::take(&mut self.current_locals);
             let params = std::mem::take(&mut self.current_params);
@@ -990,6 +1009,7 @@ impl Parser {
         // fields that the second declaration carries (notably the body). Match that.
         if let Some(existing) = prog.functions.iter_mut().find(|f| f.name == name) {
             if body.is_some() {
+                existing.definition_pos = pos;
                 existing.body = body;
                 existing.params = params;
                 existing.locals = locals;
@@ -1002,7 +1022,7 @@ impl Parser {
         }
         let label = format!("_f_{name}");
         let f = Function {
-            name, label, return_type: ret_ty, param_types, pos,
+            name, label, return_type: ret_ty, param_types, definition_pos: pos.clone(), pos,
             params, locals, body, interrupt,
         };
         prog.functions.push(f);
@@ -2346,6 +2366,14 @@ impl Parser {
             param_types: Some(param_types),
             ty: ret_ty, pos,
         })
+    }
+}
+
+/// An interrupt handler's attribute (with its place) where no function definition follows it.
+fn reject_interrupt(interrupt: Option<(Interrupt, SourcePos)>) -> Result<(), ParseError> {
+    match interrupt {
+        Some((_, pos)) => Err(ParseError { pos, msg: "DAMPF_INTERRUPT belongs in front of a function definition".to_string() }),
+        None => Ok(()),
     }
 }
 

@@ -10,8 +10,10 @@ pub mod globals;
 use std::collections::HashSet;
 use std::fmt::Write;
 
+use rust_mir::context_copies::Contexts;
 use rust_mir::mir::Module;
 
+use crate::backend::contexts::{self, Pages};
 use crate::backend::mir_codegen::{self, CodegenError};
 use crate::lir::{LItem, LUnit, printer};
 use crate::snes;
@@ -26,7 +28,9 @@ const SEGMENTS_PER_MODULE: usize = 200;
 ///
 /// The functions in `without_code` are compiled but left out: inlined at every call, nothing
 /// needs them in the ROM ([`rust_mir::reachable::need_code`]).
-pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>, code: &Code) -> Result<Vec<String>, CodegenError> {
+pub fn emit_module(
+    module: &Module, entry: &str, without_code: &HashSet<String>, code: &Code, contexts: &Contexts,
+) -> Result<Vec<String>, CodegenError> {
     if let Some(g) = module.globals.iter().find(|g| g.size > globals::MAX_OBJECT) {
         return Err(CodegenError::Fail(format!(
             "'{}' is {} bytes; objects can be at most 32 KB (docs/memory-map.md)", g.symbol, g.size)));
@@ -36,8 +40,8 @@ pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>,
     // the functions, then the constant objects: each in a segment of its own
     let mut segments: Vec<String> = Vec::new();
     // the whole module at once: a caller's frame lies above those of the functions it calls
-    let functions = mir_codegen::emit_module_functions(module, code)?;
-    for (f, lf) in module.functions.iter().zip(functions) {
+    let emitted = mir_codegen::emit_module_functions(module, code, contexts)?;
+    for (f, lf) in module.functions.iter().zip(emitted.functions) {
         if without_code.contains(&f.name) {
             continue;
         }
@@ -55,10 +59,11 @@ pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>,
 
     let parts: Vec<&[String]> = segments.chunks(SEGMENTS_PER_MODULE).collect();
     Ok(parts.iter().enumerate().map(|(m, part)| {
-        let mut out = prelude(module, without_code, parts.len());
+        let mut out = prelude(module, without_code, parts.len(), &emitted.pages);
         if m == 0 {
             out.push_str(&globals.ram);
             out.push('\n');
+            out.push_str(&contexts::handler_exports(contexts, &emitted.pages));
         }
         for segment in *part {
             out.push_str(segment);
@@ -70,7 +75,7 @@ pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>,
 
 /// What every assembly module starts with. Port of `MirCodeGen.prelude`, without the comments and
 /// the debug information.
-fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize) -> String {
+fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize, pages: &Pages) -> String {
     let mut out = String::new();
     writeln!(out, "        .p816").unwrap();
     writeln!(out, "        .smart  off").unwrap();
@@ -78,6 +83,9 @@ fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize) -> S
     writeln!(out, "        .i16").unwrap();
     writeln!(out, "        .importzp dampf_regs, dampf_ptr").unwrap();
     writeln!(out, "        .import dampf_mul16, dampf_mul32, dampf_udiv16, dampf_udiv32, dampf_sdiv32").unwrap();
+    if !pages.is_empty() {
+        writeln!(out, "        .import dampf_mul16_soft, dampf_mul32_soft").unwrap();
+    }
     if modules > 1 {
         let all: Vec<&str> = module.functions.iter().map(|f| f.name.as_str()).filter(|n| !without_code.contains(*n))
             .chain(module.globals.iter().map(|g| g.symbol.as_str())).collect();
@@ -90,6 +98,7 @@ fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize) -> S
         writeln!(out, "{:<3} = dampf_regs+{r}", format!("R{r}")).unwrap();
     }
     writeln!(out, "dampf_frame = ${:04X}", snes::FRAME_START).unwrap();
+    out.push_str(&contexts::frame_equates(pages));
     out
 }
 
@@ -102,13 +111,19 @@ fn skip_reason(e: CodegenError) -> String {
 
 /// Emit the LIR text of every function in `module` (for the `rustLirDiff` harness). The output
 /// is byte-identical to Java's `dampf.lir.LPrinter.print(unit, code)` on the same MIR, where
-/// `unit` contains one `LFunction` per function in order — matches `java-side/LirDump`.
+/// `unit` contains one `LFunction` per function in order — matches `java-side/LirDump`. A program
+/// with interrupt handlers begins with the equates of its contexts' frames and direct pages.
 ///
 /// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered.
-pub fn emit_module_lir_text(module: &Module, code: &Code) -> Result<String, String> {
-    let lfs = mir_codegen::emit_module_functions(module, code).map_err(skip_reason)?;
+pub fn emit_module_lir_text(module: &Module, code: &Code, contexts: &Contexts) -> Result<String, String> {
+    let emitted = mir_codegen::emit_module_functions(module, code, contexts).map_err(skip_reason)?;
+    let mut text = contexts::frame_equates(&emitted.pages);
+    for (c, page) in &emitted.pages {
+        writeln!(text, "dampf_{}_dp = ${page:04X}", c.key()).unwrap();
+    }
     let unit = LUnit {
-        items: lfs.into_iter().map(LItem::Function).collect(),
+        items: emitted.functions.into_iter().map(LItem::Function).collect(),
     };
-    Ok(printer::print_with(&unit, code))
+    text.push_str(&printer::print_with(&unit, code));
+    Ok(text)
 }

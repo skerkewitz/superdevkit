@@ -5,6 +5,7 @@
 use super::*;
 use crate::backend::mir_codegen::CodegenError;
 use crate::codegen::emit_module;
+use rust_mir::context_copies::Contexts;
 use crate::target::master_cycles::Code;
 use rust_mir::parser::parse;
 
@@ -67,7 +68,7 @@ fn program(globals: &str) -> Module {
 
 #[test]
 fn an_object_may_fill_a_bank_but_not_more() {
-    let emit = |size: i32| emit_module(&program(&format!("global @_v : {size}\n")), "_main", &HashSet::new(), &Code::fast());
+    let emit = |size: i32| emit_module(&program(&format!("global @_v : {size}\n")), "_main", &HashSet::new(), &Code::fast(), &Contexts::default());
     assert!(emit(0x8000).is_ok());
     assert!(matches!(emit(0x8001), Err(CodegenError::Fail(m)) if m.starts_with("'_v' is 32769 bytes")));
 }
@@ -77,7 +78,7 @@ fn two_hundred_segments_fill_a_module() {
     let with = |constants: i32| {
         let mut m = program("");
         m.globals = (0..constants).map(|i| global(&format!("_c{i}"), 1, vec![], true)).collect();
-        emit_module(&m, "_main", &HashSet::new(), &Code::fast()).unwrap()
+        emit_module(&m, "_main", &HashSet::new(), &Code::fast(), &Contexts::default()).unwrap()
     };
     let one = with(199);
     assert_eq!(one.len(), 1);

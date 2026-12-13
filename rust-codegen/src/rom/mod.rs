@@ -5,6 +5,7 @@
 use crate::asm::assembler::assemble;
 use crate::asm::linker::{self, Image};
 use crate::asm::obj::ObjectFile;
+pub use dampf_rs::ast::Interrupt;
 use std::collections::HashMap;
 
 /// The dampf SNES runtime source, bundled into the binary so the Rust pipeline needs no
@@ -19,8 +20,7 @@ const FIXED: &[&str] = &["STARTUP", "DAMPF_CODE", "DATA", "DATA7F"];
 /// Compiles `modules` (one or more ca65 source strings produced by the code generator) into a
 /// LoROM `.sfc`. Returns the ROM bytes.
 ///
-/// `interrupts` are the interrupts the program has a handler in C for (empty for slice-2's
-/// tiny test: no DAMPF_NMI / DAMPF_IRQ).
+/// `interrupts` are the interrupts the program has a handler in C for.
 pub fn build_native(modules: &[String], fast_rom: bool, interrupts: &[Interrupt]) -> Result<Vec<u8>, String> {
     let defines = runtime_defines(fast_rom, interrupts, modules);
     let mut objects: Vec<ObjectFile> = Vec::new();
@@ -42,31 +42,13 @@ pub fn build_native(modules: &[String], fast_rom: bool, interrupts: &[Interrupt]
     Ok(rom)
 }
 
-/// A hardware interrupt the compiler emits a C handler for. Empty list in slice-2 for the
-/// tiny test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Interrupt {
-    Nmi,
-    Irq,
-}
-
-impl Interrupt {
-    fn name(&self) -> &'static str {
-        match self {
-            Interrupt::Nmi => "NMI",
-            Interrupt::Irq => "IRQ",
-        }
-    }
-}
-
 fn runtime_defines(fast_rom: bool, interrupts: &[Interrupt], modules: &[String]) -> HashMap<String, i64> {
     let mut d = HashMap::new();
     d.insert("DAMPF_FASTROM".to_string(), if fast_rom { 1 } else { 0 });
     d.insert("DAMPF_BSS7F".to_string(), if any_has_segment(modules, "BSS7F") { 1 } else { 0 });
     d.insert("DAMPF_DATA7F".to_string(), if any_has_segment(modules, "DATA7F") { 1 } else { 0 });
-    for name in ["NMI", "IRQ"] {
-        let on = interrupts.iter().any(|i| i.name() == name);
-        d.insert(format!("DAMPF_{name}"), if on { 1 } else { 0 });
+    for i in [Interrupt::NMI, Interrupt::IRQ] {
+        d.insert(format!("DAMPF_{}", i.name()), i64::from(interrupts.contains(&i)));
     }
     d
 }

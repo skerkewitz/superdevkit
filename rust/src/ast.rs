@@ -319,6 +319,10 @@ impl Interrupt {
     pub fn key(self) -> &'static str {
         match self { Interrupt::NMI => "nmi", Interrupt::IRQ => "irq" }
     }
+    /// As the messages name it: `NMI`, `IRQ`.
+    pub fn name(self) -> &'static str {
+        match self { Interrupt::NMI => "NMI", Interrupt::IRQ => "IRQ" }
+    }
     /// Parse the attribute argument of `[[dampf::interrupt(kind)]]`.
     pub fn of(s: &str) -> Option<Self> {
         match s {
@@ -335,7 +339,10 @@ pub struct Function {
     pub label: String,
     pub return_type: Type,
     pub param_types: Vec<Type>,
+    /// Where the function was first declared.
     pub pos: SourcePos,
+    /// Where its definition is; `pos` without one.
+    pub definition_pos: SourcePos,
     pub params: Vec<Rc<Variable>>,
     pub locals: Vec<Rc<Variable>>,
     pub body: Option<Stmt>,
@@ -364,8 +371,7 @@ pub struct Program {
     /// typedef alias). Mirrors Java `EnumDef.valueType().size()`. Not every enum has an
     /// entry; look up with `.get(..).copied().unwrap_or(4)`.
     pub enum_sizes: HashMap<String, i32>,
-    /// `true` if the source has a `[[dampf::interrupt]]` function. MIR lowering mirrors
-    /// Java's skip rule: files with interrupt handlers exit 2 (skip).
+    /// `true` if the source has a `[[dampf::interrupt]]` function.
     pub has_interrupt_handler: bool,
 }
 

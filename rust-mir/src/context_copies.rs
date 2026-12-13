@@ -20,33 +20,42 @@
 //! walked: NMI before IRQ, and within each context in the order the handler first
 //! reaches each function).
 
+use crate::lower::mir_label;
 use dampf_rs::ast::{Expr, Function, Init, InitItem, Interrupt, Kind, Program, Stmt, Variable};
+use dampf_rs::source::SourcePos;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-/// What the pass returned: the program with copies appended, and the context every
-/// function belongs to (an original owned by an interrupt context, or any copy). Main
-/// code's functions are absent from the map. Mirror of
-/// `dampf.check.ContextCopies.Result.contexts`.
-#[derive(Debug, Default)]
+/// The interrupt contexts of a program, by MIR label (`_on_irq`, `__irq_clamp`). Empty for a
+/// program without handlers. Mirror of `dampf.check.ContextCopies.Result.contexts` and of the
+/// handlers `dampf.Compiler` collects from it.
+#[derive(Clone, Debug, Default)]
 pub struct Contexts {
+    /// The context of every function an interrupt handler reaches, copies included. The main
+    /// code's functions are not in it.
     pub of: HashMap<String, Interrupt>,
+    /// Each interrupt's handler.
+    pub handlers: BTreeMap<Interrupt, String>,
 }
 
-/// Run the pass on `prog`. The entry is `test_main` (matching Java's
-/// `Compiler.frontEnd`). If the program has no interrupt handler, `prog` is left
-/// untouched and `Contexts` is empty.
-pub fn run(prog: &mut Program) -> Contexts {
-    let entry_idx = match prog.functions.iter().position(|f| f.name == "test_main") {
-        Some(i) => i,
-        None => return Contexts::default(),
+/// Why a program's handlers are refused, at a place in the source. Mirror of the `CompileError`s of
+/// `dampf.check.CallGraph.handlers`, with the same messages.
+#[derive(Debug, PartialEq)]
+pub struct Refused {
+    pub pos: SourcePos,
+    pub msg: String,
+}
+
+/// Run the pass on `prog`, whose program starts at the function `entry`. If the program has no
+/// interrupt handler, or no `entry`, `prog` is left untouched and the contexts are empty.
+pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
+    let Some(entry_idx) = prog.functions.iter().position(|f| f.name == entry) else {
+        return Ok(Contexts::default());
     };
-    // Build the call graph. A call edge is `caller_label -> callee_label`, determined by
-    // `Expr::Call.label` (set for every direct call by the parser).
     let calls = build_call_graph(&prog.functions);
-    let handlers = find_handlers(&prog.functions);
+    let handlers = find_handlers(&prog.functions, &prog.functions[entry_idx], &calls)?;
     if handlers.is_empty() {
-        return Contexts::default();
+        return Ok(Contexts::default());
     }
     let main_reach = reached(&prog.functions[entry_idx].label, &calls);
 
@@ -68,13 +77,13 @@ pub fn run(prog: &mut Program) -> Contexts {
     }
 
     // Labels already in use — a copy's label gets a `_2`/`_3` suffix if it would collide
-    // (matches Java's `unique`).
+    // (matches Java's `unique`). As MIR labels: a C function `_irq_clamp` takes `__irq_clamp`.
     let mut labels: HashSet<String> = HashSet::new();
-    for g in &prog.globals { labels.insert(g.label.clone()); }
+    for g in &prog.globals { labels.insert(mir_label(&g.label)); }
     for f in &prog.functions {
-        labels.insert(f.label.clone());
-        for p in &f.params { labels.insert(p.label.clone()); }
-        for l in &f.locals { labels.insert(l.label.clone()); }
+        labels.insert(mir_label(&f.label));
+        for p in &f.params { labels.insert(mir_label(&p.label)); }
+        for l in &f.locals { labels.insert(mir_label(&l.label)); }
     }
 
     // For each context, every reached function's version: the original (when this context
@@ -119,6 +128,7 @@ pub fn run(prog: &mut Program) -> Contexts {
             return_type: prog.functions[orig_idx].return_type.clone(),
             param_types: prog.functions[orig_idx].param_types.clone(),
             pos: prog.functions[orig_idx].pos.clone(),
+            definition_pos: prog.functions[orig_idx].definition_pos.clone(),
             params: new_params,
             locals: new_locals,
             body,
@@ -147,7 +157,10 @@ pub fn run(prog: &mut Program) -> Contexts {
     // their calls to any shared helper must still resolve to the original: no rewrite
     // needed (main's context uses the originals directly).
     prog.functions.extend(new_functions);
-    Contexts { of: contexts }
+    Ok(Contexts {
+        of: contexts.into_iter().map(|(label, kind)| (mir_label(&label), kind)).collect(),
+        handlers: handlers.into_iter().map(|(kind, label)| (kind, mir_label(&label))).collect(),
+    })
 }
 
 struct CopyTemplate {
@@ -157,12 +170,19 @@ struct CopyTemplate {
     kind: Interrupt,
 }
 
-/// Builds an adjacency map: for every defined function, the labels of the functions it
-/// calls, in source order. Only direct calls (`Expr::Call.label = Some(_)`) make an edge.
-fn build_call_graph(functions: &[Function]) -> HashMap<String, Vec<String>> {
-    let mut g: HashMap<String, Vec<String>> = HashMap::new();
+/// A call: the label of the called function, and where.
+struct Edge {
+    callee: String,
+    pos: SourcePos,
+}
+
+/// Every function's direct calls, in the order of `dampf.check.CallGraph`: a statement's own
+/// expressions before the statements in it, and a call after the calls in its arguments. The order
+/// decides in which order the copies are appended.
+fn build_call_graph(functions: &[Function]) -> HashMap<String, Vec<Edge>> {
+    let mut g = HashMap::new();
     for f in functions {
-        let mut out: Vec<String> = Vec::new();
+        let mut out = Vec::new();
         if let Some(body) = &f.body {
             collect_calls_stmt(body, &mut out);
         }
@@ -171,7 +191,7 @@ fn build_call_graph(functions: &[Function]) -> HashMap<String, Vec<String>> {
     g
 }
 
-fn collect_calls_stmt(s: &Stmt, out: &mut Vec<String>) {
+fn collect_calls_stmt(s: &Stmt, out: &mut Vec<Edge>) {
     match s {
         Stmt::Block { statements, .. } => for s in statements { collect_calls_stmt(s, out); },
         Stmt::Expr { expr, .. } => collect_calls_expr(expr, out),
@@ -182,12 +202,14 @@ fn collect_calls_stmt(s: &Stmt, out: &mut Vec<String>) {
             collect_calls_stmt(then, out);
             if let Some(e) = otherwise { collect_calls_stmt(e, out); }
         }
-        Stmt::While { cond, body, .. } => { collect_calls_expr(cond, out); collect_calls_stmt(body, out); }
-        Stmt::DoWhile { body, cond, .. } => { collect_calls_stmt(body, out); collect_calls_expr(cond, out); }
+        Stmt::While { cond, body, .. } | Stmt::DoWhile { body, cond, .. } => {
+            collect_calls_expr(cond, out);
+            collect_calls_stmt(body, out);
+        }
         Stmt::For { init, cond, step, body, .. } => {
-            if let Some(i) = init { collect_calls_stmt(i, out); }
             if let Some(c) = cond { collect_calls_expr(c, out); }
             for s in step { collect_calls_expr(s, out); }
+            if let Some(i) = init { collect_calls_stmt(i, out); }
             collect_calls_stmt(body, out);
         }
         Stmt::Switch { value, body, .. } => {
@@ -199,17 +221,13 @@ fn collect_calls_stmt(s: &Stmt, out: &mut Vec<String>) {
     }
 }
 
-fn collect_calls_expr(e: &Expr, out: &mut Vec<String>) {
+fn collect_calls_expr(e: &Expr, out: &mut Vec<Edge>) {
     match e {
-        Expr::Call { callee, args, label, .. } => {
-            if let Some(l) = label {
-                // Translate the parser's `_f_<name>` label to the function's AST label the
-                // call graph is keyed on, which matches `Function.label`. The parser emits
-                // `_f_<name>` directly for direct calls, so no translation is needed.
-                let _ = callee;
-                out.push(l.clone());
-            }
+        Expr::Call { args, label, pos, .. } => {
             for a in args { collect_calls_expr(a, out); }
+            if let Some(l) = label {
+                out.push(Edge { callee: l.clone(), pos: pos.clone() });
+            }
         }
         Expr::Binary { left, right, .. } => { collect_calls_expr(left, out); collect_calls_expr(right, out); }
         Expr::Unary { operand, .. } => collect_calls_expr(operand, out),
@@ -234,20 +252,38 @@ fn collect_calls_expr(e: &Expr, out: &mut Vec<String>) {
     }
 }
 
-fn find_handlers(functions: &[Function]) -> HashMap<Interrupt, String> {
-    let mut h = HashMap::new();
+/// The handler of each interrupt, by label, after the checks that make the contexts well formed:
+/// the entry is no handler, an interrupt has at most one, and no C code calls one (ADR-6FM9TXV4).
+fn find_handlers(functions: &[Function], entry: &Function, calls: &HashMap<String, Vec<Edge>>) -> Result<BTreeMap<Interrupt, String>, Refused> {
+    let refuse = |pos: &SourcePos, msg: String| Err(Refused { pos: pos.clone(), msg });
+    if entry.interrupt.is_some() {
+        return refuse(&entry.definition_pos,
+            format!("the entry function '{}' cannot be an interrupt handler (DAMPF_INTERRUPT)", entry.name));
+    }
+    let mut handlers: BTreeMap<Interrupt, &Function> = BTreeMap::new();
     for f in functions {
-        if let Some(k) = f.interrupt {
-            h.entry(k).or_insert_with(|| f.label.clone());
+        let Some(kind) = f.interrupt else { continue };
+        if let Some(first) = handlers.get(&kind) {
+            return refuse(&f.definition_pos, format!("'{}' is a second {} handler; the first is '{}' at {}",
+                f.name, kind.name(), first.name, first.definition_pos));
+        }
+        handlers.insert(kind, f);
+    }
+    for f in functions {
+        for call in &calls[&f.label] {
+            if let Some((kind, h)) = handlers.iter().find(|(_, h)| h.label == call.callee) {
+                return refuse(&call.pos, format!("'{}' is the {} handler (DAMPF_INTERRUPT): the hardware calls it, C code cannot",
+                    h.name, kind.name()));
+            }
         }
     }
-    h
+    Ok(handlers.into_iter().map(|(kind, f)| (kind, f.label.clone())).collect())
 }
 
 /// Breadth-first search over the call graph from `root`, returning every function the
 /// root reaches (root included), in the order they are first reached. Matches
 /// `CallGraph.reached` in Java.
-fn reached(root: &str, calls: &HashMap<String, Vec<String>>) -> Vec<String> {
+fn reached(root: &str, calls: &HashMap<String, Vec<Edge>>) -> Vec<String> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut order: Vec<String> = Vec::new();
     let mut q: std::collections::VecDeque<String> = std::collections::VecDeque::new();
@@ -257,9 +293,9 @@ fn reached(root: &str, calls: &HashMap<String, Vec<String>>) -> Vec<String> {
     while let Some(f) = q.pop_front() {
         if let Some(cs) = calls.get(&f) {
             for c in cs {
-                if seen.insert(c.clone()) {
-                    order.push(c.clone());
-                    q.push_back(c.clone());
+                if seen.insert(c.callee.clone()) {
+                    order.push(c.callee.clone());
+                    q.push_back(c.callee.clone());
                 }
             }
         }

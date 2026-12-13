@@ -21,6 +21,7 @@ use std::rc::Rc;
 use rust_codegen::backend::mir_codegen::CodegenError;
 use rust_codegen::backend::variable_banks;
 use rust_codegen::rom::Interrupt;
+use rust_mir::context_copies::{self, Contexts};
 use rust_codegen::target::master_cycles::Code;
 
 fn main() -> ExitCode {
@@ -66,29 +67,35 @@ fn main() -> ExitCode {
     }
 }
 
-/// Frontend → check → rust-mir Lower: the MIR before any pass. An error is the reason to skip.
-fn raw_mir(path: &str, src: &str, entry: &str) -> Result<rust_mir::mir::Module, String> {
+/// Frontend → check → ContextCopies → rust-mir Lower: the MIR before any pass, and the program's
+/// interrupt contexts. What the port cannot do yet is a skip; a program dampf refuses fails.
+fn raw_mir(path: &str, src: &str, entry: &str) -> Result<(rust_mir::mir::Module, Contexts), CompileError> {
     use dampf_rs::{check, lex, parse};
 
-    let toks = lex::lex(src, Rc::new(path.to_string())).map_err(|e| format!("{}: lex: {}", e.pos, e.msg))?;
-    let mut prog = parse::parse(toks).map_err(|e| format!("{}: parse: {}", e.pos, e.msg))?;
-    check::check(&mut prog).map_err(|e| format!("{}: check: {}", e.pos, e.msg))?;
+    let skip = |m: String| CompileError::Skip(m);
+    let toks = lex::lex(src, Rc::new(path.to_string())).map_err(|e| skip(format!("{}: lex: {}", e.pos, e.msg)))?;
+    let mut prog = parse::parse(toks).map_err(|e| skip(format!("{}: parse: {}", e.pos, e.msg)))?;
+    check::check(&mut prog).map_err(|e| skip(format!("{}: check: {}", e.pos, e.msg)))?;
     if !prog.functions.iter().any(|f| f.name == entry && f.body.is_some()) {
-        return Err(format!("no {entry} defined"));
+        return Err(skip(format!("no {entry} defined")));
     }
-    if prog.functions.iter().any(|f| f.interrupt.is_some()) {
-        // (so Java's ContextCopies, which comes here, would change nothing)
-        return Err("the program has an interrupt handler (DAMPF_INTERRUPT)".to_string());
-    }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust_mir::lower::lower(&prog)))
-        .map_err(|e| format!("lower: {:?}", e.downcast_ref::<String>()))
+    let contexts = context_copies::run(&mut prog, entry)
+        .map_err(|e| CompileError::Fail(format!("{}: error: {}", e.pos, e.msg)))?;
+    let module = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust_mir::lower::lower(&prog)))
+        .map_err(|e| skip(format!("lower: {:?}", e.downcast_ref::<String>())))?;
+    Ok((module, contexts))
 }
 
-/// What `dampf.Compiler` does to the MIR before `MirCodeGen`: the functions `entry` (a label)
-/// does not reach go, then the optimizer runs. Returns the speeds of the code's accesses, which
+/// What the program starts from (Java's `Compiler.roots`): the entry and the interrupt handlers.
+fn roots<'a>(entry: &'a str, contexts: &'a Contexts) -> Vec<&'a str> {
+    std::iter::once(entry).chain(contexts.handlers.values().map(String::as_str)).collect()
+}
+
+/// What `dampf.Compiler` does to the MIR before `MirCodeGen`: the functions `roots` (labels)
+/// do not reach go, then the optimizer runs. Returns the speeds of the code's accesses, which
 /// say which variables live in bank $7F.
-fn optimise(module: &mut rust_mir::mir::Module, entry: &str) -> Result<Code, String> {
-    rust_mir::reachable::run(module, &[entry]);
+fn optimise(module: &mut rust_mir::mir::Module, roots: &[&str]) -> Result<Code, String> {
+    rust_mir::reachable::run(module, roots);
     rust_mir::optimizer::run(module);
     Ok(Code::with_ram_long(true, variable_banks::second_bank(module)?))
 }
@@ -106,14 +113,14 @@ fn cmd_lir_dump(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}")).and_then(|src| {
-        let mut module = raw_mir(path, &src, "test_main")?;
-        let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main")? };
-        rust_codegen::codegen::emit_module_lir_text(&module, &code)
+    let text = std::fs::read_to_string(path).map_err(|e| CompileError::Skip(format!("cannot read {path}: {e}"))).and_then(|src| {
+        let (mut module, contexts) = raw_mir(path, &src, "test_main")?;
+        let code = if raw { Code::fast() } else { optimise(&mut module, &roots("_test_main", &contexts)).map_err(CompileError::Skip)? };
+        rust_codegen::codegen::emit_module_lir_text(&module, &code, &contexts).map_err(CompileError::Skip)
     });
     match text {
         Ok(text) => { print!("{text}"); ExitCode::SUCCESS }
-        Err(e) => { eprintln!("skip: {e}"); ExitCode::from(2) }
+        Err(e) => e.report(),
     }
 }
 
@@ -230,14 +237,7 @@ fn cmd_compile(args: &[String]) -> ExitCode {
 
     match compile(&input, &output, &entry) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(CompileError::Skip(msg)) => {
-            eprintln!("skip: {msg}");
-            ExitCode::from(2)
-        }
-        Err(CompileError::Fail(msg)) => {
-            eprintln!("{msg}");
-            ExitCode::from(1)
-        }
+        Err(e) => e.report(),
     }
 }
 
@@ -246,10 +246,25 @@ enum CompileError {
     Fail(String),
 }
 
+impl CompileError {
+    fn report(self) -> ExitCode {
+        match self {
+            CompileError::Skip(msg) => {
+                eprintln!("skip: {msg}");
+                ExitCode::from(2)
+            }
+            CompileError::Fail(msg) => {
+                eprintln!("{msg}");
+                ExitCode::from(1)
+            }
+        }
+    }
+}
+
 fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
     let src = std::fs::read_to_string(input)
         .map_err(|e| CompileError::Fail(format!("{input}: {e}")))?;
-    let mut module = raw_mir(input, &src, entry).map_err(CompileError::Skip)?;
+    let (mut module, contexts) = raw_mir(input, &src, entry)?;
     if has_assembly_function(input, &src) {
         return Err(CompileError::Skip("the program has a function in assembly (DAMPF_ASM)".to_string()));
     }
@@ -257,12 +272,13 @@ fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
     if module.function(&entry_label).is_none() {
         return Err(CompileError::Fail(format!("entry function '{entry}' not found in MIR")));
     }
-    let code = optimise(&mut module, &entry_label).map_err(CompileError::Fail)?;
-    let need_code = rust_mir::reachable::need_code(&module, &[&entry_label]);
+    let roots = roots(&entry_label, &contexts);
+    let code = optimise(&mut module, &roots).map_err(CompileError::Fail)?;
+    let need_code = rust_mir::reachable::need_code(&module, &roots);
     let without_code: HashSet<String> = module.functions.iter()
         .map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
 
-    let modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code).map_err(|e| match e {
+    let modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code, &contexts).map_err(|e| match e {
         CodegenError::Unsupported(m) => CompileError::Skip(m),
         CodegenError::Fail(m) => CompileError::Fail(m),
     })?;
@@ -272,7 +288,8 @@ fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
         let path = if modules.len() == 1 { format!("{base}.s") } else { format!("{base}_{}.s", i + 1) };
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
     }
-    link(&modules, output, &[]).map_err(CompileError::Fail)
+    let interrupts: Vec<Interrupt> = contexts.handlers.keys().copied().collect();
+    link(&modules, output, &interrupts).map_err(CompileError::Fail)
 }
 
 /// Whether the program has `[[dampf::asm(...)]]` (DAMPF_ASM), which the parser reads over: dampf
@@ -307,7 +324,7 @@ fn cmd_link(args: &[String]) -> ExitCode {
         .map(|p| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))).collect();
     let linked = modules.and_then(|m| {
         let handles = |label: &str| m.iter().any(|text| text.lines().any(|l| l.starts_with(&format!("{label} = "))));
-        let interrupts: Vec<Interrupt> = [(Interrupt::Nmi, "dampf_nmi_handler"), (Interrupt::Irq, "dampf_irq_handler")]
+        let interrupts: Vec<Interrupt> = [(Interrupt::NMI, "dampf_nmi_handler"), (Interrupt::IRQ, "dampf_irq_handler")]
             .into_iter().filter(|(_, label)| handles(label)).map(|(i, _)| i).collect();
         link(&m, output, &interrupts)
     });
