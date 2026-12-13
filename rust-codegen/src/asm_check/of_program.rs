@@ -164,7 +164,8 @@ pub fn size_of(program: &ast::Program, t: &Type) -> usize {
         Type::Int(i) => i.byte_size() as usize,
         Type::Pointer { .. } => 4,
         Type::Enum { display, .. } => program.enum_sizes.get(display).copied().unwrap_or(4) as usize,
-        Type::Struct { name } => program.struct_sizes[name] as usize,
+        // (dampf takes a variable of an incomplete struct: fault i in rust/journal/rust-refusals.md)
+        Type::Struct { name } => program.struct_sizes.get(name).copied().unwrap_or(0) as usize,
         Type::Array { element, length } => size_of(program, element) * *length as usize,
     }
 }
@@ -173,7 +174,7 @@ fn holds_pointer(program: &ast::Program, t: &Type) -> bool {
     match t {
         Type::Pointer { .. } => true,
         Type::Array { element, .. } => holds_pointer(program, element),
-        Type::Struct { name } => program.struct_fields[name].iter().any(|(_, field, _)| holds_pointer(program, field)),
+        Type::Struct { name } => program.struct_fields.get(name).into_iter().flatten().any(|(_, field, _)| holds_pointer(program, field)),
         _ => false,
     }
 }
