@@ -171,6 +171,7 @@ shift_constant
 signed_compare
 sizeof_types
 split_words
+strings
 switch_narrow
 switch_table
 tables

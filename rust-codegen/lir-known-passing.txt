@@ -77,3 +77,11 @@ switch_narrow
 tables
 unstored
 x_stepped
+#
+# Slice-3u-regchoice: 71 of 94. All blank lines of a function have one position, as in Java.
+compare_zero
+licm_likely
+mul_by_256
+pair_loops
+pointer_index
+register_part_of_loop
