@@ -35,7 +35,7 @@ rust-codegen weights <file.c>             lower to MIR and dump Weights.of() per
 ```
 
 Exit codes mirror `rust-mir`: `0` success; `2` skip (not ported: for `compile`,
-programs with interrupt handlers or assembly functions); `1` hard failure.
+programs with assembly functions); `1` hard failure, also for a program dampf refuses.
 
 ## Cross-check: the Gradle tasks
 
@@ -45,7 +45,7 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `rust-codegen lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
   (which calls `dampf.lir.LParser` + `dampf.lir.LPrinter`), and diffs the output
   byte-for-byte. Covers the cycle-column recomputation ported in slice-3a.
-- `rustRomDiff` — for every `.c` file in `rust-codegen/fixtures/` (with `rom/`) and in
+- `rustRomDiff` — for every `.c` file in `rust-codegen/fixtures/` (with `rom/` and `interrupts/`) and in
   `compiler/src/test/resources/exec/`, builds the file with both `rust-codegen compile`
   and `java dampf.Main build` and diffs the `.sfc` bytes. Where they differ it says whether
   only the code of functions differs; a difference in data, layout, header or linking fails
@@ -59,7 +59,11 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `rust-codegen lir-dump` (optimised MIR) into dampf's ROM, links it again, runs it in dampf's
   emulator and compares the globals with the PC's values (clang, as the execution tests do). The
   same exchange with Java's LIR is the control. `java-side/LirRun.java` does the work. The other
-  tasks say whether code differs; **this one says whether it is wrong.**
+  tasks say whether code differs; **this one says whether it is wrong.** A program with interrupt
+  handlers also runs under `java-side/InterruptCheck.java`: an interrupt may not touch what the main
+  code holds. `fixtures/interrupts/` is for that.
+- `rustRefusedDiff` — a program dampf refuses, `rust-codegen compile` refuses with the same message at
+  the same line. For every `.c` file in `rust-codegen/fixtures/refused/`, all about handlers.
 - `rustLirRawMirRunDiff` — the same with the MIR optimizer off. It only reports and is not part
   of `check`.
 - `rustWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with

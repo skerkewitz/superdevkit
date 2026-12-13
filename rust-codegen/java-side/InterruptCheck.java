@@ -9,7 +9,8 @@
  *
  * With ANYWHERE the interrupts do not wait for the hardware: between dampf_entry and dampf_done one
  * is taken before every instruction of the main code, IRQ and NMI in turn, and an NMI in each IRQ,
- * one instruction later each time. Two runs, so that both come before every instruction.
+ * one instruction later each time. Two runs, so that both come before every instruction. A longer
+ * program takes one only before every {@code stride}th instruction, or it would run for minutes.
  */
 
 package dampf.exec;
@@ -51,6 +52,7 @@ final class InterruptCheck {
     }
 
     private final Mode mode;
+    private final int stride;
     private final Snes snes;
     private final Cpu65816 cpu;
     private final Map<String, Integer> labels;
@@ -64,8 +66,9 @@ final class InterruptCheck {
     private final long[] taken = new long[3];   // NMIs, IRQs, NMIs in an IRQ
     private String wrong;
 
-    private InterruptCheck(RomBuilder.Rom rom, Mode mode) throws IOException {
+    private InterruptCheck(RomBuilder.Rom rom, Mode mode, int stride) throws IOException {
         this.mode = mode;
+        this.stride = stride;
         this.snes = Snes.load(rom.rom());
         this.cpu = snes.cpu();
         this.labels = new HashMap<>();
@@ -82,8 +85,8 @@ final class InterruptCheck {
     /** The memory after the program, and what an interrupt did that it may not, or null. */
     record Result(byte[] wram, Map<String, Integer> labels, String wrong) {}
 
-    static Result run(RomBuilder.Rom rom, Mode mode) throws IOException {
-        InterruptCheck c = new InterruptCheck(rom, mode);
+    static Result run(RomBuilder.Rom rom, Mode mode, int stride) throws IOException {
+        InterruptCheck c = new InterruptCheck(rom, mode, stride);
         if (!c.snes.run(LIMIT, c::before)) {
             throw new IOException("did not end with interrupts (" + mode + ")");
         }
@@ -112,8 +115,9 @@ final class InterruptCheck {
             return;
         }
         if (open.isEmpty() && !back) {   // (after an interrupt the instruction it came before runs)
-            boolean nmi = mainSteps++ % 2 == 0 == (mode == Mode.ANYWHERE_NMI);
-            if (nmi || !cpu.i) {
+            long step = mainSteps++;
+            boolean nmi = step / stride % 2 == 0 == (mode == Mode.ANYWHERE_NMI);
+            if (step % stride == 0 && (nmi || !cpu.i)) {
                 cpu.interrupt(nmi ? NMI_VECTOR : IRQ_VECTOR);
                 take(nmi);
             }

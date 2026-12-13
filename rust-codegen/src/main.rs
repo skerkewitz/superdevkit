@@ -288,6 +288,10 @@ fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
         let path = if modules.len() == 1 { format!("{base}.s") } else { format!("{base}_{}.s", i + 1) };
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
     }
+    if contexts.handlers.contains_key(&Interrupt::IRQ) {
+        // dampf refuses one whose PPU writes come too late after its wait (dampf.backend.IrqWindow)
+        eprintln!("warning: the timing of the IRQ handler was not checked (IrqWindow is not ported)");
+    }
     let interrupts: Vec<Interrupt> = contexts.handlers.keys().copied().collect();
     link(&modules, output, &interrupts).map_err(CompileError::Fail)
 }

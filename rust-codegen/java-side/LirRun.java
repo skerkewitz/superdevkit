@@ -59,6 +59,8 @@ public final class LirRun {
     /** Where an interrupt context's frames and its direct page lie. */
     private static final Pattern CONTEXT = Pattern.compile("(?m)^(dampf_frame_[a-z]+|dampf_[a-z]+_dp) = \\$[0-9A-F]{4}");
     private static final int WRONG_SHOWN = 3;
+    /** Unoptimised code runs six times as many instructions: an interrupt before every seventh one. */
+    private static final int RAW_STRIDE = 7;
 
     private enum Verdict { RIGHT, WRONG, SKIPPED, BROKEN }
 
@@ -220,10 +222,10 @@ public final class LirRun {
                 if (wrong != null || java.interrupts().isEmpty()) {
                     return wrong;
                 }
-                return InterruptCheck.run(rom, InterruptCheck.Mode.HARDWARE).wrong();
+                return InterruptCheck.run(rom, InterruptCheck.Mode.HARDWARE, 1).wrong();
             }
             for (InterruptCheck.Mode mode : List.of(InterruptCheck.Mode.ANYWHERE_IRQ, InterruptCheck.Mode.ANYWHERE_NMI)) {
-                InterruptCheck.Result r = InterruptCheck.run(rom, mode);
+                InterruptCheck.Result r = InterruptCheck.run(rom, mode, raw ? RAW_STRIDE : 1);
                 String wrong = r.wrong() != null ? r.wrong() : wrong(expected, values(r, globals));
                 if (wrong != null) {
                     return mode + ": " + wrong;
