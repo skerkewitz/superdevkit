@@ -19,11 +19,11 @@ error or a warning, and the programs of Java's own tests of them.
 | refused by Rust, accepted by dampf | 6 |
 | dampf itself ends with an exception | 5 |
 
-Now all of them give the same output and exit code, except the 50 with syntax errors (line and exit code
-are the same) and dampf's own faults below. The cases have grown since: `rustRefusedDiff` compares 1229
-small programs and files, among them the execution tests, and 20 random programs. With
-`-PrefusedSeeds=100` it was 200 random programs: 1529 of 1529 as expected. Rust refuses no program that
-dampf accepts but `_Alignof u`.
+Now all of them give the same output and exit code, except those with syntax errors (line and exit code
+are the same) and dampf's own faults below. The cases have grown since. `rustRefusedDiff` compares 1350
+programs: 1330 cases and files, among them the execution tests, and 20 random programs. A run with 200
+random programs (`-PrefusedSeeds=100`) had no difference either. Rust refuses one program known that
+dampf accepts, `_Alignof u`.
 
 ## One pass
 
