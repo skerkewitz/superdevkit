@@ -1,26 +1,21 @@
-# Slice-3u-biased: signed compares in two forms, the bounds of shift loops, a check of the places
+# Slice-3u-biased: signed compares in two forms, a check of the places
 
-Measured on `develop` at cb0fa28 (#236), so without #235 (the multiplier's bank, `Widths`,
-`HighByteZero`).
+Measured on `develop` at 2c04849 (#235).
 
 ## Counts
 
-| What | Pipeline | Before | Now | Trial with #235 |
-|---|---|---|---|---|
-| `rustLirDiff`, identical | optimised MIR | 65 of 94 | **66 of 94** | 82 of 94 |
-| `rustLirRawMirDiff`, identical | raw MIR | 83 of 94 | **84 of 94** | 90 of 94 |
-| `rustLirRunDiff`, right | optimised MIR | 86 of 90 | 86 of 90 | not run |
+| What | Pipeline | Before | Now |
+|---|---|---|---|
+| `rustLirDiff`, identical | optimised MIR | 80 of 94 | **82 of 94** |
+| `rustLirRawMirDiff`, identical | raw MIR | 89 of 94 | **90 of 94** |
+| `rustLirRunDiff`, right | optimised MIR | 90 of 90 | 90 of 90 |
 
-New on both pipelines: `string_h`. 3 tests are skipped in each gate (interrupt handlers). The 4 that
-compute **wrong results** are the known ones, `compare`, `loop_collapse`, `multiply_runtime` and
-`romdata`: their products are 0 until #235 is in.
+New on optimised MIR: `regress_phi_overlap` and `string_h`, on raw MIR `string_h`. 3 tests are skipped in
+each gate (interrupt handlers).
 
-`regress_phi_overlap`, the test for the signed compares, has the right form now. It still differs
-in the six lines that address the multiplier, and is identical in the trial, a merge with #235 at
-dd27db9 that is not part of this slice. With it 9 tests differ on optimised MIR, the nine slice
-3t-marks traced to the position of blank lines: `compare_zero`, `licm_likely`, `mul_by_256`,
-`pair_loops`, `pointer_index`, `register_part_of_loop`, `regress_do_conditional`,
-`regress_phi_copy_flags`, `regress_y_index_range`. On raw MIR it is `strings`.
+On optimised MIR 9 tests differ, the nine slice 3t-marks traced to the position of blank lines:
+`compare_zero`, `licm_likely`, `mul_by_256`, `pair_loops`, `pointer_index`, `register_part_of_loop`,
+`regress_do_conditional`, `regress_phi_copy_flags`, `regress_y_index_range`. On raw MIR it is `strings`.
 
 ## Signed compares of 16-bit values
 
@@ -36,14 +31,15 @@ code's worst cases. Rust always subtracted.
 - **Nothing is left behind.** Java writes both forms with one `Selection` and writes the biased one
   first, so that the other's state is what remains. Rust makes a new `Selection` per form. What
   later steps read of it, the block order and the bytes with a clean high byte, does not depend
-  on the form. The loop bounds do: they are kept with the code, by its labels.
-- In the exec tests one function takes the biased form, `test_main` of `regress_phi_overlap`
-  (121690 master cycles against 121718). The four unit tests therefore have programs of their own:
+  on the form. The loop bounds do, by their labels: the form that is taken brings its own, also for
+  the worst case after `Widths`.
+- In the exec tests (both pipelines) one function takes the biased form, `test_main` of `regress_phi_overlap`
+  (121710 master cycles against 121738). The four unit tests therefore have programs of their own:
   a smaller worst case, a tie, no bound, and a shift loop on the way. Their code is Java's.
 
 ## The bounds of shift loops
 
-`Selection::loop_bound` notes them now. The same line is in #235, which needed it for `Widths`.
+`Selection::loop_bound` was still a stub when this slice began. #235 ported it, and that version stays.
 
 `regress_phi_overlap` needs it as much as the two forms: its `test_main` has shift loops, so without
 the bounds neither form has a worst case, the comparison is a tie and the subtraction stays. No other
@@ -58,7 +54,6 @@ to blame: the bundle has the code as text, which does not say how wide A is. Jav
 the width out along the branches (`followEdges`). Rust's parser does not yet and carries it on from the
 line above, so after code that ends in 8 bits it reads the next function or block as 8 bits wide and
 counts too few cycles. Only code read back from text is affected, not what Rust compiles.
-#235 does not change these four.
 
 ## `string_h`
 
