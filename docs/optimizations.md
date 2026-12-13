@@ -22,19 +22,19 @@ Since 2026-11-19 dampf is measured on its examples: `dev/bench_examples.sh` give
 tick of each (master cycles without the main loop's waiting; it counts a frame as 262 lines of
 1,364, 357,368) and compares a
 change with a baseline on all of them ([testing.md](testing.md)). Code from MIR, FastROM, measured
-on 2026-11-28:
+on 2026-12-13:
 
 | Example | Work per tick, average | Busiest 60 ticks | In dampf's runtime |
 | --- | --- | --- | --- |
-| Er-Tüp | 127,288 | 248,627 | 1.1 % |
-| Schach | 359,938 | 507,249 | 1.2 % |
-| Steinschlag | 71,017 | 131,403 | 1.5 % |
+| Er-Tüp | 126,847 | 249,337 | 1.1 % |
+| Schach | 358,879 | 506,666 | 1.2 % |
+| Steinschlag | 71,081 | 131,681 | 1.5 % |
 | Mandelbrot | 74,389 | 87,262 | 62.9 % |
-| Catchme | 45,526 | 142,665 | 20.5 % |
+| Catchme | 45,504 | 142,622 | 20.5 % |
 | Hello | 79,854 | 80,856 | 50.3 % |
-| Mode 7 | 10,401 | 10,419 | 50.2 % |
-| modes | 52,977 | 120,828 | 3.4 % |
-| Gruft | 127,110 | 399,048 | 7.5 % |
+| Mode 7 | 10,418 | 10,439 | 50.1 % |
+| modes | 52,809 | 119,016 | 3.4 % |
+| Gruft | 128,265 | 420,197 | 7.4 % |
 
 On 2026-11-20, before the runtime used the CPU's multiplier, the naive code generator did 3.0
 times the work on the geometric mean of all seven examples, from 1.26 times (Mandelbrot, whose

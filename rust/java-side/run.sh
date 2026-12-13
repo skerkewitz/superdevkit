@@ -33,4 +33,4 @@ if [ ! -f "$HERE/AstDump.class" ] || [ "$HERE/AstDump.java" -nt "$HERE/AstDump.c
   javac -cp "$CP" -d "$HERE" "$HERE/AstDump.java"
 fi
 
-exec java -cp "$HERE:$CP" AstDump "$arg"
+exec java -cp "$HERE:$CP" AstDump "$arg" "$REPO/lib/include"

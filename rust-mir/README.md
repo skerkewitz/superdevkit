@@ -18,6 +18,7 @@ dependency), lowers the typed AST to MIR, and either prints the MIR as text (sam
 ```text
 rust-mir mir <file.c>    print the MIR text
 rust-mir run <file.c>    run the MIR interpreter and print the final globals
+                         (each takes -I dir and -D name[=value], as dampf does)
 ```
 
 Exit codes: `0` success (output on stdout); `2` skip (frontend/lowering can't handle this file

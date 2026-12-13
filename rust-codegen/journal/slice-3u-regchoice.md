@@ -1,4 +1,4 @@
-# Slice-3u-regchoice: a bug in Java's register choice (optimised: 80→90 of 95)
+# Slice-3u-regchoice: a bug in Java's register choice (optimised: 86→96 of 101)
 
 Slice 3t-marks traced ten tests to two causes: Java takes all blank lines for one line, and Rust
 forgot the owner of a load it moved. The first is a bug in Java that gives wrong results. It is
@@ -6,14 +6,15 @@ corrected in Java, not copied.
 
 ## Counts
 
-Before is `develop` at 2c04849 (#235, #236). After has one test more, `regress_store_at_blank_line`.
+Before is `develop` at 579ea9a (#235, #236, #243, #244): the counts at 2c04849 and the six tests of
+#244, which its lists have as identical. After has one test more, `regress_store_at_blank_line`.
 
 | What | Pipeline | Before | After |
 |---|---|---|---|
-| `rustLirDiff`, identical | optimised MIR | 80 of 94 | **90 of 95** (2 differ, 3 skipped) |
-| `rustLirRawMirDiff`, identical | raw MIR | 89 of 94 | **91 of 95** (1 differs, 3 skipped) |
-| `rustLirRunDiff`, right | optimised MIR | 90 of 90 | **91 of 91** (3 skipped) |
-| `rustRomDiff`, identical | optimised MIR | 83 of 97 | **93 of 98** (1 differs, 4 skipped) |
+| `rustLirDiff`, identical | optimised MIR | 86 of 100 | **96 of 101** (2 differ, 3 skipped) |
+| `rustLirRawMirDiff`, identical | raw MIR | 95 of 100 | **97 of 101** (1 differs, 3 skipped) |
+| `rustLirRunDiff`, right | optimised MIR | 96 of 96 | **97 of 97** (3 skipped) |
+| `rustRomDiff`, identical | optimised MIR | 89 of 103 | **99 of 104** (1 differs, 4 skipped) |
 
 New on optimised MIR are nine of the ten tests slice 3t-marks named: `compare_zero`, `licm_likely`,
 `mul_by_256`, `pair_loops`, `pointer_index`, `register_part_of_loop`, `regress_do_conditional`,
@@ -23,8 +24,8 @@ raw MIR: `strings`.
 What still differs: `regress_phi_overlap` (biased compares, not ported) and `string_h`, whose `.dbg`
 lines have a temporary path in them. The ROM of `string_h` is identical.
 
-`known-passing.txt` had 39 C tests of the 83 identical ROMs; the other 44 could have been lost
-without a gate failing. All of them are in it now, 93 with the new test.
+At 2c04849 `known-passing.txt` had 39 C tests of the 83 identical ROMs; the other 44 could have been lost
+without a gate failing. All 99 are in it now.
 
 ## A bug in Java's register choice: dampf computed wrong results
 
@@ -84,4 +85,5 @@ seven examples are the same byte for byte.
 | schach | 359,629 | 358,879 | 0.998 | 0.999 |
 | all twelve (geometric mean) | | | 0.999 | |
 
-Only `ertuep` gets slower, by 49 cycles a tick.
+Only `ertuep` gets slower, by 49 cycles a tick. The static worst cases are in
+`docs/optimizations-log.md`.

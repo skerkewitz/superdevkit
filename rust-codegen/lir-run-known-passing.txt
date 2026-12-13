@@ -99,10 +99,16 @@ tables
 x_stepped
 #
 # Slice-3t-small: 90 of 90. The multiplier is addressed in its bank.
+address_of_locals
+array_pointers
+array_sizes
 compare
+constant_expressions
+expression_types
 loop_collapse
 multiply_runtime
+names_in_scope
 romdata
 #
-# Slice-3u-regchoice: 91 of 91, with the new exec test.
+# Slice-3u-regchoice: 97 of 97, with the new exec test.
 regress_store_at_blank_line

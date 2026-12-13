@@ -12,7 +12,10 @@
 #
 # A listed name that fails is a regression and fails the build; a sample not yet listed is
 # reported informationally. Coverage grows without breaking CI.
+address_of_locals
 arith32
+array_pointers
+array_sizes
 bank_7f
 bank_7f_pointers
 banks
@@ -42,6 +45,7 @@ compare_sum
 compare_zero
 compound_side_effects
 const_elements
+constant_expressions
 constexpr_objects
 control
 data
@@ -53,6 +57,7 @@ eight_bit_stretches
 enum_objects
 enums
 equates_and_imports
+expression_types
 fixed_point
 flags_after
 global_index_offset
@@ -69,6 +74,7 @@ loop_test_moved
 many_objects
 mul_by_256
 multiply_runtime
+names_in_scope
 pair_loops
 pointer_index
 pointer_offsets
