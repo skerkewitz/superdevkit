@@ -36,6 +36,7 @@ use crate::lir::passes::{
     branch_relax, byte_loops, byte_stretches, dead_stores::DeadStores, high_byte_zero,
     known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
 };
+use crate::lir::place_check;
 use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Owner, FRAME};
 use crate::snes;
 use crate::target::master_cycles::Code;
@@ -128,7 +129,7 @@ fn emit_placed(module: &Module, ranges: &[Ranges], code: &Code) -> Result<(Vec<L
         let f = &module.functions[fi];
         let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
         let (s, biased) = selected[fi].take().expect("each function is placed once");
-        out[fi] = Some(place_and_finish(f, &ranges[fi], s, biased, module, &module_layout, arg_in_place, &mut placed, code));
+        out[fi] = Some(place_and_finish(f, &ranges[fi], s, biased, module, &module_layout, arg_in_place, &mut placed, code)?);
     }
     check_frame_total(placed.total)?;
     Ok((out.into_iter().map(|lf| lf.expect("every function is placed")).collect(), placed))
@@ -186,7 +187,7 @@ fn place_and_finish(
     arg_in_place: &HashMap<InstrId, CalleeParam>,
     placed: &mut PlacedFrames,
     code: &Code,
-) -> LFunction {
+) -> Result<LFunction, CodegenError> {
     let Selected { sel, mut lf, order, loop_bounds } = selected;
     let layout = &module_layout.layouts[&f.name];
     let base = placed.base_above_callees(&f.name, module_layout);
@@ -256,12 +257,18 @@ fn place_and_finish(
         let worst = |lf: &LFunction| finished_worst(lf, loop_bounds);
         register_choice::run_parts(lf, &analyse, &tracked_owner, &weights, Some(&worst), &loops, shape);
     };
+    // The places are checked twice: before a register can take one, and with their addresses.
+    let is_own = |o: &Owner| own_keys.contains(&o.key);
+    let is_parameter = |o: &Owner| o.key.starts_with('p');
+    let check_written = |lf: &LFunction| report(&f.name, place_check::written(lf, &is_own, &is_parameter));
+    check_written(&lf)?;
     choose_registers(&mut lf, &loop_bounds);
     if let Some(mut biased) = biased {
         // Each form with the registers chosen for it. Equal worst cases, two unbounded ones too,
         // keep the form by subtraction. (`order` and `sel` serve both: the block order and what
         // is read of `sel` below do not depend on the form. The loop bounds do, their labels are
         // the selection's.)
+        check_written(&biased.lf)?;
         choose_registers(&mut biased.lf, &biased.loop_bounds);
         if finished_worst(&biased.lf, &biased.loop_bounds) < finished_worst(&lf, &loop_bounds) {
             lf = biased.lf;
@@ -279,6 +286,7 @@ fn place_and_finish(
     // every function, matching Java's `MirCodeGen.parameterNotes`.
     prepend_parameter_notes(&mut lf, f, &sel, layout, base);
     place_colouring::assign_places(&mut lf, &an_post, FRAME);
+    report(&f.name, place_check::check(&lf, &is_own, &is_parameter))?;
     lf.drop_marks();
 
     // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
@@ -316,7 +324,17 @@ fn place_and_finish(
     // LirDump harness calls `Timing.lineCosts` so we must too).
     line_costs::set(&mut lf, code);
 
-    lf
+    Ok(lf)
+}
+
+/// What [`place_check`] found in `function` (five problems at most) as an error: a bug of the
+/// selection, the marks or the colouring, whose code would compute wrong values.
+fn report(function: &str, problems: Vec<String>) -> Result<(), CodegenError> {
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(CodegenError::Fail(format!(
+        "the frame places of {function} are wrong: {}", problems[..problems.len().min(5)].join("; "))))
 }
 
 /// The end of a function's frame whose coloured places begin at `start`: after the highest of its
