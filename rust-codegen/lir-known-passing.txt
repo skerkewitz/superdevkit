@@ -78,10 +78,30 @@ tables
 unstored
 x_stepped
 #
-# Slice-3u-regchoice: 71 of 94. All blank lines of a function have one position, as in Java.
+# Slice-3t-small: 80 of 94. Hardware registers addressed long, HighByteZero, Widths, jump tables.
+c23_unreachable
+compare
+bitops
+enums
+eight_bit_stretches
+enum_objects
+global_index_offset
+inlined_outer_loop
+loop_bounds
+loop_collapse
+multiply_runtime
+regress_signed_compare_value
+regress_x_two_entries
+romdata
+switch_table
+#
+# Slice-3u-regchoice: 89 of 94. All blank lines of a function have one position, as in Java.
 compare_zero
 licm_likely
 mul_by_256
 pair_loops
 pointer_index
 register_part_of_loop
+regress_do_conditional
+regress_phi_copy_flags
+regress_y_index_range

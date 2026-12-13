@@ -11,7 +11,9 @@
 //! Unit-tested with a [`MockCtx`] that records emissions and answers `operand`/`dest` from a
 //! lookup table. No exec test green yet — see `rust-codegen/JOURNAL.md`.
 
+use crate::backend::selection::number_mem;
 use crate::lir::{Imm, Index, LOperand, Mem, Owner, Width};
+use crate::target::snes_target;
 use rust_mir::mir::{BinOp, BlockId, CastKind, Function, Instr, InstrId, MType, Op, Value};
 use rust_mir::passes::strength_reduce;
 
@@ -27,12 +29,7 @@ pub fn imm(n: u32) -> LOperand {
     LOperand::Imm(Imm::new(format!("${:04X}", n & 0xFFFF)))
 }
 
-/// Memory operand for a fixed absolute address. Java: `Selection.number(addr)`.
-pub fn number(addr: u32) -> LOperand {
-    LOperand::Mem(Mem::new(Width::None, format!("${:04X}", addr), 0, Index::None, false))
-}
-
-/// Memory operand for a named register (R0, R2, ..., WRMPYA, RDMPY). Java: `Selection.reg(name)`.
+/// Memory operand for a register of the runtime (R0, R2, ...). Java: `Selection.reg(name)`.
 pub fn reg(name: &str) -> LOperand {
     LOperand::Mem(Mem::new(Width::Dp, name.to_string(), 0, Index::None, false))
 }
@@ -356,9 +353,9 @@ fn abs_diff<C: SelectionCtx>(ctx: &mut C, iid: InstrId) {
     ctx.result(iid, 0);
 }
 
-fn wrmpya() -> LOperand { number(crate::target::snes_target::WRMPYA as u32) }
-fn wrmpyb() -> LOperand { number(crate::target::snes_target::WRMPYB as u32) }
-fn rdmpy() -> LOperand { number(crate::target::snes_target::RDMPY as u32) }
+fn wrmpya() -> LOperand { LOperand::Mem(number_mem(snes_target::WRMPYA as i64)) }
+fn wrmpyb() -> LOperand { LOperand::Mem(number_mem(snes_target::WRMPYB as i64)) }
+fn rdmpy() -> LOperand { LOperand::Mem(number_mem(snes_target::RDMPY as i64)) }
 
 /// Whether `x * y` is the 16-bit product of two bytes (an i8, or an i16 whose factors have
 /// known unsigned range <= 0xFF). Not in interrupt code (ADR-6FM9TXV4).
@@ -897,6 +894,23 @@ mod tests {
         cast(&mut ctx, iid);
         let mnems: Vec<&str> = ctx.emissions.iter().map(|(m, _)| m.as_str()).collect();
         assert_eq!(mnems, vec!["lda", "sta"]);
+    }
+
+    #[test]
+    fn multiplier_registers_are_addressed_long() {
+        // i8 * i8 runs on the CPU's multiplier, in bank 0; the data bank is $7E
+        let mut f = fresh_fn();
+        let p = f.add_param("p".into(), MType::I8);
+        let q = f.add_param("q".into(), MType::I8);
+        let iid = f.add(BlockId(0), Instr {
+            op: Op::Bin(BinOp::Mul), ty: MType::I8, ops: vec![Value::Param(p), Value::Param(q)], pos: pos(), block: Some(BlockId(0)),
+        });
+        let mut ctx = MockCtx::new(f);
+        bin(&mut ctx, iid);
+        let registers: Vec<(&str, &str)> = ctx.emissions.iter()
+            .filter_map(|(m, o)| o.as_deref().filter(|o| o.contains('$') && !o.starts_with('#')).map(|o| (m.as_str(), o)))
+            .collect();
+        assert_eq!(registers, vec![("sta", "f:$004202"), ("sta", "f:$004203"), ("lda", "f:$004216")]);
     }
 
     #[test]
