@@ -97,21 +97,22 @@ By hand, after #235: 88 exec tests with a call of an assembly function put at th
 
 ### Counts
 
-"Before" is `develop` at cb0fa28 (#236, with the marks of #237).
+The first two columns are on `develop` at cb0fa28 (#236, #237), both measured. The last is with #235
+merged (2c04849).
 
-| Gate | Pipeline | Before | After |
-|---|---|---|---|
-| `rustRomDiff`, identical ROMs | optimised MIR | 71 of 97, 4 skipped | **73 of 98**, 3 skipped |
-| `rustLirDiff`, identical | optimised MIR | 65 of 94 | 65 of 94 |
-| `rustLirRawMirDiff`, identical | raw MIR | 83 of 94 | 83 of 94 |
-| `rustLirRunDiff`, right | optimised MIR | 86 of 90, 4 wrong | 86 of 90, 4 wrong |
+| Gate | Pipeline | Before | With the slice | With #235 |
+|---|---|---|---|---|
+| `rustRomDiff`, identical ROMs | optimised MIR | 71 of 97, 4 skipped | 73 of 98, 3 skipped | **85 of 98**, 3 skipped |
+| `rustLirDiff`, identical | optimised MIR | 65 of 94 | 65 of 94 | 80 of 94 |
+| `rustLirRawMirDiff`, identical | raw MIR | 83 of 94 | 83 of 94 | 89 of 94 |
+| `rustLirRunDiff`, right | optimised MIR | 86 of 90, 4 wrong | 86 of 90, 4 wrong | 90 of 90 |
 
-The two new ROMs are `asm_functions`, skipped before, and the new fixture. `asm_functions` was
-already in the lists of the other three, with its C bodies in place of the assembly; it stays
-identical and right with the assembly. The 4 wrong results are the old ones (`compare`,
-`loop_collapse`, `multiply_runtime`, `romdata`: the multiplier's bank, #235). The 3 programs still
-skipped have interrupt handlers. 32 more ROMs are identical since #237 and not in
-`known-passing.txt`; they are not this slice's, so it does not add them.
+The slice's own two ROMs are `asm_functions`, skipped before, and the new fixture; the 12 others came
+with #235. `asm_functions` was already in the lists of the other three, with its C bodies in place of
+the assembly. It stays identical and right with the assembly. The 3 programs still skipped have
+interrupt handlers. `known-passing.txt` gets only the two programs of this slice; slice
+3u-regchoice adds the other ROMs that are identical.
+
 ### For the next slices
 
 - `weights`, `frame-layout` and `timing` still lower the C body in place, on both sides.
