@@ -145,7 +145,8 @@ pub fn globals_of(program: &ast::Program, f: &ast::Function) -> HashSet<String> 
     let mut out = HashSet::new();
     let mut seen = HashSet::from([f.label.clone()]);
     let mut open = vec![f.label.clone()];
-    while let Some(body) = open.pop().and_then(|label| bodies.get(label.as_str())) {
+    while let Some(label) = open.pop() {
+        let Some(body) = bodies.get(label.as_str()) else { continue };
         calls::each_expression(body, &mut |e| match e {
             Expr::Var { var, .. } if matches!(var.kind, ast::Kind::Global | ast::Kind::StaticLocal) => {
                 out.insert(mir_label(&var.label));

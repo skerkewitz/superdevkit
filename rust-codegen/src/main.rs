@@ -286,14 +286,14 @@ fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Res
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
     }
     link(&assembly.modules, output, &assembly.interrupts).map_err(CompileError::Fail)?;
-    Ok(assembly.check_asm()?)
+    assembly.check_asm()?;
+    eprintln!("wrote {output}");
+    Ok(())
 }
 
 fn link(modules: &[String], output: &str, interrupts: &[Interrupt]) -> Result<(), String> {
     let rom = rust_codegen::rom::build_native(modules, true, interrupts).map_err(|e| format!("rom: {e}"))?;
-    std::fs::write(output, &rom).map_err(|e| format!("{output}: {e}"))?;
-    eprintln!("wrote {output}");
-    Ok(())
+    std::fs::write(output, &rom).map_err(|e| format!("{output}: {e}"))
 }
 
 /// `rust-codegen link <file.s>... -o <out.sfc>`: the assembly modules of one program, as dampf (or
@@ -317,7 +317,10 @@ fn cmd_link(args: &[String]) -> ExitCode {
         link(&m, output, &interrupts)
     });
     match linked {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            eprintln!("wrote {output}");
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("{e}");
             ExitCode::from(1)
