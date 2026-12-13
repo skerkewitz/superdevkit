@@ -660,7 +660,8 @@ val rustLirTextDiff = tasks.register("rustLirTextDiff") {
 
 // rustRomDiff: build each test with both pipelines and diff the .sfc. Scans the exec corpus
 // (compiler/src/test/resources/exec, shared with the Java tests), rust-codegen/fixtures (tiny.c)
-// and rust-codegen/fixtures/rom (what globals and their data can look like; for this task only).
+// and rust-codegen/fixtures/rom (what globals and their data can look like; for this task only) and
+// fixtures/interrupts (programs with interrupt handlers; also for rustLirRunDiff).
 //
 // Where the ROMs differ, the task says on which side. It is the code when the two programs'
 // assembly is the same but for the bodies of the functions, and rust-codegen makes dampf's own ROM
@@ -677,7 +678,7 @@ val rustRomDiff = tasks.register("rustRomDiff") {
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     inputs.files(fileTree(execDir) { include("asm/*.s") })   // (DAMPF_ASM)
     if (rustCodegenFixturesDir.exists()) {
-        inputs.files(fileTree(rustCodegenFixturesDir) { include("*.c", "rom/*.c", "rom/asm/*.s") })
+        inputs.files(fileTree(rustCodegenFixturesDir) { include("*.c", "rom/*.c", "rom/asm/*.s", "interrupts/*.c") })
     }
     outputs.dir(layout.buildDirectory.dir("rustRomDiff"))
     dependsOn(":compiler:compileJava", ":compiler:processResources")
@@ -707,7 +708,7 @@ val rustRomDiff = tasks.register("rustRomDiff") {
         val allKnown = rustCodegenKnownPassing.readLines().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
         val execTests: List<File> = (execDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
         val fixtureTests: List<File> = if (rustCodegenFixturesDir.exists()) {
-            fileTree(rustCodegenFixturesDir) { include("*.c", "rom/*.c") }.files.toList()
+            fileTree(rustCodegenFixturesDir) { include("*.c", "rom/*.c", "interrupts/*.c") }.files.toList()
         } else {
             emptyList()
         }
@@ -1458,11 +1459,15 @@ val rustLirRawMirDiff = registerRustLirDiff(
 // java-side/LirRun.java does all of it and explains it. The same exchange with Java's LIR is the
 // control: if it fails, the harness is broken and the task fails. Gated by lir-run-known-passing.txt.
 //
+// A program with interrupt handlers also runs under java-side/InterruptCheck.java: an interrupt may
+// not touch what the main code holds. fixtures/interrupts/*.c run with an interrupt before every
+// instruction of their main code.
+//
 // rustLirRawMirRunDiff is the same with the MIR optimizer off. It has no list and only reports, so
 // it is not part of `check`: run it by hand.
 fun registerRustLirRunDiff(taskName: String, descriptionText: String, raw: Boolean) = tasks.register(taskName) {
     val knownRight = rustCodegenDir.file("lir-run-known-passing.txt").asFile
-    val javaSide = listOf("AsmPrograms", "LirDump", "LirRun").map { rustCodegenDir.file("java-side/$it.java").asFile }
+    val javaSide = listOf("AsmPrograms", "LirDump", "InterruptCheck", "LirRun").map { rustCodegenDir.file("java-side/$it.java").asFile }
     val classes = layout.buildDirectory.dir("$taskName/classes")
     val results = layout.buildDirectory.dir("$taskName/results")
     group = "verification"
@@ -1472,6 +1477,8 @@ fun registerRustLirRunDiff(taskName: String, descriptionText: String, raw: Boole
         inputs.file(rootProject.file("$it/Cargo.toml"))
     }
     inputs.files(javaSide)
+    val interruptFixtures = rustCodegenFixturesDir.resolve("interrupts")
+    inputs.dir(interruptFixtures)
     if (!raw) inputs.file(knownRight)
     inputs.dir(execDir)
     inputs.dir(rootProject.file("lib/include"))
@@ -1502,7 +1509,7 @@ fun registerRustLirRunDiff(taskName: String, descriptionText: String, raw: Boole
             "-cp", "$classesDir${File.pathSeparator}$cp", "dampf.exec.LirRun",
             *(if (raw) arrayOf("--raw-mir") else arrayOf()),
             rustCodegenDir.file("target/release/rust-codegen").asFile.absolutePath,
-            execDir.absolutePath, results.get().asFile.absolutePath,
+            execDir.absolutePath, interruptFixtures.absolutePath, results.get().asFile.absolutePath,
             *(if (raw) arrayOf() else arrayOf(knownRight.absolutePath)))
     }
 }
@@ -1561,6 +1568,60 @@ val rustExamplesDiff = tasks.register("rustExamplesDiff") {
     }
 }
 
+// rustRefusedDiff: a program dampf refuses, rust-codegen refuses as well, with the same message at
+// the same line. For every rust-codegen/fixtures/refused/*.c, all of them about interrupt handlers.
+// The column is not compared: after a macro dampf counts it in the expanded line.
+val rustRefusedDiff = tasks.register("rustRefusedDiff") {
+    val refused = rustCodegenFixturesDir.resolve("refused")
+    group = "verification"
+    description = "Checks that rust-codegen refuses the programs dampf refuses, with the same message"
+    listOf("rust", "rust-mir", "rust-codegen").forEach { inputs.dir(rootProject.file("$it/src")) }
+    inputs.dir(refused)
+    outputs.dir(layout.buildDirectory.dir("rustRefusedDiff"))
+    dependsOn(":compiler:compileJava", ":compiler:processResources")
+    onlyIf { cargoAvailable() }
+    doLast {
+        val cargoStatus = ProcessBuilder("cargo", "build", "--release")
+            .directory(rustCodegenDir.asFile).inheritIO().start().waitFor()
+        if (cargoStatus != 0) {
+            throw GradleException("cargo build --release failed (exit $cargoStatus)")
+        }
+        val antlr = fileTree(file(System.getProperty("user.home")).resolve(".gradle/caches")) { include("**/antlr4-runtime-*.jar") }
+            .files.firstOrNull() ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        val cp = (listOf("classes/java/main", "resources/main").map { rootProject.file("compiler/build/$it") } + antlr)
+            .joinToString(File.pathSeparator) { it.absolutePath }
+        val out = layout.buildDirectory.dir("rustRefusedDiff").get().asFile
+
+        // the first line a command that must fail writes, without what differs between the compilers
+        fun refusal(vararg command: String): String {
+            val p = ProcessBuilder(*command).redirectErrorStream(true).start()
+            val text = p.inputStream.bufferedReader().readText()
+            if (p.waitFor() == 0) return "compiled"
+            return text.lineSequence().first()
+                .removePrefix("Exception in thread \"main\" java.lang.IllegalStateException: ").removePrefix("skip: ").removePrefix("dampf: ")
+                .replace(Regex("(:\\d+):\\d+: (?:error|parse|check): "), "$1: ").replace(Regex("(\\.c:\\d+):\\d+$"), "$1")
+        }
+        val files = refused.listFiles { f -> f.name.endsWith(".c") }!!.sortedBy { it.name }
+        val kit = rootProject.file("lib/include").absolutePath
+        val rustBin = rustCodegenDir.file("target/release/rust-codegen").asFile.absolutePath
+        val wrong = files.mapNotNull { c ->
+            val dampf = refusal("java", "-cp", cp, "dampf.Main", "build", "-o", out.resolve("dampf.sfc").absolutePath,
+                "--entry", "test_main", "-I", kit, c.absolutePath)
+            val rust = listOf("compile", "build").associateWith { command ->
+                refusal(rustBin, command, "-I", kit, "--entry", "test_main", "-o", out.resolve("rust.sfc").absolutePath, c.absolutePath)
+            }
+            if (dampf != "compiled" && rust.values.all { it == dampf }) null
+            else "${c.name}\n      dampf: $dampf" + rust.map { (command, text) -> "\n      rust-codegen $command: $text" }.joinToString("")
+        }
+        println()
+        println("rustRefusedDiff: ${files.size - wrong.size} of ${files.size} programs refused as dampf refuses them")
+        wrong.forEach { println("    * $it") }
+        if (wrong.isNotEmpty()) {
+            throw GradleException("rustRefusedDiff: ${wrong.size} program(s) not refused as dampf refuses them; see above")
+        }
+    }
+}
+
 // Wire all into `check` so a regression on a known-passing sample fails the build.
 subprojects {
     plugins.withId("java") {
@@ -1574,6 +1635,7 @@ subprojects {
             dependsOn(rustLirRawMirDiff)
             dependsOn(rustLirRunDiff)
             dependsOn(rustExamplesDiff)
+            dependsOn(rustRefusedDiff)
         }
     }
 }

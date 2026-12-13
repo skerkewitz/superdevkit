@@ -5,6 +5,7 @@
 use crate::asm::assembler::assemble;
 use crate::asm::linker::{self, Image};
 use crate::asm::obj::ObjectFile;
+pub use dampf_rs::ast::Interrupt;
 use std::collections::HashMap;
 
 /// The dampf SNES runtime source, bundled into the binary so the Rust pipeline needs no
@@ -19,8 +20,7 @@ const FIXED: &[&str] = &["STARTUP", "DAMPF_CODE", "DATA", "DATA7F"];
 /// Compiles `modules` (one or more ca65 source strings produced by the code generator) into a
 /// LoROM `.sfc`. Returns the ROM bytes.
 ///
-/// `interrupts` are the interrupts the program has a handler in C for (empty for slice-2's
-/// tiny test: no DAMPF_NMI / DAMPF_IRQ).
+/// `interrupts` are the interrupts the program has a handler in C for.
 pub fn build_native(modules: &[String], fast_rom: bool, interrupts: &[Interrupt]) -> Result<Vec<u8>, String> {
     build_image(modules, "module", fast_rom, interrupts).map(|image| image.rom)
 }
@@ -51,14 +51,6 @@ pub fn build_image(modules: &[String], base: &str, fast_rom: bool, interrupts: &
     Ok(image)
 }
 
-/// A hardware interrupt the compiler emits a C handler for. Empty list in slice-2 for the
-/// tiny test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Interrupt {
-    Nmi,
-    Irq,
-}
-
 fn runtime_defines(fast_rom: bool, interrupts: &[Interrupt], modules: &[String]) -> [(&'static str, i64); 5] {
     let has = |segment| i64::from(any_has_segment(modules, segment));
     let handles = |i| i64::from(interrupts.contains(&i));
@@ -66,8 +58,8 @@ fn runtime_defines(fast_rom: bool, interrupts: &[Interrupt], modules: &[String])
         ("DAMPF_FASTROM", i64::from(fast_rom)),
         ("DAMPF_BSS7F", has("BSS7F")),
         ("DAMPF_DATA7F", has("DATA7F")),
-        ("DAMPF_NMI", handles(Interrupt::Nmi)),
-        ("DAMPF_IRQ", handles(Interrupt::Irq)),
+        ("DAMPF_NMI", handles(Interrupt::NMI)),
+        ("DAMPF_IRQ", handles(Interrupt::IRQ)),
     ]
 }
 

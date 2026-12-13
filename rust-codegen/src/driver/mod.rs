@@ -54,7 +54,7 @@ fn compile(args: &[String]) -> Result<(), Failure> {
     for warning in &assembly.warnings {
         eprintln!("{warning}");
     }
-    let written = output::write(&arguments, &assembly.modules).map_err(Failure::Other)?;
+    let written = output::write(&arguments, &assembly).map_err(Failure::Other)?;
     eprintln!("wrote {} and {}", written.rom, written.dbg);
     Ok(())
 }

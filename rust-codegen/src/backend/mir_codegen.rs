@@ -21,8 +21,10 @@
 use std::collections::{HashMap, HashSet};
 
 use rust_mir::analysis::Ranges;
+use rust_mir::context_copies::Contexts;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId, SlotId};
 
+use crate::backend::contexts::{self, Pages};
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::backend::mir_prelude;
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
@@ -37,7 +39,7 @@ use crate::lir::passes::{
     known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
 };
 use crate::lir::place_check;
-use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Owner, FRAME};
+use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Owner};
 use crate::snes;
 use crate::target::master_cycles::Code;
 use crate::weights;
@@ -71,14 +73,24 @@ struct Selected {
     loop_bounds: HashMap<String, i64>,
 }
 
-/// Emit the LIR for every function in `module`, in `module.functions` order; `None` for one written
-/// in assembly, which has no code here.
-/// The variables in `code.ram_long` are the ones in WRAM's second bank. `asm`: the best and worst
-/// case of each function written in assembly.
-pub fn emit_module_functions(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<Vec<Option<LFunction>>, CodegenError> {
+/// The code of a module.
+pub struct Emitted {
+    /// The LIR of every function, in `module.functions` order; `None` for one written in assembly,
+    /// which has no code here.
+    pub functions: Vec<Option<LFunction>>,
+    /// The direct page of each interrupt context.
+    pub pages: Pages,
+}
+
+/// Emit the LIR for every function in `module`. The variables in `code.ram_long` are the ones in
+/// WRAM's second bank; `contexts` says which functions interrupt handlers reach. `asm`: the best
+/// and worst case of each function written in assembly.
+pub fn emit_module_functions(
+    module: &Module, code: &Code, contexts: &Contexts, asm: &HashMap<String, Bound>,
+) -> Result<Emitted, CodegenError> {
     let mut module = module.clone();
     let ranges = mir_prelude::run(&mut module);
-    emit_placed(&module, &ranges, code, asm).map(|(code, _)| code)
+    emit_placed(&module, &ranges, code, contexts, asm).map(|(code, _)| code)
 }
 
 /// The frames must fit between the start of `dampf_frame` and the stack.
@@ -96,8 +108,9 @@ fn emit_placed(
     module: &Module,
     ranges: &[Ranges],
     code: &Code,
+    contexts: &Contexts,
     asm: &HashMap<String, Bound>,
-) -> Result<(Vec<Option<LFunction>>, PlacedFrames), CodegenError> {
+) -> Result<(Emitted, PlacedFrames), CodegenError> {
     if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
         return Err(CodegenError::Unsupported(format!("function '{}' has no blocks", f.name)));
     }
@@ -112,6 +125,7 @@ fn emit_placed(
 
     let module_layout = ModuleLayout::build(module, ranges);
     check_frame_total(module_layout.proposed_total())?;
+    contexts::check_calls(module, &module_layout, contexts).map_err(CodegenError::Fail)?;
     let empty = HashMap::new();
 
     // A function with signed comparisons of 16-bit values in both forms; each selection starts
@@ -122,7 +136,7 @@ fn emit_placed(
         .zip(ranges)
         .map(|(f, ranges)| {
             let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
-            let form = |biased| select(f, ranges, module, &module_layout, arg_in_place, &rom, code, biased);
+            let form = |biased| select(f, ranges, module, &module_layout, arg_in_place, &rom, code, contexts, biased);
             (!f.is_asm).then(|| (form(false), branch_selection::has_signed_compare(f).then(|| form(true))))
         })
         .collect();
@@ -142,8 +156,13 @@ fn emit_placed(
         let (s, biased) = selected[fi].take().expect("each function is placed once");
         out[fi] = Some(place_and_finish(f, &ranges[fi], s, biased, module, &module_layout, arg_in_place, &mut placed, &mut bounds, code)?);
     }
-    check_frame_total(placed.total)?;
-    Ok((out, placed))
+    let pages = if contexts.handlers.is_empty() {
+        check_frame_total(placed.total)?;
+        Pages::new()
+    } else {
+        contexts::place(module, contexts, &placed).map_err(CodegenError::Fail)?
+    };
+    Ok((Emitted { functions: out, pages }, placed))
 }
 
 /// The end of the frame of a function written in assembly: a leaf's, so it begins at dampf_frame.
@@ -170,6 +189,7 @@ fn select(
     arg_in_place: &HashMap<InstrId, CalleeParam>,
     rom: &HashSet<String>,
     code: &Code,
+    contexts: &Contexts,
     biased: bool,
 ) -> Selected {
     // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
@@ -186,6 +206,9 @@ fn select(
         sel.place.insert(FrameKey::Instr(iid), module_layout.proposed_param(p));
     }
     sel.rom = rom.clone();
+    let context = contexts.of.get(&f.name).copied();
+    sel.abs_frame = contexts::frame_symbol(context);
+    sel.interrupt = context.is_some();
     sel.second_bank = code.ram_long.iter().cloned().collect();
     sel.branch_biased = biased;
 
@@ -274,6 +297,7 @@ fn place_and_finish(
             arg_in_place,
             &fn_name_for_err,
             &mir_weights_early,
+            &sel.abs_frame,
         )
     };
     let choose_registers = |lf: &mut LFunction, loop_bounds: &HashMap<String, i64>| {
@@ -315,7 +339,7 @@ fn place_and_finish(
     // Parameter notes: one `; parameter <type> <name> at <place>` line at the start of
     // every function, matching Java's `MirCodeGen.parameterNotes`.
     prepend_parameter_notes(&mut lf, f, &sel, layout, base);
-    place_colouring::assign_places(&mut lf, &an_post, FRAME);
+    place_colouring::assign_places(&mut lf, &an_post, &sel.abs_frame);
     report(&f.name, place_check::check(&lf, &is_own, &is_parameter))?;
     lf.drop_marks();
 
@@ -327,7 +351,7 @@ fn place_and_finish(
 
     // RedundantLoads, Peephole, ByteStretches, ByteLoops (one pass each per Java).
     RedundantLoads::new(result_in_a).run(&mut lf);
-    Peephole::new().run(&mut lf);
+    Peephole::with_absolute_frame(&sel.abs_frame).run(&mut lf);
     byte_stretches::run(&mut lf);
     byte_loops::run(&mut lf, result_in_a);
 
@@ -612,6 +636,7 @@ fn finished_worst<T, Z>(
     argument_of: &HashMap<InstrId, CalleeParam>,
     fn_name: &str,
     mir_weights_early: &HashMap<String, f64>,
+    abs_frame: &str,
 ) -> i64
 where
     T: Fn(&str, bool) -> bool + std::panic::RefUnwindSafe,
@@ -639,6 +664,7 @@ where
             argument_of,
             fn_name,
             mir_weights_early,
+            abs_frame,
         )
     }));
     result.unwrap_or(i64::MAX)
@@ -660,6 +686,7 @@ fn finished_worst_inner<T, Z>(
     argument_of: &HashMap<InstrId, CalleeParam>,
     fn_name: &str,
     mir_weights_early: &HashMap<String, f64>,
+    abs_frame: &str,
 ) -> i64
 where
     T: Fn(&str, bool) -> bool,
@@ -672,7 +699,7 @@ where
     // PlaceColouring.colour on a fresh analysis.
     let mut an = place_colouring::analyse(&code_lf, tracked_cb, lookup);
     place_colouring::colour(&mut an, start, fn_name);
-    place_colouring::assign_places(&mut code_lf, &an, FRAME);
+    place_colouring::assign_places(&mut code_lf, &an, abs_frame);
     code_lf.drop_marks();
 
     // Own-byte set from the post-colouring analysis (see the main pipeline's comment).
@@ -680,7 +707,7 @@ where
 
     // Pre-widths passes.
     RedundantLoads::new(result_in_a).run(&mut code_lf);
-    Peephole::new().run(&mut code_lf);
+    Peephole::with_absolute_frame(abs_frame).run(&mut code_lf);
     byte_stretches::run(&mut code_lf);
     byte_loops::run(&mut code_lf, result_in_a);
 

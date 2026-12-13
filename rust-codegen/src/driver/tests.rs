@@ -104,18 +104,17 @@ fn an_option_without_its_code_is_refused_by_name() {
 }
 
 #[test]
-fn errors_of_the_program_exit_with_1_and_what_is_not_ported_with_3() {
+fn errors_of_the_program_exit_with_1() {
     let f = Folder::with("errors", &[
         ("none.c", "void start(void) { }"), ("args.c", "void main(int x) { }"), ("union.c", "union u { int a; }; int main(void) { return 0; }"),
-        ("irq.c", "#include <dampf.h>\nDAMPF_INTERRUPT(irq) void h(void) { } int main(void) { return 0; }"),
     ]);
     assert_eq!(f.refused("-o ~/x.sfc ~/none.c"), (1, "~/none.c:1:1: error: entry function 'main' is not defined".to_string()));
     assert_eq!(f.refused("-o ~/x.sfc ~/args.c").0, 1);
     let union = compile(&f.args("-o ~/x.sfc ~/union.c")).unwrap_err().text();
     assert!(union.ends_with("\nnote: dampf accepts a subset of C: docs/subset.md"), "{union}");
-    let (exit, message) = f.refused("-o ~/x.sfc ~/irq.c");
-    assert!(exit == 3 && message.starts_with("dampf: not ported to the Rust compiler yet: an interrupt handler"), "{message}");
     assert!(!fs::exists(f.path("x.sfc")).unwrap());
+    assert_eq!(Failure::Other(String::new()).exit_code(), 1);
+    assert_eq!(Failure::NotPorted(String::new()).exit_code(), 3);
 }
 
 #[test]
@@ -132,6 +131,30 @@ fn a_program_of_two_files_becomes_a_rom_with_its_files() {
     assert!(text("game.lbl").contains(" ._count\n") && text("game.lbl").contains(" ._count_2\n"));
     assert!(text("game.dbg").contains(",oname=\"game.sfc\","));
     assert!(text("dampf_runtime.s").contains("dampf_entry"));
+}
+
+/// Each file has a `step` of its own. The handler calls the second file's, as the main code does, so
+/// the handler has a copy of that one. (Looked at before the optimizer, which inlines them all.)
+#[test]
+fn a_handler_gets_a_copy_of_the_function_of_its_own_file() {
+    use dampf_rs::ast::Interrupt::IRQ;
+    let f = Folder::with("handler", &[
+        ("a.c", "void tick(void); int a; static void step(void) { a += 3; } int main(void) { step(); tick(); return 0; }"),
+        ("b.c", "#include <dampf.h>\nint b; static void step(void) { b += 5; } void tick(void) { step(); }\n\
+            DAMPF_INTERRUPT(irq) void on_irq(void) { step(); }"),
+    ]);
+    let sources = ["a.c", "b.c"].map(|name| front_end::Source { path: f.path(name), options: Default::default() });
+    let program = front_end::program(&sources).unwrap_or_else(|e| panic!("{}", e[0])).program;
+    let lowered = crate::program::lower(program, "main", true).unwrap_or_else(|_| panic!("lowers"));
+    let names: Vec<&str> = lowered.module.functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["_tick", "_step", "_main", "_step_2", "_on_irq", "__irq_step_2"]);
+    let of = |name: &str| lowered.contexts.of.get(name).copied();
+    assert_eq!(["_step_2", "_tick", "_on_irq", "__irq_step_2"].map(of), [None, None, Some(IRQ), Some(IRQ)]);
+
+    let assembly = compiler::compile(&f.read("-o ~/x.sfc ~/a.c ~/b.c")).unwrap_or_else(|e| panic!("{}", e.text()));
+    assert_eq!(assembly.interrupts, [IRQ]);
+    assert!(assembly.modules[0].contains("dampf_irq_handler = _on_irq "));
+    assert!(assembly.warnings.len() == 1 && assembly.warnings[0].contains("of the IRQ handler 'on_irq' to the PPU"), "{:?}", assembly.warnings);
 }
 
 #[test]

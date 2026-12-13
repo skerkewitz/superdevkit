@@ -189,12 +189,16 @@ register_part_of_loop
 regress_byte_high_byte
 regress_signed_compare_value
 inlined_outer_loop
+#
+# Slice-3u-regchoice: the new exec test (97 of 101).
+# Slice-3v-interrupts: 92 of 94.
 address_of_locals
 array_pointers
 array_sizes
 constant_expressions
+context_copies
 expression_types
+interrupts
 names_in_scope
-#
-# Slice-3u-regchoice: the new exec test (97 of 101).
+published
 regress_store_at_blank_line

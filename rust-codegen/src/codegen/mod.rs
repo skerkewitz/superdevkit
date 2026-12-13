@@ -12,8 +12,10 @@ pub mod globals;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
+use rust_mir::context_copies::Contexts;
 use rust_mir::mir::Module;
 
+use crate::backend::contexts::{self, Pages};
 use crate::backend::mir_codegen::{self, CodegenError};
 use crate::backend::timing::Bound;
 use crate::codegen::debug_info::SourceFiles;
@@ -29,14 +31,15 @@ const SEGMENTS_PER_MODULE: usize = 200;
 /// `dampf.backend.MirCodeGen.generate`.
 ///
 /// The functions in `without_code` are compiled but left out: inlined at every call, nothing
-/// needs them in the ROM ([`rust_mir::reachable::need_code`]). `asm`: the best and worst case of
-/// each function written in assembly. `debug_name` makes the name of a C file in the debug
-/// information from its path.
+/// needs them in the ROM ([`rust_mir::reachable::need_code`]). `contexts`: which functions
+/// interrupt handlers reach. `asm`: the best and worst case of each function written in assembly.
+/// `debug_name` makes the name of a C file in the debug information from its path.
 pub fn emit_module(
     module: &Module,
     entry: &str,
     without_code: &HashSet<String>,
     code: &Code,
+    contexts: &Contexts,
     asm: &HashMap<String, Bound>,
     debug_name: &dyn Fn(&str) -> String,
 ) -> Result<Vec<String>, CodegenError> {
@@ -49,9 +52,9 @@ pub fn emit_module(
     // the functions, then the constant objects: each in a segment of its own
     let mut segments: Vec<String> = Vec::new();
     // the whole module at once: a caller's frame lies above those of the functions it calls
-    let functions = mir_codegen::emit_module_functions(module, code, asm)?;
+    let emitted = mir_codegen::emit_module_functions(module, code, contexts, asm)?;
     let mut files = SourceFiles::default();
-    for (f, lf) in module.functions.iter().zip(functions) {
+    for (f, lf) in module.functions.iter().zip(emitted.functions) {
         let Some(mut lf) = lf else { continue };
         files.rename(&mut lf, debug_name);
         // (the C body of an assembly function is only for dampf's check of the assembly)
@@ -77,11 +80,12 @@ pub fn emit_module(
     let parts: Vec<&[String]> = segments.chunks(SEGMENTS_PER_MODULE).collect();
     Ok(parts.iter().enumerate().map(|(m, part)| {
         let mut out = heading(m, parts.len(), code);
-        out.push_str(&prelude(module, without_code, parts.len(), &files));
+        out.push_str(&prelude(module, without_code, parts.len(), &files, &emitted.pages));
         if m == 0 {
             out.push_str(&asm_frames::emit(module));
             out.push_str(&globals.ram);
             out.push('\n');
+            out.push_str(&contexts::handler_exports(contexts, &emitted.pages));
         }
         for segment in *part {
             out.push_str(segment);
@@ -104,7 +108,7 @@ fn heading(m: usize, modules: usize, code: &Code) -> String {
 }
 
 /// What every assembly module starts with, after the heading. Port of `MirCodeGen.prelude`.
-fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize, files: &SourceFiles) -> String {
+fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize, files: &SourceFiles, pages: &Pages) -> String {
     let mut out = String::new();
     writeln!(out, "        .p816").unwrap();
     writeln!(out, "        .smart  off").unwrap();
@@ -112,6 +116,9 @@ fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize, file
     writeln!(out, "        .i16").unwrap();
     writeln!(out, "        .importzp dampf_regs, dampf_ptr").unwrap();
     writeln!(out, "        .import dampf_mul16, dampf_mul32, dampf_udiv16, dampf_udiv32, dampf_sdiv32").unwrap();
+    if !pages.is_empty() {
+        writeln!(out, "        .import dampf_mul16_soft, dampf_mul32_soft").unwrap();
+    }
     if modules > 1 || module.functions.iter().any(|f| f.is_asm) {
         // (the assembly of DAMPF_ASM imports the globals and the places of its parameters)
         let all: Vec<String> = module.functions.iter()
@@ -130,20 +137,31 @@ fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize, file
     }
     writeln!(out, "dampf_frame = ${0:04X}            ; the frames (compiled stack), ${0:04X}-${1:04X}; below $0100 in the direct page",
         snes::FRAME_START, snes::STACK - 1).unwrap();
+    for (equate, (c, page)) in contexts::frame_equates(pages).lines().zip(pages) {
+        writeln!(out, "{equate}        ; the {} context's frames, absolute; its direct page is ${page:04X}", c.name()).unwrap();
+    }
     out
 }
 
 /// Emit the LIR text of every function in `module` (for the `rustLirDiff` harness). The output
 /// is byte-identical to Java's `dampf.lir.LPrinter.print(unit, code)` on the same MIR, where
 /// `unit` contains one `LFunction` per function in order, without those written in assembly but
-/// with their C bodies — matches `java-side/LirDump`.
+/// with their C bodies — matches `java-side/LirDump`. A program with interrupt handlers begins with
+/// the equates of its contexts' frames and direct pages.
 ///
 /// [`CodegenError::Unsupported`] for a feature that is not ported, [`CodegenError::Fail`] for code
 /// that would be wrong.
-pub fn emit_module_lir_text(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<String, CodegenError> {
-    let lfs = mir_codegen::emit_module_functions(module, code, asm)?;
+pub fn emit_module_lir_text(
+    module: &Module, code: &Code, contexts: &Contexts, asm: &HashMap<String, Bound>,
+) -> Result<String, CodegenError> {
+    let emitted = mir_codegen::emit_module_functions(module, code, contexts, asm)?;
+    let mut text = contexts::frame_equates(&emitted.pages);
+    for (c, page) in &emitted.pages {
+        writeln!(text, "dampf_{}_dp = ${page:04X}", c.key()).unwrap();
+    }
     let unit = LUnit {
-        items: lfs.into_iter().flatten().map(LItem::Function).collect(),
+        items: emitted.functions.into_iter().flatten().map(LItem::Function).collect(),
     };
-    Ok(printer::print_with(&unit, code))
+    text.push_str(&printer::print_with(&unit, code));
+    Ok(text)
 }

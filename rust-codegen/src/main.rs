@@ -17,16 +17,12 @@
 //!   2 skip (file outside this slice's scope)
 //!   1 hard failure (message on stderr)
 
-use std::collections::HashSet;
 use std::process::ExitCode;
 use std::rc::Rc;
 
 use dampf_rs::ast::Program;
 use dampf_rs::pp;
-use rust_codegen::asm::asm_function::SourceError;
-use rust_codegen::asm_functions::{self, AsmFunction};
-use rust_codegen::backend::mir_codegen::CodegenError;
-use rust_codegen::backend::variable_banks;
+use rust_codegen::program::{self, Lowered};
 use rust_codegen::rom::Interrupt;
 use rust_codegen::target::master_cycles::Code;
 
@@ -84,44 +80,24 @@ fn main() -> ExitCode {
     }
 }
 
-/// Frontend → check. An error is the reason to skip.
-fn front_end(path: &str, src: &str, entry: &str) -> Result<Program, String> {
+/// Preprocessor, front end and [`program::lower`] of one file. What the port cannot do yet is a skip;
+/// a program dampf refuses fails.
+fn lowered(path: &str, options: &pp::Options, entry: &str) -> Result<Lowered, CompileError> {
+    Ok(program::lower(front_end(path, options, entry)?, entry, true)?)
+}
+
+/// Preprocessor, lexer, parser and checker of one file, which must define `entry`.
+fn front_end(path: &str, options: &pp::Options, entry: &str) -> Result<Program, CompileError> {
     use dampf_rs::{check, lex, parse};
 
-    let toks = lex::lex(src, Rc::new(path.to_string())).map_err(|e| format!("{}: lex: {}", e.pos, e.msg))?;
-    let mut prog = parse::parse(toks).map_err(|e| format!("{}: parse: {}", e.pos, e.msg))?;
-    check::check(&mut prog).map_err(|e| format!("{}: check: {}", e.pos, e.msg))?;
+    let src = pp::preprocess(path, options).map_err(|e| CompileError::Fail(e.to_string()))?;
+    let toks = lex::lex(&src, Rc::new(path.to_string())).map_err(|e| CompileError::Skip(format!("{}: lex: {}", e.pos, e.msg)))?;
+    let mut prog = parse::parse(toks).map_err(|e| CompileError::Skip(format!("{}: parse: {}", e.pos, e.msg)))?;
+    check::check(&mut prog).map_err(|e| CompileError::Skip(format!("{}: check: {}", e.pos, e.msg)))?;
     if !prog.functions.iter().any(|f| f.name == entry && f.body.is_some()) {
-        return Err(format!("no {entry} defined"));
+        return Err(CompileError::Skip(format!("no {entry} defined")));
     }
     Ok(prog)
-}
-
-/// rust-mir Lower: the MIR before any pass; `asm` are the functions written in assembly. An error
-/// is the reason to skip.
-fn raw_mir(prog: &Program, asm: &[AsmFunction]) -> Result<rust_mir::mir::Module, String> {
-    if prog.functions.iter().any(|f| f.interrupt.is_some()) {
-        // (so Java's ContextCopies, which comes here, would change nothing)
-        return Err("the program has an interrupt handler (DAMPF_INTERRUPT)".to_string());
-    }
-    let locals = asm_functions::locals(asm);
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust_mir::lower::lower_with_assembly(prog, &locals)))
-        .map_err(|e| format!("lower: {:?}", e.downcast_ref::<String>()))
-}
-
-/// What `dampf.Compiler` does to the MIR before `MirCodeGen`: the functions that `entry` (a label)
-/// and the assembly do not reach go, then the optimizer runs. Returns the speeds of the code's
-/// accesses, which say which variables live in bank $7F, and the functions that need no code of
-/// their own.
-fn optimise(module: &mut rust_mir::mir::Module, entry: &str, asm: &[AsmFunction]) -> Result<(Code, HashSet<String>), String> {
-    let from_asm = asm_functions::roots(asm);
-    let roots: Vec<&str> = from_asm.iter().map(String::as_str).chain([entry]).collect();
-    rust_mir::reachable::run(module, &roots);
-    rust_mir::optimizer::run(module);
-    let need_code = rust_mir::reachable::need_code(module, &roots);
-    let without_code = module.functions.iter().map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
-    let second_bank = variable_banks::second_bank(module, &asm_functions::named(asm))?;
-    Ok((Code::with_ram_long(true, second_bank), without_code))
 }
 
 /// `rust-codegen lir-dump [--raw-mir] <file.c>`: print the LIR text of every function via
@@ -137,20 +113,14 @@ fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let mir = pp::preprocess(path, options).map_err(|e| e.to_string()).and_then(|src| {
-        let prog = front_end(path, &src, "test_main")?;
-        let asm = asm_functions::collect(&prog, "test_main", true).map_err(|e| e.to_string())?;
-        let mut module = raw_mir(&prog, &asm)?;
-        let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main", &asm)?.0 };
-        Ok((module, code, asm_functions::bounds(&asm)))
+    let text = lowered(path, options, "test_main").and_then(|mut l| {
+        let code = if raw { Code::fast() } else { l.optimise(true)?.0 };
+        rust_codegen::codegen::emit_module_lir_text(&l.module, &code, &l.contexts, &l.asm_bounds())
+            .map_err(|e| program::Error::from(e).into())
     });
-    let text = mir.map_err(CodegenError::Unsupported)
-        .and_then(|(module, code, asm)| rust_codegen::codegen::emit_module_lir_text(&module, &code, &asm));
     match text {
         Ok(text) => { print!("{text}"); ExitCode::SUCCESS }
-        Err(CodegenError::Unsupported(e)) => { eprintln!("skip: {e}"); ExitCode::from(2) }
-        // not a skip: the gates must show a test whose code would be wrong
-        Err(CodegenError::Fail(e)) => { eprintln!("{e}"); ExitCode::from(1) }
+        Err(e) => e.report(),
     }
 }
 
@@ -267,14 +237,7 @@ fn cmd_compile(args: &[String], options: &pp::Options) -> ExitCode {
 
     match compile(&input, options, &output, &entry) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(CompileError::Skip(msg)) => {
-            eprintln!("skip: {msg}");
-            ExitCode::from(2)
-        }
-        Err(CompileError::Fail(msg)) => {
-            eprintln!("{msg}");
-            ExitCode::from(1)
-        }
+        Err(e) => e.report(),
     }
 }
 
@@ -283,34 +246,45 @@ enum CompileError {
     Fail(String),
 }
 
-fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Result<(), CompileError> {
-    let src = pp::preprocess(input, options).map_err(|e| CompileError::Fail(e.to_string()))?;
-    let prog = front_end(input, &src, entry).map_err(CompileError::Skip)?;
-    let source_error = |e: SourceError| CompileError::Fail(e.to_string());
-    let asm = asm_functions::collect(&prog, entry, true).map_err(source_error)?;
-    asm_functions::check_interrupts(&asm, &prog).map_err(source_error)?;
-    let mut module = raw_mir(&prog, &asm).map_err(CompileError::Skip)?;
-    let entry_label = rust_mir::lower::mir_label(&format!("_{entry}"));
-    if module.function(&entry_label).is_none() {
-        return Err(CompileError::Fail(format!("entry function '{entry}' not found in MIR")));
+impl CompileError {
+    /// Exit code 2 only for what is not ported: the gates count it as skipped, and must not count
+    /// a program whose code would be wrong among those.
+    fn report(self) -> ExitCode {
+        match self {
+            CompileError::Skip(msg) => {
+                eprintln!("skip: {msg}");
+                ExitCode::from(2)
+            }
+            CompileError::Fail(msg) => {
+                eprintln!("{msg}");
+                ExitCode::from(1)
+            }
+        }
     }
-    let (code, without_code) = optimise(&mut module, &entry_label, &asm).map_err(CompileError::Fail)?;
-    let mut modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code,
-        &asm_functions::bounds(&asm), &str::to_string).map_err(|e| match e {
-        CodegenError::Unsupported(m) => CompileError::Skip(m),
-        CodegenError::Fail(m) => CompileError::Fail(m),
-    })?;
-    for a in &asm {
-        eprintln!("{}: note: the assembly of '{}', {}, was not checked against its C body (dampf does)", a.pos, a.name, a.file);
-        modules.extend(a.text.clone());   // (a file with several functions once)
+}
+
+impl From<program::Error> for CompileError {
+    fn from(e: program::Error) -> CompileError {
+        match e {
+            program::Error::Program(pos, message) => CompileError::Fail(format!("{pos}: error: {message}")),
+            program::Error::NotPorted(what) => CompileError::Skip(what),
+            program::Error::Other(message) => CompileError::Fail(message),
+        }
+    }
+}
+
+fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Result<(), CompileError> {
+    let assembly = program::compile(front_end(input, options, entry)?, entry, true, &str::to_string)?;
+    for warning in &assembly.warnings {
+        eprintln!("{warning}");
     }
     // the assembly next to the ROM, with the names dampf gives it
     let base = output.strip_suffix(".sfc").unwrap_or(output);
-    for (i, text) in modules.iter().enumerate() {
-        let path = if modules.len() == 1 { format!("{base}.s") } else { format!("{base}_{}.s", i + 1) };
+    for (i, text) in assembly.modules.iter().enumerate() {
+        let path = format!("{}.s", rust_codegen::rom::module_name(base, i, assembly.modules.len()));
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
     }
-    link(&modules, output, &[]).map_err(CompileError::Fail)
+    link(&assembly.modules, output, &assembly.interrupts).map_err(CompileError::Fail)
 }
 
 fn link(modules: &[String], output: &str, interrupts: &[Interrupt]) -> Result<(), String> {
@@ -336,7 +310,7 @@ fn cmd_link(args: &[String]) -> ExitCode {
         .map(|p| std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))).collect();
     let linked = modules.and_then(|m| {
         let handles = |label: &str| m.iter().any(|text| text.lines().any(|l| l.starts_with(&format!("{label} = "))));
-        let interrupts: Vec<Interrupt> = [(Interrupt::Nmi, "dampf_nmi_handler"), (Interrupt::Irq, "dampf_irq_handler")]
+        let interrupts: Vec<Interrupt> = [(Interrupt::NMI, "dampf_nmi_handler"), (Interrupt::IRQ, "dampf_irq_handler")]
             .into_iter().filter(|(_, label)| handles(label)).map(|(i, _)| i).collect();
         link(&m, output, &interrupts)
     });

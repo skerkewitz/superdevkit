@@ -37,11 +37,13 @@ rust-codegen weights <file.c>             lower to MIR and dump Weights.of() per
 
 The commands that read C take `-I dir` and `-D name[=value]` for the preprocessor, as dampf does.
 
-Exit codes mirror `rust-mir`: `0` success; `2` skip (not ported: for `compile`,
-programs with interrupt handlers); `1` hard failure.
+Exit codes mirror `rust-mir`: `0` success; `2` skip (the program needs something that is not
+ported; `skip:` on stderr says what); `1` hard failure, also for a program dampf refuses.
 
 A function written in assembly (DAMPF_ASM) is checked as dampf checks it, except that its assembly does not
-run against its C body. `compile` says so on stderr for each one.
+run against its C body, and whether the PPU writes of an IRQ handler (DAMPF_INTERRUPT) come in time is not
+checked at all. `compile` and `build` say so on stderr for each one. `src/program.rs` has the steps from
+the checked program to its assembly, for every command that compiles C.
 
 `build` (`src/driver/`) has the arguments of `dampf build`: source files and folders, `@file`, `-I`,
 `-D`, `--lib`, `--entry`, `--sram`, `--slowrom`, `-o`, with the same defaults, messages and exit codes.
@@ -53,10 +55,9 @@ rust-codegen build @examples/hello/build/snes/hello.args -o /tmp/hello.sfc
 
 It writes what dampf writes next to the ROM (the assembly, `.lbl`, `.dbg`, `dampf_runtime.s`), but no
 `.timing.txt`. `--replace`, `--block-counts`, `--assembler`, `--backend` and `--opt-limit` are refused
-by name (exit 2). A program that needs a part of dampf that is not ported is refused with exit 3 (an
-interrupt handler, an assembly function), and one with `DAMPF_BUDGET` is compiled with a warning that
-nobody checked the budgets. `--headers-dir dir` is an option of its own: the folder the debug file
-names for `stdint.h`, `string.h` and `dampf.h`.
+by name (exit 2). A program that needs a part of dampf that is not ported is refused with exit 3, and
+one with `DAMPF_BUDGET` is compiled with a warning that nobody checked the budgets. `--headers-dir dir`
+is an option of its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h`.
 
 ## Cross-check: the Gradle tasks
 
@@ -66,7 +67,7 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `rust-codegen lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
   (which calls `dampf.lir.LParser` + `dampf.lir.LPrinter`), and diffs the output
   byte-for-byte. Covers the cycle-column recomputation ported in slice-3a.
-- `rustRomDiff` — for every `.c` file in `rust-codegen/fixtures/` (with `rom/`) and in
+- `rustRomDiff` — for every `.c` file in `rust-codegen/fixtures/` (with `rom/` and `interrupts/`) and in
   `compiler/src/test/resources/exec/`, builds the file with both `rust-codegen compile`
   and `java dampf.Main build` and diffs the `.sfc` bytes. Where they differ it says whether
   only the code of functions differs; a difference in data, layout, header or linking fails
@@ -85,7 +86,11 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `rust-codegen lir-dump` (optimised MIR) into dampf's ROM, links it again, runs it in dampf's
   emulator and compares the globals with the PC's values (clang, as the execution tests do). The
   same exchange with Java's LIR is the control. `java-side/LirRun.java` does the work. The other
-  tasks say whether code differs; **this one says whether it is wrong.**
+  tasks say whether code differs; **this one says whether it is wrong.** A program with interrupt
+  handlers also runs under `java-side/InterruptCheck.java`: an interrupt may not touch what the main
+  code holds. `fixtures/interrupts/` is for that.
+- `rustRefusedDiff` — a program dampf refuses, `rust-codegen compile` and `build` refuse with the same
+  message at the same line. For every `.c` file in `rust-codegen/fixtures/refused/`, all about handlers.
 - `rustLirRawMirRunDiff` — the same with the MIR optimizer off. It only reports and is not part
   of `check`.
 - `rustWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with

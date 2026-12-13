@@ -19,7 +19,7 @@ fn no_handler_no_copies() {
         void test_main(void) { g = helper(2); }
     "#);
     let before: Vec<String> = prog.functions.iter().map(|f| f.label.clone()).collect();
-    rust_mir::context_copies::run(&mut prog);
+    rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let after: Vec<String> = prog.functions.iter().map(|f| f.label.clone()).collect();
     assert_eq!(before, after, "no handler → nothing changes");
 }
@@ -34,7 +34,7 @@ fn handler_only_reaches_private_helper_no_copies() {
         [[dampf::interrupt(irq)]] void on_irq(void) { g = irq_only(1); }
         void test_main(void) { g = main_only(2); }
     "#);
-    rust_mir::context_copies::run(&mut prog);
+    rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let labels: Vec<String> = prog.functions.iter().map(|f| f.label.clone()).collect();
     assert!(!labels.iter().any(|l| l.starts_with("__irq")),
             "no shared helper → no copy: {labels:?}");
@@ -50,7 +50,7 @@ fn shared_helper_copied_per_context() {
         [[dampf::interrupt(nmi)]] void on_nmi(void) { g = helper(2); }
         void test_main(void) { g = helper(3); }
     "#);
-    rust_mir::context_copies::run(&mut prog);
+    rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let labels: Vec<String> = prog.functions.iter().map(|f| f.label.clone()).collect();
     assert!(labels.contains(&"__irq_helper".to_string()), "irq copy missing: {labels:?}");
     assert!(labels.contains(&"__nmi_helper".to_string()), "nmi copy missing: {labels:?}");
@@ -75,7 +75,7 @@ fn copy_names_carry_context_key() {
         [[dampf::interrupt(irq)]] void on_irq(void) { g = helper(1); }
         void test_main(void) { g = helper(2); }
     "#);
-    rust_mir::context_copies::run(&mut prog);
+    rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let copy = prog.functions.iter().find(|f| f.name == "helper@irq").unwrap();
     assert_eq!(copy.label, "__irq_helper");
 }
@@ -131,4 +131,45 @@ fn call_labels(f: &Function) -> Vec<String> {
 fn _api_live(_: Type, _: Interrupt, _: Init, _: InitItem) {
     let _ = I32;
     let _ = U8;
+}
+
+#[test]
+fn copies_come_in_the_order_java_finds_the_calls() {
+    // a call comes after those in its arguments, a loop's condition before its body
+    let mut prog = parse(r#"
+        uint16_t g;
+        static uint16_t a(uint16_t x) { return x + 1u; }
+        static uint16_t b(uint16_t x) { return x + 2u; }
+        static uint16_t c(uint16_t x) { return x + 3u; }
+        static uint16_t d(uint16_t x) { return x + 4u; }
+        static uint16_t e(uint16_t x) { return x + 5u; }
+        static uint16_t work(void) {
+            do { g = a(b(g)); } while (c(g) < 9u);
+            for (g = d(g); e(g) < 99u; g++) { }
+            return g;
+        }
+        [[dampf::interrupt(irq)]] void on_irq(void) { g = work(); }
+        void test_main(void) { g = work(); }
+    "#);
+    let contexts = rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
+    let labels: Vec<&str> = prog.functions.iter().map(|f| f.label.as_str()).filter(|l| l.starts_with("__irq")).collect();
+    assert_eq!(labels, ["__irq_work", "__irq_c", "__irq_b", "__irq_a", "__irq_e", "__irq_d"]);
+    assert_eq!(contexts.handlers, std::collections::BTreeMap::from([(Interrupt::IRQ, "_on_irq".to_string())]));
+    assert_eq!(contexts.of.len(), 7, "the handler and the copies: {contexts:?}");
+    assert!(contexts.of.values().all(|c| *c == Interrupt::IRQ));
+}
+
+#[test]
+fn a_copy_does_not_take_the_label_of_a_function_of_the_program() {
+    // in C `_irq_helper` is a legal name, and its label is the one the copy of helper would get
+    let mut prog = parse(r#"
+        uint8_t g;
+        static uint8_t helper(uint8_t x) { return x + 1u; }
+        uint8_t _irq_helper(void) { return 7; }
+        [[dampf::interrupt(irq)]] void on_irq(void) { g = helper(1); }
+        void test_main(void) { g = helper(_irq_helper()); }
+    "#);
+    let contexts = rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
+    assert!(contexts.of.contains_key("__irq_helper_2"), "{contexts:?}");
+    assert!(!contexts.of.contains_key("__irq_helper"), "{contexts:?}");
 }

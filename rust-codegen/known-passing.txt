@@ -119,4 +119,8 @@ unstored
 widths
 wrap8
 x_counters
+# Identical since slices 3t-marks (#237) and 3t-small (#235).
+# Slice-3v-interrupts: 85 of 98.
+interrupts
+published
 x_stepped

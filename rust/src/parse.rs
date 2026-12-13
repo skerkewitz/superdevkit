@@ -89,6 +89,15 @@ enum Storage { None, Static, Extern, Typedef, Constexpr }
 /// Declaration specifiers: what stands in front of the first declarator.
 struct Specs { storage: Storage, ty: Type, is_const: bool, is_volatile: bool }
 
+/// dampf's own attributes that change how a function is compiled.
+#[derive(Default)]
+struct Attributes {
+    /// The kind of a `dampf::interrupt(kind)` (DAMPF_INTERRUPT), and where it stands.
+    interrupt: Option<(Interrupt, SourcePos)>,
+    /// The file of a `dampf::asm("file.s")` (DAMPF_ASM).
+    asm_file: Option<String>,
+}
+
 /// A declarator applied to its specifiers. `object_const`: the object itself is const (an array's
 /// innermost elements are), which puts a global into ROM.
 struct Declared { name: String, ty: Type, object_const: bool, pos: SourcePos }
@@ -157,11 +166,10 @@ struct Parser {
     /// Exposed through `Program.has_interrupt_handler`; MIR lowering reads it to match
     /// Java's "skip interrupt handlers" rule.
     saw_interrupt: bool,
-    /// The `kind` from the most recent `[[dampf::interrupt(kind)]]` the parser saw at the
-    /// start of a top-level declaration; `function_def` picks it up and clears it so it
-    /// lands on the right `Function`. Matches Java's AstBuilder flow, which carries the
-    /// attribute from `top_decl` down to the function definition.
-    pending_interrupt: Option<Interrupt>,
+    /// The `[[dampf::interrupt(kind)]]` in front of the top-level declaration being parsed, with
+    /// its place; the function definition takes it. One that is left when the declaration ends
+    /// stood in front of something else, which is an error.
+    pending_interrupt: Option<(Interrupt, SourcePos)>,
 }
 
 impl Parser {
@@ -248,6 +256,8 @@ impl Parser {
     fn file(&mut self, prog: &mut Program) -> Result<(), ParseError> {
         while self.peek() != &TokKind::Eof {
             self.top_decl(prog)?;
+            let left = self.pending_interrupt.take();
+            reject_interrupt(left)?;
         }
         Ok(())
     }
@@ -307,7 +317,12 @@ impl Parser {
 
     /// Top-level declaration: types only, typedefs, a function or global variables.
     fn top_decl(&mut self, prog: &mut Program) -> Result<(), ParseError> {
-        self.skip_attributes()?;
+        let pos = self.peek_pos().clone();
+        let found = self.attributes()?;
+        if found.asm_file.is_some() {
+            return Err(misplaced_asm(&pos));
+        }
+        self.pending_interrupt = found.interrupt;
         if self.at_static_assert() {
             return self.static_assert();
         }
@@ -546,32 +561,44 @@ impl Parser {
         Ok(Type::Enum { display, signed_values })
     }
 
-    /// Consume any sequence of `[[ ... ]]` attributes (C23) where DAMPF_ASM does not belong.
+    /// Consume any sequence of `[[ ... ]]` attributes (C23) where neither DAMPF_INTERRUPT nor
+    /// DAMPF_ASM belongs.
     fn skip_attributes(&mut self) -> Result<(), ParseError> {
         let pos = self.peek_pos().clone();
-        match self.attributes()? {
+        let found = self.attributes()?;
+        reject_interrupt(found.interrupt)?;
+        match found.asm_file {
             None => Ok(()),
             Some(_) => Err(misplaced_asm(&pos)),
         }
     }
 
-    /// Consume any sequence of `[[ ... ]]` attributes (C23); returns the file of a DAMPF_ASM. The
-    /// dump records nothing about the others (except `nodiscard`, which only affects warnings,
-    /// not the AST shape).
-    fn attributes(&mut self) -> Result<Option<String>, ParseError> {
-        let mut asm_file = None;
+    /// Consume any sequence of `[[ ... ]]` attributes (C23); returns dampf's own that say how the
+    /// function is compiled. The dump records nothing about the others (except `nodiscard`,
+    /// which only affects warnings, not the AST shape).
+    fn attributes(&mut self) -> Result<Attributes, ParseError> {
+        let mut found = Attributes::default();
         while self.peek() == &TokKind::LBracket && self.peek_at(1) == &TokKind::LBracket {
             self.bump(); self.bump();
             // Scan until the matching ]]. Attributes can nest parentheses with argument lists
-            // like [[deprecated("msg")]]; the lexer gives us those tokens. On the way, record
-            // `dampf::interrupt(kind)` on `pending_interrupt` so `function_def` can attach it
-            // to the right Function.
+            // like [[deprecated("msg")]]; the lexer gives us those tokens.
             let mut depth: usize = 0;
-            let mut seen_dampf = false;
-            let mut after_interrupt = false;
-            let mut after_lparen = false;
-            let mut kind: Option<Interrupt> = None;
             loop {
+                if self.at_attribute("interrupt") {
+                    let pos = self.peek_pos().clone();
+                    self.i += 4;
+                    found.interrupt = Some((self.interrupt_kind(&pos)?, pos));
+                    self.saw_interrupt = true;
+                    continue;
+                }
+                if self.at_attribute("asm") {
+                    let pos = self.peek_pos().clone();
+                    let file = self.asm_attribute()?;
+                    if found.asm_file.replace(file).is_some() {
+                        return Err(error(&pos, "a function has at most one DAMPF_ASM"));
+                    }
+                    continue;
+                }
                 match self.peek() {
                     TokKind::LBracket => { depth += 1; self.bump(); }
                     TokKind::RBracket if depth > 0 => { depth -= 1; self.bump(); }
@@ -579,36 +606,31 @@ impl Parser {
                         self.bump(); self.bump(); break;
                     }
                     TokKind::Eof => return Err(self.err("unterminated attribute")),
-                    TokKind::LParen if after_interrupt => { after_lparen = true; self.bump(); }
-                    TokKind::Ident(n) => {
-                        if n == "dampf" {
-                            seen_dampf = true;
-                            if matches!(self.peek_at(3), TokKind::Ident(n) if n == "asm") {
-                                let pos = self.peek_pos().clone();
-                                let file = self.asm_attribute()?;
-                                if asm_file.replace(file).is_some() {
-                                    return Err(error(&pos, "a function has at most one DAMPF_ASM"));
-                                }
-                                continue;
-                            }
-                        }
-                        if n == "interrupt" && seen_dampf { after_interrupt = true; }
-                        if after_lparen && kind.is_none() {
-                            kind = Interrupt::of(n.as_str());
-                        }
-                        self.bump();
-                    }
                     _ => { self.bump(); }
                 }
             }
-            if after_interrupt {
-                self.saw_interrupt = true;
-                if let Some(k) = kind {
-                    self.pending_interrupt = Some(k);
-                }
-            }
         }
-        Ok(asm_file)
+        Ok(found)
+    }
+
+    /// Whether the next four tokens are `dampf::name`.
+    fn at_attribute(&self, name: &str) -> bool {
+        let ident = |k: usize, name: &str| matches!(self.toks.get(self.i + k).map(|t| &t.kind), Some(TokKind::Ident(n)) if n == name);
+        let colon = |k: usize| matches!(self.toks.get(self.i + k).map(|t| &t.kind), Some(TokKind::Colon));
+        ident(0, "dampf") && colon(1) && colon(2) && ident(3, name)
+    }
+
+    /// The `(nmi)` or `(irq)` after `dampf::interrupt` at `pos`; any other argument is an error.
+    fn interrupt_kind(&mut self, pos: &SourcePos) -> Result<Interrupt, ParseError> {
+        let kind = match (self.peek(), self.peek_at(1), self.peek_at(2)) {
+            (TokKind::LParen, TokKind::Ident(n), TokKind::RParen) => Interrupt::of(n),
+            _ => None,
+        };
+        let kind = kind.ok_or_else(|| ParseError {
+            pos: pos.clone(), msg: "DAMPF_INTERRUPT needs 'nmi' or 'irq'".to_string(),
+        })?;
+        self.i += 3;
+        Ok(kind)
     }
 
     /// `dampf::asm("file.s")`, from `dampf`: the file. Reads on only over what is right, up to the
@@ -699,7 +721,9 @@ impl Parser {
         if !dims.is_empty() {
             object_const = const_elements(&ty, base_const, object_const);
         }
-        if self.attributes()?.is_some() {
+        let misplaced = self.attributes()?;
+        reject_interrupt(misplaced.interrupt)?;
+        if misplaced.asm_file.is_some() {
             return Err(misplaced_asm(&pos));
         }
         if self.peek() == &TokKind::Colon {
@@ -1144,10 +1168,6 @@ impl Parser {
     /// A function from its parameter list on: a prototype or a definition.
     fn function_def(&mut self, prog: &mut Program, dec: Declared, is_static: bool) -> Result<(), ParseError> {
         let Declared { name, ty: ret_ty, pos, .. } = dec;
-        // Pick up the interrupt kind the top-level attribute parser stashed, if any; later
-        // `skip_attributes` calls (after the parameter list, inside the body) must not
-        // reattach it to the wrong thing.
-        let interrupt = self.pending_interrupt.take();
         let parameters = self.parameters()?;
         let param_types: Vec<Type> = parameters.iter().map(|p| p.ty.clone()).collect();
         // The signature is known here, whether a body or a `;` follows: a call after a prototype
@@ -1179,7 +1199,8 @@ impl Parser {
         // The label's stem goes into the labels of the locals.
         let prev_function_name = self.current_function_name.replace(label["_f_".len()..].to_string());
         // Attributes after the parameter list: `[[nodiscard]]`, `[[dampf::asm("…")]]`, etc.
-        let asm_file = self.attributes()?;
+        let Attributes { interrupt: misplaced, asm_file } = self.attributes()?;
+        reject_interrupt(misplaced)?;
 
         // Function prototype without body: declaration only. Java's AstBuilder also adds
         // these to `functions` at first declaration, in order, so prototype-only functions
@@ -1189,6 +1210,7 @@ impl Parser {
         if is_prototype && asm_file.is_some() {
             return Err(misplaced_asm(&pos));
         }
+        let mut interrupt = None;
         let (body, locals, params) = if is_prototype {
             (None, Vec::new(), Vec::new())
         } else {
@@ -1219,6 +1241,10 @@ impl Parser {
                 self.declare(&pname, Named::Var(var.clone()));
                 params.push(var);
             }
+            if self.pending_interrupt.is_some() && (ret_ty != Type::Void || !param_types.is_empty()) {
+                return Err(ParseError { pos, msg: format!("an interrupt handler must be 'void {name}(void)' (DAMPF_INTERRUPT)") });
+            }
+            interrupt = self.pending_interrupt.take().map(|(kind, _)| kind);
             let body = self.block()?;
             self.scopes.pop();
             (Some(body), std::mem::take(&mut self.current_locals), params)
@@ -2321,6 +2347,14 @@ impl Parser {
             callee: Box::new(self.function_name(&label, pos.clone())), args,
             label: Some(label), param_types: Some(param_types), ty, pos,
         })
+    }
+}
+
+/// An interrupt handler's attribute (with its place) where no function definition follows it.
+fn reject_interrupt(interrupt: Option<(Interrupt, SourcePos)>) -> Result<(), ParseError> {
+    match interrupt {
+        Some((_, pos)) => Err(ParseError { pos, msg: "DAMPF_INTERRUPT belongs in front of a function definition".to_string() }),
+        None => Ok(()),
     }
 }
 

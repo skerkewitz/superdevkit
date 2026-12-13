@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use dampf_rs::ast::{Function, Kind, Program, Type};
 use dampf_rs::source::SourcePos;
+use rust_mir::context_copies::Contexts;
 use rust_mir::lower::{CHECK_PREFIX, mir_label};
 
 use crate::asm::asm_function::{self, Analysis, LOCALS, Param, SourceError, Spec};
@@ -113,16 +114,14 @@ fn spec(program: &Program, f: &Function) -> Spec {
 /// (ADR-6FMATG2V) assumes the direct page 0 and its frame at dampf_frame in the main code's area,
 /// where an interrupt context has its own page and frames, and its code may use the CPU's
 /// multiplier, which interrupt code must not touch (ADR-6FM9TXV4).
-pub fn check_interrupts(asm: &[AsmFunction], program: &Program) -> Result<(), SourceError> {
-    let reached = rust_mir::context_copies::reached_from(program);
+pub fn check_interrupts(asm: &[AsmFunction], contexts: &Contexts, program: &Program) -> Result<(), SourceError> {
     for a in asm {
-        let label = program.functions.iter().find(|f| mir_label(&f.label) == a.label).map(|f| &f.label);
-        let Some(kind) = label.and_then(|l| reached.get(l)) else { continue };
+        let Some(kind) = contexts.reached_from.get(&a.label) else { continue };
         let handler = program.functions.iter().find(|h| h.interrupt == Some(*kind)).map_or("", |h| &h.name);
         return Err(SourceError { pos: a.pos.clone(), message: format!("'{}' is written in assembly ({}) and reached from the \
             {} handler '{handler}': an assembly function assumes the direct page 0 and the main code's frames and may use \
             the CPU's multiplier, so interrupt code cannot call it yet (docs/hints.md, DAMPF_ASM)",
-            a.name, a.file, kind.key().to_uppercase()) });
+            a.name, a.file, kind.name()) });
     }
     Ok(())
 }

@@ -6,6 +6,7 @@ use crate::asm::dbg_writer;
 use crate::asm::obj::DbgFile;
 use crate::codegen::debug_info::size_and_time;
 use crate::driver::arguments::Arguments;
+use crate::program::Assembly;
 use crate::rom;
 
 pub struct Written {
@@ -15,7 +16,8 @@ pub struct Written {
 
 /// Writes the assembly (the runtime's too), the ROM, the labels (`.lbl`) and the debug file
 /// (`.dbg`), all in the ROM's folder.
-pub fn write(args: &Arguments, modules: &[String]) -> Result<Written, String> {
+pub fn write(args: &Arguments, assembly: &Assembly) -> Result<Written, String> {
+    let modules = &assembly.modules;
     let folder = args.output_folder();
     let base = args.base_name();
     let write = |name: &str, bytes: &[u8]| -> Result<String, String> {
@@ -33,7 +35,7 @@ pub fn write(args: &Arguments, modules: &[String]) -> Result<Written, String> {
         asm_files.push(DbgFile { name, size, mtime });
     }
 
-    let mut image = rom::build_image(modules, base, args.fast_rom, &[])?;
+    let mut image = rom::build_image(modules, base, args.fast_rom, &assembly.interrupts)?;
     if args.sram > 0 {
         rom::set_sram(&mut image.rom, args.sram);
     }
