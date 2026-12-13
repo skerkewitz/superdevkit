@@ -258,3 +258,64 @@ fn value_still_live_after_the_step_has_a_place_of_its_own() {
         "rtl",
     ]);
 }
+
+// Signed comparisons of 16-bit values: by subtraction, or in the biased form where that makes the
+// function's worst case smaller. The expected code of the four tests below is Java's.
+
+/// The code of `pick`, which compares `x = a` with `(b + r) ^ k` after `before` has run. The
+/// biased form leaves `x` in X and costs 40 master cycles less.
+fn signed_compare_after(before: &str) -> Vec<String> {
+    optimised_code(&format!("
+        typedef unsigned char uint8_t; typedef short int16_t;
+        int16_t a, b, r; int16_t t[8]; uint8_t n;
+        int16_t pick(int16_t k) {{
+            {before}
+            int16_t x = a;
+            int16_t y = (int16_t)((b + r) ^ k);
+            if (x < y) {{ return (int16_t)(x + 1); }}
+            return x;
+        }}
+        void test_main(void) {{ r = pick(a); r = pick(b); }}"), "_pick")
+}
+
+/// The code from `x = a` on, by subtraction: `x` stays in the frame.
+const BY_SUBTRACTION: [&str; 18] = [
+    "lda _a", "sta z:dampf_frame+2", "lda _r", "sta z:dampf_frame+4", "lda _b", "clc", "adc z:dampf_frame+4", "eor z:dampf_frame+0",
+    "eor #$FFFF", "sec", "adc z:dampf_frame+2", "bvc @L0", "eor #$8000", "bpl b5_endif",
+    "clc", "lda z:dampf_frame+2", "adc #$0001", "rtl",
+];
+
+#[test]
+fn signed_comparison_takes_the_biased_form_where_the_worst_case_is_smaller() {
+    assert_eq!(signed_compare_after(""), [
+        "ldx _a", "lda _r", "sta z:dampf_frame+2", "lda _b", "clc", "adc z:dampf_frame+2", "eor z:dampf_frame+0",
+        "eor #$8000", "sta z:R0", "txa", "eor #$8000", "cmp z:R0", "bcs b2_endif",
+        "txa", "adc #$0001", "rtl",
+        "txa", "rtl",
+    ]);
+}
+
+#[test]
+fn equal_worst_cases_keep_the_form_by_subtraction() {
+    // the way through the multiplications is the worst case, whatever the comparison costs
+    let code = signed_compare_after("if (n) { return (int16_t)(k * r * b * t[0] * t[1] * t[2]); }");
+    assert_eq!(code[code.len() - 20..code.len() - 2], BY_SUBTRACTION);
+}
+
+#[test]
+fn without_a_bound_the_form_by_subtraction_stays() {
+    // no worst case in either form: nothing says that the biased one is better
+    let code = signed_compare_after("while (t[k & 7]) { k++; }");
+    assert_eq!(code[code.len() - 20..code.len() - 2], BY_SUBTRACTION);
+}
+
+#[test]
+fn loop_of_a_shift_does_not_hide_the_smaller_worst_case() {
+    // the shift runs at most 32 rounds; without that bound the two forms could not be compared
+    let code = signed_compare_after("b = (int16_t)(b << n);");
+    assert_eq!(code[code.len() - 11..], [
+        "eor #$8000", "sta z:R0", "txa", "eor #$8000", "cmp z:R0", "bcs b2_endif",
+        "txa", "adc #$0001", "rtl",
+        "txa", "rtl",
+    ]);
+}

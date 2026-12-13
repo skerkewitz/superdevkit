@@ -211,8 +211,9 @@ pub struct Selection {
     /// Instructions the selector does not compute (folded into a load/store operand).
     pub folded: HashSet<InstrId>,
 
-    /// Whether the branch selector currently uses a biased subtraction (for signed compares
-    /// through the carry flag). Deferred to slice-3h; stays `false` here.
+    /// Signed comparisons of 16-bit values in the biased form, as unsigned ones of `x ^ $8000` and
+    /// `y ^ $8000`, instead of by subtraction. `mir_codegen` selects a function that has one both
+    /// ways and keeps the form with the smaller worst case.
     pub branch_biased: bool,
 }
 
@@ -820,9 +821,7 @@ impl SelectionCtx for Selection {
     fn mark_copy(&mut self, to: &Owner, from: &Owner, bytes: i32) {
         self.out.mark(vec![MarkCopy { to: to.clone(), from: from.clone(), bytes }]);
     }
-    fn loop_bound(&mut self, _loop_label: &str, _bound: u32) {
-        // AsmWriter.loopBound deferred.
-    }
+    fn loop_bound(&mut self, loop_label: &str, bound: u32) { self.out.loop_bound(loop_label, bound); }
 }
 
 // --------------------------------------------- tests
