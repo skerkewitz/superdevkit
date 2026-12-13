@@ -12,6 +12,7 @@ import dampf.mir.Printer;
 import dampf.mir.Ranges;
 import dampf.mir.Value;
 import dampf.util.PassLimit;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -117,30 +118,35 @@ final class HoistedLoad {
             try {
                 return new Outcome(MirRunner.values(in, program, entry, globals), null);
             } catch (IllegalStateException e) {
-                Instr.Load load = find(m, e.getMessage());
-                if (load == null) {
+                List<Instr.Load> loads = find(m, e.getMessage());
+                if (loads.isEmpty()) {
                     return new Outcome(null, null);
                 }
-                String place = load.pos() + " " + load.type();
-                if (!places.contains(place) || !replace(m, load, x)) {
+                String place = loads.getFirst().pos() + " " + loads.getFirst().type();
+                if (!places.contains(place)) {
                     return new Outcome(null, place);
+                }
+                for (Instr.Load load : loads) {
+                    if (!replace(m, load, x)) {
+                        return new Outcome(null, place);
+                    }
                 }
             }
         }
     }
 
-    /** The load of an interpreter's message; null if it is none, or not sure which. */
-    private static Instr.Load find(MModule m, String message) {
-        Instr.Load found = null;
+    /**
+     * The loads of an interpreter's message. Several if a pass copied the code: then all of them are
+     * replaced, and if the value of one is used, the results differ and the program fails.
+     */
+    private static List<Instr.Load> find(MModule m, String message) {
+        List<Instr.Load> found = new ArrayList<>();
         for (MFunction f : m.functions()) {
             for (Block b : f.blocks()) {
                 for (Instr i : b.instrs()) {
                     if (i instanceof Instr.Load l && l.pos() != null && message != null
                             && message.startsWith(MESSAGE + Printer.instr(l) + " at offset ") && message.endsWith("(" + l.pos() + ")")) {
-                        if (found != null) {
-                            return null;
-                        }
-                        found = l;
+                        found.add(l);
                     }
                 }
             }
