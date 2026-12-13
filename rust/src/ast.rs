@@ -209,7 +209,7 @@ pub enum Expr {
     PointerAdd { pointer: Box<Expr>, offset: Box<Expr>, subtract: bool, ty: Type, pos: SourcePos },
     /// Catch-all for expressions AstDump.java's `default` case renders as a one-line
     /// `UNSUPPORTED Expr: <name>`: PointerDiff, PointerCast, PointerToInt, BranchHint,
-    /// FunctionName, String. Keeps the type for surrounding Convert nodes.
+    /// FunctionName. Keeps the type for surrounding Convert nodes.
     ///
     /// `operands` preserves the children so MIR lowering can produce the matching
     /// instruction (Java's Lower never needs this because its AST keeps the children

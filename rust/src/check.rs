@@ -441,7 +441,13 @@ pub(crate) fn assign_convert(value: Expr, target: &Type) -> Result<Expr, CheckEr
             error(&pos, "a pointer cannot be assigned to an integer without a cast"),
         (Type::Int(it), _) => {
             int_ty_of(&value, &pos)?;
-            Ok(convert_to(value, it.clone(), false))
+            Ok(match value {
+                // not by way of the integer an enum counts as in arithmetic
+                Expr::EnumConst { .. } => convert_to(value, it.clone(), false),
+                _ if matches!(value.ty(), Type::Enum { .. }) =>
+                    Expr::Convert { operand: Box::new(value), ty: it.clone(), explicit: false, pos },
+                _ => convert_to(value, it.clone(), false),
+            })
         }
         (Type::Enum { .. }, t) if t == *target => Ok(value),
         (Type::Enum { display, signed_values }, _) => {

@@ -1009,9 +1009,6 @@ impl Parser {
         let interrupt = self.pending_interrupt.take();
         // Remember the function name so local-variable labels can include it.
         let prev_function_name = std::mem::replace(&mut self.current_function_name, Some(name.clone()));
-        if matches!(ret_ty, Type::Struct { .. }) {
-            return Err(error(&pos, "structs returned by value are not supported"));
-        }
         let parameters = self.parameters()?;
         let param_types: Vec<Type> = parameters.iter().map(|p| p.ty.clone()).collect();
         // The signature is known here, whether a body or a `;` follows: a call after a prototype
@@ -1043,6 +1040,9 @@ impl Parser {
         } else {
             if self.peek() != &TokKind::LBrace {
                 return Err(self.err("expected the body of a function or ';'"));
+            }
+            if matches!(ret_ty, Type::Struct { .. }) {
+                return Err(error(&pos, "structs returned by value are not supported"));
             }
             if prog.functions.iter().any(|f| f.name == name && f.body.is_some()) {
                 return Err(error(&pos, format!("redefinition of '{name}'")));
@@ -1674,15 +1674,18 @@ impl Parser {
     fn expression(&mut self) -> Result<Expr, ParseError> { self.assign() }
 
     fn assign(&mut self) -> Result<Expr, ParseError> {
+        let cast = self.at_cast();
         let left = self.conditional()?;
-        let no_array = |pos: &SourcePos| match left.ty() {
+        let assignable = |pos: &SourcePos| match left.ty() {
+            // `(void)x` leaves nothing in the tree but `x`
+            _ if cast => Err(error(pos, "a cast cannot be assigned to")),
             Type::Array { .. } => Err(error(pos, "arrays cannot be assigned")),
             _ => Ok(()),
         };
         let compound = match self.peek() {
             TokKind::Assign => {
                 let pos = self.peek_pos().clone(); self.bump();
-                no_array(&pos)?;
+                assignable(&pos)?;
                 let right = self.assign()?;
                 return Ok(Expr::Assign { target: Box::new(left), value: Box::new(right), pos });
             }
@@ -1699,7 +1702,7 @@ impl Parser {
             _ => return Ok(left),
         };
         let pos = self.peek_pos().clone(); self.bump();
-        no_array(&pos)?;
+        assignable(&pos)?;
         let right = self.assign()?;
         // AstBuilder's `lvalueCompoundAssign` kicks in only when the lvalue has side
         // effects (a `Call`, a `PostIncDec`, or a nested `Assign`). Otherwise it
@@ -1710,6 +1713,11 @@ impl Parser {
         }
         let value = self.binary(compound, left.clone(), right, pos.clone())?;
         Ok(Expr::Assign { target: Box::new(left), value: Box::new(value), pos })
+    }
+
+    /// Whether a cast starts here: `(` and a type.
+    fn at_cast(&self) -> bool {
+        self.peek() == &TokKind::LParen && self.starts_type(self.peek_at(1))
     }
 
     fn conditional(&mut self) -> Result<Expr, ParseError> {
@@ -1851,8 +1859,14 @@ impl Parser {
             //                    converted back to E's type.
             TokKind::Inc | TokKind::Dec => {
                 let increment = self.bump().kind == TokKind::Inc;
+                if self.at_cast() {
+                    return Err(error(&pos, "a cast cannot be assigned to"));
+                }
                 let target = self.unary()?;
                 let ty = target.ty();
+                if let Type::Array { .. } = ty {
+                    return Err(error(&pos, "arrays cannot be assigned"));
+                }
                 if let Type::Enum { display, .. } = &ty {
                     return Err(error(&pos, format!("'{}' cannot be used on an object of type {display}: it takes only its enumerators",
                         if increment { "++" } else { "--" })));
@@ -2134,6 +2148,9 @@ impl Parser {
         }
         let args = self.arguments()?;
         let (ty, param_types) = self.functions[&name].clone();
+        if matches!(ty, Type::Struct { .. }) {
+            return Err(error(&pos, "calls to functions that return a struct by value are not supported"));
+        }
         if args.len() != param_types.len() {
             return Err(error(&pos, format!("'{name}' takes {} argument(s), not {}", param_types.len(), args.len())));
         }

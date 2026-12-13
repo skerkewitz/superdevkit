@@ -94,3 +94,9 @@ regress_signed_compare_value
 regress_x_two_entries
 romdata
 switch_table
+address_of_locals
+array_pointers
+array_sizes
+constant_expressions
+expression_types
+names_in_scope

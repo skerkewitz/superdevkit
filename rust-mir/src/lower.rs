@@ -787,7 +787,7 @@ impl<'a> Lowerer<'a> {
 
     fn branch(&mut self, e: &Expr, if_true: BlockId, if_false: BlockId) {
         match e {
-            Expr::Const { value, pos, .. } => {
+            Expr::Const { value, pos, .. } | Expr::EnumConst { value, pos, .. } => {
                 let target = if *value != 0 { if_true } else { if_false };
                 let instr = Instr { op: Op::Jump { target }, ty: MType::Void, ops: vec![], pos: pos.clone(), block: None };
                 self.emit(instr);
@@ -1033,7 +1033,7 @@ impl<'a> Lowerer<'a> {
             }
             Expr::Unsupported { name, ty, const_value, pos, operands, .. } => {
                 // Rust frontend's catch-all for shapes AstDump drops: PointerDiff,
-                // PointerCast, PointerToInt, BranchHint, FunctionName, String. Children are
+                // PointerCast, PointerToInt, BranchHint, FunctionName. Children are
                 // kept on `operands` so Lower can reproduce the matching MIR.
                 match *name {
                     "PointerCast" => {
@@ -1077,12 +1077,12 @@ impl<'a> Lowerer<'a> {
                         let l_expr = operands.get(0).expect("PointerDiff left");
                         let r_expr = operands.get(1).expect("PointerDiff right");
                         let l = self.value(l_expr).expect("PointerDiff left value");
-                        let r = self.value(r_expr).expect("PointerDiff right value");
                         let l_i = Instr { op: Op::Cast(CastKind::PtrToInt), ty: MType::I32,
                             ops: vec![l], pos: pos.clone(), block: None };
+                        let li = Value::Instr(self.emit(l_i));
+                        let r = self.value(r_expr).expect("PointerDiff right value");
                         let r_i = Instr { op: Op::Cast(CastKind::PtrToInt), ty: MType::I32,
                             ops: vec![r], pos: pos.clone(), block: None };
-                        let li = Value::Instr(self.emit(l_i));
                         let ri = Value::Instr(self.emit(r_i));
                         let sub = Instr { op: Op::Bin(BinOp::Sub), ty: MType::I32,
                             ops: vec![li, ri], pos: pos.clone(), block: None };
@@ -1101,14 +1101,6 @@ impl<'a> Lowerer<'a> {
                         // boolean, matching Java's zero/one promotion).
                         let op = operands.first().expect("BranchHint operand");
                         return self.value(op);
-                    }
-                    "String" => {
-                        // A string literal in a value context decays to a pointer to its
-                        // hidden global's first byte. The frontend attached the global as
-                        // the first operand.
-                        if let Some(Expr::Var { var, .. }) = operands.first() {
-                            return Some(self.address_of_var(var));
-                        }
                     }
                     "FunctionName" => {
                         // The callee of a direct call is lowered via `Call.label`; a bare
@@ -1192,14 +1184,6 @@ impl<'a> Lowerer<'a> {
                         pos: pos.clone(), block: None };
                     Value::Instr(self.emit(add))
                 }
-            }
-            // A string literal used as an lvalue (via address-taking of the whole thing
-            // or array-to-pointer decay in an init) lowers to the hidden global's address.
-            Expr::Unsupported { name: "String", operands, .. } => {
-                if let Some(Expr::Var { var, .. }) = operands.first() {
-                    return self.address_of_var(var);
-                }
-                panic!("String Unsupported without its hidden-global operand");
             }
             _ => panic!("not an lvalue: {:?}", lv),
         }
