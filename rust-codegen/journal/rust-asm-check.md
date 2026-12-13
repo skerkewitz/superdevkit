@@ -41,8 +41,8 @@ With both repaired, every ROM is the same, also with the limits 4, 6, 10, 17, 27
 and 800, which had no part in finding them. `switch_table` is too large for a bank at the low limits, and
 both refuse it, in other words: `the code of _big is 37270 bytes` in Java, `C_big is 37270 bytes` in Rust.
 
-What is missing: with a limit Java turns a budget, or an interrupt that comes too late, into a warning
-(`PassLimit.limited`). Rust checks neither yet. Whoever ports them needs that method.
+With a limit Java turns a missed budget, or register writes of an IRQ handler that come too late, into a
+warning, because the passes that prove a loop's bound may not have run. Rust does so too (`timing_report.rs`).
 
 ## Where Rust differs on purpose
 

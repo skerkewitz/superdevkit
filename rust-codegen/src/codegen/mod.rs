@@ -18,6 +18,7 @@ use rust_mir::pass_limit::PassLimit;
 
 use crate::backend::contexts::{self, Pages};
 use crate::backend::mir_codegen::{self, CodegenError};
+use crate::backend::module_timing::ModuleTiming;
 use crate::backend::timing::Bound;
 use crate::codegen::debug_info::SourceFiles;
 use crate::lir::{LItem, LUnit, printer};
@@ -36,11 +37,14 @@ pub struct Modules {
     pub check: Option<String>,
     /// [`mir_codegen::Emitted::checked_params`].
     pub checked_params: HashMap<String, Vec<i32>>,
+    /// How long the functions take, also those without code.
+    pub timing: ModuleTiming,
 }
 
 /// The program as ca65 text, in one module or, with more than 200 functions and constant objects,
 /// in several: each starts with the prelude, the first has the variables. Port of the end of
 /// `dampf.backend.MirCodeGen.generate`.
+///
 ///
 /// The functions in `without_code` are compiled but left out: inlined at every call, nothing
 /// needs them in the ROM ([`rust_mir::reachable::need_code`]). `contexts`: which functions
@@ -109,7 +113,7 @@ pub fn emit_module(
         }
         out
     }).collect();
-    Ok(Modules { modules, check, checked_params: emitted.checked_params })
+    Ok(Modules { modules, check, checked_params: emitted.checked_params, timing: emitted.timing })
 }
 
 /// The comment on top of the assembly module `m` of `modules`.

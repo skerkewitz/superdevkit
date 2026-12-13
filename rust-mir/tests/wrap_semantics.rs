@@ -62,6 +62,8 @@ fn stores_truncated_value() {
         }),
         interrupt: None,
         asm_file: None,
+        budget: None,
+        irq_hdma: Default::default(),
     };
     let prog = a::Program {
         globals: vec![x.clone()],
@@ -105,6 +107,8 @@ fn signed_right_shift_sign_extends() {
         }),
         interrupt: None,
         asm_file: None,
+        budget: None,
+        irq_hdma: Default::default(),
     };
     let prog = a::Program {
         globals: vec![y.clone()],

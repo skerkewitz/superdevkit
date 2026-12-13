@@ -51,3 +51,8 @@ DAMPF_OPT_LIMIT=-1 program.c
 --opt-limit 90 ../../../compiler/src/test/resources/exec/indexed_pointer.c
 # an index that is a constant
 --opt-limit 8 ../../../compiler/src/test/resources/exec/regress_store_at_blank_line.c
+# with a limit a missed budget and a late register write are warnings
+--opt-limit 12 ../refused/budget_exceeded.c
+--opt-limit 12 ../refused/budget_without_bound.c
+--opt-limit 12 ../refused/irq_writes_too_late.c
+--opt-limit 12 ../refused/irq_loop_before_write.c

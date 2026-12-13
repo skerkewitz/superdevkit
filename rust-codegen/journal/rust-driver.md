@@ -146,26 +146,16 @@ generator was not to be touched in this slice.
   ported.
 - **A struct that one file leaves incomplete** (`struct s; void f(struct s *);`) and another defines is
   one type to Rust, as in C. dampf refuses the second declaration of `f`.
-- **An IRQ handler's time.** dampf refuses one whose writes to the PPU may come too late after its wait
-  for the horizontal blank (`IrqWindow`). Rust compiles it and says on standard error that nobody
-  checked. The same goes for the check of an assembly function against its C body.
+- **An assembly function against its C body.** dampf runs both and compares; Rust says on standard error
+  that nobody checked.
 - **`--opt-limit`** is refused like `--replace`, `--block-counts`, `--assembler` and `--backend`: Rust's
   optimizer has no limit on its passes. So is `DAMPF_OPT_LIMIT` in the environment.
 - **`--headers-dir`** is Rust's own. dampf gets the folder of its headers from its start script, and the
   debug file names it.
 
-## Not in this slice: the timing report and the budgets
+## The timing report and the budgets
 
-`.timing.txt` is not written, and a program with `DAMPF_BUDGET` gets a warning on standard error that
-the budgets were not checked. `backend/timing.rs` has the bounds of a function already, and the code
-generator computes them for every function to choose registers. What is missing:
-
-- the bounds handed out of `mir_codegen::emit_module_functions`, with the reason for a function
-  without a worst case (`unboundedWhy`);
-- the three lines that cost most in each function (`topLines`);
-- the parser keeping the number in `[[dampf::budget(n)]]`, which it reads over;
-- `writeTiming` and `checkBudgets` of `Compiler`, and for programs with handlers the interrupt windows
-  (`IrqWindow`) and the times of the entry stubs.
+Not in this slice; `rust-timing-report.md` has them, with the check of an IRQ handler's time.
 
 ## Two findings in dampf
 

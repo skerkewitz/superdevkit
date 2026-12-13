@@ -140,6 +140,8 @@ pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
             body,
             interrupt: None,
             asm_file: None,
+            budget: prog.functions[orig_idx].budget,
+            irq_hdma: Default::default(),
         });
     }
 

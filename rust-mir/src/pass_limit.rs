@@ -28,6 +28,11 @@ impl PassLimit {
         PassLimit::new(None, "")
     }
 
+    /// Whether there is a limit.
+    pub fn limited(&self) -> bool {
+        self.limit.is_some()
+    }
+
     /// Whether another application may run.
     pub fn allows(&self) -> bool {
         self.limit.is_none_or(|limit| self.applied.get() < limit)

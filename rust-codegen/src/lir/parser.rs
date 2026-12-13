@@ -2,12 +2,13 @@
 //!
 //! Slice-3a: the parser strips and discards the trailing cycle column (the printer recomputes
 //! it from the opcode via `target::cycles65816` + `target::master_cycles`, matching Java's
-//! `LPrinter` byte-for-byte). The Widths/follow-edges post-pass is still not run on parsed
-//! functions (that pass only adjusts an instruction's `m16` flag along blocks that no text
-//! order reaches, which the printer does not consult).
+//! `LPrinter` byte-for-byte). The accumulator's width of an instruction follows `REP`/`SEP #$20`
+//! along the edges of its function's blocks, as the code runs; in the order of the text where no
+//! way reaches a block.
 
+use crate::lir::passes::widths;
 use crate::lir::{
-    Builder, Cycles, DirectiveKind, LDirective, LInstr, LItem, LLabel, LSourceLine, LUnit,
+    Builder, Cycles, DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LSourceLine, LUnit,
 };
 
 /// Parse a whole LIR file. `text` is the raw text of the file.
@@ -33,7 +34,34 @@ pub fn parse(text: &str) -> Result<LUnit, String> {
         }
         b.add(item).map_err(|e| format!("line {}: {}", idx + 1, e))?;
     }
-    b.finish()
+    let mut unit = b.finish()?;
+    for item in &mut unit.items {
+        if let LItem::Function(f) = item {
+            follow_edges(f);
+        }
+    }
+    Ok(unit)
+}
+
+/// The accumulator's width of each instruction along the edges, from the function's start with 16
+/// bits, where the order of the text says otherwise: a block that a branch enters with another width
+/// than the code above it in the text ends with. Blocks no way reaches, and functions whose ways in
+/// disagree, keep the order of the text.
+fn follow_edges(f: &mut LFunction) {
+    if f.blocks.is_empty() {
+        return;
+    }
+    let Some(entry) = widths::entry_widths(f) else { return };
+    for (block, start) in entry {
+        let mut m16 = start == 16;
+        for item in &mut f.blocks[block].items {
+            let LItem::Instr(i) = item else { continue };
+            i.m16 = m16;
+            if widths::is_width(i) {
+                m16 = i.mnemonic == "rep";
+            }
+        }
+    }
 }
 
 /// Parse one line, with the accumulator width that holds at it (`m16 = true`: 16-bit A).
@@ -426,6 +454,22 @@ mod tests {
     fn empty_text_parses_to_empty_unit() {
         let u = parse("").unwrap();
         assert!(u.items.is_empty());
+    }
+
+    /// `b` runs in 8 bits although the code above it in the text ends in 16.
+    #[test]
+    fn the_width_follows_the_branches() {
+        let text = ".proc f\n        sep     #$20\n        beq     b\n        rep     #$20\n        rtl\n\
+            b:\n        lda     z:_x\n        rep     #$20\n        lda     z:_x\n        rtl\n.endproc\n";
+        let widths = |text: &str| {
+            let unit = parse(text).unwrap();
+            let LItem::Function(f) = &unit.items[0] else { panic!("no function") };
+            f.instrs().iter().filter(|i| i.mnemonic == "lda").map(|i| i.m16).collect::<Vec<_>>()
+        };
+        assert_eq!(widths(text), [false, true]);
+        // where the ways in disagree, and where none leads, the order of the text decides
+        assert_eq!(widths(&text.replace("        rtl\nb:", "b:")), [true, true]);
+        assert_eq!(widths(&text.replace("        beq     b\n", "")), [true, true]);
     }
 
     #[test]

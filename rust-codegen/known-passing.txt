@@ -126,3 +126,5 @@ interrupt_anywhere
 interrupts
 published
 x_stepped
+irq_window_calls
+irq_window_fits

@@ -5,7 +5,7 @@
 //! rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 //! rust-codegen lir-dump <file.c>            compile to LIR as dampf does (optimised MIR), print it
 //! rust-codegen lir-dump --raw-mir <file.c>  the same without the MIR optimizer (tests only)
-//! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM (and its assembly)
+//! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM (its assembly and timing beside it)
 //! rust-codegen link <file.s>... -o <out>    assemble and link dampf's assembly to an SNES ROM
 //! rust-codegen weights <file.c>             dump the Weights.of() map per function
 //! ```
@@ -268,6 +268,8 @@ impl From<program::Error> for CompileError {
     fn from(e: program::Error) -> CompileError {
         match e {
             program::Error::Program(pos, message) => CompileError::Fail(format!("{pos}: error: {message}")),
+            program::Error::TooSlow(errors) => CompileError::Fail(
+                errors.iter().map(|(pos, message)| format!("{pos}: error: {message}")).collect::<Vec<_>>().join("\n")),
             program::Error::NotPorted(what) => CompileError::Skip(what),
             program::Error::Other(message) => CompileError::Fail(message),
         }
@@ -275,12 +277,16 @@ impl From<program::Error> for CompileError {
 }
 
 fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Result<(), CompileError> {
-    let assembly = program::compile(front_end(input, options, entry)?, &Options::new(entry), &str::to_string)?;
+    // the timing report and the assembly next to the ROM, with the names dampf gives them
+    let base = output.strip_suffix(".sfc").unwrap_or(output);
+    let write_report = |text: &str| {
+        let path = format!("{base}.timing.txt");
+        std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))
+    };
+    let assembly = program::compile(front_end(input, options, entry)?, &Options::new(entry), &str::to_string, &write_report)?;
     for warning in &assembly.warnings {
         eprintln!("{warning}");
     }
-    // the assembly next to the ROM, with the names dampf gives it
-    let base = output.strip_suffix(".sfc").unwrap_or(output);
     for (i, text) in assembly.modules.iter().enumerate() {
         let path = format!("{}.s", rust_codegen::rom::module_name(base, i, assembly.modules.len()));
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;

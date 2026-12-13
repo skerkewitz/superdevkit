@@ -16,7 +16,7 @@
 //!
 //! What this orchestration does **not** cover (deferred to later slices):
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
-//! * `SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`.
+//! * `SwitchSelection`, `VariableBanks`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -32,7 +32,8 @@ use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
 use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::{Selection, ValueKey};
-use crate::backend::timing::{self, Bound, UNBOUNDED as TIMING_UNBOUNDED};
+use crate::backend::module_timing::{self, ModuleTiming};
+use crate::backend::timing::{self, Bound};
 use crate::backend::{branch_selection, line_costs, visitor_driver};
 use crate::codegen::asm_frames;
 use crate::lir::passes::{
@@ -84,6 +85,8 @@ pub struct Emitted {
     /// The offsets from `dampf_frame` of the parameters of each C body that dampf's check runs
     /// against an assembly function, by its label.
     pub checked_params: HashMap<String, Vec<i32>>,
+    /// How long the functions take.
+    pub timing: ModuleTiming,
 }
 
 /// Emit the LIR for every function in `module`. The variables in `code.ram_long` are the ones in
@@ -167,6 +170,7 @@ fn emit_placed(
         }
     }
     let mut bounds = timing::runtime(code.fast_rom);
+    bounds.extend(timing::runtime_soft(code.fast_rom));
     bounds.extend(asm.iter().map(|(label, bound)| (label.clone(), *bound)));
     let mut out: Vec<Option<LFunction>> = module.functions.iter().map(|_| None).collect();
     for fi in callees_first {
@@ -182,7 +186,8 @@ fn emit_placed(
         let offset = |p| module_layout.param_offset(&CalleeParam { callee: f.name.clone(), param: ParamId(p) });
         (f.name.clone(), (0..f.params.len()).map(|p| placed.of(&f.name).base + offset(p)).collect())
     }).collect();
-    Ok((Emitted { functions: out, pages, checked_params }, placed))
+    let timing = module_timing::of(module, ranges, &out, &bounds, contexts, code);
+    Ok((Emitted { functions: out, pages, checked_params, timing }, placed))
 }
 
 /// The end of the frame of a function written in assembly: a leaf's, so it begins at dampf_frame.
@@ -416,7 +421,7 @@ impl Unfinished {
         };
         let bound = |lf: &LFunction, loop_bounds: &HashMap<String, i64>| {
             timing::of(f, lf, loop_bounds, &order, ranges, code, &|callee| {
-                bounds.get(callee).copied().unwrap_or(Bound::new(0, TIMING_UNBOUNDED))
+                module_timing::bound_of(bounds, callee)
             })
         };
         finish(&mut lf, limit);
@@ -771,7 +776,7 @@ where
         after_widths(lf, zero_extended_fn, &ds, &PassLimit::none(), fn_name);
         // every callee counts as zero cycles (Java's `callee -> new Timing.Bound(0, 0)`)
         let bound: Bound = timing::of(f, lf, loop_bounds, order, ranges, code, &|_| Bound::zero());
-        if bound.worst < TIMING_UNBOUNDED { bound.worst } else { i64::MAX }
+        if bound.bounded() { bound.worst } else { i64::MAX }
     };
     let worst = worst_of(&mut code_lf);
     if changed { worst.min(worst_of(&mut without)) } else { worst }
