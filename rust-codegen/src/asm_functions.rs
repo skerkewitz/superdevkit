@@ -13,6 +13,7 @@ use dampf_rs::source::SourcePos;
 use rust_mir::lower::{CHECK_PREFIX, mir_label};
 
 use crate::asm::asm_function::{self, Analysis, LOCALS, Param, SourceError, Spec};
+use crate::backend::timing::Bound;
 
 /// One function written in assembly.
 #[derive(Debug)]
@@ -129,6 +130,11 @@ pub fn check_interrupts(asm: &[AsmFunction], program: &Program) -> Result<(), So
 /// The bytes of locals of each function, by label, for [`rust_mir::lower::lower_with_assembly`].
 pub fn locals(asm: &[AsmFunction]) -> HashMap<String, i32> {
     asm.iter().map(|a| (a.label.clone(), a.analysis.locals_bytes)).collect()
+}
+
+/// The best and worst case of each function, by label, for the code of its callers.
+pub fn bounds(asm: &[AsmFunction]) -> HashMap<String, Bound> {
+    asm.iter().map(|a| (a.label.clone(), Bound::new(a.analysis.best, a.analysis.worst))).collect()
 }
 
 /// What the program starts from besides its entry: the functions, their C bodies, and every C

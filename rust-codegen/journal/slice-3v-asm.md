@@ -74,6 +74,10 @@ is reachable and gets code, and its calls count where `Inline` asks how often a 
 - The generated module exports its symbols also when it is the only one. Each assembly file is one more
   module for the linker, once, however many functions it has.
 
+- The best and worst case of the assembly are the callee's bounds for `Timing`. Since #235 they
+  decide whether a caller keeps what `Widths` made of it. Without them the ROMs of three programs
+  below differed (`bitops`, `enums`, `enum_objects`).
+
 ### The gates
 
 `java-side/LirDump.java` lowered the C body in place of the assembly, and so did `lir-dump`. The gates
@@ -84,7 +88,12 @@ for the first time.
 
 `fixtures/rom/asm_variables.c` is new, for `rustRomDiff`. It has what `asm_functions` has not: a
 variable that is kept in $7E because the assembly names it while a smaller one goes to $7F, a variable
-and a table only the assembly reads, a function only the C body calls, locals, and a second file.
+and a table only the assembly reads, a function only the C body calls, locals, a second file, and a
+caller whose code depends on the bounds of the assembly.
+
+By hand, after #235: 88 exec tests with a call of an assembly function put at the start of
+`test_main`. 78 ROMs are dampf's. The other 10 are the tests that differ without the call as well
+(the nine of the register choice and `regress_phi_overlap`).
 
 ### Counts
 
@@ -105,7 +114,4 @@ skipped have interrupt handlers. 32 more ROMs are identical since #237 and not i
 `known-passing.txt`; they are not this slice's, so it does not add them.
 ### For the next slices
 
-- **`Timing` needs the bounds of the assembly.** Rust asks for a callee's worst case nowhere yet;
-  #235 brings that, for the choice whether `Widths` is kept. From then on a caller of an assembly
-  function has no bound in Rust where Java has one. `Analysis.best` and `worst` have the numbers.
 - `weights`, `frame-layout` and `timing` still lower the C body in place, on both sides.

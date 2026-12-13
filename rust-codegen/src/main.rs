@@ -127,7 +127,7 @@ fn cmd_lir_dump(args: &[String]) -> ExitCode {
         let asm = asm_functions::collect(&prog, "test_main", true).map_err(|e| e.to_string())?;
         let mut module = raw_mir(&prog, &asm)?;
         let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main", &asm)?.0 };
-        rust_codegen::codegen::emit_module_lir_text(&module, &code)
+        rust_codegen::codegen::emit_module_lir_text(&module, &code, &asm_functions::bounds(&asm))
     });
     match text {
         Ok(text) => { print!("{text}"); ExitCode::SUCCESS }
@@ -277,7 +277,8 @@ fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
         return Err(CompileError::Fail(format!("entry function '{entry}' not found in MIR")));
     }
     let (code, without_code) = optimise(&mut module, &entry_label, &asm).map_err(CompileError::Fail)?;
-    let mut modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code).map_err(|e| match e {
+    let mut modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code,
+        &asm_functions::bounds(&asm)).map_err(|e| match e {
         CodegenError::Unsupported(m) => CompileError::Skip(m),
         CodegenError::Fail(m) => CompileError::Fail(m),
     })?;

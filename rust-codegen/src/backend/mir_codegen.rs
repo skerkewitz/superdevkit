@@ -70,11 +70,12 @@ struct Selected {
 
 /// Emit the LIR for every function in `module`, in `module.functions` order; `None` for one written
 /// in assembly, which has no code here.
-/// The variables in `code.ram_long` are the ones in WRAM's second bank.
-pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<Option<LFunction>>, CodegenError> {
+/// The variables in `code.ram_long` are the ones in WRAM's second bank. `asm`: the best and worst
+/// case of each function written in assembly.
+pub fn emit_module_functions(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<Vec<Option<LFunction>>, CodegenError> {
     let mut module = module.clone();
     let ranges = mir_prelude::run(&mut module);
-    emit_placed(&module, &ranges, code).map(|(code, _)| code)
+    emit_placed(&module, &ranges, code, asm).map(|(code, _)| code)
 }
 
 /// The frames must fit between the start of `dampf_frame` and the stack.
@@ -88,7 +89,12 @@ fn check_frame_total(total: i32) -> Result<(), CodegenError> {
 
 /// The LIR of `module` after [`mir_prelude::run`], which gave the functions' `ranges`, and where
 /// each function's frame was placed.
-fn emit_placed(module: &Module, ranges: &[Ranges], code: &Code) -> Result<(Vec<Option<LFunction>>, PlacedFrames), CodegenError> {
+fn emit_placed(
+    module: &Module,
+    ranges: &[Ranges],
+    code: &Code,
+    asm: &HashMap<String, Bound>,
+) -> Result<(Vec<Option<LFunction>>, PlacedFrames), CodegenError> {
     if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
         return Err(CodegenError::Unsupported(format!("function '{}' has no blocks", f.name)));
     }
@@ -118,6 +124,7 @@ fn emit_placed(module: &Module, ranges: &[Ranges], code: &Code) -> Result<(Vec<O
     // The places, on the code: a function's frame lies above the frames of all it calls.
     let mut placed = PlacedFrames::default();
     let mut bounds = timing::runtime(code.fast_rom);
+    bounds.extend(asm.iter().map(|(label, bound)| (label.clone(), *bound)));
     let mut out: Vec<Option<LFunction>> = module.functions.iter().map(|_| None).collect();
     for fi in module_layout.callees_first(module) {
         let f = &module.functions[fi];

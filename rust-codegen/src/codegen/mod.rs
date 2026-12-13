@@ -8,12 +8,13 @@
 pub mod asm_frames;
 pub mod globals;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use rust_mir::mir::Module;
 
 use crate::backend::mir_codegen::{self, CodegenError};
+use crate::backend::timing::Bound;
 use crate::lir::{LItem, LUnit, printer};
 use crate::snes;
 use crate::target::master_cycles::Code;
@@ -26,8 +27,15 @@ const SEGMENTS_PER_MODULE: usize = 200;
 /// `dampf.backend.MirCodeGen.generate`.
 ///
 /// The functions in `without_code` are compiled but left out: inlined at every call, nothing
-/// needs them in the ROM ([`rust_mir::reachable::need_code`]).
-pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>, code: &Code) -> Result<Vec<String>, CodegenError> {
+/// needs them in the ROM ([`rust_mir::reachable::need_code`]). `asm`: the best and worst case of
+/// each function written in assembly.
+pub fn emit_module(
+    module: &Module,
+    entry: &str,
+    without_code: &HashSet<String>,
+    code: &Code,
+    asm: &HashMap<String, Bound>,
+) -> Result<Vec<String>, CodegenError> {
     if let Some(g) = module.globals.iter().find(|g| g.size > globals::MAX_OBJECT) {
         return Err(CodegenError::Fail(format!(
             "'{}' is {} bytes; objects can be at most 32 KB (docs/memory-map.md)", g.symbol, g.size)));
@@ -37,7 +45,7 @@ pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>,
     // the functions, then the constant objects: each in a segment of its own
     let mut segments: Vec<String> = Vec::new();
     // the whole module at once: a caller's frame lies above those of the functions it calls
-    let functions = mir_codegen::emit_module_functions(module, code)?;
+    let functions = mir_codegen::emit_module_functions(module, code, asm)?;
     for (f, lf) in module.functions.iter().zip(functions) {
         // (the C body of an assembly function is only for dampf's check of the assembly)
         let Some(lf) = lf.filter(|_| f.check_of.is_none() && !without_code.contains(&f.name)) else { continue };
@@ -111,8 +119,8 @@ fn skip_reason(e: CodegenError) -> String {
 /// with their C bodies — matches `java-side/LirDump`.
 ///
 /// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered.
-pub fn emit_module_lir_text(module: &Module, code: &Code) -> Result<String, String> {
-    let lfs = mir_codegen::emit_module_functions(module, code).map_err(skip_reason)?;
+pub fn emit_module_lir_text(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<String, String> {
+    let lfs = mir_codegen::emit_module_functions(module, code, asm).map_err(skip_reason)?;
     let unit = LUnit {
         items: lfs.into_iter().flatten().map(LItem::Function).collect(),
     };
