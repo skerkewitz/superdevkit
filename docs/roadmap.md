@@ -164,10 +164,10 @@ Later, bigger pieces (an ADR when decided):
   stay usable as plain pages. Under WSL the browser is started through `wslview` or `cmd.exe
   /c start`. Tauri is the step after if a native app is wanted; the explorer could share the
   server.
-- **Map Lab for every example with levels.** The level editor ([tools/map_lab.md](../tools/map_lab.md))
-  handles CatchMe's maze and Steinschlag's caves (ADR-6H5QC81Y). Next: Er-Tüp (blocks with a top, middle and bottom, waves, checkpoints, the
-  wall behind); adding and resizing levels; and `superdevkit build` making the games' data from the level files, as C tables
-  or for `#embed`, so that the levels leave the C source.
+- **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
+  levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y). Next: `superdevkit build` making the
+  games' data from the level files, as C tables or for `#embed`, so that the levels leave the C
+  source; adding and resizing levels; the cats and the mouse of CatchMe as objects.
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES

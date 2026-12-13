@@ -32,6 +32,7 @@ tasks.test {
     inputs.files(rootProject.file("tools/brr_lab.html"), rootProject.file("tools/pixel_lab.html"), rootProject.file("tools/map_lab.html"))
     inputs.files(rootProject.file("examples/catchme/assets/maze.map.json"), rootProject.file("examples/catchme/src/maze.c"))
     inputs.files(rootProject.file("examples/steinschlag/assets/caves.map.json"), rootProject.file("examples/steinschlag/src/cave.c"))
+    inputs.files(rootProject.fileTree("examples/ertuep/assets") { include("*.map.json") }, rootProject.file("examples/ertuep/src/stage.c"), rootProject.file("examples/ertuep/src/walls.c"))
     inputs.files(rootProject.fileTree("tools/lab_test") { include("*.js", "package*.json") })
     dependsOn(tasks.installDist)   // BrrLabTest compares the labs with the installed superdevkit sfx and png
     filter { isFailOnNoMatchingTests = false }   // `./gradlew test --tests X`: X may be the compiler's

@@ -1,5 +1,5 @@
 // The tests of tools/map_lab.html in a real browser (Chromium, headless), on the level files of
-// examples/catchme and examples/steinschlag: opening, painting, undoing and saving. README.md in this folder says how to
+// examples/catchme, examples/steinschlag and examples/ertuep: opening, painting, undoing and saving. README.md in this folder says how to
 // run them.
 //
 // "Open game folder" gets a stand-in for the File System Access API (window.__files, path to
@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
     const missing = () => new DOMException("not found", "NotFoundError");
     const file = p => ({
       kind: "file",
-      getFile: async () => { await disk(); return new File([bytes(window.__files[p])], p); },
+      getFile: async () => { await disk(); return new File([bytes(window.__files[p])], p, { lastModified: window.__changed?.[p] || 1 }); },
       createWritable: async () => {
         let text = "";
         return { write: async t => { text += t; }, close: async () => { await disk(); window.__files[p] = btoa(text); } };
@@ -161,12 +161,12 @@ test("fill stays within its area and is one undo", async ({ page }) => {
 
 test("saving changes only the painted row, and keeps keys the page does not know", async ({ page }) => {
   const doc = JSON.parse(mapText);
-  doc.levels[0].objects = [{ kind: "mouse", x: 7, y: 8 }];
+  doc.levels[0].music = { track: "chase", "from": [3, 4] };
   await open(page, { [MAP]: JSON.stringify(doc) });
   await click(page, 1, 3, "right");
   await page.keyboard.press("Control+s");
   await expect(page.locator("#save")).toBeDisabled();
-  expect(JSON.parse(await saved(page)).levels[0].objects).toEqual(doc.levels[0].objects);
+  expect(JSON.parse(await saved(page)).levels[0].music).toEqual(doc.levels[0].music);
 
   await open(page);
   await click(page, 1, 3, "right");
@@ -222,7 +222,7 @@ test("saving twice while the disk is slow writes once and asks nothing", async (
 test("a file changed on disk is overwritten only after asking", async ({ page }) => {
   await open(page);
   await click(page, 1, 3, "right");
-  const other = mapText.replace('"maze",\n      "rows"', '"changed",\n      "rows"');
+  const other = mapText.replace('"name": "maze"', '"name": "changed"');
   expect(other).not.toBe(mapText);
   await page.evaluate(([p, t]) => { window.__files[p] = btoa(t); }, [MAP, other]);
   const asked = page.waitForEvent("dialog");
@@ -389,4 +389,212 @@ test("a number out of range is not taken", async ({ page }) => {
   doc.levels[1].values.seconds = 300;
   await openCaves(page, JSON.stringify(doc));
   expect(await errors(page)).toEqual(["level cave 2: seconds has to be a number from 1 to 255"]);
+});
+
+/* ---- Er-Tüp: blocks with a top, middle and bottom, the wall behind, objects with fields ---- */
+
+const ERTUEP = path.join(ROOT, "examples/ertuep");
+const stageFile = n => `assets/stage${n}.map.json`;
+const stageText = n => fs.readFileSync(path.join(ERTUEP, stageFile(n)), "utf8");
+async function openStage(page, n, text = stageText(n)) {
+  const files = { [stageFile(n)]: text };
+  for (const p of Object.values(JSON.parse(stageText(n)).sheets)) files[p] = fs.readFileSync(path.join(ERTUEP, p));
+  await page.evaluate(f => { window.__files = f; },
+    Object.fromEntries(Object.entries(files).map(([p, d]) => [p, Buffer.from(d).toString("base64")])));
+  await opening(page, () => page.click("#open"));
+  expect(await errors(page)).toEqual([]);
+}
+const list = (page, type) => page.evaluate(t => doc.levels[level].objects.filter(o => o.type === t), type);
+const tool = (page, type) => page.locator(`#types [data-type=${type}]`).click();
+const scrollTo = (page, x) => page.evaluate(x => { document.getElementById("view").scrollLeft = x * 3; }, x);
+
+// Until the build makes the game's tables from the level files, the stages are in both.
+test("the level files of Er-Tüp hold the stages, cells, walls, waves and checkpoints of the game", () => {
+  const c = fs.readFileSync(path.join(ERTUEP, "src/stage.c"), "utf8"), w = fs.readFileSync(path.join(ERTUEP, "src/walls.c"), "utf8");
+  const body = (t, name) => t.slice(t.indexOf(name + "[")).match(/= \{(.*?)\n?\};/s)[1];
+  for (const n of [1, 2, 3]) {
+    const doc = JSON.parse(stageText(n)), l = doc.levels[0], of = t => l.objects.filter(o => o.type === t);
+    expect(of("wave").map(o => `{ ${o.x / 16}, E_${o.enemy.toUpperCase()}, ${o.y / 16}, ${o.count}, ${o.param}, I_${o.drop.toUpperCase()} }`))
+      .toEqual(body(c, "WAVES" + n).match(/\{ \d.*?\}/g));
+    expect(of("checkpoint").map(o => o.x).join(", ")).toBe(body(c, "CHECKPOINTS" + n).trim());
+    if (n === 3) continue;                                     // the tent has no cells and no wall
+    expect(l.rows).toEqual([...body(c, "STAGE" + n).matchAll(/"(.*)"/g)].map(m => m[1]));
+    const sheetNo = { stage_bar: 0, stage_cellar: 1, stage_kitchen: 2, stage_brew: 0, stage_mett: 1 };
+    expect(doc.kinds.slice(1).map(k => `{ '${k.char}', ${[sheetNo[k.sheet], ...[0, 1, 2].map(i => k.blocks[i] ?? k.blocks[0]), +k.solid].join(", ")} }`))
+      .toEqual(body(c, "CELLS" + n).match(/\{ '.*?\}/g));
+    for (const p of doc.behind.pictures) {
+      const rows = p.rows.map(r => r.split(" ").map(b => parseInt(b) + (b.endsWith("m") ? 128 : 0)));
+      expect(rows).toEqual([...body(w, p.sheet.toUpperCase()).matchAll(/\{(0x.*)\}/g)].map(m => m[1].split(", ").map(Number)));
+    }
+  }
+});
+
+test("a block gets its top, middle and bottom, and goes on beyond the level's edge", async ({ page }) => {
+  await openStage(page, 1);
+  /* which block of the bar room's sheet is at cell (x, y) */
+  const block = (x, y) => page.evaluate(([x, y]) => {
+    const g = new OffscreenCanvas(16, 16).getContext("2d");
+    const b = document.getElementById("map").getContext("2d").getImageData(x * 16, y * 16, 16, 16).data;
+    for (let k = 0; k < 32; k++) {
+      g.clearRect(0, 0, 16, 16);
+      g.drawImage(sheets.stage_bar, k % 8 * 16, (k >> 3) * 16, 16, 16, 0, 0, 16, 16);
+      if (g.getImageData(0, 0, 16, 16).data.every((v, i) => v === b[i])) return k;
+    }
+    return -1;
+  }, [x, y]);
+  expect([await block(16, 9), await block(16, 10), await block(16, 11)]).toEqual([4, 5, 6]);   // the bar
+  expect([await block(0, 12), await block(0, 13)]).toEqual([1, 2]);   // the floor: its last row is a middle
+  expect([await block(0, 0), await block(0, 1)]).toEqual([2, 3]);     // the ceiling: its first row, too
+  await click(page, 16, 11, "right");
+  expect([await block(16, 10), await block(16, 11)]).toEqual([6, 0]);
+});
+
+test("the wall behind moves at half the speed and changes with the room", async ({ page }) => {
+  await openStage(page, 1);
+  /* the column of the wall picture at the left edge of the view, with the camera at x */
+  const behind = async (x, sheet) => {
+    await scrollTo(page, x);
+    return page.evaluate(async ([x, sheet]) => {
+      await new Promise(requestAnimationFrame);
+      drawBehind();
+      const p = doc.behind.pictures.find(p => p.sheet === sheet), g = new OffscreenCanvas(256, 224).getContext("2d");
+      p.rows.forEach((r, y) => r.split(" ").forEach((b, i) => drawBlock(g, sheet, parseInt(b), i * 16, y * 16, b.endsWith("m"))));
+      const left = Math.round((document.getElementById("view").getBoundingClientRect().left - document.getElementById("map").getBoundingClientRect().left) / 3);
+      const got = document.getElementById("behind").getContext("2d").getImageData(left, 0, 1, 224).data;
+      const fits = [];
+      for (let c = 0; c < 256; c++) if (g.getImageData(c, 0, 1, 224).data.every((v, i) => v === got[i])) fits.push(c);
+      return { left, fits };
+    }, [x, sheet]);
+  };
+  let b = await behind(400, "wall_bar");
+  expect(b.fits).toContain((b.left >> 1) % 256);
+  b = await behind(1800, "wall_cellar");
+  expect(b.fits).toContain((b.left >> 1) % 256);
+});
+
+test("a wave is placed, set, moved and deleted, each with undo", async ({ page }) => {
+  await openStage(page, 1);
+  const before = await list(page, "wave");
+  expect(before.length).toBe(40);
+  await tool(page, "wave");
+  await click(page, 3, 5);                                     // an empty place
+  let waves = await list(page, "wave");
+  expect(waves.length).toBe(41);
+  expect(waves[0]).toEqual({ type: "wave", x: 48, y: 80, enemy: "beermat", count: 1, param: 0, drop: "none" });   // sorted
+  await page.locator("#object select[name=enemy]").selectOption("fly");
+  await page.locator("#object input[name=count]").fill("6");
+  await page.locator("#object input[name=count]").press("Enter");
+  await page.locator("#object select[name=drop]").selectOption("sekt");
+  expect((await list(page, "wave"))[0]).toEqual({ type: "wave", x: 48, y: 80, enemy: "fly", count: 6, param: 0, drop: "sekt" });
+  await page.mouse.move(...await at(page, 3, 5));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, 8, 7), { steps: 4 });
+  await page.mouse.up();
+  expect((await list(page, "wave"))[0]).toMatchObject({ x: 128, y: 112, enemy: "fly" });
+  await click(page, 2, 3);                                     // the next one is like the last
+  expect((await list(page, "wave"))[0]).toEqual({ type: "wave", x: 32, y: 48, enemy: "fly", count: 6, param: 0, drop: "sekt" });
+  await page.keyboard.press("Delete");
+  await click(page, 8, 7, "right");
+  expect(await list(page, "wave")).toEqual(before);
+  for (let i = 0; i < 8; i++) await page.click("#undo");
+  await expect(page.locator("#undo")).toBeDisabled();
+  expect(await list(page, "wave")).toEqual(before);
+  for (let i = 0; i < 5; i++) await page.click("#redo");
+  expect((await list(page, "wave"))[0]).toMatchObject({ x: 128, y: 112, enemy: "fly", drop: "sekt" });
+  await kind(page, "floor").click();                           // back to painting: cells, not waves
+  await click(page, 3, 5);
+  expect((await rows(page))[5][3]).toBe("=");
+  expect((await list(page, "wave")).length).toBe(41);
+});
+
+test("the checkpoints are lines, and too few are marked", async ({ page }) => {
+  await openStage(page, 3);
+  expect((await list(page, "checkpoint")).map(o => o.x)).toEqual([0, 736, 1472, 2200, 2944]);
+  await scrollTo(page, 650);
+  await tool(page, "checkpoint");
+  const count = page.locator("#types [data-type=checkpoint] .count"), box = await page.locator("#map").boundingBox();
+  await page.mouse.move(box.x + 736 * 3 + 1, box.y + 12 * 48);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 760 * 3 + 1, box.y + 12 * 48, { steps: 3 });
+  await page.mouse.up();
+  expect((await list(page, "checkpoint"))[1]).toEqual({ type: "checkpoint", x: 760 });
+  await expect(count).not.toHaveClass(/wrong/);
+  await page.keyboard.press("Delete");
+  await expect(count).toHaveText("4");
+  await expect(count).toHaveClass(/wrong/);
+});
+
+test("a stage saved after a change differs only there", async ({ page }) => {
+  await openStage(page, 2);
+  await tool(page, "wave");
+  await click(page, 18, 6);
+  await page.locator("#object input[name=count]").fill("4");
+  await page.click("#save");
+  await page.waitForFunction(() => !saving && !isDirty());
+  const line = '"x": 288, "y": 96, "enemy": "hop", "count": ';
+  expect(stageText(2)).toContain(line + 6);
+  expect(await saved(page, stageFile(2))).toBe(stageText(2).replace(line + 6, line + 4));
+});
+
+test("a picture changed in a paint program is shown when the window is used again", async ({ page }) => {
+  await openStage(page, 1);
+  await click(page, 1, 5);                                     // unsaved work stays
+  const pixel = () => page.evaluate(() => [...document.getElementById("map").getContext("2d").getImageData(16 * 16 + 3, 9 * 16 + 8, 1, 1).data]);
+  const before = await pixel();
+  await page.evaluate(async () => {                            // the bar's sheet, all red
+    const c = new OffscreenCanvas(128, 64), g = c.getContext("2d");
+    g.fillStyle = "#f00"; g.fillRect(0, 0, 128, 64);
+    let text = "";
+    for (const b of new Uint8Array(await (await c.convertToBlob()).arrayBuffer())) text += String.fromCharCode(b);
+    window.__files["assets/stage_bar.png"] = btoa(text);
+    window.__changed = { "assets/stage_bar.png": 2 };
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.locator("#status")).toContainText("read again");
+  expect(before).not.toEqual([255, 0, 0, 255]);
+  expect(await pixel()).toEqual([255, 0, 0, 255]);
+  await expect(page.locator("#undo")).toBeEnabled();
+  await page.evaluate(() => {                                  // half written: the picture from before stays
+    window.__files["assets/stage_bar.png"] = btoa("not yet");
+    window.__changed = { "assets/stage_bar.png": 3 };
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.locator("#errors")).toContainText("stage_bar");
+  expect(await pixel()).toEqual([255, 0, 0, 255]);
+});
+
+test("a level file changed elsewhere is read again, unless there are changes here", async ({ page }) => {
+  await open(page);
+  const change = (from, to) => page.evaluate(([p, from, to]) => {
+    window.__files[p] = btoa(atob(window.__files[p]).replace(from, to));
+    window.dispatchEvent(new Event("focus"));
+  }, [MAP, from, to]);
+  await opening(page, () => change("#o.....##", "#......##"));
+  expect((await rows(page))[1]).toBe("#......##.....o#");
+  await click(page, 1, 3, "right");
+  await change("#......##", "#.o....##");
+  await page.waitForFunction(() => !refreshing);
+  expect((await rows(page))[1]).toBe("#......##.....o#");
+  expect((await rows(page))[3]).toBe("# .............#");
+});
+
+test("mistakes in blocks, the layer behind and objects are named", async ({ page }) => {
+  const cases = [
+    [d => { d.kinds[1].blocks = [1, 2]; }, "kind floor: \"blocks\" needs 1 block or 3 (top, middle, bottom)"],
+    [d => { d.kinds[1].blocks = [32]; }, "kind floor: the sheet stage_bar has no block 32"],
+    [d => { d.behind.pictures[0].rows[0] = "0 x"; }, "picture 1 behind: \"x\" is no block"],
+    [d => { d.behind.pictures[1].from = 0; }, "picture 2 behind: \"from\" has to be 0 for the first, then rise"],
+    [d => { d.levels[0].objects[0].enemy = "wasp"; }, "level die Kneipe, object 1: enemy cannot be \"wasp\""],
+    [d => { d.levels[0].objects[1].count = 11; }, "level die Kneipe, object 2: count cannot be 11"],
+    [d => { d.levels[0].objects[2].x = 224 * 16; }, "level die Kneipe, object 3: its x is not in the level"],
+    [d => { d.objects.wave.repeat = "enemy"; }, "object wave: \"repeat\" has to name a field with numbers"],
+  ];
+  await openStage(page, 1);
+  for (const [f, message] of cases) {
+    const d = JSON.parse(stageText(1));
+    f(d);
+    await page.evaluate(([p, t]) => { window.__files[p] = btoa(t); }, [stageFile(1), JSON.stringify(d)]);
+    await opening(page, () => page.click("#open"));
+    expect(await errors(page)).toContain(message);
+  }
 });

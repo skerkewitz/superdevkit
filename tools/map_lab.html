@@ -53,21 +53,27 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 #errors { margin: 0; padding: 8px 14px 8px 32px; color: var(--warn); }
 #errors:empty { display: none; }
 #work { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px 1fr; }
-#side { padding: 10px; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); }
-#kinds { list-style: none; margin: 0; padding: 0; }
+#side { padding: 10px; display: flex; flex-direction: column; min-height: 0; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); }
+#kinds { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 160px; flex: 0 1 auto; }
+#types, #object, #values { flex: none; }
 #values label { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 #values input { width: 84px; }
-#values:not(:empty) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+#types button { width: 100%; display: flex; justify-content: space-between; margin-bottom: 6px; }
+#object label { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+#object input, #object select { width: 118px; }
+#types:not(:empty), #object:not(:empty), #values:not(:empty) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
 #kinds button {
   width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 6px;
 }
 #kinds canvas { width: 32px; height: 32px; image-rendering: pixelated; border: 1px solid var(--line); }
-#kinds .count.wrong { color: var(--warn); font-weight: 600; }
-#kinds .count { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.count { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.count.wrong { color: var(--warn); font-weight: 600; }
 #view { overflow: auto; padding: 16px; }
 #stage { position: relative; width: max-content; touch-action: none; cursor: crosshair; }
-#map { display: block; image-rendering: pixelated; }
-#grid, #hover { position: absolute; pointer-events: none; }
+#map { display: block; position: relative; }
+#stage canvas { image-rendering: pixelated; }
+#behind, #objects, #grid, #hover { position: absolute; left: 0; top: 0; pointer-events: none; }
+#objects.dim { opacity: .55; }
 #grid {
   inset: 0;
   background-image: linear-gradient(to right, #ffffff48 1px, transparent 1px),
@@ -98,9 +104,9 @@ button[aria-pressed=true] { background: var(--sel); border-color: var(--accent);
 </div>
 <ul id="errors" role="alert"></ul>
 <div id="work">
-  <div id="side"><ul id="kinds" aria-label="Kinds of cell"></ul><div id="values"></div></div>
+  <div id="side"><ul id="kinds" aria-label="Kinds of cell"></ul><div id="types"></div><div id="object"></div><div id="values"></div></div>
   <div id="view"><div id="stage" hidden>
-    <canvas id="map"></canvas><div id="grid"></div><div id="hover" hidden></div>
+    <canvas id="behind"></canvas><canvas id="map"></canvas><canvas id="objects"></canvas><div id="grid"></div><div id="hover" hidden></div>
   </div></div>
 </div>
 <div id="status" class="note">Left button: paint. Right button: erase. Middle button: take the kind under the pointer. Keys 1 to 9: choose a kind.</div>
@@ -113,8 +119,8 @@ const TILE = 8;
 /* ---- the document: reading, checking, writing ------------------------------------------------ */
 
 /* What is wrong with a level file, as a list of sentences; empty when it can be edited. sheetTiles
-   has the number of 8 x 8 tiles of each sheet that was loaded. */
-function check(doc, sheetTiles) {
+   has the number of 8 x 8 tiles of each sheet that was loaded, sheetWidth its width in pixels. */
+function check(doc, sheetTiles, sheetWidth) {
   const errors = [];
   const isObject = x => x !== null && typeof x === "object" && !Array.isArray(x);
   if (!isObject(doc)) return ["the file is not a JSON object"];
@@ -124,6 +130,13 @@ function check(doc, sheetTiles) {
   }
   if (!Array.isArray(doc.kinds) || !doc.kinds.length) return ["\"kinds\" has to list at least one kind of cell"];
   if (!Array.isArray(doc.levels) || !doc.levels.length) return ["\"levels\" has to list at least one level"];
+  /* A block is a piece of a sheet as large as a cell; they count from 0 in reading order. */
+  const block = (who, sheet, b) => {
+    if (!Object.hasOwn(sheetTiles, sheet)) errors.push(who + ": no sheet " + JSON.stringify(sheet));
+    else if (!Number.isInteger(b) || b < 0 || b >= Math.floor(sheetTiles[sheet] / perCell)) {
+      errors.push(who + ": the sheet " + sheet + " has no block " + JSON.stringify(b));
+    }
+  };
   const perCell = (doc.cell / TILE) ** 2, chars = new Set(), names = new Set();
   doc.kinds.forEach((k, i) => {
     if (!isObject(k)) { errors.push("kind " + (i + 1) + " is not an object"); return; }
@@ -135,12 +148,16 @@ function check(doc, sheetTiles) {
     else if (chars.has(k.char)) errors.push(who + ": the character '" + k.char + "' is taken");
     chars.add(k.char);
     if (k.unique !== undefined && typeof k.unique !== "boolean") errors.push(who + ": \"unique\" has to be true or false");
-    if (k.tiles === undefined && k.edges === undefined) return;
-    if (k.tiles !== undefined && k.edges !== undefined) { errors.push(who + " has both \"tiles\" and \"edges\""); return; }
+    const rules = ["tiles", "edges", "blocks"].filter(n => k[n] !== undefined);
+    if (!rules.length) return;
+    if (rules.length > 1) { errors.push(who + " has both \"" + rules.join("\" and \"") + "\""); return; }
     if (!Object.hasOwn(sheetTiles, k.sheet)) { errors.push(who + ": no sheet " + JSON.stringify(k.sheet)); return; }
     const room = sheetTiles[k.sheet], inSheet = t => Number.isInteger(t) && t >= 0 && t < room;
     if (k.edges !== undefined) {
       if (!inSheet(k.edges) || !inSheet(k.edges + 15)) errors.push(who + ": \"edges\" needs 16 tiles of the sheet, which has " + room);
+    } else if (k.blocks !== undefined) {
+      if (!Array.isArray(k.blocks) || ![1, 3].includes(k.blocks.length)) errors.push(who + ": \"blocks\" needs 1 block or 3 (top, middle, bottom)");
+      else k.blocks.forEach(b => block(who, k.sheet, b));
     } else if (!Array.isArray(k.tiles) || k.tiles.length !== perCell) {
       errors.push(who + ": \"tiles\" needs " + perCell + " entries");
     } else if (!k.tiles.every(t => t === null || inSheet(t))) {
@@ -155,6 +172,48 @@ function check(doc, sheetTiles) {
       return [...errors, "value " + name + " needs its smallest and its largest number"];
     }
   }
+  if (doc.behind !== undefined) {
+    const b = doc.behind;
+    if (!isObject(b) || !(b.speed > 0 && b.speed <= 1) || !Array.isArray(b.pictures) || !b.pictures.length) {
+      return [...errors, "\"behind\" needs a speed above 0 and up to 1, and pictures"];
+    }
+    b.pictures.forEach((p, i) => {
+      const who = "picture " + (i + 1) + " behind";
+      if (!isObject(p) || !Array.isArray(p.rows) || !p.rows.length || !p.rows.every(r => typeof r === "string")) {
+        errors.push(who + ": \"rows\" has to be a list of texts"); return;
+      }
+      if (!Number.isInteger(p.from) || (i ? p.from <= b.pictures[i - 1].from : p.from !== 0)) errors.push(who + ": \"from\" has to be 0 for the first, then rise");
+      const rows = p.rows.map(r => r.split(" "));
+      if (rows.some(r => r.length !== rows[0].length)) errors.push(who + ": its rows are not equally long");
+      rows.flat().forEach(c => { if (/^\d+m?$/.test(c)) block(who, p.sheet, parseInt(c)); else errors.push(who + ": " + JSON.stringify(c) + " is no block"); });
+    });
+  }
+  const types = doc.objects === undefined ? {} : doc.objects;
+  if (!isObject(types)) return [...errors, "\"objects\" has to be an object"];
+  const isRange = x => Array.isArray(x) && x.length === 2 && x.every(Number.isInteger) && x[0] <= x[1];
+  for (const [name, t] of Object.entries(types)) {
+    if (!isObject(t) || !Number.isInteger(t.snap) || t.snap < 1) return [...errors, "object " + name + ": \"snap\" (pixels) has to be 1 or more"];
+    if (t.count !== undefined && !isRange(t.count)) return [...errors, "object " + name + ": \"count\" needs the smallest and the largest number"];
+    if (t.fields !== undefined && !isObject(t.fields)) return [...errors, "object " + name + ": \"fields\" has to be an object"];
+    for (const [field, f] of Object.entries(t.fields || {})) {
+      if (["type", "x", "y"].includes(field)) return [...errors, "object " + name + ": a field cannot be called " + field];
+      if (isRange(f)) continue;
+      if (!isObject(f) || !Object.keys(f).length || !Object.values(f).every(isObject)) {
+        return [...errors, "object " + name + ": " + field + " needs two numbers (smallest, largest) or its choices"];
+      }
+      for (const [choice, pic] of Object.entries(f)) {
+        if (pic.sheet === undefined) continue;
+        const [w, h] = pic.size || [1, 1];
+        block("object " + name + ", " + choice, pic.sheet, pic.block);
+        block("object " + name + ", " + choice, pic.sheet, pic.block + (h - 1) * Math.floor(sheetWidth[pic.sheet] / doc.cell) + w - 1);
+      }
+    }
+    for (const [key, range] of [["picture", false], ["carries", false], ["repeat", true]]) {
+      if (t[key] !== undefined && (!t.fields?.[t[key]] || Array.isArray(t.fields[t[key]]) !== range)) {
+        return [...errors, "object " + name + ": \"" + key + "\" has to name a field with " + (range ? "numbers" : "choices")];
+      }
+    }
+  }
   doc.levels.forEach((l, i) => {
     const who = "level " + (isObject(l) && l.name || i + 1);
     if (!isObject(l) || !Array.isArray(l.rows) || !l.rows.length || !l.rows.every(r => typeof r === "string" && r.length)) {
@@ -164,6 +223,17 @@ function check(doc, sheetTiles) {
       const v = l.values?.[name];
       if (!Number.isInteger(v) || v < min || v > max) errors.push(who + ": " + name + " has to be a number from " + min + " to " + max);
     }
+    if (l.objects !== undefined && !Array.isArray(l.objects)) errors.push(who + ": \"objects\" has to be a list");
+    else (l.objects || []).forEach((o, n) => {
+      const at = who + ", object " + (n + 1);
+      if (!isObject(o) || !Object.hasOwn(types, o.type)) { errors.push(at + ": no type " + JSON.stringify(o?.type)); return; }
+      if (!Number.isInteger(o.x) || o.x < 0 || o.x >= l.rows[0].length * doc.cell) errors.push(at + ": its x is not in the level");
+      if (!types[o.type].line && (!Number.isInteger(o.y) || o.y < 0 || o.y >= l.rows.length * doc.cell)) errors.push(at + ": its y is not in the level");
+      for (const [field, f] of Object.entries(types[o.type].fields || {})) {
+        const v = o[field];
+        if (Array.isArray(f) ? !Number.isInteger(v) || v < f[0] || v > f[1] : !Object.hasOwn(f, v)) errors.push(at + ": " + field + " cannot be " + JSON.stringify(v));
+      }
+    });
     l.rows.forEach((r, y) => {
       if (r.length !== l.rows[0].length) errors.push(who + ", row " + (y + 1) + ": " + r.length + " cells, the first row has " + l.rows[0].length);
       const bad = [...r].find(c => !chars.has(c));
@@ -173,11 +243,21 @@ function check(doc, sheetTiles) {
   return errors;
 }
 
-/* The file's text: JSON indented by 2, but a list of numbers on one line. A line break in JSON
-   is never inside a string, so the pattern cannot touch one. */
+/* The file's text: JSON indented by 2, with what is short and has no texts in a list on one line
+   (a kind, an object, a list of numbers). The document itself is never one line. */
 function write(doc) {
-  return JSON.stringify(doc, null, 2)
-    .replace(/\[\n\s*((?:-?\d+|null)(?:,\n\s*(?:-?\d+|null))*)\n\s*\]/g, (m, list) => "[" + list.replace(/,\n\s*/g, ", ") + "]") + "\n";
+  const short = v => v === null || typeof v !== "object" ? JSON.stringify(v)
+    : Array.isArray(v) ? (v.every(x => x === null || typeof x === "number") ? "[" + v.map(short).join(", ") + "]" : null)
+    : Object.values(v).every(x => short(x) !== null)
+      ? (Object.keys(v).length ? "{ " + Object.entries(v).map(([k, x]) => JSON.stringify(k) + ": " + short(x)).join(", ") + " }" : "{}") : null;
+  const text = (v, indent) => {
+    const one = indent === "" ? null : short(v);
+    if (one !== null && (one.length <= 110 || typeof v !== "object" || v === null)) return one;
+    const inner = indent + "  ", list = Array.isArray(v);
+    return (list ? "[" : "{") + "\n" + (list ? v.map(x => inner + text(x, inner))
+      : Object.entries(v).map(([k, x]) => inner + JSON.stringify(k) + ": " + text(x, inner))).join(",\n") + "\n" + indent + (list ? "]" : "}");
+  };
+  return text(doc, "") + "\n";
 }
 
 /* ---- the state ------------------------------------------------------------------------------- */
@@ -191,9 +271,14 @@ let sheets = {};           // name -> ImageBitmap
 let backdrop = "#000";
 let kindOf = new Map();    // character -> its kind
 let cells = [];            // the open level: rows of characters
+let objects = [];          // and its objects, the list in the document
+let type = null;           // the type of object one places with the tool "objects"
+let selected = null;       // the chosen object, one of objects
+let seen = {};             // name -> when the picture of the sheet was changed, to see a new one
 let current = 0;           // the kind one paints with, an index of doc.kinds
-let tool = "paint";
-let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }], value: { name, from, to } or none }
+let tool = "paint";        // or "fill", "objects"
+let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }], value: { name, from, to } or none,
+                           // objects: { from, to } (the whole list before and after) or none }
 let savedAt = null;        // the last edit of undoList when the file was saved, null: none
 
 const isDirty = () => (undoList.at(-1) || null) !== savedAt;
@@ -248,9 +333,10 @@ async function openProject(p) {
 }
 
 function close() {
-  doc = null; path = null; cells = [];
+  doc = null; path = null; cells = []; objects = []; selected = null; type = null;
+  if (tool === "objects") tool = "paint";
   undoList = []; redoList = []; savedAt = null;
-  $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren(); $("values").replaceChildren();
+  $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren(); $("values").replaceChildren(); $("types").replaceChildren(); $("object").replaceChildren();
   update();
 }
 
@@ -265,28 +351,68 @@ async function openFile(p) {
     onDisk = await f.text();
     d = JSON.parse(onDisk);
   } catch (e) { showErrors([p + " cannot be read: " + e.message]); return; }
-  const errors = [], loaded = {}, sizes = {};
-  let colour = "#000", first = true;
-  for (const [name, file] of Object.entries(d && d.sheets || {})) {
-    try {
-      const f = await project.read(String(file));
-      if (!f) throw new Error("not in the folder");
-      loaded[name] = await createImageBitmap(f);
-      sizes[name] = Math.floor(loaded[name].width / TILE) * Math.floor(loaded[name].height / TILE);
-      if (first) colour = colour0(new Uint8Array(await f.arrayBuffer())) || colour;
-    } catch (e) { errors.push("sheet " + name + " (" + file + "): " + e.message); }
-    first = false;
-  }
-  errors.push(...check(d, sizes));
+  const read = await readSheets(d), errors = read.errors;
+  errors.push(...check(d, read.sizes, read.widths));
   showErrors(errors);
   if (errors.length) return;
-  doc = d; sheets = loaded; backdrop = colour;
+  doc = d; sheets = read.sheets; backdrop = read.backdrop; seen = read.seen;
   kindOf = new Map(doc.kinds.map(k => [k.char, k]));
   current = Math.min(1, doc.kinds.length - 1);
   $("level").replaceChildren(...doc.levels.map((l, i) => new Option(l.name || "level " + (i + 1), i)));
   $("level").hidden = doc.levels.length < 2;
   showLevel(0);
 }
+
+async function readSheets(d) {
+  const r = { sheets: {}, sizes: {}, widths: {}, seen: {}, errors: [], backdrop: "#000" };
+  let first = true;
+  for (const [name, file] of Object.entries(d && d.sheets || {})) {
+    try {
+      const f = await project.read(String(file));
+      if (!f) throw new Error("not in the folder");
+      r.sheets[name] = await createImageBitmap(f);
+      r.sizes[name] = Math.floor(r.sheets[name].width / TILE) * Math.floor(r.sheets[name].height / TILE);
+      r.widths[name] = r.sheets[name].width;
+      r.seen[name] = f.lastModified;
+      if (first) r.backdrop = colour0(new Uint8Array(await f.arrayBuffer())) || r.backdrop;
+    } catch (e) { r.errors.push("sheet " + name + " (" + file + "): " + e.message); }
+    first = false;
+  }
+  return r;
+}
+
+/* Coming back from a paint program or a text editor: shows the pictures as they are now, and the
+   level file when it was changed there and has no changes here. */
+let refreshing = false;
+async function refresh() {
+  if (!doc || !project.write || refreshing || saving || stroke) return;
+  refreshing = true;
+  try {
+    const d = doc, p = path, f = await project.read(p);
+    if (f && !isDirty() && await f.text() !== onDisk && d === doc && !isDirty()) {
+      const at = level, view = $("view"), x = view.scrollLeft, y = view.scrollTop;
+      await openFile(p);
+      if (doc && doc.levels[at]) showLevel(at);
+      view.scrollLeft = x; view.scrollTop = y;
+      return;
+    }
+    let changed = false;
+    for (const [name, file] of Object.entries(d.sheets || {})) {
+      const now = await project.read(file);
+      if (now && now.lastModified !== seen[name]) changed = true;
+    }
+    if (!changed) return;
+    const read = await readSheets(d);
+    if (d !== doc) return;
+    const errors = [...read.errors, ...(read.errors.length ? [] : check(d, read.sizes, read.widths))];
+    showErrors(errors);
+    if (errors.length) return;                                   // the old pictures stay until the file is right
+    sheets = read.sheets; backdrop = read.backdrop; seen = read.seen;
+    drawLevel(); renderKinds(); update();
+    $("status").textContent = "The pictures have changed and were read again.";
+  } finally { refreshing = false; }
+}
+window.addEventListener("focus", refresh);
 
 /* Colour 0 of an indexed PNG, which the SNES shows where every layer is transparent. */
 function colour0(png) {
@@ -354,12 +480,26 @@ function drawTile(g, sheet, tile, px, py) {
   g.drawImage(s, tile % across * TILE, Math.floor(tile / across) * TILE, TILE, TILE, px, py, TILE, TILE);
 }
 
-/* One cell at (px, py). same(dx, dy): is the cell next to it of the same kind? A tile of "edges"
-   is chosen by its own four neighbours, tile by tile: 1 up, 2 right, 4 down, 8 left. */
+/* A piece of a sheet as large as a cell, counted from 0 in reading order. */
+function drawBlock(g, sheet, block, px, py, mirrored) {
+  const s = sheets[sheet], c = doc.cell, across = Math.floor(s.width / c);
+  const from = [s, block % across * c, Math.floor(block / across) * c, c, c];
+  if (!mirrored) { g.drawImage(...from, px, py, c, c); return; }
+  g.save(); g.translate(px + c, py); g.scale(-1, 1); g.drawImage(...from, 0, 0, c, c); g.restore();
+}
+
+/* One cell at (px, py). same(dx, dy): is the cell next to it of the same kind (undefined outside the
+   level)? A tile of "edges" is chosen by its own four neighbours, tile by tile: 1 up, 2 right, 4
+   down, 8 left. Of three "blocks" the top is where the kind begins, the bottom where it ends. */
 function drawCell(g, kind, px, py, same) {
   const n = doc.cell / TILE;
-  g.fillStyle = backdrop;
-  g.fillRect(px, py, doc.cell, doc.cell);
+  if (doc.behind && g.canvas.id === "map") g.clearRect(px, py, doc.cell, doc.cell);
+  else { g.fillStyle = backdrop; g.fillRect(px, py, doc.cell, doc.cell); }
+  if (kind.blocks) {
+    const part = kind.blocks.length === 1 || same(0, -1) === false ? 0 : same(0, 1) === false ? 2 : 1;
+    drawBlock(g, kind.sheet, kind.blocks[part], px, py);
+    return;
+  }
   if (kind.tiles === undefined && kind.edges === undefined) return;
   for (let ty = 0; ty < n; ty++) {
     for (let tx = 0; tx < n; tx++) {
@@ -371,32 +511,154 @@ function drawCell(g, kind, px, py, same) {
   }
 }
 
+const sameAs = (x, y) => (dx, dy) => {
+  const next = cells[y + dy]?.[x + dx];
+  return next === undefined ? undefined : next === cells[y][x];
+};
+
 /* The cell and its neighbours, whose look may depend on it. */
 function drawAround(x, y) {
   const g = $("map").getContext("2d");
   for (const [cx, cy] of [[x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
     const c = cells[cy]?.[cx];
-    if (c !== undefined) drawCell(g, kindOf.get(c), cx * doc.cell, cy * doc.cell, (dx, dy) => cells[cy + dy]?.[cx + dx] === c);
+    if (c !== undefined) drawCell(g, kindOf.get(c), cx * doc.cell, cy * doc.cell, sameAs(cx, cy));
   }
+}
+
+/* The layer behind as the game shows it with the camera at the left edge of the view: it moves at
+   its own speed, its pictures repeat, and each begins where the level has reached its "from". */
+function drawBehind() {
+  if (!doc || !doc.behind) return;
+  const z = +$("zoom").value, c = doc.cell, g = $("behind").getContext("2d"), view = $("view");
+  const left = Math.max(0, (view.getBoundingClientRect().left - $("map").getBoundingClientRect().left) / z);
+  const right = Math.min($("map").width, left + view.clientWidth / z), shift = Math.round(left) - Math.floor(left * doc.behind.speed);
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+  for (let col = Math.max(0, Math.floor((left - shift) / c)); col * c + shift < right; col++) {
+    const p = doc.behind.pictures.findLast(p => p.from <= col / doc.behind.speed);
+    p.rows.forEach((row, y) => {
+      const blocks = row.split(" "), b = blocks[col % blocks.length];
+      drawBlock(g, p.sheet, parseInt(b), col * c + shift, y * c, b.endsWith("m"));
+    });
+  }
+}
+
+/* ---- objects: where they are and how they look ---- */
+
+/* The boxes an object covers, in pixels of the level: the first is the object, the others its
+   repetitions. A picture has its middle in the middle of the cell at (x, y). */
+function boxes(o) {
+  const t = doc.objects[o.type], c = doc.cell;
+  if (t.line) return [{ x: o.x - 2, y: 0, w: 4, h: $("map").height }];
+  const pic = t.picture ? t.fields[t.picture][o[t.picture]] : {}, [w, h] = pic.size || [1, 1];
+  return Array.from({ length: t.repeat ? Math.max(1, o[t.repeat]) : 1 }, (_, i) =>
+    ({ x: o.x + c / 2 - w * c / 2 + i * (pic.gap || c), y: o.y + c / 2 - h * c / 2, w: w * c, h: h * c }));
+}
+
+function drawPicture(g, pic, px, py) {
+  const [w, h] = pic.size || [1, 1], across = Math.floor(sheets[pic.sheet].width / doc.cell);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawBlock(g, pic.sheet, pic.block + y * across + x, px + x * doc.cell, py + y * doc.cell);
+}
+
+function drawObjects() {
+  const g = $("objects").getContext("2d");
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+  for (const o of objects) {
+    const t = doc.objects[o.type], all = boxes(o), pic = t.picture && t.fields[t.picture][o[t.picture]];
+    const carried = t.carries && t.fields[t.carries][o[t.carries]];
+    if (t.line) { g.fillStyle = "#ff4fd8"; g.fillRect(o.x, 0, 1, g.canvas.height); }
+    all.forEach((b, i) => {
+      g.globalAlpha = i ? .6 : 1;
+      if (pic && pic.sheet) drawPicture(g, pic, b.x, b.y);
+      else if (!t.line) { g.strokeStyle = "#ff4fd8"; g.strokeRect(b.x + .5, b.y + .5, b.w - 1, b.h - 1); }
+    });
+    g.globalAlpha = 1;
+    if (carried && carried.sheet) drawPicture(g, carried, all[0].x + all[0].w / 2 - doc.cell / 2, all[0].y - doc.cell + 2);
+    if (o === selected) {
+      const end = all.at(-1);
+      g.strokeStyle = "#fff"; g.strokeRect(all[0].x - .5, all[0].y - .5, end.x + end.w - all[0].x + 1, all[0].h + 1);
+    }
+  }
+}
+
+/* The object at a point: one that is itself there before one whose repetitions are. */
+function objectAt(x, y) {
+  const within = b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+  return objects.findLast(o => within(boxes(o)[0])) || objects.findLast(o => boxes(o).some(within)) || null;
+}
+
+function drawLevel() {
+  for (let y = 0; y < cells.length; y++) {
+    for (let x = 0; x < cells[0].length; x++) {
+      drawCell($("map").getContext("2d"), kindOf.get(cells[y][x]), x * doc.cell, y * doc.cell, sameAs(x, y));
+    }
+  }
+  drawBehind(); drawObjects();
 }
 
 function showLevel(i) {
   level = i; $("level").value = i;
   cells = doc.levels[i].rows.map(r => [...r]);
-  const map = $("map");
-  map.width = cells[0].length * doc.cell; map.height = cells.length * doc.cell;
-  for (let y = 0; y < cells.length; y++) for (let x = 0; x < cells[0].length; x++) drawAround(x, y);
+  objects = doc.levels[i].objects || []; selected = null;
+  for (const id of ["behind", "map", "objects"]) {
+    $(id).width = cells[0].length * doc.cell; $(id).height = cells.length * doc.cell;
+  }
   $("stage").hidden = false; $("hover").hidden = true;
-  layout(); renderKinds(); renderValues(); update();
+  layout(); drawLevel(); renderKinds(); renderTypes(); renderObject(); renderValues(); update();
 }
 
 function layout() {
   if (!doc) return;
   const z = +$("zoom").value, c = doc.cell * z;
-  $("map").style.width = $("map").width * z + "px";
+  for (const id of ["behind", "map", "objects"]) $(id).style.width = $("map").width * z + "px";
   $("grid").style.backgroundSize = c + "px " + c + "px";
   $("hover").style.width = $("hover").style.height = c + "px";
+  drawBehind();
 }
+
+/* The types of object, to place one; and the fields of the chosen object. */
+function renderTypes() {
+  $("types").replaceChildren(...Object.keys(doc.objects || {}).map(name => {
+    const b = document.createElement("button"), count = document.createElement("span");
+    count.className = "count";
+    b.append(name, count); b.dataset.type = name;
+    b.onclick = () => { type = name; if (selected && selected.type !== name) select(null); setTool("objects"); };
+    return b;
+  }));
+}
+
+function renderObject() {
+  if (!selected) { $("object").replaceChildren(); return; }
+  const o = selected, rows = Object.entries(doc.objects[o.type].fields || {}).map(([name, f]) => {
+    const label = document.createElement("label");
+    let input;
+    if (Array.isArray(f)) {
+      input = document.createElement("input");
+      Object.assign(input, { type: "number", min: f[0], max: f[1], step: 1 });
+      input.oninput = () => { $("save").disabled = false; };
+    } else {
+      input = document.createElement("select");
+      input.append(...Object.keys(f).map(c => new Option(c)));
+    }
+    input.name = name; input.value = o[name];
+    input.onchange = () => {
+      if (!objects.includes(o)) return;
+      const v = Array.isArray(f) ? input.valueAsNumber : input.value;
+      if (Array.isArray(f) && (!Number.isInteger(v) || v < f[0] || v > f[1])) {
+        $("status").textContent = name + " has to be a whole number from " + f[0] + " to " + f[1] + ".";
+        input.value = o[name]; update();
+      } else editObjects(() => { o[name] = v; });
+      if (input.tagName === "SELECT") input.blur();
+    };
+    label.append(name, input);
+    return label;
+  });
+  const del = document.createElement("button");
+  del.textContent = "Delete " + o.type; del.title = "Del, or the right button";
+  del.onclick = () => removeObject(o);
+  $("object").replaceChildren(...rows, del);
+}
+
+function select(o) { selected = o; if (o) type = o.type; renderObject(); drawObjects(); }
 
 function renderKinds() {
   $("kinds").replaceChildren(...doc.kinds.map((k, i) => {
@@ -439,23 +701,39 @@ function setValue(name, to) {
 function update() {
   $("save").disabled = !doc || !isDirty();
   $("undo").disabled = !undoList.length; $("redo").disabled = !redoList.length;
+  $("objects").classList.toggle("dim", tool !== "objects");
   $("paint").setAttribute("aria-pressed", tool === "paint"); $("fill").setAttribute("aria-pressed", tool === "fill");
   document.title = (isDirty() ? "* " : "") + (path ? path.split("/").at(-1) + " - " : "") + "Map Lab";
   if (!doc) return;
   const count = {};
   for (const r of cells) for (const c of r) count[c] = (count[c] || 0) + 1;
   [...$("kinds").querySelectorAll("button")].forEach((b, i) => {
-    b.setAttribute("aria-pressed", i === current);
+    b.setAttribute("aria-pressed", i === current && tool !== "objects");
     const k = doc.kinds[i], n = count[k.char] || 0, c = b.querySelector(".count");
     c.textContent = n;
     c.classList.toggle("wrong", !!k.unique && n !== 1);
     c.title = k.unique && n !== 1 ? "The level needs exactly one" : "";
   });
+  for (const b of $("types").children) {
+    const n = objects.filter(o => o.type === b.dataset.type).length, [min, max] = doc.objects[b.dataset.type].count || [0, Infinity];
+    const c = b.querySelector(".count"), wrong = n < min || n > max;
+    b.setAttribute("aria-pressed", tool === "objects" && type === b.dataset.type);
+    c.textContent = n; c.classList.toggle("wrong", wrong);
+    c.title = wrong ? "The level needs " + (min === max ? min : min + " to " + max) : "";
+  }
   for (const input of $("values").querySelectorAll("input")) input.value = doc.levels[level].values[input.name];
 }
 
-function choose(i) { if (doc && doc.kinds[i]) { current = i; update(); } }
-function setTool(t) { tool = t; update(); }
+function choose(i) {
+  if (!doc || !doc.kinds[i]) return;
+  current = i;
+  setTool(tool === "objects" ? "paint" : tool);
+}
+function setTool(t) {
+  tool = t;
+  if (t !== "objects" && selected) select(null);
+  update();
+}
 
 /* ---- editing --------------------------------------------------------------------------------- */
 
@@ -488,7 +766,7 @@ function paint(edit, x, y, c) {
 }
 
 function finish(edit) {
-  if (!edit.cells.length && !edit.value) return;
+  if (!edit.cells.length && !edit.value && !edit.objects) return;
   undoList.push(edit); redoList = [];
   update();
 }
@@ -499,6 +777,10 @@ function step(from, to, back) {
   if (edit.level !== level) showLevel(edit.level);
   for (const c of back ? [...edit.cells].reverse() : edit.cells) put(c.x, c.y, back ? c.from : c.to);
   if (edit.value) doc.levels[level].values[edit.value.name] = back ? edit.value.from : edit.value.to;
+  if (edit.objects) {
+    objects = doc.levels[level].objects = structuredClone(back ? edit.objects.from : edit.objects.to);
+    select(null);
+  }
   to.push(edit);
   update();
 }
@@ -522,12 +804,69 @@ function line(a, b, f) {
   for (let i = 0; i <= n; i++) f(Math.round(a.x + (b.x - a.x) * i / (n || 1)), Math.round(a.y + (b.y - a.y) * i / (n || 1)));
 }
 
-let stroke = null;         // while a button is down: { edit, char, at }
+/* Changes the objects by f, as one edit. They are kept in the order of their types, then from left
+   to right, which is the order a game that scrolls needs. */
+function editObjects(f, before = structuredClone(objects)) {
+  f();
+  const order = Object.keys(doc.objects);
+  objects.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.x - b.x);
+  if (!doc.levels[level].objects) doc.levels[level].objects = objects;
+  if (JSON.stringify(before) !== JSON.stringify(objects)) finish({ level, cells: [], objects: { from: before, to: structuredClone(objects) } });
+  drawObjects(); update();
+}
+
+function removeObject(o) {
+  editObjects(() => { objects.splice(objects.indexOf(o), 1); });
+  select(null);
+}
+
+/* A new object is like the one chosen last of its type, or has the first choices and smallest numbers. */
+const lastOf = {};
+function newObject(x, y) {
+  const o = { type, x };
+  if (!doc.objects[type].line) o.y = y;
+  for (const [name, f] of Object.entries(doc.objects[type].fields || {})) {
+    const last = lastOf[type]?.[name];
+    o[name] = Array.isArray(f) ? (last >= f[0] && last <= f[1] ? last : f[0]) : Object.hasOwn(f, last) ? last : Object.keys(f)[0];
+  }
+  return o;
+}
+
+/* Where an object lands: on its type's grid, in the level. */
+function snapped(o, x, y) {
+  const s = doc.objects[o.type].snap, map = $("map");
+  const to = (v, size) => Math.max(0, Math.min(Math.floor((size - 1) / s), Math.round(v / s))) * s;
+  return { x: to(x, map.width), y: to(y, map.height) };
+}
+
+function objectsDown(e) {
+  const p = pixelAt(e), hit = objectAt(p.x, p.y);
+  if (e.button === 2) { if (hit) removeObject(hit); return; }
+  if (e.button !== 0) return;
+  if (document.activeElement?.tagName === "INPUT") document.activeElement.blur();   // takes over what was typed
+  const before = structuredClone(objects);
+  let o = hit;
+  if (!o) {
+    const half = doc.objects[type].line ? 0 : doc.cell / 2, at = snapped({ type }, p.x - half, p.y - half);
+    o = newObject(at.x, at.y);
+    objects.push(o);
+  }
+  select(o); lastOf[o.type] = o;
+  stage.setPointerCapture(e.pointerId);
+  stroke = { object: o, before, dx: p.x - o.x, dy: p.y - (o.y || 0) };
+}
+
+let stroke = null;         // while a button is down: { edit, char, at } or { object, before, dx, dy }
 const stage = $("stage");
 
 function cellAt(e) {
   const r = $("map").getBoundingClientRect(), c = doc.cell * +$("zoom").value;
   return { x: Math.floor((e.clientX - r.left) / c), y: Math.floor((e.clientY - r.top) / c) };
+}
+
+function pixelAt(e) {
+  const r = $("map").getBoundingClientRect(), z = +$("zoom").value;
+  return { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z };
 }
 
 function hover(p) {
@@ -543,6 +882,7 @@ stage.onpointerdown = e => {
   const p = cellAt(e);
   if (cells[p.y]?.[p.x] === undefined) return;
   e.preventDefault();
+  if (tool === "objects") { objectsDown(e); return; }
   if (e.button === 1) { choose(doc.kinds.indexOf(kindOf.get(cells[p.y][p.x]))); return; }
   if (e.button !== 0 && e.button !== 2) return;
   const edit = { level, cells: [] }, char = doc.kinds[e.button === 2 ? 0 : current].char;   // the first kind erases
@@ -555,6 +895,15 @@ stage.onpointerdown = e => {
 stage.onpointermove = e => {
   if (!doc) return;
   const p = cellAt(e);
+  if (stroke && stroke.object) {
+    const o = stroke.object, at = pixelAt(e), to = snapped(o, at.x - stroke.dx, at.y - stroke.dy);
+    o.x = to.x;
+    if (o.y !== undefined) o.y = to.y;
+    drawObjects();
+    $("hover").hidden = true;
+    $("status").textContent = o.type + " at pixel " + o.x + (o.y === undefined ? "" : ", " + o.y);
+    return;
+  }
   if (stroke) { line(stroke.at, p, (x, y) => paint(stroke.edit, x, y, stroke.char)); stroke.at = p; }
   hover(p);
 };
@@ -562,7 +911,7 @@ stage.onpointerup = stage.onpointercancel = () => {
   if (!stroke) return;
   const s = stroke;
   stroke = null;
-  finish(s.edit);
+  if (s.object) editObjects(() => {}, s.before); else finish(s.edit);
 };
 stage.onpointerleave = () => { $("hover").hidden = true; };
 stage.oncontextmenu = e => e.preventDefault();
@@ -580,6 +929,13 @@ $("undo").onclick = undo;
 $("redo").onclick = redo;
 $("showGrid").onclick = toggleGrid;
 $("zoom").onchange = layout;
+$("view").onscroll = drawBehind;
+window.addEventListener("resize", drawBehind);
+$("view").addEventListener("wheel", e => {                       // a long level that fits in height: the wheel goes along it
+  const v = $("view");
+  if (e.shiftKey || e.ctrlKey || e.deltaX || v.scrollHeight > v.clientHeight) return;
+  v.scrollLeft += e.deltaY; e.preventDefault();
+}, { passive: false });
 for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => s.blur());   // the keys are the editor's again
 
 window.addEventListener("keydown", e => {
@@ -601,6 +957,9 @@ window.addEventListener("keydown", e => {
   else if (key === "b") setTool("paint");
   else if (key === "f") setTool("fill");
   else if (key === "g") toggleGrid();
+  else if (key === "o" && doc && doc.objects) { type = type || Object.keys(doc.objects)[0]; setTool("objects"); }
+  else if (key === "delete" && selected && !stroke) removeObject(selected);
+  else if (key === "escape" && !stroke) select(null);
 });
 </script>
 </body>

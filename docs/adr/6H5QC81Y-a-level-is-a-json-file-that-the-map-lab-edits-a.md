@@ -26,8 +26,9 @@ the cell above and below, Steinschlag's cells one tile a kind. The kit had no ed
   and the game, which changes cells while it runs, needs the kinds and the rules anyway.
 
 **Consequences.** Until the build reads the files, a game's level is in its C source and in the
-`.map.json`; a test compares the two for CatchMe and Steinschlag. The format grows with the games:
-Steinschlag brought kinds a level has once and numbers per level, Er-Tüp needs blocks with a top,
-middle and bottom, waves and checkpoints. Steinschlag no longer shows how a cave is made from a seed; Gruft has random levels.
+`.map.json`; a test compares the two for CatchMe, Steinschlag and Er-Tüp. The format grows with the
+games: Steinschlag brought kinds a level has once and numbers per level; Er-Tüp blocks with a top,
+middle and bottom, the layer behind, and objects with fields (waves, checkpoints), whose meaning only
+the game knows. Steinschlag no longer shows how a cave is made from a seed; Gruft has random levels.
 The editor for smart objects off the tile grid ([proposal](../studio-editor-proposal.md)) stays a
 separate, later idea.

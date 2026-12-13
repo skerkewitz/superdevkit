@@ -1,0 +1,113 @@
+{
+  "map_lab": 1,
+  "cell": 16,
+  "sheets": {
+    "sprites_a": "assets/sprites_a.png",
+    "sprites_b": "assets/sprites_b.png",
+    "sprites_c": "assets/sprites_c.png"
+  },
+  "kinds": [
+    { "char": " ", "name": "open" }
+  ],
+  "objects": {
+    "wave": {
+      "snap": 16,
+      "count": [1, 255],
+      "picture": "enemy",
+      "repeat": "count",
+      "carries": "drop",
+      "fields": {
+        "enemy": {
+          "beermat": { "sheet": "sprites_b", "block": 0, "gap": 20 },
+          "pretzel": { "sheet": "sprites_b", "block": 4, "gap": 20 },
+          "dicecup": { "sheet": "sprites_b", "block": 6, "gap": 20 },
+          "barrel": { "sheet": "sprites_b", "block": 8, "gap": 20 },
+          "fly": { "sheet": "sprites_b", "block": 12, "gap": 12 },
+          "dartboard": { "sheet": "sprites_b", "block": 16, "size": [2, 2], "gap": 20 },
+          "stein": { "sheet": "sprites_b", "block": 20, "size": [2, 2], "gap": 20 },
+          "hendl": { "sheet": "sprites_c", "block": 0, "gap": 20 },
+          "heart": { "sheet": "sprites_c", "block": 2, "gap": 20 },
+          "tuba": { "sheet": "sprites_c", "block": 8, "size": [4, 2], "gap": 20 }
+        },
+        "count": [1, 10],
+        "param": [0, 2],
+        "drop": {
+          "none": {},
+          "sixpack": { "sheet": "sprites_a", "block": 26 },
+          "sekt": { "sheet": "sprites_a", "block": 28 },
+          "espresso": { "sheet": "sprites_a", "block": 29 },
+          "ruckel": { "sheet": "sprites_a", "block": 26 }
+        }
+      }
+    },
+    "checkpoint": { "snap": 8, "count": [5, 5], "line": true }
+  },
+  "levels": [
+    {
+      "name": "das Festzelt",
+      "rows": [
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                ",
+        "                                                                                                                                                                                                                                "
+      ],
+      "objects": [
+        { "type": "wave", "x": 288, "y": 96, "enemy": "beermat", "count": 5, "param": 1, "drop": "none" },
+        { "type": "wave", "x": 384, "y": 64, "enemy": "hendl", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 448, "y": 160, "enemy": "hendl", "count": 4, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 544, "y": 112, "enemy": "heart", "count": 3, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 640, "y": 80, "enemy": "fly", "count": 8, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 704, "y": 144, "enemy": "pretzel", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 768, "y": 96, "enemy": "stein", "count": 1, "param": 0, "drop": "sekt" },
+        { "type": "wave", "x": 864, "y": 112, "enemy": "hendl", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 928, "y": 64, "enemy": "heart", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 992, "y": 144, "enemy": "beermat", "count": 6, "param": 2, "drop": "espresso" },
+        { "type": "wave", "x": 1088, "y": 128, "enemy": "fly", "count": 10, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1152, "y": 96, "enemy": "dartboard", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 1280, "y": 48, "enemy": "hendl", "count": 5, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1296, "y": 176, "enemy": "hendl", "count": 5, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1376, "y": 128, "enemy": "heart", "count": 4, "param": 0, "drop": "ruckel" },
+        { "type": "wave", "x": 1440, "y": 80, "enemy": "pretzel", "count": 5, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1504, "y": 144, "enemy": "stein", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 1600, "y": 112, "enemy": "tuba", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 1728, "y": 96, "enemy": "fly", "count": 10, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1792, "y": 80, "enemy": "heart", "count": 5, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1856, "y": 144, "enemy": "hendl", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1952, "y": 64, "enemy": "beermat", "count": 6, "param": 1, "drop": "none" },
+        { "type": "wave", "x": 1968, "y": 160, "enemy": "beermat", "count": 6, "param": 2, "drop": "none" },
+        { "type": "wave", "x": 2080, "y": 112, "enemy": "dartboard", "count": 1, "param": 0, "drop": "espresso" },
+        { "type": "wave", "x": 2208, "y": 80, "enemy": "hendl", "count": 8, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2272, "y": 144, "enemy": "heart", "count": 5, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2368, "y": 80, "enemy": "stein", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 2384, "y": 160, "enemy": "stein", "count": 1, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2496, "y": 112, "enemy": "fly", "count": 8, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2560, "y": 64, "enemy": "hendl", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2576, "y": 160, "enemy": "heart", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2656, "y": 96, "enemy": "beermat", "count": 6, "param": 2, "drop": "sixpack" },
+        { "type": "wave", "x": 2752, "y": 128, "enemy": "pretzel", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2816, "y": 80, "enemy": "dartboard", "count": 1, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2912, "y": 128, "enemy": "hendl", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2976, "y": 64, "enemy": "fly", "count": 8, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2992, "y": 144, "enemy": "heart", "count": 3, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 3072, "y": 112, "enemy": "stein", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 3168, "y": 80, "enemy": "hendl", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 3264, "y": 144, "enemy": "pretzel", "count": 6, "param": 0, "drop": "none" },
+        { "type": "checkpoint", "x": 0 },
+        { "type": "checkpoint", "x": 736 },
+        { "type": "checkpoint", "x": 1472 },
+        { "type": "checkpoint", "x": 2200 },
+        { "type": "checkpoint", "x": 2944 }
+      ]
+    }
+  ]
+}

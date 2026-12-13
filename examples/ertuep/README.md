@@ -80,6 +80,7 @@ bosses, flown by an autopilot.
 | `src/bossmap.c` | their pictures in three states each, as cells (written by `dev/art/ertuep.py`) |
 | `src/walls.c` | the pictures of the walls behind, as cells (written by `dev/art/ertuep.py`) |
 | `assets/` | the sheets: the stage's three rooms, their walls, the sprites (three sheets), the status line, the tent and the carousel as mode 7 pictures; drawn by `dev/art/ertuep.py` |
+| `assets/stage1.map.json`, `stage2`, `stage3` | the same stages, waves and checkpoints for the [Map Lab](../../tools/map_lab.md), the level editor; the build does not read them yet, the game plays the ones in `src/stage.c` |
 | `superdevkit.toml`, `check.txt` | the project (its sources and pictures), and the input of the checks |
 
 Things worth looking at:
