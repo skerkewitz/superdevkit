@@ -10,11 +10,18 @@
  *      it does not, the harness is broken, whatever Rust's code does, and the run fails.
  *   3. The same exchange with the LIR of `rust-codegen lir-dump`.
  *
- * The runtime, the data and the linker are dampf's in both, so only the functions' code is judged.
+ * The runtime, the data and the linker are dampf's in both, so only the functions' code is judged,
+ * and where the frames of its interrupt contexts lie: their equates are exchanged with the code.
+ *
+ * A program with interrupt handlers also runs under InterruptCheck, control and Rust's code: an
+ * interrupt may not touch what the main code holds. The programs of the fixtures' folder are there
+ * for this: an interrupt comes before every instruction of their main code, and the values must
+ * still be the PC's.
+ *
  * Both sides must have the same functions: one that Rust lacks would leave Java's code in the ROM.
  *
- * Usage: LirRun <rust-codegen binary> <exec dir> <output dir> <known-passing list>
- *        LirRun --raw-mir <rust-codegen binary> <exec dir> <output dir>
+ * Usage: LirRun <rust-codegen binary> <exec dir> <interrupt fixtures dir> <output dir> <known-passing list>
+ *        LirRun --raw-mir <rust-codegen binary> <exec dir> <interrupt fixtures dir> <output dir>
  *        (working directory: the repository's top folder)
  *
  * With --raw-mir (the rustLirRawMirRunDiff task) the MIR optimizer is off on both sides, code dampf
@@ -49,6 +56,8 @@ public final class LirRun {
     private static final Pattern PROC = Pattern.compile("(?ms)^\\.proc (\\S+)\\n.*?^\\.endproc$");
     /** Debug lines name files that only the module's own header declares; they make no code. */
     private static final Pattern DEBUG = Pattern.compile("(?m)^ *\\.dbg .*\\n");
+    /** Where an interrupt context's frames and its direct page lie. */
+    private static final Pattern CONTEXT = Pattern.compile("(?m)^(dampf_frame_[a-z]+|dampf_[a-z]+_dp) = \\$[0-9A-F]{4}");
     private static final int WRONG_SHOWN = 3;
 
     private enum Verdict { RIGHT, WRONG, SKIPPED, BROKEN }
@@ -57,12 +66,14 @@ public final class LirRun {
     private record Outcome(Verdict verdict, String why) {}
 
     private final Path rust;
+    private final Path fixtures;
     private final Path out;
     private final boolean raw;
     private final EmulatorRunner emulator = new EmulatorRunner();
 
-    private LirRun(Path rust, Path out, boolean raw) {
+    private LirRun(Path rust, Path fixtures, Path out, boolean raw) {
         this.rust = rust;
+        this.fixtures = fixtures;
         this.out = out;
         this.raw = raw;
     }
@@ -70,10 +81,12 @@ public final class LirRun {
     public static void main(String[] arguments) throws Exception {
         boolean raw = arguments[0].equals("--raw-mir");
         List<String> args = List.of(arguments).subList(raw ? 1 : 0, arguments.length);
-        LirRun run = new LirRun(Path.of(args.get(0)), Path.of(args.get(2)), raw);
-        List<Path> sources;
-        try (Stream<Path> s = Files.list(Path.of(args.get(1)))) {
-            sources = s.filter(p -> p.toString().endsWith(".c")).sorted().toList();
+        LirRun run = new LirRun(Path.of(args.get(0)), Path.of(args.get(2)), Path.of(args.get(3)), raw);
+        List<Path> sources = new ArrayList<>();
+        for (String dir : args.subList(1, 3)) {
+            try (Stream<Path> s = Files.list(Path.of(dir))) {
+                s.filter(p -> p.toString().endsWith(".c")).sorted().forEach(sources::add);
+            }
         }
         Map<String, Future<Outcome>> started = new LinkedHashMap<>();
         try (ExecutorService pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors())) {
@@ -85,7 +98,7 @@ public final class LirRun {
         for (Map.Entry<String, Future<Outcome>> e : started.entrySet()) {
             outcomes.put(e.getKey(), e.getValue().get());
         }
-        System.exit(report(raw, outcomes, raw ? null : Path.of(args.get(3))) ? 0 : 1);
+        System.exit(report(raw, outcomes, raw ? null : Path.of(args.get(4))) ? 0 : 1);
     }
 
     /** Compiles here, since dampf's front end and back end have static state; the rest runs in the pool. */
@@ -122,12 +135,13 @@ public final class LirRun {
             // the optimizer also drops what nothing reaches and gives bank $7F its variables:
             // without it a program can be too large for a ROM, whichever code goes into it
             try {
-                RomBuilder.buildNative(java.modules(), work.resolve("dampf"), "rom", true);
+                RomBuilder.buildNative(java.modules(), work.resolve("dampf"), "rom", true, java.interrupts());
             } catch (Exception e) {
                 return new Outcome(Verdict.SKIPPED, "dampf's own code from raw MIR does not link: " + firstLine(e));
             }
         }
-        String control = run(java, java.lir(), work.resolve("java"), globals, expected);
+        boolean anywhere = source.startsWith(fixtures);
+        String control = run(java, java.lir(), work.resolve("java"), globals, expected, anywhere);
         if (control != null) {
             return new Outcome(Verdict.BROKEN, control);
         }
@@ -147,16 +161,24 @@ public final class LirRun {
         if (exit != 0) {
             return new Outcome(Verdict.WRONG, "no code: rust-codegen exit " + exit + ": " + message);
         }
-        String wrong = run(java, Files.readString(lir), work.resolve("rust"), globals, expected);
+        String wrong = run(java, Files.readString(lir), work.resolve("rust"), globals, expected, anywhere);
         return wrong == null ? new Outcome(Verdict.RIGHT, "") : new Outcome(Verdict.WRONG, wrong);
     }
 
-    /** Runs dampf's ROM with the functions of {@code lir} in it; what is wrong, or null. */
-    private String run(LirDump.Code java, String lir, Path work, List<Observed> globals, Map<String, Long> expected) {
+    /**
+     * Runs dampf's ROM with the functions and the contexts' places of {@code lir} in it; what is
+     * wrong, or null. {@code anywhere}: with an interrupt before every instruction as well.
+     */
+    private String run(LirDump.Code java, String lir, Path work, List<Observed> globals, Map<String, Long> expected, boolean anywhere) {
         Map<String, String> procs = new LinkedHashMap<>();
         Matcher m = PROC.matcher(lir);
         while (m.find()) {
             procs.put(m.group(1), m.group());
+        }
+        Map<String, String> contexts = new LinkedHashMap<>();
+        Matcher e = CONTEXT.matcher(lir);
+        while (e.find()) {
+            contexts.put(e.group(1), e.group());
         }
         TreeSet<String> missing = new TreeSet<>();
         TreeSet<String> extra = new TreeSet<>(procs.keySet());
@@ -171,6 +193,14 @@ public final class LirRun {
                 }
                 return Matcher.quoteReplacement(proc);
             });
+            exchanged = CONTEXT.matcher(exchanged).replaceAll(r -> {
+                String place = contexts.get(r.group(1));
+                if (place == null) {
+                    missing.add(r.group(1));
+                    return "";
+                }
+                return Matcher.quoteReplacement(place);
+            });
             modules.add(DEBUG.matcher(exchanged).replaceAll(""));
         }
         if (!missing.isEmpty() || !extra.isEmpty()) {
@@ -178,18 +208,55 @@ public final class LirRun {
         }
         RomBuilder.Rom rom;
         try {
-            rom = RomBuilder.buildNative(modules, work, "rom", true);
-        } catch (Exception e) {
-            return "did not link: " + firstLine(e);
+            rom = RomBuilder.buildNative(modules, work, "rom", true, java.interrupts());
+        } catch (Exception x) {
+            return "did not link: " + firstLine(x);
         }
-        Map<String, Long> got;
         try {
-            got = emulator.run(rom, globals).values();
-        } catch (IOException e) {   // the cycle limit
-            return "did not end: " + firstLine(e);
-        } catch (RuntimeException e) {
-            return "crashed: " + firstLine(e);
+            Map<String, Long> got;
+            if (!anywhere) {   // (nothing in such a program switches interrupts on)
+                got = emulator.run(rom, globals).values();
+                String wrong = wrong(expected, got);
+                if (wrong != null || java.interrupts().isEmpty()) {
+                    return wrong;
+                }
+                return InterruptCheck.run(rom, InterruptCheck.Mode.HARDWARE).wrong();
+            }
+            for (InterruptCheck.Mode mode : List.of(InterruptCheck.Mode.ANYWHERE_IRQ, InterruptCheck.Mode.ANYWHERE_NMI)) {
+                InterruptCheck.Result r = InterruptCheck.run(rom, mode);
+                String wrong = r.wrong() != null ? r.wrong() : wrong(expected, values(r, globals));
+                if (wrong != null) {
+                    return mode + ": " + wrong;
+                }
+            }
+            return null;
+        } catch (IOException x) {   // the cycle limit
+            return "did not end: " + firstLine(x);
+        } catch (RuntimeException x) {
+            return "crashed: " + firstLine(x);
         }
+    }
+
+    /** The globals in the memory a checked run leaves. */
+    private static Map<String, Long> values(InterruptCheck.Result r, List<Observed> globals) {
+        Map<String, Long> values = new LinkedHashMap<>();
+        for (Observed v : globals) {
+            Integer base = r.labels().get(v.label());
+            if (base == null) {   // left out: no reachable code touches it
+                values.put(v.path(), v.initial());
+                continue;
+            }
+            long bits = 0;
+            for (int i = 0; i < v.type().size(); i++) {
+                bits |= (long) (r.wram()[dampf.target.SnesTarget.wramIndex(base) + v.offset() + i] & 0xFF) << (8 * i);
+            }
+            values.put(v.path(), v.type().wrap(bits));
+        }
+        return values;
+    }
+
+    /** The values that are not the expected ones, or null. */
+    private static String wrong(Map<String, Long> expected, Map<String, Long> got) {
         List<String> wrong = new ArrayList<>();
         expected.forEach((path, value) -> {
             if (!value.equals(got.get(path))) {
