@@ -202,13 +202,7 @@ where
     for k in start..stop {
         let i = &code[k];
         drop[k - from] = dropped(code, k, start, live_after[k]);
-        let cycles = i.cycles_cell();
-        let as8_cycles = as8(i).cycles_cell();
-        gain += if drop[k - from] {
-            cycles as i64
-        } else {
-            cycles as i64 - as8_cycles as i64
-        };
+        gain += i.cycles() as i64 - if drop[k - from] { 0 } else { as8(i).cycles() as i64 };
     }
     if gain <= 0 {
         return false;
@@ -451,14 +445,7 @@ fn as8(i: &LInstr) -> LInstr {
             }
         }
     }
-    LInstr::new_full(
-        i.mnemonic.clone(),
-        i.operand.clone(),
-        i.comment.clone(),
-        false,
-        i.x16,
-        i.relaxable,
-    )
+    i.with_m16(false)
 }
 
 fn zero_extended_op<F>(op: &LOperand, ext: &F) -> bool
@@ -583,22 +570,6 @@ fn directive(kind: DirectiveKind, name: &str) -> LDirective {
 fn is_width(i: &LInstr) -> bool {
     (i.mnemonic == "rep" || i.mnemonic == "sep")
         && matches!(i.op(), Some(LOperand::Imm(imm)) if imm.expr == "$20")
-}
-
-/// Helper for [`LInstr`] used in [`convert`]: master cycles of this instruction on FastROM.
-///
-/// HighByteZero's gain calculation only looks at the difference, so FastROM is fine.
-trait CyclesCell {
-    fn cycles_cell(&self) -> u32;
-}
-
-impl CyclesCell for LInstr {
-    fn cycles_cell(&self) -> u32 {
-        use crate::target::master_cycles::Code;
-        let r = self.master(&Code::fast());
-        // the gain prefers "best" as Java's LInstr.cycles() reads the base number
-        r.best as u32
-    }
 }
 
 // The LBlock type is used only indirectly; keep the import for clarity in the signature.
@@ -746,5 +717,105 @@ mod tests {
         ]);
         let changed = run(&mut f, &no_ext);
         assert_eq!(changed, 0);
+    }
+
+    /// Only the owner "clean" names a place whose high byte is 0.
+    fn ext(o: &Owner) -> bool { o.key == "clean" }
+
+    fn owned(i: LInstr, key: &str, word: i32) -> LInstr {
+        i.with_owner(Some(Owner { key: key.to_string(), incoming: false, word }))
+    }
+
+    /// `load` in 16 bits, then a byte load whose mask is needed unless `load` left B 0. Whether
+    /// the mask is still there after the pass.
+    fn keeps_mask_after(load: LInstr) -> bool {
+        let mut f = function_from(vec![
+            LItem::Label(label("entry")),
+            LItem::Instr(load),
+            LItem::Instr(ins("sta", Some("_w"), true)),
+            LItem::Instr(ins("sep", Some("#$20"), true)),
+            LItem::Instr(ins("lda", Some("_b"), false)),
+            LItem::Instr(ins("rep", Some("#$20"), false)),
+            LItem::Instr(ins("and", Some("#$00FF"), true)),
+            LItem::Instr(ins("sta", Some("_v"), true)),
+            LItem::Instr(ins("rtl", None, true)),
+        ]);
+        run(&mut f, &ext);
+        f.instrs().iter().any(|i| i.mnemonic == "and")
+    }
+
+    #[test]
+    fn mask_goes_after_a_clean_place_only() {
+        let lda = |op: &str| ins("lda", Some(op), true);
+        assert!(!keeps_mask_after(owned(lda("z:dampf_frame+4"), "clean", 0)));
+        // a byte whose high byte its code left as it was
+        assert!(keeps_mask_after(owned(lda("z:dampf_frame+4"), "dirty", 0)));
+        // nobody's place
+        assert!(keeps_mask_after(lda("z:dampf_frame+4")));
+        // not the clean place itself, but what lies behind it
+        assert!(keeps_mask_after(owned(lda("z:dampf_frame+6"), "clean", 2)));
+        assert!(keeps_mask_after(owned(lda("a:dampf_frame+4,x"), "clean", 0)));
+        assert!(keeps_mask_after(owned(lda("[dampf_frame+4],y"), "clean", 0)));
+    }
+
+    #[test]
+    fn mask_stays_after_a_clean_place_took_another_operand() {
+        // what RedundantLoads does where it fuses a load with the operation after it: the operand
+        // names another place, about which the old owner says nothing
+        let load = owned(ins("lda", Some("z:dampf_frame+4"), true), "clean", 0);
+        assert!(keeps_mask_after(load.with_operand("z:dampf_frame+8")));
+    }
+
+    #[test]
+    fn mask_stays_where_one_way_in_is_not_clean() {
+        let function = |key: &str| function_from(vec![
+            LItem::Label(label("entry")),
+            LItem::Instr(owned(ins("lda", Some("z:dampf_frame+4"), true), "clean", 0)),
+            LItem::Instr(ins("bne", Some("join"), true)),
+            LItem::Label(label("other")),
+            LItem::Instr(owned(ins("lda", Some("z:dampf_frame+6"), true), key, 0)),
+            LItem::Label(label("join")),
+            LItem::Instr(ins("sep", Some("#$20"), true)),
+            LItem::Instr(ins("lda", Some("_b"), false)),
+            LItem::Instr(ins("rep", Some("#$20"), false)),
+            LItem::Instr(ins("and", Some("#$00FF"), true)),
+            LItem::Instr(ins("sta", Some("_v"), true)),
+            LItem::Instr(ins("rtl", None, true)),
+        ]);
+        for (key, stays) in [("clean", false), ("dirty", true)] {
+            let mut f = function(key);
+            run(&mut f, &ext);
+            assert_eq!(f.instrs().iter().any(|i| i.mnemonic == "and"), stays, "{key}");
+        }
+    }
+
+    #[test]
+    fn compare_narrows_with_a_clean_place_only() {
+        let compare_runs_in_16_bits = |key: &str| {
+            let mut f = function_from(vec![
+                LItem::Label(label("entry")),
+                LItem::Instr(ins("lda", Some("#$0001"), true)),
+                LItem::Instr(ins("sep", Some("#$20"), true)),
+                LItem::Instr(ins("lda", Some("_b"), false)),
+                LItem::Instr(ins("rep", Some("#$20"), false)),
+                LItem::Instr(owned(ins("cmp", Some("z:dampf_frame+4"), true), key, 0)),
+                LItem::Instr(ins("bcc", Some("less"), true)),
+                LItem::Label(label("more")),
+                LItem::Instr(ins("rtl", None, true)),
+                LItem::Label(label("less")),
+                LItem::Instr(ins("rtl", None, true)),
+            ]);
+            run(&mut f, &ext);
+            f.instrs().iter().find(|i| i.mnemonic == "cmp").unwrap().m16
+        };
+        assert!(!compare_runs_in_16_bits("clean"));
+        assert!(compare_runs_in_16_bits("dirty"));
+    }
+
+    #[test]
+    fn narrowed_index_load_keeps_its_owner() {
+        // the next round asks again what X holds after it
+        let i = as8(&owned(ins("ldx", Some("z:dampf_frame+4"), true), "clean", 0));
+        assert_eq!(after(&i, 0, &ext), X);
     }
 }

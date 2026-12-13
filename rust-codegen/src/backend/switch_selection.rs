@@ -404,7 +404,7 @@ fn to_default(sel: &mut Selection, branch: &str, otherwise_label: &str) {
     sel.ins_relax(
         branch_selection::inverse(branch),
         Some(LOperand::Label(Label::new(inside.clone()))),
-        false,
+        true,
     );
     sel.ins_relax(
         "jmp",
@@ -483,5 +483,26 @@ mod tests {
         let r = Range::new(0, 5);
         let t = plan_cases(&cases, Some(r), Some(r)).unwrap();
         assert!(t.zero_first);
+    }
+
+    #[test]
+    fn check_of_a_table_branches_straight_to_default() {
+        use crate::lir::passes::branch_relax;
+        let mut f = rust_mir::mir::Function::new("f".to_string(), MType::Void, None);
+        f.new_block(Some("entry"));
+        let ranges = rust_mir::analysis::Ranges::analyze(&f);
+        let mut sel = Selection::analyse(f, ranges);
+        sel.out.open_proc("f");
+        sel.place("b0");
+        to_default(&mut sel, "bcs", "b1_default");
+        sel.ins("tax", None);
+        sel.place("b1_default");
+        sel.ins("rtl", None);
+        sel.out.close_proc();
+        let mut lf = sel.out.into_function();
+        branch_relax::run(&mut lf);
+        let code: Vec<String> = lf.instrs().iter()
+            .map(|i| format!("{} {}", i.mnemonic, i.operand.as_deref().unwrap_or(""))).collect();
+        assert_eq!(code, ["bcs b1_default", "tax ", "rtl "]);
     }
 }
