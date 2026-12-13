@@ -104,6 +104,7 @@ array_pointers
 array_sizes
 compare_zero
 constant_expressions
+context_copies
 expression_types
 interrupts
 licm_likely

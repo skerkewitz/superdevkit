@@ -163,8 +163,7 @@ struct Parser {
     loop_depth: u32,
     break_depth: u32,
     /// `true` after the parser saw a `[[dampf::interrupt(...)]]` attribute on any decl.
-    /// Exposed through `Program.has_interrupt_handler`; MIR lowering reads it to match
-    /// Java's "skip interrupt handlers" rule.
+    /// Exposed through `Program.has_interrupt_handler`.
     saw_interrupt: bool,
     /// The `[[dampf::interrupt(kind)]]` in front of the top-level declaration being parsed, with
     /// its place; the function definition takes it. One that is left when the declaration ends
