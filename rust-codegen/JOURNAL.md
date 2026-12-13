@@ -2793,103 +2793,72 @@ register choice). On raw MIR 8 differ and 3 are skipped: `eight_bit_stretches`,
 The exec tests were not run again on Rust's LIR, so the list of 36 with wrong results above is
 not measured anew. Bugs 1 and 2 are still in.
 
-## Slice-3t-rom: `compile` gets every program without interrupts or assembly to a ROM
+## Slice-3t-run: a gate that runs Rust's code (optimised: 53 of 90 right)
 
-All counts are for the **optimised** pipeline (`compile` has no other). "Before" and the reasons of
-the skips were measured on `develop` at 3764bf5 (#232), "now" with c49bfb4 (#233) merged, which
-brought the 94th test, `prototypes`.
+`rustLirRunDiff` does what `RunRustLir.java` did by hand for slice 3s, as a part of `check`.
+`java-side/LirRun.java` takes the modules of dampf's ROM, replaces every `.proc` by Rust's, links,
+runs the ROM in dampf's emulator and compares the globals. `LirDump.of` now returns the modules
+with the LIR, so both come from the same run of `MirCodeGen`. No code generation was changed.
 
-### Why 73 of 93 were skipped
+### What counts as right
 
-`compile` gave up at the first global it did not know, so its message names one reason. This is
-every reason a program had:
-
-| Reason | Programs |
-|---|---|
-| RAM globals of other sizes than 1 and 2 bytes only | 42 |
-| the same, and read-only globals | 8 |
-| the same, and initial values of 4 bytes | 7 |
-| the same, and both | 2 |
-| read-only globals only | 4 |
-| addresses as initial values, with other sizes (and, in 5 of 6, read-only globals) | 6 |
-| the second bank, with other sizes | 1 (and 1 of the 6 above) |
-| interrupt handlers | 3 |
-
-So 70 of the 73 stopped in `emit_global`, the stand-in for about 70 lines of `MirCodeGen`. One of
-them, `asm_functions`, has assembly functions besides and is still skipped.
-
-### What the slice adds
-
-- `codegen/globals.rs`: `globals` and `data` of `MirCodeGen`. Every size, constant data in a
-  segment of its own, addresses with their bank, and BSS / DATA / BSS7F / DATA7F. There is no
-  alignment to port: the 65816 needs none, and Java puts one variable right after the other.
-- `codegen/mod.rs`: more than 200 functions and constant objects go into several assembly modules,
-  with `.global` for the symbols, and an object of more than 32 KB is an error.
-- `compile` writes the assembly next to the ROM, with the names Java gives it.
-- `rust-codegen link <file.s>... -o <out.sfc>`: the assembler, linker and ROM builder alone, also
-  on the assembly Java wrote.
-- `compile` refuses a program with `DAMPF_ASM`. The parser reads over the attribute, so without
-  the check it would have put the C body into the ROM without a word.
-- Three fixtures in `fixtures/rom/`, which only `rustRomDiff` reads: `data_layout` (contents of
-  every kind), `data_second_bank` (BSS7F, DATA7F and addresses into both) and `many_objects` (240
-  constant objects in two modules, which no exec test has).
-
-The assembler, the linker and the ROM builder of slice 2 needed no change.
+- The expected values are the PC's: clang on x86-64 (`PcReference`, the execution tests' own
+  class, which first runs the test with the undefined behaviour sanitizer). Slice 3s compared with
+  dampf's own ROM.
+- The control is the same exchange with the text `LirDump` prints. If it does not give the PC's
+  values, the task fails and says that the harness is broken.
+- Both sides must have the same functions. `RunRustLir.java` kept Java's `.proc` where Rust had
+  none, which would have passed as Rust's.
+- The runtime, the data, the assembler and the linker are dampf's. Wrong data from Rust's
+  `compile` does not show here.
+- The cycle limit is the execution tests' (600 frames).
+- A test whose compared globals all keep their initial values would be skipped as proving nothing.
+  There is none.
 
 ### Counts
 
-| `rustRomDiff`, optimised | Before | Now |
-|---|---|---|
-| identical | 16 of 93 (1 in the list) | **36 of 94**, all in the list |
-| only the code of functions differs | 4 differ, cause not known | 54 |
-| data, layout, header or link differ | not known | **0** |
-| skipped | 73 | 4 |
+| Task | Pipeline | Right | Wrong | Skipped | Control |
+|---|---|---|---|---|---|
+| `rustLirRunDiff`, gated | optimised MIR, as dampf compiles | **53 of 90** | 37 | 3 | 90 of 90 |
+| `rustLirRawMirRunDiff`, reported only | raw MIR | 87 of 87 | 0 | 6 | 87 of 87 |
 
-Without #233 it was 35 of 93, the rest the same. The task counts 97 programs: these 94 and the three new fixtures, which are identical too.
+Measured on `develop` at c49bfb4 (#233, the wrapped constants). The 93 exec tests; the fixture
+`tiny` is not among them. Before #233 it was 52 of 89 and 85 of 86: the new test `prototypes` is
+right on both, and the one wrong result on raw MIR is gone. No test on optimised MIR became right
+through the constants alone; the 37 are the 36 of slice 3s and `asm_functions`. The 53 are in `lir-run-known-passing.txt`, every exec test of `lir-known-passing.txt` among them.
 
-The 36 are the 35 of `rustLirDiff` and `c23_unreachable`. Its LIR differs only in a function that is
-inlined at every call and has no code in the ROM.
+Skipped on both: `context_copies`, `interrupts`, `published` (interrupt handlers, not ported).
+Skipped on raw MIR only, because dampf's own code does not link there either: `bank_7f` and
+`bank_7f_pointers` (the raw pipeline does not choose variables for bank $7F) and `switch_table`
+(one function is larger than a ROM bank).
 
-**How the task tells the code from the rest.** Where the ROMs differ, it compares the assembly of
-both without comments, debug lines and the bodies of the functions. It also links Java's assembly
-with Rust's `link` and compares that ROM with Java's. If both agree, the globals, their
-order, the set of functions with code, the runtime, the header and the packing into banks are
-right, and the difference is in the code. If one does not, the task fails, whether the
-test is in the list or not.
+### Wrong results slice 3s did not name
 
-### 36 of the 54 ROMs compute wrong results
+- **`asm_functions`, optimised MIR** (7 of 41 values, `bits[1]` is 1 instead of 6). Slice 3s left it
+  out because assembly functions are not ported; both LIR dumps compile the C bodies, though, so
+  those can run. The cause is bug 1 of slice 3s, the dropped marks: `test_main` keeps its loop
+  counter `%0` at `dampf_frame+0` and steps it with `inc z:dampf_frame+12`, and the counter of the
+  inlined `bits16` is stepped at `dampf_frame+10` while it lives in X. Traced by reading the code,
+  not by a trial fix.
+- **`regress_phi_copy_flags`, raw MIR, before #233** (3 values, `a0[8]` was 0 instead of 128). Bug 3,
+  the constants that were not wrapped: its LIR differed from Java's in one line, `lda #$FF80` for
+  `lda #$0080`, where an i8 loop starts at -128. It is right since #233. On optimised MIR the same
+  test still does not end.
 
-The programs now come out as ROMs, so this is no longer only a matter of text: **`compile` writes 36
-ROMs that compute something else than dampf's**, without a warning. Each of the 90 ROMs of `compile`
-was run in dampf's emulator and its variables (both banks of WRAM from `$2000`) compared with those of
-Java's ROM: 54 equal, 34 different, 2 do not end (`regress_phi_copy_flags`,
-`regress_y_index_range`). They are the 36 programs slice 3s (pipeline) lists, before and after #233:
-that fixed the constants, one of the three causes named there, but each of the 36 has another one
-as well. The other 18 that differ compute the right values.
+So raw MIR hides the bugs that are left: every test that runs is right there, while the optimised
+code, which is what dampf ships, is wrong in 37.
 
-### What the 4 skipped programs need
+### Why raw MIR is not part of `check`
 
-**Interrupt handlers** (`interrupts`, `context_copies`, `published`), all in code generation:
+Nothing in it can fail but the control, and it would double the gate's time. Run
+`./gradlew rustLirRawMirRunDiff` after a change to selection.
 
-- `ContextCopies` called before `Lower` (it is ported, `rust-mir/src/context_copies.rs`) and its
-  contexts carried to `MirCodeGen`; the handlers as roots of `Reachable`.
-- `frameSymbol`: the functions of a context address their frame as `dampf_frame_irq` /
-  `dampf_frame_nmi`. `Selection` has the fields `abs_frame` and `interrupt` (the multiplication in
-  software hangs on the second), but nothing sets them.
-- `placeContexts` and `ContextAreas`: a direct page for each context below the stack, and the check
-  that the main code's frames end below it.
-- `handlerExports`, the import of the two multiplications in software and the equates of the
-  contexts' frames in the prelude.
+### For the next slices
 
-**Assembly functions** (`asm_functions`):
+Add the tests your slice makes right to `lir-run-known-passing.txt`; the task prints them as
+candidates. `rustLirRunDiff` names up to three wrong values per test, and
+`build/rustLirRunDiff/results/<test>/` has `rust.txt` (Rust's LIR) and both ROMs with their assembly,
+under `java/` and `rust/`.
 
-- The attribute's file name in the parser, and `AsmFunctions` / `AsmFunction` (about 1,070 lines of
-  Java), which read the assembly, its parameters, locals and bounds.
-- `Lower` with a function that has no code; its parameters at fixed places from `dampf_frame`
-  (`asmFrames`), the call that extends an `i8` result, the symbols the assembly names as roots of
-  `Reachable` and pinned to bank $7E.
-- The assembly as one more module for the linker. The check against the C body (`AsmCheck`, 367
-  lines, in the emulator) does not change the ROM.
-
-The ROM side is ready for both: `link` makes Java's ROM out of Java's assembly for all four, with the
-entry stubs of the interrupts and the assembly's own module. `rustRomDiff` checks that as well.
+`rust-codegen lir-dump` itself is slow on three tests: under load `pair_loops` took 15 s,
+`regress_y_index_range` 11 s and `regress_phi_copy_flags` 7 s, most others well under one. Not traced.

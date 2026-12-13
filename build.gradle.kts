@@ -1338,6 +1338,66 @@ val rustLirRawMirDiff = registerRustLirDiff(
     flags = listOf("--raw-mir"),
 )
 
+// rustLirRunDiff: does Rust's code compute the right values? For every exec test the functions of
+// dampf's ROM are replaced by those of `rust-codegen lir-dump`, the ROM is linked again and runs in
+// dampf's emulator, and the globals are compared with the PC's (clang), as ExecutionTest does.
+// java-side/LirRun.java does all of it and explains it. The same exchange with Java's LIR is the
+// control: if it fails, the harness is broken and the task fails. Gated by lir-run-known-passing.txt.
+//
+// rustLirRawMirRunDiff is the same with the MIR optimizer off. It has no list and only reports, so
+// it is not part of `check`: run it by hand.
+fun registerRustLirRunDiff(taskName: String, descriptionText: String, raw: Boolean) = tasks.register(taskName) {
+    val knownRight = rustCodegenDir.file("lir-run-known-passing.txt").asFile
+    val javaSide = listOf("LirDump", "LirRun").map { rustCodegenDir.file("java-side/$it.java").asFile }
+    val classes = layout.buildDirectory.dir("$taskName/classes")
+    val results = layout.buildDirectory.dir("$taskName/results")
+    group = "verification"
+    description = descriptionText
+    listOf("rust", "rust-mir", "rust-codegen").forEach {
+        inputs.dir(rootProject.file("$it/src"))
+        inputs.file(rootProject.file("$it/Cargo.toml"))
+    }
+    inputs.files(javaSide)
+    if (!raw) inputs.file(knownRight)
+    inputs.dir(execDir)
+    inputs.dir(rootProject.file("lib/include"))
+    inputs.files(listOf("classes/java/main", "classes/java/test", "resources/main").map { rootProject.file("compiler/build/$it") })
+    outputs.dir(layout.buildDirectory.dir(taskName))
+    dependsOn(":compiler:testClasses")
+    onlyIf { cargoAvailable() }
+    doLast {
+        fun run(what: String, vararg command: String, directory: File = rootProject.projectDir) {
+            // (through println: the daemon's own standard output does not reach the console)
+            val process = ProcessBuilder(*command).directory(directory).redirectErrorStream(true).start()
+            process.inputStream.bufferedReader().forEachLine { println(it) }
+            val exit = process.waitFor()
+            if (exit != 0) {
+                throw GradleException("$taskName: $what (exit $exit)")
+            }
+        }
+        run("cargo build --release failed", "cargo", "build", "--release", directory = rustCodegenDir.asFile)
+        val antlr = fileTree(file(System.getProperty("user.home")).resolve(".gradle/caches")) { include("**/antlr4-runtime-*.jar") }
+            .files.firstOrNull() ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        // with the execution tests' own classes: the PC's values and the emulator come from them
+        val cp = (listOf("classes/java/main", "classes/java/test", "resources/main")
+            .map { rootProject.file("compiler/build/$it") } + antlr).joinToString(File.pathSeparator) { it.absolutePath }
+        val classesDir = classes.get().asFile.absolutePath
+        run("javac on java-side failed", "javac", "-cp", cp, "-d", classesDir, *javaSide.map { it.absolutePath }.toTypedArray())
+        run("Rust's code computes wrong results in a listed test, or the control failed; see above",
+            "java", "-Ddampf.include=compiler/src/main/resources/dampf/include",
+            "-cp", "$classesDir${File.pathSeparator}$cp", "dampf.exec.LirRun",
+            *(if (raw) arrayOf("--raw-mir") else arrayOf()),
+            rustCodegenDir.file("target/release/rust-codegen").asFile.absolutePath,
+            execDir.absolutePath, results.get().asFile.absolutePath,
+            *(if (raw) arrayOf() else arrayOf(knownRight.absolutePath)))
+    }
+}
+
+val rustLirRunDiff = registerRustLirRunDiff("rustLirRunDiff",
+    "Runs rust-codegen's LIR (optimised MIR, as dampf compiles) of every exec test in dampf's emulator", raw = false)
+registerRustLirRunDiff("rustLirRawMirRunDiff",
+    "Runs rust-codegen's LIR (RAW MIR, the optimizer off) of every exec test in dampf's emulator; only reports", raw = true)
+
 // Wire all into `check` so a regression on a known-passing sample fails the build.
 subprojects {
     plugins.withId("java") {
@@ -1349,6 +1409,7 @@ subprojects {
             dependsOn(rustTimingDiff)
             dependsOn(rustLirDiff)
             dependsOn(rustLirRawMirDiff)
+            dependsOn(rustLirRunDiff)
         }
     }
 }
