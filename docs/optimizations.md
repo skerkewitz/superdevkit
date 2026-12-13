@@ -22,7 +22,7 @@ Since 2026-11-19 dampf is measured on its examples: `dev/bench_examples.sh` give
 tick of each (master cycles without the main loop's waiting; it counts a frame as 262 lines of
 1,364, 357,368) and compares a
 change with a baseline on all of them ([testing.md](testing.md)). Code from MIR, FastROM, measured
-on 2026-11-28:
+on 2026-11-28 (Steinschlag on 2026-12-13, with its caves as fixed maps):
 
 | Example | Work per tick, average | Busiest 60 ticks | In dampf's runtime |
 | --- | --- | --- | --- |
