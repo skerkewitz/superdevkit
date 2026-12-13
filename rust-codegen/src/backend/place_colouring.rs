@@ -14,7 +14,7 @@
 
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
-use crate::lir::{LFunction, LInstr, LItem, LOperand, FRAME};
+use crate::lir::{LFunction, LInstr, LItem, LMark, LOperand, MarkCopy, FRAME};
 use crate::snes;
 use rust_mir::mir::{Function, InstrId, MType, ParamId, SlotId};
 use std::collections::{HashMap, HashSet};
@@ -988,8 +988,8 @@ fn interner_lookup(place_info: &[(String, bool)], key: &str, incoming: bool) -> 
 // --------------------------------------------------- assign_places
 
 /// Rewrites every frame operand of `lf` to use the real address its group got after
-/// [`colour`]. Mirrors Java's `MirCodeGen.assignPlaces` for the LInstr path (LCopy is absent
-/// in Rust).
+/// [`colour`], and puts marks in the place of φ copies that became no code. Mirrors Java's
+/// `MirCodeGen.assignPlaces`.
 ///
 /// `abs_frame` is the base symbol the operand keeps as a prefix (`dampf_frame` for main code,
 /// `dampf_frame_irq` for IRQ handlers). The operand's current offset is the group's placed
@@ -1018,33 +1018,34 @@ pub fn assign_places(lf: &mut LFunction, an: &Analysis, abs_frame: &str) {
             }
         }
     }
-    drop_coalesced_copies(lf);
+    mark_coalesced_copies(lf);
 }
 
-/// Drops the `lda X / sta X` pairs [`crate::backend::selection::Selection::copy`] emits for
-/// a φ copy when colouring placed both sides at the same address. Java models those as a
+/// Puts a mark in the place of each `lda X / sta X` pair [`crate::backend::selection::Selection::copy`]
+/// emits for a φ copy when colouring placed both sides at the same address. Java models those as a
 /// single `dampf.lir.LCopy` node, expanded during `MirCodeGen.assignPlaces` to `lda from /
-/// sta to` only where the two sides differ; the Rust LIR has no `LCopy` node, so
-/// `Selection::copy` writes both halves pre-flagged with `from_copy`, and this pass drops
-/// each pair where the rewritten operand text is now identical.
-fn drop_coalesced_copies(lf: &mut LFunction) {
+/// sta to` where the two sides differ and to an `LMark` where they do not; the Rust LIR has no
+/// `LCopy` node, so `Selection::copy` writes both halves pre-flagged with `from_copy`. The mark says
+/// for [`crate::lir::place_check`] that the bytes are the other owner's now.
+fn mark_coalesced_copies(lf: &mut LFunction) {
     for b in &mut lf.blocks {
         let items = &mut b.items;
-        let mut drop_at: Vec<usize> = Vec::new();
         let mut k = 0usize;
         while k < items.len() {
             let Some(j) = next_instr(items, k) else { break };
             let Some(l) = next_instr(items, j + 1) else { break };
             if is_coalesced_copy_pair(&items[j], &items[l]) {
-                drop_at.push(j);
-                drop_at.push(l);
-                k = l + 1;
+                let copies = match (&items[j], &items[l]) {
+                    (LItem::Instr(LInstr { owner: Some(from), .. }), LItem::Instr(LInstr { owner: Some(to), .. })) =>
+                        vec![MarkCopy { to: to.clone(), from: from.clone(), bytes: 2 }],
+                    _ => Vec::new(),
+                };
+                items[j] = LItem::Mark(LMark { copies });
+                items.remove(l);
+                k = l;
             } else {
                 k = j + 1;
             }
-        }
-        for idx in drop_at.into_iter().rev() {
-            items.remove(idx);
         }
     }
 }
@@ -1211,7 +1212,7 @@ mod tests {
 
     // ------------------------------------------------------------ marks
 
-    use crate::lir::{LBlock, LDirective, LMark, MarkCopy};
+    use crate::lir::{LBlock, LDirective};
 
     fn owner(key: &str, word: i32) -> crate::lir::Owner {
         crate::lir::Owner { key: key.to_string(), incoming: false, word }

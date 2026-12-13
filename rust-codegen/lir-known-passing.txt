@@ -38,6 +38,7 @@ pointer_to_int
 prototypes
 regress_byte_high_byte
 regress_local_array_index
+regress_phi_overlap
 regress_phi_through_cast
 regress_pointer_index_sum
 shift_constant
@@ -72,6 +73,7 @@ regress_x_step_address
 returns
 signed_compare
 split_words
+string_h
 strings
 switch_narrow
 tables

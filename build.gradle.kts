@@ -1297,12 +1297,16 @@ fun registerRustLirDiff(
     flags: List<String> = listOf(),
 ) = tasks.register(taskName) {
     val rustCodegenLirKnownPassing = rustCodegenDir.file(knownPassingFileName).asFile
+    // dampf's own headers, for Java: without the property it unpacks them to /tmp/dampf-include<random>,
+    // and that path ends up in the LIR text. Rust finds them here.
+    val ownHeaders = rootProject.file("compiler/src/main/resources/dampf/include")
     group = "verification"
     description = "Diffs rust-codegen's LIR ($pipeline) against dampf's on every exec test and fixture"
     inputs.dir(rustCodegenDir.dir("src"))
     inputs.file(rustCodegenDir.file("Cargo.toml"))
     val javaSide = listOf("AsmPrograms", "LirDump").map { rustCodegenDir.file("java-side/$it.java").asFile }
     inputs.files(javaSide)
+    inputs.dir(ownHeaders)
     inputs.file(rustCodegenLirKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     inputs.files(fileTree(execDir) { include("asm/*.s") })   // (DAMPF_ASM)
@@ -1373,7 +1377,7 @@ fun registerRustLirDiff(
             }
 
             val (jc, jerr) = run(
-                listOf("java", "-cp", runCp, "dampf.backend.LirDump") + flags
+                listOf("java", "-Ddampf.include=${ownHeaders.absolutePath}", "-cp", runCp, "dampf.backend.LirDump") + flags
                     + listOf(c.absolutePath, rootProject.file("lib/include").absolutePath),
                 javaOut,
             )
@@ -1388,7 +1392,8 @@ fun registerRustLirDiff(
                 continue
             }
 
-            val (rc, rerr) = run(listOf(rustBin.absolutePath, "lir-dump", "-I", rootProject.file("lib/include").absolutePath) + flags + c.absolutePath, rustOut)
+            val (rc, rerr) = run(listOf(rustBin.absolutePath, "lir-dump", "--headers-dir", ownHeaders.absolutePath,
+                "-I", rootProject.file("lib/include").absolutePath) + flags + c.absolutePath, rustOut)
             if (rc == 2) {
                 skipped += name
                 if (name in known) failedKnown += name to "rust-codegen skipped (${rerr.lines().firstOrNull()?.take(200) ?: ""})"

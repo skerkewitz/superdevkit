@@ -137,16 +137,20 @@ fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let text = pp::preprocess(path, options).map_err(|e| e.to_string()).and_then(|src| {
+    let mir = pp::preprocess(path, options).map_err(|e| e.to_string()).and_then(|src| {
         let prog = front_end(path, &src, "test_main")?;
         let asm = asm_functions::collect(&prog, "test_main", true).map_err(|e| e.to_string())?;
         let mut module = raw_mir(&prog, &asm)?;
         let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main", &asm)?.0 };
-        rust_codegen::codegen::emit_module_lir_text(&module, &code, &asm_functions::bounds(&asm))
+        Ok((module, code, asm_functions::bounds(&asm)))
     });
+    let text = mir.map_err(CodegenError::Unsupported)
+        .and_then(|(module, code, asm)| rust_codegen::codegen::emit_module_lir_text(&module, &code, &asm));
     match text {
         Ok(text) => { print!("{text}"); ExitCode::SUCCESS }
-        Err(e) => { eprintln!("skip: {e}"); ExitCode::from(2) }
+        Err(CodegenError::Unsupported(e)) => { eprintln!("skip: {e}"); ExitCode::from(2) }
+        // not a skip: the gates must show a test whose code would be wrong
+        Err(CodegenError::Fail(e)) => { eprintln!("{e}"); ExitCode::from(1) }
     }
 }
 

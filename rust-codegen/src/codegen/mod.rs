@@ -133,21 +133,15 @@ fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize, file
     out
 }
 
-fn skip_reason(e: CodegenError) -> String {
-    match e {
-        CodegenError::Unsupported(m) => m,
-        CodegenError::Fail(m) => m,
-    }
-}
-
 /// Emit the LIR text of every function in `module` (for the `rustLirDiff` harness). The output
 /// is byte-identical to Java's `dampf.lir.LPrinter.print(unit, code)` on the same MIR, where
 /// `unit` contains one `LFunction` per function in order, without those written in assembly but
 /// with their C bodies — matches `java-side/LirDump`.
 ///
-/// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered.
-pub fn emit_module_lir_text(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<String, String> {
-    let lfs = mir_codegen::emit_module_functions(module, code, asm).map_err(skip_reason)?;
+/// [`CodegenError::Unsupported`] for a feature that is not ported, [`CodegenError::Fail`] for code
+/// that would be wrong.
+pub fn emit_module_lir_text(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<String, CodegenError> {
+    let lfs = mir_codegen::emit_module_functions(module, code, asm)?;
     let unit = LUnit {
         items: lfs.into_iter().flatten().map(LItem::Function).collect(),
     };
