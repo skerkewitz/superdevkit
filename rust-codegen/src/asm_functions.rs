@@ -5,12 +5,12 @@
 //! Not ported: the check of the assembly against its C body (`dampf.emu.AsmCheck`), which runs in
 //! dampf's emulator and does not change the ROM, and `--replace`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use dampf_rs::ast::{Function, Kind, Program, Type};
 use dampf_rs::source::SourcePos;
-use rust_mir::lower::mir_label;
+use rust_mir::lower::{CHECK_PREFIX, mir_label};
 
 use crate::asm::asm_function::{self, Analysis, LOCALS, Param, SourceError, Spec};
 
@@ -124,4 +124,29 @@ pub fn check_interrupts(asm: &[AsmFunction], program: &Program) -> Result<(), So
             a.name, a.file, kind.key().to_uppercase()) });
     }
     Ok(())
+}
+
+/// The bytes of locals of each function, by label, for [`rust_mir::lower::lower_with_assembly`].
+pub fn locals(asm: &[AsmFunction]) -> HashMap<String, i32> {
+    asm.iter().map(|a| (a.label.clone(), a.analysis.locals_bytes)).collect()
+}
+
+/// What the program starts from besides its entry: the functions, their C bodies, and every C
+/// symbol their assembly names.
+pub fn roots(asm: &[AsmFunction]) -> HashSet<String> {
+    let mut out = named(asm);
+    for a in asm {
+        out.insert(a.label.clone());
+        out.insert(format!("{CHECK_PREFIX}{}", a.label));
+    }
+    out
+}
+
+/// The C symbols the assembly names. Such a variable stays in bank $7E, where a 16-bit address
+/// reaches it.
+pub fn named(asm: &[AsmFunction]) -> HashSet<String> {
+    let symbol = |word: &&str| word.starts_with('_') && word[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    asm.iter().filter_map(|a| a.text.as_deref())
+        .flat_map(|text| text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_'))
+        .filter(symbol).map(str::to_string).collect()
 }

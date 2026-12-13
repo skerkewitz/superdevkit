@@ -13,6 +13,8 @@
 # A listed name that fails is a regression and fails the build; a sample not yet listed is
 # reported informationally. Coverage grows without breaking CI.
 arith32
+asm_functions
+asm_variables
 banks
 branches
 c23_anon_struct

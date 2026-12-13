@@ -5,6 +5,7 @@
 //! that asm::assembler, asm::linker and rom make a ROM of (compared by `rustRomDiff`); the
 //! variables and constant data come from [`globals`].
 
+pub mod asm_frames;
 pub mod globals;
 
 use std::collections::HashSet;
@@ -38,9 +39,8 @@ pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>,
     // the whole module at once: a caller's frame lies above those of the functions it calls
     let functions = mir_codegen::emit_module_functions(module, code)?;
     for (f, lf) in module.functions.iter().zip(functions) {
-        if without_code.contains(&f.name) {
-            continue;
-        }
+        // (the C body of an assembly function is only for dampf's check of the assembly)
+        let Some(lf) = lf.filter(|_| f.check_of.is_none() && !without_code.contains(&f.name)) else { continue };
         let mut text = String::new();
         if f.name == entry {
             writeln!(text, "\n        .export dampf_entry").unwrap();
@@ -57,6 +57,7 @@ pub fn emit_module(module: &Module, entry: &str, without_code: &HashSet<String>,
     Ok(parts.iter().enumerate().map(|(m, part)| {
         let mut out = prelude(module, without_code, parts.len());
         if m == 0 {
+            out.push_str(&asm_frames::emit(module));
             out.push_str(&globals.ram);
             out.push('\n');
         }
@@ -78,9 +79,13 @@ fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize) -> S
     writeln!(out, "        .i16").unwrap();
     writeln!(out, "        .importzp dampf_regs, dampf_ptr").unwrap();
     writeln!(out, "        .import dampf_mul16, dampf_mul32, dampf_udiv16, dampf_udiv32, dampf_sdiv32").unwrap();
-    if modules > 1 {
-        let all: Vec<&str> = module.functions.iter().map(|f| f.name.as_str()).filter(|n| !without_code.contains(*n))
-            .chain(module.globals.iter().map(|g| g.symbol.as_str())).collect();
+    if modules > 1 || module.functions.iter().any(|f| f.is_asm) {
+        // (the assembly of DAMPF_ASM imports the globals and the places of its parameters)
+        let all: Vec<String> = module.functions.iter()
+            .filter(|f| f.check_of.is_none() && !without_code.contains(&f.name)).map(|f| f.name.clone())
+            .chain(module.globals.iter().map(|g| g.symbol.clone()))
+            .chain(module.functions.iter().filter(|f| f.is_asm).flat_map(asm_frames::places).map(|(symbol, _)| symbol))
+            .collect();
         for names in all.chunks(8) {
             writeln!(out, "        .global {}", names.join(", ")).unwrap();
         }
@@ -102,13 +107,14 @@ fn skip_reason(e: CodegenError) -> String {
 
 /// Emit the LIR text of every function in `module` (for the `rustLirDiff` harness). The output
 /// is byte-identical to Java's `dampf.lir.LPrinter.print(unit, code)` on the same MIR, where
-/// `unit` contains one `LFunction` per function in order — matches `java-side/LirDump`.
+/// `unit` contains one `LFunction` per function in order, without those written in assembly but
+/// with their C bodies — matches `java-side/LirDump`.
 ///
 /// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered.
 pub fn emit_module_lir_text(module: &Module, code: &Code) -> Result<String, String> {
     let lfs = mir_codegen::emit_module_functions(module, code).map_err(skip_reason)?;
     let unit = LUnit {
-        items: lfs.into_iter().map(LItem::Function).collect(),
+        items: lfs.into_iter().flatten().map(LItem::Function).collect(),
     };
     Ok(printer::print_with(&unit, code))
 }

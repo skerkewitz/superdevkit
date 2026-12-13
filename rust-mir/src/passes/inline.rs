@@ -55,7 +55,7 @@ pub fn run(m: &mut Module, mut simplify: impl FnMut(&mut Module, usize)) -> bool
         if m.functions[i].name.is_empty() {
             continue;
         }
-        if is_asm(&m.functions[i]) {
+        if m.functions[i].is_asm {
             continue;
         }
         let mut into = false;
@@ -85,7 +85,7 @@ pub fn run(m: &mut Module, mut simplify: impl FnMut(&mut Module, usize)) -> bool
                     if callee_idx == i {
                         continue; // never inline a function into itself
                     }
-                    if is_asm(&m.functions[callee_idx]) {
+                    if m.functions[callee_idx].is_asm {
                         continue;
                     }
                     let n = size(&m.functions[callee_idx]);
@@ -118,11 +118,6 @@ pub fn run(m: &mut Module, mut simplify: impl FnMut(&mut Module, usize)) -> bool
         }
     }
     changed
-}
-
-fn is_asm(_f: &Function) -> bool {
-    // rust-mir does not yet model asm functions; this hook mirrors Java's `f.isAsm()`.
-    false
 }
 
 /// Number of instructions in `f`.

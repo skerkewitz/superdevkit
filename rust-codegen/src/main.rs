@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 use dampf_rs::ast::Program;
 use rust_codegen::asm::asm_function::SourceError;
-use rust_codegen::asm_functions;
+use rust_codegen::asm_functions::{self, AsmFunction};
 use rust_codegen::backend::mir_codegen::CodegenError;
 use rust_codegen::backend::variable_banks;
 use rust_codegen::rom::Interrupt;
@@ -82,23 +82,31 @@ fn front_end(path: &str, src: &str, entry: &str) -> Result<Program, String> {
     Ok(prog)
 }
 
-/// rust-mir Lower: the MIR before any pass. An error is the reason to skip.
-fn raw_mir(prog: &Program) -> Result<rust_mir::mir::Module, String> {
+/// rust-mir Lower: the MIR before any pass; `asm` are the functions written in assembly. An error
+/// is the reason to skip.
+fn raw_mir(prog: &Program, asm: &[AsmFunction]) -> Result<rust_mir::mir::Module, String> {
     if prog.functions.iter().any(|f| f.interrupt.is_some()) {
         // (so Java's ContextCopies, which comes here, would change nothing)
         return Err("the program has an interrupt handler (DAMPF_INTERRUPT)".to_string());
     }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust_mir::lower::lower(prog)))
+    let locals = asm_functions::locals(asm);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust_mir::lower::lower_with_assembly(prog, &locals)))
         .map_err(|e| format!("lower: {:?}", e.downcast_ref::<String>()))
 }
 
-/// What `dampf.Compiler` does to the MIR before `MirCodeGen`: the functions `entry` (a label)
-/// does not reach go, then the optimizer runs. Returns the speeds of the code's accesses, which
-/// say which variables live in bank $7F.
-fn optimise(module: &mut rust_mir::mir::Module, entry: &str) -> Result<Code, String> {
-    rust_mir::reachable::run(module, &[entry]);
+/// What `dampf.Compiler` does to the MIR before `MirCodeGen`: the functions that `entry` (a label)
+/// and the assembly do not reach go, then the optimizer runs. Returns the speeds of the code's
+/// accesses, which say which variables live in bank $7F, and the functions that need no code of
+/// their own.
+fn optimise(module: &mut rust_mir::mir::Module, entry: &str, asm: &[AsmFunction]) -> Result<(Code, HashSet<String>), String> {
+    let from_asm = asm_functions::roots(asm);
+    let roots: Vec<&str> = from_asm.iter().map(String::as_str).chain([entry]).collect();
+    rust_mir::reachable::run(module, &roots);
     rust_mir::optimizer::run(module);
-    Ok(Code::with_ram_long(true, variable_banks::second_bank(module)?))
+    let need_code = rust_mir::reachable::need_code(module, &roots);
+    let without_code = module.functions.iter().map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
+    let second_bank = variable_banks::second_bank(module, &asm_functions::named(asm))?;
+    Ok((Code::with_ram_long(true, second_bank), without_code))
 }
 
 /// `rust-codegen lir-dump [--raw-mir] <file.c>`: print the LIR text of every function via
@@ -115,8 +123,10 @@ fn cmd_lir_dump(args: &[String]) -> ExitCode {
         }
     };
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}")).and_then(|src| {
-        let mut module = raw_mir(&front_end(path, &src, "test_main")?)?;
-        let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main")? };
+        let prog = front_end(path, &src, "test_main")?;
+        let asm = asm_functions::collect(&prog, "test_main", true).map_err(|e| e.to_string())?;
+        let mut module = raw_mir(&prog, &asm)?;
+        let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main", &asm)?.0 };
         rust_codegen::codegen::emit_module_lir_text(&module, &code)
     });
     match text {
@@ -261,23 +271,20 @@ fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
     let source_error = |e: SourceError| CompileError::Fail(e.to_string());
     let asm = asm_functions::collect(&prog, entry, true).map_err(source_error)?;
     asm_functions::check_interrupts(&asm, &prog).map_err(source_error)?;
-    let mut module = raw_mir(&prog).map_err(CompileError::Skip)?;
-    if !asm.is_empty() {
-        return Err(CompileError::Skip("the program has a function in assembly (DAMPF_ASM)".to_string()));
-    }
+    let mut module = raw_mir(&prog, &asm).map_err(CompileError::Skip)?;
     let entry_label = rust_mir::lower::mir_label(&format!("_{entry}"));
     if module.function(&entry_label).is_none() {
         return Err(CompileError::Fail(format!("entry function '{entry}' not found in MIR")));
     }
-    let code = optimise(&mut module, &entry_label).map_err(CompileError::Fail)?;
-    let need_code = rust_mir::reachable::need_code(&module, &[&entry_label]);
-    let without_code: HashSet<String> = module.functions.iter()
-        .map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
-
-    let modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code).map_err(|e| match e {
+    let (code, without_code) = optimise(&mut module, &entry_label, &asm).map_err(CompileError::Fail)?;
+    let mut modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code).map_err(|e| match e {
         CodegenError::Unsupported(m) => CompileError::Skip(m),
         CodegenError::Fail(m) => CompileError::Fail(m),
     })?;
+    for a in &asm {
+        eprintln!("{}: note: the assembly of '{}', {}, was not checked against its C body (dampf does)", a.pos, a.name, a.file);
+        modules.extend(a.text.clone());   // (a file with several functions once)
+    }
     // the assembly next to the ROM, with the names dampf gives it
     let base = output.strip_suffix(".sfc").unwrap_or(output);
     for (i, text) in modules.iter().enumerate() {

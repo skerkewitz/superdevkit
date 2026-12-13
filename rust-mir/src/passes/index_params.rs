@@ -37,7 +37,7 @@ pub fn run(m: &mut Module) -> bool {
     for fi in 0..n {
         let f_name = m.functions[fi].name.clone();
         let callers = sites.get(&f_name).cloned().unwrap_or_default();
-        if callers.is_empty() || pointer_params::is_asm(&m.functions[fi]) {
+        if callers.is_empty() || m.functions[fi].is_asm {
             continue;
         }
         // Plans in parameter order (Java uses a LinkedHashMap).

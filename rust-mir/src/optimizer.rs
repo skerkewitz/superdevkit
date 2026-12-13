@@ -61,7 +61,7 @@ pub fn run(m: &mut Module) {
     // Module-level ConstLoads: fold constant loads across every function. Java sets the
     // `constLoads` flag to true here so later per-function rounds also call ConstLoads.
     for i in 0..m.functions.len() {
-        if with_module(m, i, |mm, f| const_loads::run(mm, f)) {
+        if !m.functions[i].is_asm && with_module(m, i, |mm, f| const_loads::run(mm, f)) {
             again = true;
         }
     }
@@ -84,7 +84,7 @@ pub fn run(m: &mut Module) {
 
     // 32-bit values split into 16-bit halves; re-run the main loop on any function that split.
     for i in 0..m.functions.len() {
-        if split_words::run(&mut m.functions[i]) {
+        if !m.functions[i].is_asm && split_words::run(&mut m.functions[i]) {
             function_rounds(m, i, &writes, true);
         }
     }
@@ -94,15 +94,15 @@ pub fn run(m: &mut Module) {
     // `if (r.pass("CompareSum", f, ...)) r.function(f);`, so the leftover 32-bit sext/add of
     // the original compare are DCE'd and the SLE/SGE limit test is canonicalised to SLT/SGT.
     for i in 0..m.functions.len() {
-        if compare_sum::run(&mut m.functions[i]) {
+        if !m.functions[i].is_asm && compare_sum::run(&mut m.functions[i]) {
             function_rounds(m, i, &writes, true);
         }
     }
 
     // Last: SinkCompares + Schedule on every function.
-    for i in 0..m.functions.len() {
-        sink_compares::run(&mut m.functions[i]);
-        schedule::run(&mut m.functions[i]);
+    for f in m.functions.iter_mut().filter(|f| !f.is_asm) {
+        sink_compares::run(f);
+        schedule::run(f);
     }
 
     verifier::verify(m);
@@ -118,6 +118,9 @@ fn function_rounds(
     writes: &std::collections::HashMap<usize, bool>,
     const_loads_enabled: bool,
 ) {
+    if m.functions[i].is_asm {
+        return;   // a stand-in for hand-written assembly: nothing to look into
+    }
     let mut changed = true;
     let mut round = 0;
     while changed && round < 20 {

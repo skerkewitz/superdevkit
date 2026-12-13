@@ -21,8 +21,7 @@ then generating the code around it.
   `expr::parse`, `Section::emit` and the directives return the message, and `Assembler::run` puts
   `file:line: ` in front of it once.
 
-`compile` runs all of this, so a wrong file is an error with dampf's message. A program
-whose files are right is still skipped (exit code 2) until part 2.
+`compile` runs all of this, so a wrong file is an error with dampf's message.
 
 ### How it was compared with Java
 
@@ -41,7 +40,7 @@ byte/boolean array because "c" is null` for an `.else` or `.endif` without `.if`
 so, and `/ by zero`, for which the JVM gives `null` once it has thrown it often enough. At first
 Rust took `lda 1/0` for an expression without a value yet and accepted the file; that is fixed.
 
-### What is not as in Java
+### What is not as in Java, on this side
 
 - `--replace f=file.s` of the command line.
 - `an escape \q is not supported` in the file's name: Rust's lexer has already read the escapes.
@@ -49,3 +48,64 @@ Rust took `lda 1/0` for an expression without a value yet and accepted the file;
   an unexpected token.
 - A struct as a parameter or result is refused by `AsmFunctions`; Java's front end refuses it
   earlier, for every function. Rust's front end does not have that rule.
+
+## Part 2: the code around it
+
+### In the MIR
+
+`lower_with_assembly` puts a stand-in into the module for each assembly function: its parameters, a
+slot for its locals and a return, with `is_asm` set. No pass looks into it or inlines it, `Gvn`
+takes it that it writes any memory. Before, a function without blocks counted as assembly, and the
+front end never made one.
+
+**The C body is compiled as well**, as `_dampf_check_<f>`, although the check that needs it is not
+ported and the body is not in the ROM. It still decides what is in the ROM: what only the body calls
+is reachable and gets code, and its calls count where `Inline` asks how often a function is called.
+
+### In the code
+
+- The parameters lie at fixed places from `dampf_frame`, 2 bytes for 8 and 16 bits, 4 for the rest,
+  then the locals. An assembly function calls nothing, so its frame starts at 0 and the frames of
+  its callers go above it. `codegen/asm_frames.rs` writes the places as equates for the assembly, and
+  `emit_placed` asserts that the layout, which the call sites use, has the same ones.
+- A call that returns an `i8` masks the high byte, which the assembly may leave as it likes.
+- Every C symbol an assembly file names is a root of `Reachable` and stays in bank $7E, where a
+  16-bit address reaches it.
+- The generated module exports its symbols also when it is the only one. Each assembly file is one more
+  module for the linker, once, however many functions it has.
+
+### The gates
+
+`java-side/LirDump.java` lowered the C body in place of the assembly, and so did `lir-dump`. The gates
+therefore compared code that is in no ROM. Both now do what `Compiler` does (`AsmPrograms.java`),
+and print the `_dampf_check_` bodies after the other functions. `rustLirRunDiff` links the assembly
+with the exchanged functions and leaves the bodies out, so `asm_functions` runs the assembly there
+for the first time.
+
+`fixtures/rom/asm_variables.c` is new, for `rustRomDiff`. It has what `asm_functions` has not: a
+variable that is kept in $7E because the assembly names it while a smaller one goes to $7F, a variable
+and a table only the assembly reads, a function only the C body calls, locals, and a second file.
+
+### Counts
+
+"Before" is `develop` at cb0fa28 (#236, with the marks of #237).
+
+| Gate | Pipeline | Before | After |
+|---|---|---|---|
+| `rustRomDiff`, identical ROMs | optimised MIR | 71 of 97, 4 skipped | **73 of 98**, 3 skipped |
+| `rustLirDiff`, identical | optimised MIR | 65 of 94 | 65 of 94 |
+| `rustLirRawMirDiff`, identical | raw MIR | 83 of 94 | 83 of 94 |
+| `rustLirRunDiff`, right | optimised MIR | 86 of 90, 4 wrong | 86 of 90, 4 wrong |
+
+The two new ROMs are `asm_functions`, skipped before, and the new fixture. `asm_functions` was
+already in the lists of the other three, with its C bodies in place of the assembly; it stays
+identical and right with the assembly. The 4 wrong results are the old ones (`compare`,
+`loop_collapse`, `multiply_runtime`, `romdata`: the multiplier's bank, #235). The 3 programs still
+skipped have interrupt handlers. 32 more ROMs are identical since #237 and not in
+`known-passing.txt`; they are not this slice's, so it does not add them.
+### For the next slices
+
+- **`Timing` needs the bounds of the assembly.** Rust asks for a callee's worst case nowhere yet;
+  #235 brings that, for the choice whether `Widths` is kept. From then on a caller of an assembly
+  function has no bound in Rust where Java has one. `Analysis.best` and `worst` have the numbers.
+- `weights`, `frame-layout` and `timing` still lower the C body in place, on both sides.

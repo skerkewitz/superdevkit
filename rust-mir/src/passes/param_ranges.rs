@@ -45,7 +45,7 @@ pub fn run(m: &mut Module) -> bool {
     for &fi in post.iter().rev() {
         let empty: Vec<(usize, InstrId)> = Vec::new();
         let calls = sites.get(&fi).unwrap_or(&empty);
-        if calls.is_empty() || super::pointer_params::is_asm(&m.functions[fi]) {
+        if calls.is_empty() || m.functions[fi].is_asm {
             continue;
         }
         let params = m.functions[fi].params.clone();

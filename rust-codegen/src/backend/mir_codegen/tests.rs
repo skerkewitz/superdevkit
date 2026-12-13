@@ -27,8 +27,8 @@ fn compile(src: &str) -> (Module, ModuleLayout, PlacedFrames) {
 /// Every frame operand of a function lies in its own frame, above the frames of all it calls, or
 /// is a parameter of a function it calls and lies exactly there. So no value of a caller, live over
 /// a call or not, shares a byte with a callee's frame.
-fn check_disjoint(module: &Module, layout: &ModuleLayout, placed: &PlacedFrames, code: &[LFunction]) {
-    for (f, lf) in module.functions.iter().zip(code) {
+fn check_disjoint(module: &Module, layout: &ModuleLayout, placed: &PlacedFrames, code: &[Option<LFunction>]) {
+    for (f, lf) in module.functions.iter().zip(code).filter_map(|(f, lf)| Some((f, lf.as_ref()?))) {
         let frame = placed.of(&f.name);
         let callees = layout.callees.get(&f.name).cloned().unwrap_or_default();
         for c in &callees {
@@ -185,9 +185,9 @@ fn optimised_code(src: &str, function: &str) -> Vec<String> {
     rust_mir::reachable::run(&mut module, &["_test_main"]);
     rust_mir::optimizer::run(&mut module);
     let ranges: Vec<Ranges> = module.functions.iter().map(Ranges::analyze).collect();
-    let code = Code::with_ram_long(true, crate::backend::variable_banks::second_bank(&module).unwrap());
+    let code = Code::with_ram_long(true, crate::backend::variable_banks::second_bank(&module, &HashSet::new()).unwrap());
     let (code, _) = emit_placed(&module, &ranges, &code).expect("compiles");
-    let f = code.iter().find(|f| f.name() == function).expect("the function has code");
+    let f = code.iter().flatten().find(|f| f.name() == function).expect("the function has code");
     assert!(f.items().iter().all(|it| !matches!(it, crate::lir::LItem::Mark(_))), "a mark is left");
     f.instrs().iter().map(|i| format!("{} {}", i.mnemonic, i.operand.as_deref().unwrap_or("")).trim_end().to_string()).collect()
 }

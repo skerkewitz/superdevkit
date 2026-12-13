@@ -35,7 +35,10 @@ rust-codegen weights <file.c>             lower to MIR and dump Weights.of() per
 ```
 
 Exit codes mirror `rust-mir`: `0` success; `2` skip (not ported: for `compile`,
-programs with interrupt handlers or assembly functions); `1` hard failure.
+programs with interrupt handlers); `1` hard failure.
+
+A function written in assembly (DAMPF_ASM) is checked as dampf checks it, except that its assembly does not
+run against its C body. `compile` says so on stderr for each one.
 
 ## Cross-check: the Gradle tasks
 
@@ -103,6 +106,8 @@ Slice-3v-asm (functions written in assembly, DAMPF_ASM):
 
 - `dampf.asm.AsmFunction` → `src/asm/asm_function.rs`
 - `dampf.AsmFunctions` → `src/asm_functions.rs`, without the check of the assembly against its C body
+- `dampf.backend.MirCodeGen.asmFrames` → `src/codegen/asm_frames.rs`
+- `java-side/AsmPrograms.java` gives `LirDump` what `dampf.Compiler` takes from the assembly
 
 Slice-3a:
 
