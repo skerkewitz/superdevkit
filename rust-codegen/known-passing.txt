@@ -87,6 +87,7 @@ regress_phi_copy_flags
 regress_phi_through_cast
 regress_pointer_index_sum
 regress_signed_compare_value
+regress_store_at_blank_line
 regress_x_step_address
 regress_x_two_entries
 regress_y_index_range

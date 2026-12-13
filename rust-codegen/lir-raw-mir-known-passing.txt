@@ -188,3 +188,6 @@ register_part_of_loop
 regress_byte_high_byte
 regress_signed_compare_value
 inlined_outer_loop
+#
+# Slice-3u-regchoice: the new exec test (91 of 95).
+regress_store_at_blank_line

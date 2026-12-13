@@ -456,4 +456,46 @@ class RegisterChoiceTest {
         int beq = out.indexOf("beq done");
         assertEquals(true, beq > 0 && !out.get(beq - 1).startsWith("copy") && !out.get(beq - 1).startsWith("sta"), out.toString());
     }
+
+    /** v in X for the loop; the block it is left to has no label and starts with a blank line. */
+    private static LFunction loopLeftToABlankLine(java.util.function.Supplier<LItem> blank) {
+        LFunction f = new LFunction(new LDirective(LDirective.Kind.PROC, null, List.of("f"), null, ".proc f"));
+        f.rebuild(List.of(blank.get(), ins("sta", place(V)), ins("jsl", new LOperand.Label("g")), blank.get(),
+                new dampf.lir.LLabel("loop"),
+                ins("lda", place(V)), ins("eor", global("_c", LOperand.Index.NONE)), ins("sta", place(V)), ins("bne", new LOperand.Label("loop")),
+                blank.get(), ins("jsl", new LOperand.Label("g")), blank.get(),
+                ins("lda", place(V)), ins("sta", global("_out", LOperand.Index.NONE)), ins("rtl")));
+        PlaceColouring.Frame frame = new PlaceColouring.Frame() {
+            @Override
+            public Integer fixed(PlaceColouring.Place p) {
+                return null;
+            }
+
+            @Override
+            public int bytes(PlaceColouring.Place p) {
+                return 2;
+            }
+        };
+        dampf.lir.LBlock loop = f.block("loop");
+        RegisterChoice.run(f, o -> o.key() == V, frame, Map.of(loop, 64.0), false, false, List.of(Set.of(loop)),
+                dampf.util.PassLimit.none());
+        return f;
+    }
+
+    @Test
+    void aStoreAtABlankLineGoesToThatLineOnly() {
+        // the blank lines as the code generators write them: each is an item of its own
+        LFunction f = loopLeftToABlankLine(() -> dampf.lir.LParser.line(""));
+        assertEquals(List.of("sta", "jsl", "ldx", "txa", "eor", "tax", "bne", "stx", "jsl", "lda", "sta", "rtl"),
+                f.instrs().stream().map(LInstr::mnemonic).toList());
+    }
+
+    @Test
+    void oneObjectTwiceInTheCodeIsAnError() {
+        // the choice looks items up by object: a store at such a line would go to all of them
+        LItem line = LDirective.blankLine();
+        IllegalStateException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> loopLeftToABlankLine(() -> line));
+        assertEquals(true, e.getMessage().startsWith("one object twice in the code of f"), e.getMessage());
+    }
 }

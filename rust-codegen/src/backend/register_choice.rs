@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::backend::place_colouring::{owner_group, Analysis, BitSet, Group};
 use crate::lir::reg_contents;
-use crate::lir::{DirectiveKind, LBlock, LFunction, LInstr, LItem, LMark, LOperand, Mem, Owner};
+use crate::lir::{LBlock, LFunction, LInstr, LItem, LMark, LOperand, Mem, Owner};
 use crate::lir::passes::redundant_loads::{self, reads as flag_reads, writes as flag_writes};
 use crate::target::cycles65816;
 
@@ -84,7 +84,7 @@ struct Plan {
     reg: Reg,
     replace: HashMap<usize, Vec<LItem>>,
     benefit: f64,
-    /// Where the plan affects the code: the [`positions`] of the items, not their flat indices.
+    /// Flat item indices where the plan affects the code.
     region: BitSet,
 }
 
@@ -102,8 +102,6 @@ struct Round {
     flags_out: HashMap<usize, u32>,
     r_live_out: HashMap<usize, bool>,
     read: BitSet,
-    /// The position of every item, by flat index (see [`positions`]).
-    position: Vec<usize>,
     /// Groups each block's items name (by rep index).
     named: HashMap<usize, HashSet<usize>>,
     /// Loads of A that RedundantLoads will take anyway (flat item indexes).
@@ -203,7 +201,6 @@ fn rounds(
             flags_out: flags_live_out(&code, shape),
             r_live_out: register_live_out(lf, r, shape),
             read: read_units(an),
-            position: positions(lf),
             named: named_groups(lf, an),
             free: free_loads(lf, &code),
             a_live_out: a_live_out(lf, shape),
@@ -301,74 +298,9 @@ fn rounds(
 
 // ---------------------------------------------------------------- bookkeeping
 
-/// The position of every item, by flat index: what the regions of two plans are compared by.
-///
-/// **All blank lines have one position, on purpose.** Java keeps the positions in an
-/// `IdentityHashMap`, and every blank line of a function is the one object
-/// `LDirective.BLANK_LINE`. So two plans whose regions both have a blank line in them (there is
-/// one before every C line) overlap wherever they are, and the second waits for the next round.
-/// That makes no plan wrong, but it decides which are taken, and Rust has to choose as Java does.
-///
-/// The number is the one Java ends up with: `put(item, position.size())` gives the line the
-/// position of its last occurrence, and as the map does not grow for a key it has, the item after
-/// that occurrence gets the same number once more. A φ copy is one item in Java, so both halves
-/// of the pair have one position.
-///
-/// `BLANK_LINE` is the only item Java shares. The other place where that shows is
-/// [`blocks_of_items`].
-fn positions(lf: &LFunction) -> Vec<usize> {
-    let mut out: Vec<usize> = Vec::new();
-    let mut size = 0usize; // Java's `position.size()`
-    let mut blanks: Vec<usize> = Vec::new();
-    for b in &lf.blocks {
-        for (k, it) in b.items.iter().enumerate() {
-            if is_copy(it) && k > 0 && matches!(it, LItem::Instr(i) if i.mnemonic == "sta") {
-                out.push(out[out.len() - 1]); // the copy's load is at k - 1
-                continue;
-            }
-            out.push(size);
-            let blank = is_blank(it);
-            if !blank || blanks.is_empty() {
-                size += 1;
-            }
-            if blank {
-                blanks.push(out.len() - 1);
-            }
-        }
-    }
-    if let Some(&last) = blanks.last() {
-        let at = out[last];
-        for k in blanks {
-            out[k] = at;
-        }
-    }
-    out
-}
-
-fn is_blank(it: &LItem) -> bool {
-    matches!(it, LItem::Directive(d) if d.kind == DirectiveKind::Blank)
-}
-
 /// The block of every item, by flat index.
-///
-/// **All blank lines are in the last block that has one, on purpose**, as in Java's `origins`,
-/// another map by item (see [`positions`]). [`follow`] asks for the first item of a block, and a
-/// block without a label can start with a blank line: the C line after a small block copy, which
-/// ends with the branch of its loop. After the first round such a block has the weight and the
-/// loops of another one. That is a worse estimate, not wrong code: a plan for a set of blocks
-/// loads and stores on every way into and out of it, whatever the set.
-///
-/// **What follows in Java is a bug and is not copied here.** The loop seems to be left to that
-/// block then, and [`loop_edges`] may put a store at its first item. Java's `apply` looks that up
-/// by item again and puts the store before *every* blank line of the function, where the register
-/// holds something else. Rust's `replace` goes by flat index: one store, in its place.
 fn blocks_of_items(lf: &LFunction) -> Vec<usize> {
-    let last_blank = lf.blocks.iter().rposition(|b| b.items.iter().any(is_blank));
-    let mut out = Vec::new();
-    for (bi, b) in lf.blocks.iter().enumerate() {
-        out.extend(b.items.iter().map(|it| if is_blank(it) { last_blank.unwrap_or(bi) } else { bi }));
-    }
-    out
+    lf.blocks.iter().enumerate().flat_map(|(bi, b)| std::iter::repeat(bi).take(b.items.len())).collect()
 }
 
 /// The members of group `gi` by name: the same in every round (Java's `key`).
@@ -912,7 +844,8 @@ fn plan(
                 // a φ copy, `lda from` at k - 1 and `sta to` here, as one item (Java's LCopy)
                 let (to, from) = (touches(an, gi, it), touches(an, gi, &items[k - 1]));
                 if live.intersects(&units) || to || from {
-                    region.set(round.position[flat_k]);
+                    region.set(flat_k);
+                    region.set(flat_k - 1);
                 }
                 if to || from {
                     let (LItem::Instr(st), LItem::Instr(ld)) = (it, &items[k - 1]) else { unreachable!() };
@@ -948,7 +881,7 @@ fn plan(
             let g_live_after = live.intersects(&units);
             let named = touches(an, gi, it);
             if g_live_after || named {
-                region.set(round.position[flat_k]);
+                region.set(flat_k);
             }
 
             // Compute "fused" opportunity (step / compare / load-form).
@@ -964,7 +897,7 @@ fn plan(
                 }
                 let affected = fused_replace(an, gi, r, &items, k, &mut replace, &mut done, block_flat_start);
                 for x in &affected {
-                    region.set(round.position[block_flat_start + *x]);
+                    region.set(block_flat_start + *x);
                 }
                 benefit += w * fused_cycles;
                 // the "load" that counts as a read: LDA (of the CPX form) or the LDA of step
@@ -1003,7 +936,7 @@ fn plan(
                     }
                 }
                 for j in k..=*uses.last().unwrap() {
-                    region.set(round.position[block_flat_start + j]);
+                    region.set(block_flat_start + j);
                 }
                 replace.insert(flat_k, vec![]);
                 let ldx_cycles = if let LItem::Instr(ldx_i) = it { cycles_of(ldx_i) } else { 0 };
@@ -1706,7 +1639,7 @@ fn loop_edges(
                 vec![anchor_item, LItem::Instr(load_instr.clone())]
             };
             replace.insert(anchor_flat, seq);
-            region.set(round.position[anchor_flat]);
+            region.set(anchor_flat);
             cost += weights.get(&p).copied().unwrap_or(1.0) * cycles_of(&load_instr) as f64;
         }
     }
@@ -1742,7 +1675,7 @@ fn loop_edges(
                     vec![LItem::Instr(store_instr.clone()), anchor_item]
                 };
                 replace.insert(anchor_flat, seq);
-                region.set(round.position[anchor_flat]);
+                region.set(anchor_flat);
                 cost += weights.get(&t).copied().unwrap_or(1.0) * cycles_of(&store_instr) as f64;
             }
         }
@@ -1793,7 +1726,7 @@ fn part_edges(
                     return None;
                 }
                 let c = at_end(lf, &successors_all, p, on_place(r.load(), &place),
-                    replace, region, round, weights, &flat_start)?;
+                    replace, region, weights, &flat_start)?;
                 cost += c;
             }
         }
@@ -1823,10 +1756,10 @@ fn part_edges(
                     vec![LItem::Instr(store_instr.clone()), anchor_item]
                 };
                 replace.insert(anchor_flat, seq);
-                region.set(round.position[anchor_flat]);
+                region.set(anchor_flat);
                 cost += weights.get(&t).copied().unwrap_or(1.0) * cycles_of(&store_instr) as f64;
             } else {
-                let c = at_end(lf, &successors_all, bi, store_instr, replace, region, round, weights, &flat_start)?;
+                let c = at_end(lf, &successors_all, bi, store_instr, replace, region, weights, &flat_start)?;
                 cost += c;
             }
         }
@@ -1834,10 +1767,9 @@ fn part_edges(
     Some(cost)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn at_end(
     lf: &LFunction, successors_all: &[Vec<usize>], p: usize, i_new: LInstr,
-    replace: &mut HashMap<usize, Vec<LItem>>, region: &mut BitSet, round: &Round,
+    replace: &mut HashMap<usize, Vec<LItem>>, region: &mut BitSet,
     weights: &HashMap<usize, f64>, flat_start: &[usize],
 ) -> Option<f64> {
     if successors_all[p].len() != 1 || lf.blocks[p].items.is_empty() {
@@ -1858,7 +1790,7 @@ fn at_end(
         vec![anchor_item, LItem::Instr(i_new.clone())]
     };
     replace.insert(anchor_flat, seq);
-    region.set(round.position[anchor_flat]);
+    region.set(anchor_flat);
     Some(weights.get(&p).copied().unwrap_or(1.0) * cycles_of(&i_new) as f64)
 }
 

@@ -103,3 +103,6 @@ compare
 loop_collapse
 multiply_runtime
 romdata
+#
+# Slice-3u-regchoice: 91 of 91, with the new exec test.
+regress_store_at_blank_line

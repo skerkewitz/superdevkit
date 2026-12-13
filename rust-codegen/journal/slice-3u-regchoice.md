@@ -1,52 +1,62 @@
-# Slice-3u-regchoice: the register choice takes what Java takes (optimised: 80→89 of 94)
+# Slice-3u-regchoice: a bug in Java's register choice (optimised: 80→90 of 95)
 
-Two causes, both traced in slice 3t-marks, and a bug in Java's register choice found on the way.
+Slice 3t-marks traced ten tests to two causes: Java takes all blank lines for one line, and Rust
+forgot the owner of a load it moved. The first is a bug in Java that gives wrong results. It is
+corrected in Java, not copied.
 
 ## Counts
 
-Measured with `develop` at 2c04849 (#235, #236) merged; before is that `develop`.
+Before is `develop` at 2c04849 (#235, #236). After has one test more, `regress_store_at_blank_line`.
 
 | What | Pipeline | Before | After |
 |---|---|---|---|
-| `rustLirDiff`, identical | optimised MIR | 80 of 94 | **89 of 94** (2 differ, 3 skipped) |
-| `rustLirRawMirDiff`, identical | raw MIR | 89 of 94 | **90 of 94** (1 differs, 3 skipped) |
-| `rustLirRunDiff`, right | optimised MIR | 90 of 90 | 90 of 90 (3 skipped) |
-| `rustRomDiff`, identical | optimised MIR | 83 of 97 | **92 of 97** (1 differs, 4 skipped) |
+| `rustLirDiff`, identical | optimised MIR | 80 of 94 | **90 of 95** (2 differ, 3 skipped) |
+| `rustLirRawMirDiff`, identical | raw MIR | 89 of 94 | **91 of 95** (1 differs, 3 skipped) |
+| `rustLirRunDiff`, right | optimised MIR | 90 of 90 | **91 of 91** (3 skipped) |
+| `rustRomDiff`, identical | optimised MIR | 83 of 97 | **93 of 98** (1 differs, 4 skipped) |
 
 New on optimised MIR are nine of the ten tests slice 3t-marks named: `compare_zero`, `licm_likely`,
 `mul_by_256`, `pair_loops`, `pointer_index`, `register_part_of_loop`, `regress_do_conditional`,
 `regress_phi_copy_flags`, `regress_y_index_range`. The tenth, `loop_bounds`, came with #235. New on
-raw MIR: `strings`. Without #235 the first six were identical (71 of 94); the last three needed
-`HighByteZero` to know the owners as well.
+raw MIR: `strings`.
 
 What still differs: `regress_phi_overlap` (biased compares, not ported) and `string_h`, whose `.dbg`
 lines have a temporary path in them. The ROM of `string_h` is identical.
 
 `known-passing.txt` had 39 C tests of the 83 identical ROMs; the other 44 could have been lost
-without a gate failing. All 92 are in it now.
+without a gate failing. All of them are in it now, 93 with the new test.
 
-## One position for all blank lines
+## A bug in Java's register choice: dampf computed wrong results
 
-`LDirective.BLANK_LINE` is one object, and Java's `RegisterChoice` keeps what it knows of an item in
-maps by object. Two of them give another answer for a blank line than one would expect:
+All blank lines of a listing were one object, `LDirective.BLANK_LINE`, and `RegisterChoice` keeps
+what it knows of an item in maps by object. Three of them went wrong:
 
-- **`position`.** Two plans share a round if their regions do not overlap, and every C line starts
-  with a blank line. `position.put(it, position.size())` leaves the line with the number of its last
-  occurrence, and because the map does not grow for a key it has, the item after that one gets the
-  same number. `register_choice::positions` gives the same numbers. Everything that sets a region
-  goes through it: the live range, forms of several instructions, `LDX` taken over by Y, and the
-  loads and stores on the ways into and out of a loop.
-- **`origin`.** After a round the new blocks take weight and loops from the block their first item
-  was in. The code after a small block copy (`bpl` of its loop) has no label and can start with a
-  blank line; Java gives it those of the last block with a blank line. `blocks_of_items` does, too.
-  No exec test changes by it.
+- **`replace`**, what stands in an item's place after a choice. Where a loop is left to a block
+  without a label, the store of the register goes to the block's first item. If that was a blank
+  line, `apply` put the store before **every** blank line of the function, with something else in the
+  register, and the value's place was overwritten.
+- **`position`**, for the rounds: two choices share a round if their regions do not overlap. Every C
+  line starts with a blank line, and all of them had the position of the last one, so choices that
+  have nothing to do with each other counted as overlapping.
+- **`origin`**, where a block gets its weight and its loops from after a round. The code after a
+  small block copy (`bpl` of its loop) has no label and can start with a blank line; it got those of
+  the last block with one, and so could fall out of its loop. That is how the first case came about:
+  the loop seemed to be left there.
 
-Nothing else is shared. `BLANK_LINE` is the only `LItem` in a constant. The other maps by item in
-`dampf.lir` and `dampf.backend` are asked for instructions, φ copies, marks or labels, or keyed by
-block. `LOperand` has constants (`P`, `Q`, `A`), but no map by operand compares them by object.
-`DeadStores.sinkOnce` also replaces items by object, and its place is a block's first item where
-there is no label. In the exec tests Rust never sank a store to a blank line, so this is not shown
-to go wrong, only possible.
+It needs a loop with a block copy of less than 8 bytes, or through a pointer, and C lines after it in
+the loop. `regress_store_at_blank_line` is the smallest program found: 90 instead of 109. Of 395
+generated programs of this shape that compile, 12 got such stores and 11 of those computed wrong
+results. `PlaceCheck` does not see it.
+
+**Java is corrected**: `LDirective.blankLine()` makes a new object each time, all 12 programs are
+right, and `RegisterChoice` refuses a function with one object in it twice. The other maps and sets
+by item in `dampf.lir` and `dampf.backend` (`DeadStores.replace`, `PlaceColouring.access`,
+`PlaceCheck.marks`, `HighByteZero.zeroBefore`, `Widths.node`) rely on the same thing. `BLANK_LINE`
+was the only item in a constant. `DeadStores` can put a store at a block's first item as well; in the
+exec tests Rust's never did so at a blank line.
+
+This branch first gave Rust the shared position and `origin`, to choose as Java did. That is out
+again: Rust tells items apart by their place in the listing and never had the bug.
 
 ## The owner of a moved load
 
@@ -60,57 +70,18 @@ drops it. #235 corrected all of them. `ByteStretches::narrow` drops it in
 Java as well. `Peephole`, `KnownCarry`, `BranchRelax` and `LocalLabels` build only instructions
 without a frame operand, or with a new one.
 
-## A bug in Java's register choice: dampf computes wrong results
+## What the correction does to dampf's code
 
-Java's `replace` is the third map by object. When a plan puts a store at a block's first item and
-that item is a blank line, `apply` puts the store before **every** blank line of the function. The
-register holds something else there, and the place is overwritten.
+`dev/bench_examples.sh`, master cycles of work per tick, before and after. The ROMs of the other
+seven examples are the same byte for byte.
 
-It needs a loop with a block copy of less than 8 bytes, or through a pointer, and C lines after it
-in the loop. After the first round `origin` takes the code after the copy out of the loop (above),
-the loop seems to be left there, and the store goes to its blank line. The smallest program found:
+| Example | Before | After | Ratio | Busiest 60 ticks |
+|---|---|---|---|---|
+| catchme | 45,545 | 45,504 | 0.999 | 1.000 |
+| ertuep | 126,798 | 126,847 | 1.0004 | 1.001 |
+| gruft | 129,117 | 128,265 | 0.993 | 0.999 |
+| modes | 52,977 | 52,809 | 0.997 | 0.985 |
+| schach | 359,629 | 358,879 | 0.998 | 0.999 |
+| all twelve (geometric mean) | | | 0.999 | |
 
-```c
-#include <stdint.h>
-struct S { uint16_t a; uint16_t b; uint16_t c; };
-struct S src[8]; struct S dst[8]; uint16_t in[16], out[16];
-uint16_t s1, s2, s3, s4, s5, n;
-static void work(struct S *p, struct S *q)
-{
-    uint16_t i = 0;
-    uint16_t x = 76;
-    uint16_t y = 4;
-    uint16_t z = 4;
-    uint16_t w = 31;
-    i = 8;
-    while (i) {
-        w = in[z & 15];
-        *q = *p;
-        out[w & 7] = z;
-        i--;
-    }
-    s2 += x;
-    s2 += y;
-    s2 += w;
-}
-void test_main(void)
-{
-    uint16_t i;
-    for (i = 0; i < 16; i++) {
-        in[i] = (uint16_t)(i * 7 + 1);
-    }
-    work(&src[1], &dst[4]);
-}
-```
-
-dampf gives `s2` = 90, the PC 109.
-
-Of 395 generated programs of this shape that compile, Java put a store at the blank lines in 12, and
-11 of those gave wrong results, against the PC's values. With a blank line object of its own for
-each line (one line of `AsmWriter.blank`, tried in a copy outside the repository) all 12 are right.
-`PlaceCheck` does not see it.
-
-Rust does not copy this: `replace` goes by flat index, so the store goes to its own line. Rust's code
-is right in all 12. It will differ from Java's in such a program until Java is corrected; no exec
-test is one. If Java gets one object per blank line, `positions` and `blocks_of_items` have to
-change with it, and dampf's output will change in many programs (the rounds are others).
+Only `ertuep` gets slower, by 49 cycles a tick.

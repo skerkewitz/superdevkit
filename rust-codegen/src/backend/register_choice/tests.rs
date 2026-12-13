@@ -843,97 +843,19 @@ fn forms_do_not_reach_across_a_mark() {
     assert!(last_instr(&plain[..1]).is_some() && nz_from_a(&plain, 1));
 }
 
-// ================================================================ positions
-
-fn directive(kind: DirectiveKind, text: &str) -> LItem {
-    LItem::Directive(LDirective { kind, label: None, args: vec![], comment: None, text: text.to_string() })
-}
+// ================================================================ blank lines
 
 fn blank() -> LItem {
     LItem::Directive(LDirective::blank_line())
 }
 
-#[test]
-fn all_blank_lines_have_one_position() {
-    let note = || directive(DirectiveKind::Comment, "; a comment");
-    let lf = fn_from(vec![
-        label("entry"), blank(), note(), ins_i("lda", Some("_a")), blank(), note(), blank(), note(), ins_i("rtl", None),
-    ]);
-    // What Java's `position.put(item, position.size())` leaves in its map: the blank lines have the
-    // number of the last of them, and so has the item after that one.
-    assert_eq!(positions(&lf), [0, 5, 2, 3, 5, 4, 5, 5, 6]);
-}
-
-#[test]
-fn a_single_blank_line_and_other_equal_lines_keep_their_own_position() {
-    let note = || directive(DirectiveKind::Comment, "; the same text");
-    let lf = fn_from(vec![label("entry"), note(), blank(), note(), ins_i("nop", None), ins_i("nop", None), ins_i("rtl", None)]);
-    assert_eq!(positions(&lf), [0, 1, 2, 3, 4, 5, 6]);
-}
-
-#[test]
-fn the_halves_of_a_copy_have_one_position() {
-    let mut items = vec![label("entry")];
-    items.extend(copy_items(("i2", true, 2), ("i1", false, 0)));
-    items.push(ins_i("rtl", None));
-    assert_eq!(positions(&fn_from(items)), [0, 1, 1, 2]);
-}
-
-#[test]
-fn a_block_that_starts_with_a_blank_line_follows_the_last_one() {
-    // The code after the loop of a small block copy has no label, and a C line starts it. Java
-    // looks its first line up in a map and finds the last blank line's block ("end").
-    let mut lf = fn_from(vec![
-        label("copy"), ins_i("bpl", Some("copy")), blank(), ins_i("bra", Some("copy")), label("end"), blank(), ins_i("rtl", None),
-    ]);
-    let mut weights: HashMap<usize, f64> = HashMap::from([(0, 8.0), (1, 8.0), (2, 1.0)]);
-    let mut loops = vec![HashSet::from([0, 1])];
-    let block_of = blocks_of_items(&lf);
-    let origin = apply(&mut lf, &HashMap::new(), &block_of);
-    follow(&lf, &origin, &mut weights, &mut loops);
-    assert_eq!(weights, HashMap::from([(0, 8.0), (1, 1.0), (2, 1.0)]));
-    assert_eq!(loops, vec![HashSet::from([0])]);
-}
-
-/// How many rounds the choice takes for two values that both go to X and are never live at the
-/// same time; `first` and `second`: a line while each is live.
-fn rounds_for_two_values(first: LItem, second: LItem) -> usize {
-    let mut items = vec![label("entry")];
-    for (key, at, line) in [("i1", 0, first), ("i2", 2, second)] {
-        items.extend([
-            LItem::Instr(ins("ldx", Some("_p"))),
-            LItem::Instr(ins_own("stx", key, false, at)),
-            line,
-            LItem::Instr(ins_own("ldx", key, false, at)),
-            ins_i("stx", Some("_q")),
-        ]);
-    }
-    items.push(ins_i("rtl", None));
-    let mut lf = fn_from(items);
-    let n_rounds = std::cell::Cell::new(0);
-    let analyse = |lf: &LFunction| {
-        n_rounds.set(n_rounds.get() + 1);
-        analyse_values(lf, &[("i1", false), ("i2", false)])
-    };
-    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape());
-    assert_eq!(n, 2, "{:?}", mnemonics(&lf));
-    assert_eq!(mnemonics(&lf), ["ldx", "stx", "ldx", "stx", "rtl"]);
-    n_rounds.get()
-}
-
-#[test]
-fn plans_with_a_blank_line_in_each_do_not_share_a_round() {
-    let note = || directive(DirectiveKind::Comment, "; a comment");
-    let apart = rounds_for_two_values(note(), note());
-    assert_eq!(rounds_for_two_values(blank(), note()), apart);
-    // Java's regions meet in the one blank line: the second value waits for the next round
-    assert_eq!(rounds_for_two_values(blank(), blank()), apart + 1);
-}
+// Java's blank lines were one object until 2026-12-13, and its maps by item took all of them for
+// one line: a store at one went to all, and two plans with a blank line in each did not share a
+// round. Items are told apart by position here; these two keep it so.
 
 #[test]
 fn a_store_at_a_blank_line_goes_to_that_line_only() {
-    // The loop is left to a block that starts with a blank line. Java, which finds the line by
-    // object, puts the store before every blank line of the function, where X is not %1's.
+    // The loop is left to a block that starts with a blank line; %1 goes back to its place there.
     let mut lf = fn_from(vec![
         label("entry"),
         blank(),
@@ -958,5 +880,30 @@ fn a_store_at_a_blank_line_goes_to_that_line_only() {
     let n = run(&mut lf, &analyse, &|_: &Owner| true, &weights, &[HashSet::from([in_loop])], no_shape());
     assert_eq!(n, 1);
     assert_eq!(mnemonics(&lf), ["sta", "jsl", "ldx", "txa", "eor", "tax", "bne", "stx", "jsl", "lda", "sta", "rtl"]);
-    assert_eq!(lf.items().iter().filter(|it| is_blank(it)).count(), 4);
+    assert_eq!(lf.items().iter().filter(|it| **it == blank()).count(), 4);
+}
+
+#[test]
+fn plans_apart_share_a_round_with_a_blank_line_in_each() {
+    // two values that both go to X and are never live at the same time
+    let mut items = vec![label("entry")];
+    for (key, at) in [("i1", 0), ("i2", 2)] {
+        items.extend([
+            LItem::Instr(ins("ldx", Some("_p"))),
+            LItem::Instr(ins_own("stx", key, false, at)),
+            blank(),
+            LItem::Instr(ins_own("ldx", key, false, at)),
+            ins_i("stx", Some("_q")),
+        ]);
+    }
+    items.push(ins_i("rtl", None));
+    let mut lf = fn_from(items);
+    let rounds = std::cell::Cell::new(0);
+    let analyse = |lf: &LFunction| {
+        rounds.set(rounds.get() + 1);
+        analyse_values(lf, &[("i1", false), ("i2", false)])
+    };
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape());
+    assert_eq!((n, mnemonics(&lf)), (2, ["ldx", "stx", "ldx", "stx", "rtl"].map(str::to_string).to_vec()));
+    assert_eq!(rounds.get(), 3); // both at once, then nothing more for X, nothing for Y
 }
