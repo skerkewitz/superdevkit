@@ -9,8 +9,8 @@
 //! frame layout), coalesces LCopy-equivalent edges and builds the interference graph that
 //! [`crate::backend::register_choice`] consumes.
 //!
-//! Note on LMark/LCopy: the Java pipeline removes both before any text is printed; the Rust LIR
-//! never models them, so `analyse` skips Java's LMark/LCopy branches entirely.
+//! The places of a mark ([`crate::lir::LMark`]) are one group. Java's `LCopy` is a pair of
+//! instructions here (see [`crate::lir::LInstr::from_copy`]).
 
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
@@ -596,8 +596,20 @@ fn resolve_touches(i: &LInstr, tracked: &dyn Fn(&str, bool) -> bool) -> Option<T
     Some(Touches { key: owner.key.clone(), incoming: owner.incoming, word: owner.word, width, reads, writes })
 }
 
+/// The owners an item names, in the order their places are made (Java's `PlaceColouring.owners`).
+fn owners(it: &LItem) -> Vec<(String, bool, i32)> {
+    match it {
+        LItem::Instr(i) => operand_owner(i).into_iter().collect(),
+        LItem::Mark(m) => m.copies.iter()
+            .flat_map(|c| [&c.to, &c.from])
+            .map(|o| (o.key.clone(), o.incoming, o.word))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The owner an instruction's operand names, if any (matches `PlaceColouring.owners` for the
-/// `LInstr` path). The Rust LIR does not model `LMark`/`LCopy`.
+/// `LInstr` path).
 fn operand_owner(i: &LInstr) -> Option<(String, bool, i32)> {
     let owner = i.owner.as_ref()?;
     // Only operands that reference the frame: Mem.frame(), indexed or not, or `.loword(FRAME..)`.
@@ -617,8 +629,8 @@ fn operand_owner(i: &LInstr) -> Option<(String, bool, i32)> {
 // --------------------------------------------------- analyse
 
 /// Matches Java's `PlaceColouring.analyse`: walks the post-selection LIR of `lf`, builds the
-/// groups (one per distinct place the code names, marked groups merged — none in Rust since
-/// LMark is not modelled), fills `access`/`live_in`/`by_unit`/`place_at_op`, builds the
+/// groups (one per distinct place the code names, marked groups merged), fills
+/// `access`/`live_in`/`by_unit`/`place_at_op`, builds the
 /// interference graph and coalesces copies.
 ///
 /// Returns the analysis ready to feed into [`crate::backend::register_choice::run`] and
@@ -631,9 +643,9 @@ pub fn analyse(
     let mut interner = Interner::new();
     let mut group_of: HashMap<Place, usize> = HashMap::new();
     let mut groups: Vec<Group> = Vec::new();
-    let mut place_at_op: HashMap<String, (usize, i32)> = HashMap::new();
+    let mut named_at_op: HashMap<String, (Place, i32)> = HashMap::new();
 
-    // Pass 1: walk every instruction, create a group for each distinct Place the code names,
+    // Pass 1: walk every item, create a group for each distinct Place the code names,
     // in the order the code names it. Also build place_at_op from operand text.
     // Java's LCopy names the place it writes before the one it reads, so a φ copy's `sta` goes
     // before its `lda` here.
@@ -644,29 +656,24 @@ pub fn analyse(
         }
     }
     for it in named {
-        if let LItem::Instr(i) = &it {
-            let Some((key, incoming, word)) = operand_owner(i) else { continue; };
+        for (key, incoming, word) in owners(&it) {
             let place = interner.intern(&key, incoming);
-            let gi = match group_of.get(&place) {
-                Some(&gi) => gi,
-                None => {
-                    let gi = groups.len();
-                    let mut g = Group::new();
-                    g.members.push(place);
-                    g.bytes = lookup.bytes.get(&(key.clone(), incoming)).copied().unwrap_or(0);
-                    g.fixed = lookup.fixed.get(&(key.clone(), incoming)).copied().flatten();
-                    g.external = lookup.external.contains(&(key.clone(), incoming));
-                    g.index = gi;
-                    groups.push(g);
-                    group_of.insert(place, gi);
-                    gi
-                }
-            };
-            if let Some(text) = &i.operand {
-                place_at_op.insert(text.clone(), (gi, word));
+            group_of.entry(place).or_insert_with(|| {
+                let mut g = Group::new();
+                g.members.push(place);
+                g.bytes = lookup.bytes.get(&(key.clone(), incoming)).copied().unwrap_or(0);
+                g.fixed = lookup.fixed.get(&(key.clone(), incoming)).copied().flatten();
+                g.external = lookup.external.contains(&(key.clone(), incoming));
+                groups.push(g);
+                groups.len() - 1
+            });
+            if let LItem::Instr(LInstr { operand: Some(text), .. }) = &it {
+                named_at_op.insert(text.clone(), (place, word));
             }
         }
     }
+    merge_marked(lf, &mut interner, &mut group_of, &mut groups);
+    let place_at_op = named_at_op.into_iter().map(|(text, (p, word))| (text, (group_of[&p], word))).collect();
 
     // Pass 2: compute each group's first-byte offset in the per-byte liveness bitset.
     let mut units = 0usize;
@@ -709,6 +716,62 @@ pub fn analyse(
     an
 }
 
+/// Makes the places of every mark one group, in the order of the code. The group of the place a
+/// copy writes stays where it is in the order and takes the members of the other, whose position
+/// goes: colouring gives out the addresses in this order, so which of the two stays decides where
+/// the places after them lie. Gives every group its final index.
+fn merge_marked(
+    lf: &LFunction,
+    interner: &mut Interner,
+    group_of: &mut HashMap<Place, usize>,
+    groups: &mut Vec<Group>,
+) {
+    let mut gone = vec![false; groups.len()];
+    for m in lf.blocks.iter().flat_map(|b| &b.items) {
+        let LItem::Mark(m) = m else { continue };
+        for c in &m.copies {
+            if c.to.word != c.from.word {
+                panic!("a copy between different bytes of two places in {}", lf.name());
+            }
+            let a = group_of[&interner.intern(&c.to.key, c.to.incoming)];
+            let b = group_of[&interner.intern(&c.from.key, c.from.incoming)];
+            if a == b {
+                continue;
+            }
+            let from = std::mem::take(&mut groups[b]);
+            let to = &mut groups[a];
+            if to.fixed.is_some() && from.fixed.is_some() && to.fixed != from.fixed {
+                panic!("a copy without code between two fixed places in {}", lf.name());
+            }
+            for &p in &from.members {
+                group_of.insert(p, a);
+            }
+            to.members.extend(from.members);
+            to.fixed = to.fixed.or(from.fixed);
+            to.external |= from.external;
+            to.bytes = to.bytes.max(from.bytes);
+            gone[b] = true;
+        }
+    }
+    let mut index = vec![0usize; groups.len()];
+    let mut n = 0;
+    for (k, gone) in gone.iter().enumerate() {
+        index[k] = n;
+        n += usize::from(!gone);
+    }
+    let mut k = 0;
+    groups.retain(|_| {
+        k += 1;
+        !gone[k - 1]
+    });
+    for (k, g) in groups.iter_mut().enumerate() {
+        g.index = k;
+    }
+    for g in group_of.values_mut() {
+        *g = index[*g];
+    }
+}
+
 /// Build the interference graph: `access` per item, `live_in` per block (backward dataflow),
 /// `by_unit` (per-byte group index). Returns the list of coalescable copy edges
 /// (`(group_a_index, group_b_index)`).
@@ -737,6 +800,23 @@ fn interfere(
         let mut a_byte: i32 = -1;
         let mut a_wide: bool = false;
         for it in &b.items {
+            if let LItem::Mark(m) = it {
+                // the bytes are read as one value's and written as the other's, in the same group
+                let mut acc = Access { reads: Vec::new(), writes: Vec::new(), copy_of: None };
+                for c in &m.copies {
+                    let (gi, _) = owner_group(an, Some(&c.from)).expect("group for a marked place");
+                    let first = an.groups[gi].first;
+                    for k in 0..c.bytes {
+                        if tracked(&c.from.key, c.from.incoming) {
+                            acc.reads.push(first + (c.from.word + k) as usize);
+                        }
+                        if tracked(&c.to.key, c.to.incoming) {
+                            acc.writes.push(first + (c.to.word + k) as usize);
+                        }
+                    }
+                }
+                access.insert(flat, acc);
+            }
             if let LItem::Instr(i) = it {
                 let t = resolve_touches(i, tracked);
                 let mut copy_of: Option<usize> = None;
@@ -1127,5 +1207,118 @@ mod tests {
         let addrs = colour(&mut an, 0, "t");
         let a = addrs[&p0];
         assert!(in_direct_page(a), "{a} is not in the direct page");
+    }
+
+    // ------------------------------------------------------------ marks
+
+    use crate::lir::{LBlock, LDirective, LMark, MarkCopy};
+
+    fn owner(key: &str, word: i32) -> crate::lir::Owner {
+        crate::lir::Owner { key: key.to_string(), incoming: false, word }
+    }
+
+    fn ins(mn: &str, key: &str, word: i32) -> LItem {
+        LItem::Instr(LInstr::new(mn, Some(format!("z:{}+0", crate::lir::FRAME)), None, true).with_owner(Some(owner(key, word))))
+    }
+
+    fn mark(to: &str, from: &str, word: i32) -> LItem {
+        LItem::Mark(LMark { copies: vec![MarkCopy { to: owner(to, word), from: owner(from, word), bytes: 2 }] })
+    }
+
+    fn code(items: Vec<LItem>) -> LFunction {
+        let mut lf = LFunction { proc: LDirective::blank_line(), endproc: None, blocks: vec![LBlock { items: vec![] }] };
+        lf.rebuild(items);
+        lf
+    }
+
+    fn lookup(values: &[(&str, i32)]) -> OwnerLookup {
+        OwnerLookup {
+            bytes: values.iter().map(|(k, n)| ((k.to_string(), false), *n)).collect(),
+            fixed: HashMap::new(),
+            external: HashSet::new(),
+        }
+    }
+
+    /// The frame offsets in `lf` after the colouring, one per instruction that names the frame.
+    fn offsets(mut lf: LFunction, look: &OwnerLookup) -> Vec<String> {
+        let mut an = analyse(&lf, &|_, _| true, look);
+        colour(&mut an, 0, "t");
+        assign_places(&mut lf, &an, crate::lir::FRAME);
+        lf.drop_marks();
+        lf.instrs().iter().filter_map(|i| i.operand.clone()).map(|o| o.rsplit('+').next().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn marked_places_are_one_group() {
+        // `b` is `a`, stepped: without the mark nothing says that INC reads what STA wrote.
+        let look = lookup(&[("a", 2), ("b", 2), ("c", 2)]);
+        let stepped = |m: Vec<LItem>| {
+            let mut v = vec![ins("sta", "a", 0), ins("stx", "c", 0)];
+            v.extend(m);
+            v.extend([ins("inc", "b", 0), ins("lda", "b", 0), ins("ldx", "c", 0)]);
+            offsets(code(v), &look)
+        };
+        let with = stepped(vec![mark("b", "a", 0)]);
+        assert_eq!([&with[0], &with[2]], [&with[2], &with[3]]);
+        assert_ne!(with[0], with[1]);
+        assert_eq!(with[1], with[4]);
+    }
+
+    #[test]
+    fn mark_reads_the_place_it_copies_from() {
+        // Nothing reads `a` or `b` after the mark; as in Java the mark itself is a read of `a`, so
+        // `c`, stored while `a` waits for it, lies elsewhere.
+        let look = lookup(&[("a", 2), ("b", 2), ("c", 2)]);
+        let stored = |m: Vec<LItem>| {
+            offsets(code([vec![ins("sta", "a", 0), ins("stx", "c", 0)], m, vec![ins("ldx", "c", 0)]].concat()), &look)
+        };
+        let with = stored(vec![mark("b", "a", 0)]);
+        assert_ne!(with[0], with[1]);
+        let without = stored(vec![]);
+        assert_eq!(without[0], without[1]);
+    }
+
+    #[test]
+    fn marked_group_stays_where_the_place_written_was_named() {
+        // Named a, c, b; the mark makes b of a. The group stays at b's position, behind c (Java's
+        // `merge(to, from)`), so c gets the first address. All are live at once.
+        let lf = code(vec![ins("sta", "a", 0), ins("stx", "c", 0), mark("b", "a", 0), ins("inc", "b", 0),
+            ins("lda", "b", 0), ins("ldx", "c", 0)]);
+        let look = lookup(&[("a", 2), ("b", 2), ("c", 2)]);
+        let an = analyse(&lf, &|_, _| true, &look);
+        assert_eq!(an.groups.len(), 2);
+        assert!(an.groups.iter().enumerate().all(|(k, g)| g.index == k));
+        assert_eq!(an.groups[1].members.len(), 2);
+        assert_eq!(offsets(lf, &look), ["2", "0", "2", "2", "0"]);
+    }
+
+    #[test]
+    fn pointer_stepped_in_place_keeps_its_bank_word() {
+        // q = p + 1 in p's place: the low word is written, the bank word is only marked. q must
+        // be p's group for its bank word to be there.
+        let lf = code(vec![ins("sta", "p", 0), ins("stx", "p", 2), ins("sty", "n", 0),
+            ins("lda", "p", 0), ins("sta", "q", 0), mark("q", "p", 2),
+            ins("lda", "q", 0), ins("ldx", "q", 2), ins("ldy", "n", 0)]);
+        let at = offsets(lf, &lookup(&[("p", 4), ("q", 4), ("n", 2)]));
+        let num: Vec<i32> = at.iter().map(|s| s.parse().unwrap()).collect();
+        assert_eq!(num[1], num[0] + 2);
+        assert_eq!((num[4], num[5], num[6]), (num[0], num[0], num[1]));
+        assert!(num[2] >= num[0] + 4 || num[2] + 2 <= num[0], "n at {} over the pointer at {}", num[2], num[0]);
+        assert_eq!(num[2], num[7]);
+    }
+
+    #[test]
+    #[should_panic(expected = "between different bytes")]
+    fn mark_between_different_words_is_refused() {
+        let m = LItem::Mark(LMark { copies: vec![MarkCopy { to: owner("b", 2), from: owner("a", 0), bytes: 2 }] });
+        analyse(&code(vec![ins("sta", "a", 0), m]), &|_, _| true, &lookup(&[("a", 4), ("b", 4)]));
+    }
+
+    #[test]
+    #[should_panic(expected = "two fixed places")]
+    fn mark_between_two_fixed_places_is_refused() {
+        let mut look = lookup(&[("a", 2), ("b", 2)]);
+        look.fixed = HashMap::from([(("a".to_string(), false), Some(0)), (("b".to_string(), false), Some(4))]);
+        analyse(&code(vec![ins("sta", "a", 0), mark("b", "a", 0)]), &|_, _| true, &look);
     }
 }

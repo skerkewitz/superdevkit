@@ -260,6 +260,7 @@ fn place_and_finish(
     // every function, matching Java's `MirCodeGen.parameterNotes`.
     prepend_parameter_notes(&mut lf, f, &sel, layout, base);
     place_colouring::assign_places(&mut lf, &an_post, FRAME);
+    lf.drop_marks();
 
     // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
     // `placeAt`, which is kept up-to-date through `colourPlaces`). Using the pre-colouring
@@ -572,6 +573,7 @@ where
     let mut an = place_colouring::analyse(&code_lf, tracked_cb, lookup);
     place_colouring::colour(&mut an, start, fn_name);
     place_colouring::assign_places(&mut code_lf, &an, FRAME);
+    code_lf.drop_marks();
 
     // Own-byte set from the post-colouring analysis (see the main pipeline's comment).
     let own_bits = own_value_bytes(f, &an, argument_of);
