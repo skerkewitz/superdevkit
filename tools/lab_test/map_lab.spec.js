@@ -431,7 +431,7 @@ test("the wall behind moves at half the speed and changes with the room", async 
       await new Promise(requestAnimationFrame);
       drawBehind();
       const p = doc.behind.pictures.find(p => p.sheet === sheet), g = new OffscreenCanvas(256, 224).getContext("2d");
-      p.rows.forEach((r, y) => r.split(" ").forEach((b, i) => drawBlock(g, sheet, parseInt(b), i * 16, y * 16, b.endsWith("m"))));
+      p.rows.forEach((r, y) => r.split(" ").forEach((b, i) => drawBlock(g, sheets[sheet], parseInt(b), i * 16, y * 16, b.endsWith("m"))));
       const left = Math.round((document.getElementById("view").getBoundingClientRect().left - document.getElementById("map").getBoundingClientRect().left) / 3);
       const got = document.getElementById("behind").getContext("2d").getImageData(left, 0, 1, 224).data;
       const fits = [];
@@ -631,7 +631,7 @@ test("the layer behind is painted where it is seen, in every repetition, and sav
   expect(await behindRow(page, 0, 0)).toBe(want.join(" "));
   expect(await page.evaluate(x => {                            // and it is drawn under the pointer
     const g = new OffscreenCanvas(16, 16).getContext("2d");
-    drawBlock(g, "wall_bar", 12, 0, 0);
+    drawBlock(g, sheets.wall_bar, 12, 0, 0);
     const a = g.getImageData(0, 0, 16, 16).data, b = document.getElementById("behind").getContext("2d").getImageData(x, 0, 16, 16).data;
     return a.every((v, i) => v === b[i]);
   }, point.px)).toBe(true);
@@ -731,7 +731,7 @@ test("a kind gets rules: made, changed, ordered and undone", async ({ page }) =>
   const drawn = (x, y) => page.evaluate(([x, y]) => {
     const g = new OffscreenCanvas(16, 16).getContext("2d"), b = document.getElementById("map").getContext("2d").getImageData(x * 16, y * 16, 16, 16).data;
     for (const m of [false, true]) for (let k = 0; k < 32; k++) {
-      g.clearRect(0, 0, 16, 16); drawBlock(g, "stage_bar", k, 0, 0, m);
+      g.clearRect(0, 0, 16, 16); drawBlock(g, sheets.stage_bar, k, 0, 0, m);
       if (g.getImageData(0, 0, 16, 16).data.every((v, i) => v === b[i])) return k + (m ? "m" : "");
     }
   }, [x, y]);
@@ -798,7 +798,10 @@ test("superdevkit map chooses the looks the page shows", async ({ page }) => {
   const shown = await page.evaluate(() => {
     const all = [], draw = drawBlock;
     let grid;
-    drawBlock = (g, sheet, n, px, py, x, y) => { if (g.canvas.id === "map") grid[py / 16][px / 16] = [sheet.toUpperCase(), n, +!!x, +!!y].join(); return draw(g, sheet, n, px, py, x, y); };
+    drawBlock = (g, s, n, px, py, x, y) => {
+      if (g.canvas.id === "map") grid[py / 16][px / 16] = [Object.keys(sheets).find(k => sheets[k] === s).toUpperCase(), n, +!!x, +!!y].join();
+      return draw(g, s, n, px, py, x, y);
+    };
     for (let i = 0; i < doc.levels.length; i++) {
       grid = doc.levels[i].rows.map(r => Array(r.length).fill("NONE,0,0,0"));
       all.push(grid);
@@ -813,7 +816,7 @@ test("superdevkit map chooses the looks the page shows", async ({ page }) => {
     fs.writeFileSync(path.join(dir, stageFile(1)), text);
     execFileSync(CLI, ["map", path.join(dir, stageFile(1)), "stage1", path.join(dir, "gen")]);
     const h = fs.readFileSync(path.join(dir, "gen/stage1.h"), "utf8");
-    const looks = [...h.match(/LOOK_LIST\(X\)(.*?)\n\n/s)[1].matchAll(/X\((.*?)\)/g)].map(m => m[1].split(", ").slice(1, 5).join());
+    const looks = [...h.match(/LOOK_LIST\(X\)(.*?)\n\n/s)[1].matchAll(/X\((.*?)\)/g)].map(m => m[1].split(", ").filter((_, i) => i === 1 || i > 2 && i < 6).join());
     const cells = [...h.match(/STAGE1_LOOKS \{(.*?)\n\n/s)[1].matchAll(/\{ ([\d,]+) \}/g)].map(m => m[1].split(",").map(n => looks[n]));
     expect(cells.length).toBe(28);
     for (const [i, grid] of shown.entries())
@@ -860,6 +863,121 @@ test("mistakes in rules are named", async ({ page }) => {
     await opening(page, () => page.click("#open"));
     expect(await errors(page)).toContain(message);
   }
+});
+
+/* ---- colours ---- */
+
+const slider = (page, name) => page.locator("#rules").getByRole("slider", { name, exact: true });
+/* Moves a slider as a drag does: input events, then change when it is let go. */
+const slide = (page, name, v) => slider(page, name).evaluate((s, v) => {
+  for (const x of [v / 2, v]) { s.value = x; s.dispatchEvent(new Event("input", { bubbles: true })); }
+  s.dispatchEvent(new Event("change", { bubbles: true }));
+}, v);
+
+test("a palette of the same colours shows the same picture", async ({ page }) => {
+  for (const n of [1, 2]) {                                      // so the page reads the colour numbers of every sheet right
+    await openStage(page, n);
+    expect(await page.evaluate(() => {
+      const bad = [];
+      for (const name of Object.keys(doc.sheets)) {
+        doc.palettes = { copy: pixels[name].colours };
+        const data = s => { const g = new OffscreenCanvas(s.width, s.height).getContext("2d"); g.drawImage(s, 0, 0); return g.getImageData(0, 0, s.width, s.height).data; };
+        const a = data(sheets[name]), b = data(imageOf({ sheet: name, palette: "copy" }));
+        for (let i = 0; i < a.length; i += 4) if (b[i + 3] && (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2])) { bad.push(name); break; }
+      }
+      return bad;
+    })).toEqual([]);
+  }
+});
+
+test("one cave gets other colours, the others keep theirs, with undo and in the file", async ({ page }) => {
+  const plain = JSON.parse(cavesText);
+  delete plain.palettes;
+  for (const l of plain.levels) delete l.palettes;
+  const text = JSON.stringify(plain);
+  await openCaves(page, text);
+  const look = i => page.evaluate(i => { showLevel(i); return document.getElementById("map").toDataURL(); }, i);
+  const before = [await look(0), await look(1)];
+  await page.keyboard.press("c");
+  await expect(page.locator("#rules .slot")).toHaveCount(4);
+  await page.locator("#rules [data-slot=cave_a]").getByRole("button", { name: "Change these" }).click();
+  await expect(page.locator("#status")).toContainText("cave_a 2");
+  await slide(page, "Hue", 120);
+  await expect(slider(page, "Hue")).toHaveValue("0");            // let go: one edit, and the next one starts here
+  const colours = await page.evaluate(() => doc.palettes["cave_a 2"]);
+  expect(colours[0]).toBe("#08060c");                            // the backdrop is left alone
+  expect(colours[2]).not.toBe("#5c361c");
+  expect(colours.slice(1).every(c => [1, 3, 5].every(i => parseInt(c.slice(i, i + 2), 16) % 8 === 0))).toBe(true);
+  expect(await page.evaluate(() => doc.levels.map(l => l.palettes))).toEqual([undefined, { cave_a: "cave_a 2" }, undefined]);
+  expect(await look(0)).toBe(before[0]);
+  expect(await look(1)).not.toBe(before[1]);
+  await page.locator("#rules").getByRole("button", { name: "Colour 2", exact: true }).click();      // one colour by itself
+  await page.locator("#rules").getByLabel("Colour 2", { exact: true }).and(page.locator("input")).fill("#1199ff");
+  await expect.poll(() => page.evaluate(() => doc.palettes["cave_a 2"])).toEqual(colours.map((c, i) => i === 2 ? "#1098f8" : c));
+  await page.keyboard.press("Control+z");
+  expect(await page.evaluate(() => doc.palettes["cave_a 2"])).toEqual(colours);
+  await page.locator("#rules input[name='Name of the palette']").fill("moss");
+  await page.locator("#rules input[name='Name of the palette']").press("Enter");
+  await expect(page.locator("#rules")).toContainText("Used by cave 2, for cave_a.");
+  await page.keyboard.press("Control+s");
+  await page.waitForFunction(() => !saving && !isDirty());
+  const d = JSON.parse(await saved(page, CAVES));
+  expect(d.palettes).toEqual({ moss: colours });
+  expect(d.levels[1].palettes).toEqual({ cave_a: "moss" });
+  await page.selectOption("#level", { label: "cave 3" });        // the open palette is the one of the level that is shown
+  await expect(setting(page, "Palette")).toHaveValue("cave_a");
+  await page.selectOption("#level", { label: "cave 2" });
+  await setting(page, "Palette").selectOption("moss");
+  await page.locator("#rules").getByRole("button", { name: "Delete", exact: true }).click();
+  expect(await page.evaluate(() => [doc.palettes, doc.levels[1].palettes])).toEqual([undefined, undefined]);
+  expect(await look(1)).toBe(before[1]);
+  await page.evaluate(() => { while (undoList.length) undo(); });
+  expect(await page.evaluate(() => JSON.stringify(doc))).toBe(text);
+});
+
+test("a kind and a picture behind get a palette, and the build gives the game the same colours", async ({ page }) => {
+  await openStage(page, 1);
+  await page.keyboard.press("c");
+  await setting(page, "Palette").selectOption("stage_bar");
+  await page.locator("#rules").getByRole("button", { name: "New from this" }).click();
+  await slide(page, "Brightness", -50);
+  await page.keyboard.press("r");
+  const before = await pixels(page);
+  await setting(page, "Colours").selectOption("stage_bar 2");   // the floor
+  expect(await pixels(page)).not.toBe(before);
+  await layerOf(page, "behind").click();
+  await setting(page, "Colours").selectOption("wall_cellar");   // the bar's wall in the cellar's colours
+  await page.keyboard.press("Control+s");
+  await page.waitForFunction(() => !saving && !isDirty());
+  const text = await saved(page, stageFile(1));
+  const want = await page.evaluate(() => ["stage_bar 2", "stage_bar", "stage_cellar", "stage_kitchen", "wall_cellar", "wall_kitchen"].map(n =>
+    coloursOf(n).map(c => parseInt(c.slice(1), 16)).map(v => v >> 19 | (v >> 11 & 31) << 5 | (v >> 3 & 31) << 10)));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "map-lab-"));
+  try {
+    fs.cpSync(path.join(ERTUEP, "assets"), path.join(dir, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "superdevkit.toml"), "");
+    fs.writeFileSync(path.join(dir, stageFile(1)), text);
+    execFileSync(CLI, ["map", path.join(dir, stageFile(1)), "stage1", path.join(dir, "gen")]);
+    const h = fs.readFileSync(path.join(dir, "gen/stage1.h"), "utf8");
+    expect(h).toContain("X(FLOOR, STAGE_BAR, STAGE_BAR_2, 1, 0, 0, 1)");
+    expect(h).toContain("X(0, WALL_BAR, WALL_CELLAR)");
+    expect([...h.match(/PALETTES \{(.*?)\n\n/s)[1].matchAll(/\{ (0x[^}]+) \}/g)].map(m => m[1].split(",").map(Number))).toEqual(want);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+  await page.keyboard.press("v");
+  await expect(page.locator("#stage")).toHaveClass(/greys/);
+});
+
+test("mistakes in palettes are named", async ({ page }) => {
+  const d = JSON.parse(stageText(1));
+  d.palettes = { stage_bar: ["#000000"], short: [], wrong: ["red"] };
+  d.kinds[1].palette = "gone";
+  d.levels[0].palettes = { stage_bar: "nowhere" };
+  await openStage(page, 1);
+  await page.evaluate(([p, t]) => { window.__files[p] = btoa(unescape(encodeURIComponent(t))); }, [stageFile(1), JSON.stringify(d)]);
+  await opening(page, () => page.click("#open"));
+  const said = (await errors(page)).join("\n");
+  for (const t of ['palette "stage_bar": it needs a name that no sheet has', "palette short needs 1 to 16", "palette wrong needs 1 to 16", 'kind floor: no palette and no sheet "gone"', 'die Kneipe: no palette and no sheet "nowhere"'])
+    expect(said).toContain(t);
 });
 
 /* ---- new content: pictures, kinds, types of object, levels, files ---- */

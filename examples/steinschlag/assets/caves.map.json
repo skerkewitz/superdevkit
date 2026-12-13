@@ -7,6 +7,16 @@
     "cave_c": "assets/cave_c_gfx.png",
     "miner": "assets/miner_gfx.png"
   },
+  "palettes": {
+    "moss": [
+      "#08060c", "#101c14", "#203c28", "#386440", "#689860", "#302010", "#704c20", "#a87c38",
+      "#202c30", "#4c6468", "#8caca8", "#d8f0e8", "#101a1c", "#ffffff"
+    ],
+    "violet": [
+      "#08060c", "#1c1030", "#3c2458", "#604080", "#9068b0", "#102038", "#285080", "#4c80b8",
+      "#2c2028", "#685058", "#b09498", "#f4e4e0", "#1c1418", "#ffffff"
+    ]
+  },
   "kinds": [
     { "char": " ", "name": "space" },
     { "char": ".", "name": "dirt", "sheet": "cave_a", "tiles": [2, 3, 18, 19] },
@@ -51,6 +61,7 @@
     {
       "name": "cave 2",
       "values": { "gems needed": 14, "seconds": 150 },
+      "palettes": { "cave_a": "moss" },
       "rows": [
         "########################################",
         "#....OOOO.*.........%.*OOO.*OOOO.......#",
@@ -79,6 +90,7 @@
     {
       "name": "cave 3",
       "values": { "gems needed": 18, "seconds": 180 },
+      "palettes": { "cave_a": "violet" },
       "rows": [
         "########################################",
         "#O...OOO..%...OOO.... ...... .%.....OOO#",

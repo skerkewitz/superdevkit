@@ -21,7 +21,7 @@ static_assert(CAVES_WIDTH == CAVE_W && CAVES_HEIGHT == CAVE_H && CAVES_LEVEL_COU
 static const uint8_t MAPS[CAVES][CAVE_H][CAVE_W] = CAVES_CELLS;
 
 /* What the kinds of cell of the level file are here. */
-#define CELL(kind) K_##kind,
+#define CELL(kind, palette) K_##kind,
 static const uint8_t KINDS[] = { CAVES_KIND_LIST(CELL) };
 
 /* For each cave the gems that open the exit, and the seconds. */

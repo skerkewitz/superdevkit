@@ -20,6 +20,8 @@ When the file was changed on disk since it was opened, Save asks before it overw
 | Mirror them | `X` |
 | Settings of the chosen kind, type of object or layer behind | `R` |
 | The pictures | `P` |
+| The colours | `C` |
+| The brightness alone, as greys | `V` |
 | Name and size of the level, a new one, a copy, delete | **Level...** |
 | A new level file | **New file** (Chrome and Edge) |
 | Choose a level | the list at the top, when the file has several |
@@ -71,6 +73,25 @@ a floor runs into.
 
 Rules choose whole blocks. A wall like CatchMe's, whose 8 x 8 tiles each join on their own, has its
 16 `edges` instead.
+
+## Colours
+
+On the SNES a tile holds numbers, and a palette of 16 colours says what they mean. So the same tiles make another
+place with another palette, which costs 32 bytes.
+
+**Colours** lists the palettes of the open level, named after the pictures they come from. "Change these"
+gives the level a copy to change; the picture and the other levels keep theirs. The sliders change the hue,
+saturation and brightness of all colours but 0, or of those marked by a click. One marked colour can be
+chosen by itself. Every colour becomes one the SNES has (5 bits each for red, green and blue).
+
+A kind of cell or a picture behind can have a palette of its own as well, in its settings under "Colours":
+two kinds with the same blocks, one of them in other colours, or a second room with the same wall.
+A layer on the SNES has eight palettes, so a game says how many it has room for.
+
+**Greys** shows only how bright everything is. What the player can hit should still stand out from the wall
+behind.
+
+The colours of a picture itself are changed in a paint program. Sprites keep theirs.
 
 ## New pictures, kinds, sprites and levels
 
@@ -125,13 +146,15 @@ static const Wave WAVES[] = { STAGE1_WAVE_LIST(WAVE) };
 | --- | --- |
 | `STAGE1_WIDTH`, `STAGE1_HEIGHT`, `STAGE1_CELL` | the size of the grids in cells, the one of the largest level, and of a cell in pixels |
 | `STAGE1_LEVEL_COUNT`, `STAGE1_LEVEL_LIST(X)` | the levels: name, width, height, their `values` |
-| `STAGE1_KIND_COUNT`, `STAGE1_KIND_LIST(X)` | the kinds of cell: name, then the game's own keys (numbers, `true` as 1; a kind without the key has 0) |
+| `STAGE1_KIND_COUNT`, `STAGE1_KIND_LIST(X)` | the kinds of cell: name, palette (`NONE` without a sheet), then the game's own keys (numbers, `true` as 1; a kind without the key has 0) |
 | `STAGE1_CELLS` | the kind of every cell, `[level][row][column]`, a number into the kinds |
-| `STAGE1_LOOK_COUNT`, `STAGE1_LOOK_LIST(X)` | every look that occurs: kind, sheet (`NONE` for the backdrop), block, mirrored in x, in y, then the kind's own keys |
+| `STAGE1_LOOK_COUNT`, `STAGE1_LOOK_LIST(X)` | every look that occurs: kind, sheet and palette (`NONE` for the backdrop), block, mirrored in x, in y, then the kind's own keys |
 | `STAGE1_LOOKS` | the look of every cell, as the page shows it, a number into the looks |
 | `STAGE1_WAVE_COUNT`, `STAGE1_WAVE_LIST(X)` | the objects of type `wave`: level, `x`, `y` (a `line` has none), their fields; from left to right in each level |
-| `STAGE1_BEHIND_COUNT`, `STAGE1_BEHIND_LIST(X)` | the pictures behind: from which cell on, sheet |
+| `STAGE1_BEHIND_COUNT`, `STAGE1_BEHIND_LIST(X)` | the pictures behind: from which cell on, sheet, palette |
 | `STAGE1_BEHIND`, `STAGE1_BEHIND_WIDTH`, `STAGE1_BEHIND_HEIGHT` | their blocks, `[picture][row][column]`, with bit 7 set for a mirrored one |
+| `STAGE1_PALETTE_COUNT`, `STAGE1_PALETTE_LIST(X)` | the palettes the kinds and the pictures behind name, in this order |
+| `STAGE1_PALETTES` | their colours in every level, `uint16_t [level][palette][16]`, ready for `sdevkit_cgram_copy`. Missing when a picture has no palette of 16 colours |
 
 The comment above each macro names the arguments of its `X`. Names become identifiers in capitals, `beer tap`
 `BEER_TAP`. A game that joins them to its own names (`E_##enemy`) does not compile with a name it does not
@@ -168,13 +191,15 @@ CatchMe draws its walls itself, since it changes cells while it runs.
 | `tiles` | a cell that always looks the same: its 8 x 8 tiles in reading order, `null` for none |
 | `edges` | a cell that joins its neighbours: the first of 16 tiles of the sheet. Each 8 x 8 tile of the cell takes this number plus 1 when the tile above is of the same kind, 2 right, 4 below, 8 left. Outside the level nothing is of the same kind |
 | `unique` | `true` for a kind that a level has exactly once |
+| `palettes` | sets of up to 16 colours by name, `{ "moss": ["#08060c", "#101c14"] }`; colour 0 is transparent. The name of a sheet stands for its picture's own colours |
+| `palette` | of a kind or a picture behind: its palette, when not its sheet's |
 | `values` | the numbers every level has, each with its smallest and largest, such as `{ "seconds": [1, 255] }`; a level gives its own in its `values`, `{ "seconds": 150 }` |
 | `blocks` | a cell that is one piece of the sheet as large as a cell, counted from 0 in reading order: `[7]`; or three, `[4, 5, 6]`: the top where the kind begins, the bottom where it ends, the middle between. Beyond the level's edge the kind goes on |
 | `auto` | a cell drawn by rules, see below |
 | `joins` | the names of other kinds that count as the same kind for `edges`, `blocks` and `auto` |
 | `behind` | the layer behind: its `speed` (0.5: half the level's) and its `pictures`, each from a cell of the level on (`from`), with its `sheet` and `rows` of blocks, `m` for mirrored. A picture repeats |
 | `objects` | the types of object, see below; a level lists its own in its `objects`, each with its `type`, `x` and `y` in pixels of the level, and its fields |
-| `levels` | the levels; `rows` has one text a row, all of the same length |
+| `levels` | the levels; `rows` has one text a row, all of the same length. `palettes` puts other palettes in the place of some, `{ "cave_a": "moss" }` |
 
 The picture of a kind need not be the one of the game: Steinschlag shows the closed exit as steel, its
 level file names the open one so that it can be found. A kind with none of `tiles`, `edges`, `blocks` and `auto` shows the backdrop. Keys not listed here are kept when the

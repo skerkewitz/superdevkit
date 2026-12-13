@@ -136,6 +136,7 @@ document of its subject.
 | ADR-6GKK31NY | [dampf hints use C23 attribute spelling](adr/6GKK31NY-dampf-hints-use-c23-attribute-spelling.md) | Accepted | 2026-12-06 |
 | ADR-6H5QC81Y | [A level is a JSON file that the Map Lab edits, a grid of kinds of cell with the rule how each is drawn](adr/6H5QC81Y-a-level-is-a-json-file-that-the-map-lab-edits-a.md) | Accepted | 2026-12-13 |
 | ADR-6H6C4G77 | [superdevkit build makes a header of macros from a level file, and the game its tables from them](adr/6H6C4G77-superdevkit-build-makes-a-header-of-macros-from-a.md) | Accepted | 2026-12-13 |
+| ADR-6H6H47N1 | [A level file has palettes of its own, and a level can show the same tiles in other colours](adr/6H6H47N1-a-level-file-has-palettes-of-its-own-and-a-level.md) | Accepted | 2026-12-13 |
 
 ## Former numbers
 

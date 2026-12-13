@@ -166,7 +166,8 @@ Later, bigger pieces (an ADR when decided):
   server.
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y), and the build brings them into the games
-  (ADR-6H6C4G77). Next: palettes apart from the tiles, so that one sheet serves several places; the cats and the mouse of CatchMe as objects.
+  (ADR-6H6C4G77). One sheet serves several places, with palettes of the level file (ADR-6H6H47N1).
+  Next: the cats and the mouse of CatchMe as objects.
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES

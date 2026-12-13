@@ -304,7 +304,7 @@ void game_init(uint16_t seed)
     sdevkit_ppu.vofs[0] = 0x3FF;                 /* the first line of the map on the first line of the screen */
     sdevkit_ppu.obsel = SDEVKIT_OBSEL(VRAM_SPRITES, SDEVKIT_OBJ_SIZE16_L32);
     sdevkit_vram_copy(VRAM_BG_TILES, maze_gfx_tiles, MAZE_GFX_TILES_SIZE);   /* the screen is off */
-    sdevkit_cgram_copy(0, maze_gfx_pal, MAZE_GFX_PAL_SIZE);
+    maze_colours();
     sdevkit_vram_copy(VRAM_SPRITES, sprites_gfx_tiles, SPRITES_GFX_TILES_SIZE);
     sdevkit_cgram_copy(128, sprites_gfx_pal, SPRITES_GFX_PAL_SIZE);
     sdevkit_cgram_copy(128 + 16 * 1, pal_ginger_pal, PAL_GINGER_PAL_SIZE);

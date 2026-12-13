@@ -23,7 +23,7 @@ constexpr uint8_t  BOSS_W         = 10;       /* cells of 16 pixels */
 constexpr uint8_t  BOSS_H         = 12;
 constexpr uint8_t  BOSS_HP        = 120;
 constexpr uint8_t  BOSS_Y         = 20;       /* its top under the status line, its plinth behind the floor */
-constexpr uint16_t PAL4           = (uint16_t)(4 << 10);
+constexpr uint16_t PAL7           = (uint16_t)(7 << 10);
 
 extern const uint8_t BOSS_MAP[3][12][10], BOSS2_MAP[3][12][10];
 
@@ -48,7 +48,7 @@ static void build_row(uint8_t r)
         uint8_t k = maps[look][r][c];
         uint16_t e = (uint16_t)(((uint16_t)(k & 0x7F) >> 3) * 32 + (uint16_t)(k & 7) * 2);
         if (k & 0x7F) {
-            e |= PAL4;
+            e |= PAL7;
         }
         row_buf[c] = (k & 0x80) ? (uint16_t)(e | SDEVKIT_BG_TIL_FLIPX) : e;
     }
@@ -68,10 +68,10 @@ void boss_start()
     maps = kind == 0 ? BOSS_MAP : BOSS2_MAP;
     if (kind == 0) {
         sdevkit_vram_copy(VRAM_BG2_TILES, boss_gfx_tiles, BOSS_GFX_TILES_SIZE);
-        sdevkit_cgram_copy(64, boss_gfx_pal, BOSS_GFX_PAL_SIZE);
+        sdevkit_cgram_copy(112, boss_gfx_pal, BOSS_GFX_PAL_SIZE);
     } else {
         sdevkit_vram_copy(VRAM_BG2_TILES, boss2_gfx_tiles, BOSS2_GFX_TILES_SIZE);
-        sdevkit_cgram_copy(64, boss2_gfx_pal, BOSS2_GFX_PAL_SIZE);
+        sdevkit_cgram_copy(112, boss2_gfx_pal, BOSS2_GFX_PAL_SIZE);
     }
     for (r = 0; r < 64; r++) {                      /* 64 rows of 32 entries: both halves */
         sdevkit_vram_copy((uint16_t)(VRAM_BG2_MAP + r * 32), zero, sizeof zero);

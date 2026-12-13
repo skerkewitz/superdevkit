@@ -76,6 +76,7 @@ extern uint8_t scrolled;                   /* sixteenths the camera moved this f
 constexpr uint8_t STAGES = 3;
 extern uint8_t stage_no;                   /* 0: die Kneipe, 1: das Sudhaus, 2: das Festzelt */
 void stage_select(uint8_t n);
+void stage_colours();                  /* the palettes of stage 1 or 2 (screen off) */
 void stage_start(uint16_t at);             /* the camera at pixel at, the maps drawn whole (screen off) */
 void stage_scroll();                   /* one frame of camera; columns coming into view prepared */
 void stage_vblank();                   /* their upload, the scroll registers */

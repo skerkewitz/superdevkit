@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import superdevkit.AtomicWrite;
 import superdevkit.Json;
 import superdevkit.Json.Value;
@@ -35,12 +37,16 @@ import superdevkit.gfx.Png;
 public final class MapToC {
     private static final int TILE = 8;
     private static final List<String> RULES = List.of("tiles", "edges", "blocks", "auto");
-    private static final Set<String> KIND_KEYS = Set.of("char", "name", "sheet", "tiles", "edges", "blocks", "auto", "joins", "unique");
+    private static final Set<String> KIND_KEYS = Set.of("char", "name", "sheet", "tiles", "edges", "blocks", "auto", "joins", "unique", "palette");
 
     private final Path file;
     private final Path root;
     private final String prefix;
     private final Map<String, Integer> blocksOf = new HashMap<>();   // sheet -> how many blocks it has
+    private final Map<String, int[]> colours = new HashMap<>();      // palette, or sheet with one of its own -> 16 colours of 15 bits
+    private final Set<String> palettes = new LinkedHashSet<>();       // the names in "palettes"
+    private final Set<String> paletteIds = new LinkedHashSet<>(Set.of("NONE"));
+    private final Set<String> slots = new LinkedHashSet<>();          // the palettes the kinds and pictures behind name
     private final List<Kind> kinds = new ArrayList<>();
     private final Map<Character, Integer> byChar = new HashMap<>();
     private final StringBuilder out = new StringBuilder();
@@ -48,13 +54,13 @@ public final class MapToC {
     private int cell;
 
     /** How a cell can look: a block of a sheet (null: nothing), mirrored or not. */
-    private record Look(int kind, String sheet, int block, boolean mirrorX, boolean mirrorY) {}
+    private record Look(int kind, String sheet, String palette, int block, boolean mirrorX, boolean mirrorY) {}
 
     /** One rule of "auto": the nine cells of its pattern, its blocks, the mirrored forms it fits in. */
     private record Rule(String around, List<Integer> blocks, boolean x, boolean y) {}
 
     /** {@code blocks}: one or three, or null; {@code auto}: the rules or null; {@code drawn}: by neither, but by tiles. */
-    private record Kind(String name, String id, char c, boolean unique, String sheet, List<Integer> blocks, List<Rule> auto,
+    private record Kind(String name, String id, char c, boolean unique, String sheet, String palette, List<Integer> blocks, List<Rule> auto,
                         boolean drawn, Set<String> joins, Map<String, Value> own) {}
 
     /** Whether the cell next to one, at (dx, dy), joins it; null outside the level. */
@@ -188,16 +194,66 @@ public final class MapToC {
         if (sheets == null) {
             return;
         }
-        Set<String> ids = new LinkedHashSet<>(Set.of("NONE"));
         for (Map.Entry<String, Value> e : object(sheets, "\"sheets\"").entrySet()) {
             Path png = root.resolve(text(e.getValue(), "a sheet"));
             if (!Files.isRegularFile(png)) {
                 throw error(e.getValue(), "no such picture: " + png);
             }
             Png.Image img = Png.read(png);
-            id(e.getValue(), e.getKey(), ids);
+            id(e.getValue(), e.getKey(), paletteIds);
+            if (img.indexed() && Arrays.stream(img.indices()).flatMapToInt(Arrays::stream).allMatch(i -> i < 16)) {
+                int[] own = new int[16];
+                for (int i = 0; i < Math.min(16, img.palette().length); i++) {
+                    own[i] = colour(img.palette()[i][0], img.palette()[i][1], img.palette()[i][2]);
+                }
+                colours.put(e.getKey(), own);
+            }
             blocksOf.put(e.getKey(), (img.width() / cell) * (img.height() / cell));
         }
+    }
+
+    private static int colour(int r, int g, int b) {
+        return r >> 3 | g >> 3 << 5 | b >> 3 << 10;
+    }
+
+    private void readPalettes(Value doc) throws ConvertException {
+        Value all = doc.object().get("palettes");
+        if (all == null) {
+            return;
+        }
+        for (Map.Entry<String, Value> e : object(all, "\"palettes\"").entrySet()) {
+            id(e.getValue(), e.getKey(), paletteIds);              // a sheet's name is taken: it names the sheet's own colours
+            List<Value> list = array(e.getValue(), "a palette");
+            if (list.isEmpty() || list.size() > 16) {
+                throw error(e.getValue(), "palette " + e.getKey() + " needs 1 to 16 colours, it has " + list.size());
+            }
+            int[] own = new int[16];
+            for (int i = 0; i < list.size(); i++) {
+                String c = text(list.get(i), "a colour");
+                if (!c.matches("#[0-9A-Fa-f]{6}")) {
+                    throw error(list.get(i), "\"" + c + "\" is no colour: # and six digits, such as \"#f8c840\"");
+                }
+                int rgb = Integer.parseInt(c.substring(1), 16);
+                own[i] = colour(rgb >> 16, rgb >> 8 & 0xFF, rgb & 0xFF);
+            }
+            palettes.add(e.getKey());
+            colours.put(e.getKey(), own);
+        }
+    }
+
+    private String paletteName(Value v, String name) throws ConvertException {
+        if (!palettes.contains(name) && !blocksOf.containsKey(name)) {
+            throw error(v, "no palette and no sheet \"" + name + "\"");
+        }
+        return name;
+    }
+
+    /** The palette of a kind or a picture behind: the one it names, or its sheet's. */
+    private String palette(Value in, String sheet) throws ConvertException {
+        Value v = in.object().get("palette");
+        String name = v == null ? sheet : paletteName(v, text(v, "\"palette\""));
+        slots.add(name);
+        return name;
     }
 
     private void readKinds(Value doc) throws ConvertException {
@@ -244,7 +300,7 @@ public final class MapToC {
                 }
             });
             kinds.add(new Kind(name, id(k, name, ids), c.charAt(0), m.containsKey("unique") && flag(m.get("unique"), "\"unique\""),
-                    sheet, blocks, auto, sheet != null && blocks == null && auto == null, joins, own));
+                    sheet, sheet == null ? null : palette(k, sheet), blocks, auto, sheet != null && blocks == null && auto == null, joins, own));
         }
         if (kinds.isEmpty()) {
             throw error(list, "\"kinds\" has to list at least one kind of cell");
@@ -311,19 +367,19 @@ public final class MapToC {
         if (k.blocks() != null) {
             int part = k.blocks().size() == 1 || Boolean.FALSE.equals(near.joins(0, -1)) ? 0
                     : Boolean.FALSE.equals(near.joins(0, 1)) ? 2 : 1;
-            return new Look(kind, k.sheet(), k.blocks().get(part), false, false);
+            return new Look(kind, k.sheet(), k.palette(), k.blocks().get(part), false, false);
         }
         if (k.auto() != null) {
             for (Rule r : k.auto()) {
                 for (int m = 0; m < 4; m++) {
                     boolean mx = (m & 1) != 0, my = (m & 2) != 0;
                     if ((!mx || r.x()) && (!my || r.y()) && fits(r, mx, my, near)) {
-                        return new Look(kind, k.sheet(), r.blocks().get(variant(x, y, r.blocks().size())), mx, my);
+                        return new Look(kind, k.sheet(), k.palette(), r.blocks().get(variant(x, y, r.blocks().size())), mx, my);
                     }
                 }
             }
         }
-        return new Look(kind, null, 0, false, false);
+        return new Look(kind, null, null, 0, false, false);
     }
 
     // ---- writing ---------------------------------------------------------------------------------
@@ -379,6 +435,7 @@ public final class MapToC {
             throw error(member(doc, "cell"), "\"cell\" has to be a multiple of 8");
         }
         readSheets(doc);
+        readPalettes(doc);
         readKinds(doc);
 
         Value levels = member(doc, "levels");
@@ -411,9 +468,9 @@ public final class MapToC {
         String ownNames = keys.isEmpty() ? "" : ", " + String.join(", ", keys);
         List<String> kindList = new ArrayList<>();
         for (Kind k : kinds) {
-            kindList.add(k.id() + ownValues(k, keys));
+            kindList.add(k.id() + ", " + (k.palette() == null ? "NONE" : id(doc, k.palette())) + ownValues(k, keys));
         }
-        list(levels, "KIND", "The kinds of cell, by their number in " + prefix + "_CELLS: X(KIND" + ownNames + ")", kindList);
+        list(levels, "KIND", "The kinds of cell, by their number in " + prefix + "_CELLS: X(KIND, PALETTE" + ownNames + ")", kindList);
 
         levels(doc, all, texts);
         List<int[][]> cells = new ArrayList<>(), looks = new ArrayList<>();
@@ -434,17 +491,18 @@ public final class MapToC {
         if (kinds.stream().noneMatch(Kind::drawn)) {
             List<String> entries = new ArrayList<>();
             for (Look l : index.keySet()) {
-                entries.add(kinds.get(l.kind()).id() + ", " + (l.sheet() == null ? "NONE" : id(doc, l.sheet())) + ", " + l.block() + ", "
+                entries.add(kinds.get(l.kind()).id() + ", " + (l.sheet() == null ? "NONE, NONE" : id(doc, l.sheet()) + ", " + id(doc, l.palette())) + ", " + l.block() + ", "
                         + (l.mirrorX() ? 1 : 0) + ", " + (l.mirrorY() ? 1 : 0) + ownValues(kinds.get(l.kind()), keys));
             }
             if (entries.size() > 256) {
                 throw error(levels, "the cells look in " + entries.size() + " different ways, at most 256 fit into a byte a cell");
             }
-            list(levels, "LOOK", "How cells look, by the number in " + prefix + "_LOOKS: X(KIND, SHEET, block, mirrored x, mirrored y" + ownNames + ")", entries);
+            list(levels, "LOOK", "How cells look, by the number in " + prefix + "_LOOKS: X(KIND, SHEET, PALETTE, block, mirrored x, mirrored y" + ownNames + ")", entries);
             grids(levels, "LOOKS", "The look of every cell, chosen by the kinds' rules: uint8_t " + shape, looks);
         }
         objects(doc, all, texts);
         behind(doc);
+        palettes(doc, all);
         return out.append("\n#endif\n").toString();
     }
 
@@ -632,7 +690,7 @@ public final class MapToC {
             String sheet = sheet(p);
             Value f = member(p, "from");
             from = from < 0 ? number(f, "\"from\" of the first picture", 0, 0) : number(f, "\"from\"", from + 1, 65535);
-            entries.add(from + ", " + id(p, sheet));
+            entries.add(from + ", " + id(p, sheet) + ", " + id(p, palette(p, sheet)));
             List<int[]> rows = new ArrayList<>();
             for (Value r : array(member(p, "rows"), "\"rows\"")) {
                 String[] b = text(r, "a row").split(" ");
@@ -652,7 +710,7 @@ public final class MapToC {
             }
             int[][] g = rows.toArray(int[][]::new);
             int[][] first = grids.isEmpty() ? g : grids.getFirst();
-            if (g.length == 0 || g.length != first.length || java.util.Arrays.stream(g).anyMatch(r -> r.length != first[0].length)) {
+            if (g.length == 0 || g.length != first.length || Arrays.stream(g).anyMatch(r -> r.length != first[0].length)) {
                 throw error(p, "the pictures behind have to be equally large, all their rows equally long");
             }
             grids.add(g);
@@ -660,10 +718,57 @@ public final class MapToC {
         if (grids.isEmpty()) {
             throw error(pictures, "\"pictures\" needs at least one picture");
         }
-        list(behind, "BEHIND", "The pictures behind, each from a cell of the level on: X(from, SHEET)", entries);
+        list(behind, "BEHIND", "The pictures behind, each from a cell of the level on: X(from, SHEET, PALETTE)", entries);
         define(behind, "BEHIND_WIDTH", grids.getFirst()[0].length);
         define(behind, "BEHIND_HEIGHT", grids.getFirst().length);
         grids(behind, "BEHIND", "Their blocks, bit 7 set for one mirrored left to right: uint8_t [" + prefix + "_BEHIND_COUNT][" + prefix
                 + "_BEHIND_HEIGHT][" + prefix + "_BEHIND_WIDTH]", grids);
+    }
+
+    /** The colours of every palette in use, level by level: a level can put another in the place of one. */
+    private void palettes(Value doc, List<Value> all) throws ConvertException {
+        boolean own = !palettes.isEmpty();
+        List<Map<String, String>> instead = new ArrayList<>();
+        for (Value l : all) {
+            Map<String, String> other = new HashMap<>();
+            Value v = l.object().get("palettes");
+            if (v != null) {
+                for (Map.Entry<String, Value> e : object(v, "\"palettes\" of a level").entrySet()) {
+                    other.put(paletteName(v, e.getKey()), paletteName(e.getValue(), text(e.getValue(), "a palette")));
+                }
+            }
+            own |= !other.isEmpty();
+            instead.add(other);
+        }
+        for (Map<String, String> other : instead) {
+            for (String slot : slots) {
+                String name = other.getOrDefault(slot, slot);
+                if (!colours.containsKey(name)) {
+                    if (own) {
+                        throw error(doc, "the picture of sheet " + name + " has no palette of 16 colours: only an indexed PNG has");
+                    }
+                    return;                                        // a picture of 256 colours or without a palette: superdevkit png has them
+                }
+            }
+        }
+        if (slots.isEmpty()) {
+            return;
+        }
+        List<String> entries = new ArrayList<>();
+        for (String slot : slots) {
+            entries.add(id(doc, slot));
+        }
+        list(doc, "PALETTE", "The palettes the cells and the pictures behind use: X(PALETTE)", entries);
+        out.append("\n/* Their colours in every level: uint16_t [").append(prefix).append("_LEVEL_COUNT][").append(prefix)
+                .append("_PALETTE_COUNT][16] */\n#define ").append(macro(doc, "PALETTES")).append(" {");
+        for (Map<String, String> other : instead) {
+            out.append(" \\\n    {");
+            for (String slot : slots) {
+                out.append(" \\\n        { ").append(Arrays.stream(colours.get(other.getOrDefault(slot, slot)))
+                        .mapToObj(c -> String.format("0x%04X", c)).collect(Collectors.joining(","))).append(" },");
+            }
+            out.append(" \\\n    },");
+        }
+        out.append(" \\\n}\n");
     }
 }

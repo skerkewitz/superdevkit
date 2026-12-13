@@ -25,7 +25,7 @@ the palette with the one the Lab shows.
 redo, saving (only the changed row differs, unknown keys stay, a file changed on disk is not
 overwritten without asking), files with mistakes, and the download of a browser that cannot write
 into a folder, the kinds a level has once, the numbers per level, the layers (choosing, hiding,
-painting the one behind), the rules of auto-tiling, objects, and pictures changed on disk; new
+painting the one behind), the rules of auto-tiling, palettes, objects, and pictures changed on disk; new
 pictures, kinds, types of object, levels and files. A script error in the page fails the test. One test runs the installed
 `superdevkit map` on levels without any order in them and compares the look of every cell with the one the page draws. `SLOW_DISK=100 npx playwright test map_lab` makes
 the stand-in disk slow, which shows a test that does not wait.

@@ -5,7 +5,7 @@
  * the wall behind them, the waves and the checkpoints, edited with the Map Lab (tools/map_lab.md).
  * superdevkit build makes stage1.h to stage3.h from them, lists and grids as macros, and the
  * tables below come from those: a new enemy of the level file needs its E_ name in ertuep.h, a new
- * picture its SHEET_ number here. The look of a cell (the tile of its top, middle or bottom, by
+ * picture its SHEET_ number here; a new palette needs nothing. The look of a cell (the tile of its top, middle or bottom, by
  * the rules of the level file) is chosen by the build, so the game looks at no neighbours.
  *
  * Layer 1 (BG1) shows the stage in 16 x 16 tiles: its map of 64 x 32 entries is 1024 pixels wide,
@@ -40,7 +40,7 @@ static const uint8_t (*stage)[STAGE_COLS] = STAGE1[0];
 uint8_t stage_no;
 
 /* Where game.c puts the pictures of the level files: the stage's sheets from BG1's first tile on,
- * the walls' from BG2's, 128 tiles each, and each sheet has the next palette. */
+ * the walls' from BG2's, 128 tiles each. */
 enum {
     SHEET_STAGE_BAR = 0, SHEET_STAGE_CELLAR = 1, SHEET_STAGE_KITCHEN = 2,
     SHEET_STAGE_BREW = 0, SHEET_STAGE_METT = 1,     /* the Mett's cells 1 to 3 pulse (game.c copies the frames) */
@@ -49,15 +49,37 @@ enum {
     SHEET_NONE = 255
 };
 
-/* What a look is: a cell of a sheet (16 x 16 pixels, see dev/art/ertuep.py), mirrored or not, and
- * whether it is solid ("solid" of its kind in the level file). */
+/* The palettes of a stage, its cells' and its walls': BG palettes 1 to 7 in the order of the level
+ * file. 0 is the status line's. The boss takes 7, which can only be a wall's: they come last, and
+ * the walls are gone by then. */
+#define PALETTE1(palette) PAL1_##palette,
+#define PALETTE2(palette) PAL2_##palette,
+enum { PAL1_NONE, STAGE1_PALETTE_LIST(PALETTE1) };
+enum { PAL2_NONE, STAGE2_PALETTE_LIST(PALETTE2) };
+static_assert(STAGE1_PALETTE_COUNT <= 7 && STAGE2_PALETTE_COUNT <= 7, "a stage has room for seven palettes");
+static const uint16_t PALETTES1[1][STAGE1_PALETTE_COUNT][16] = STAGE1_PALETTES;
+static const uint16_t PALETTES2[1][STAGE2_PALETTE_COUNT][16] = STAGE2_PALETTES;
+
+/* With the screen off: the colours of stage 1 or 2. */
+void stage_colours()
+{
+    if (stage_no == 0) {
+        sdevkit_cgram_copy(16, PALETTES1[0], sizeof PALETTES1);
+    } else {
+        sdevkit_cgram_copy(16, PALETTES2[0], sizeof PALETTES2);
+    }
+}
+
+/* What a look is: a cell of a sheet (16 x 16 pixels, see dev/art/ertuep.py), its palette, mirrored
+ * or not, and whether it is solid ("solid" of its kind in the level file). */
 typedef struct {
-    uint8_t sheet, block, flip_x, flip_y, solid;
+    uint8_t sheet, palette, block, flip_x, flip_y, solid;
 } Look;
 
-#define LOOK(kind, sheet, block, flip_x, flip_y, solid) { SHEET_##sheet, block, flip_x, flip_y, solid },
-static const Look LOOKS1[] = { STAGE1_LOOK_LIST(LOOK) };
-static const Look LOOKS2[] = { STAGE2_LOOK_LIST(LOOK) };
+#define LOOK1(kind, sheet, palette, block, flip_x, flip_y, solid) { SHEET_##sheet, PAL1_##palette, block, flip_x, flip_y, solid },
+#define LOOK2(kind, sheet, palette, block, flip_x, flip_y, solid) { SHEET_##sheet, PAL2_##palette, block, flip_x, flip_y, solid },
+static const Look LOOKS1[] = { STAGE1_LOOK_LIST(LOOK1) };
+static const Look LOOKS2[] = { STAGE2_LOOK_LIST(LOOK2) };
 
 /* The same for the stage being played, made by stage_init: map entries and solidity. */
 constexpr uint8_t MAX_LOOKS = 128;
@@ -82,7 +104,7 @@ static void stage_init()
         const Look *l = &looks[i];
         uint16_t e = 0;
         if (l->sheet != SHEET_NONE) {
-            e = (uint16_t)(cell_entry((uint16_t)(l->sheet * 128), l->block) | PAL(1 + l->sheet));
+            e = (uint16_t)(cell_entry((uint16_t)(l->sheet * 128), l->block) | PAL(l->palette));
             if (l->flip_x) {
                 e = (uint16_t)(e | SDEVKIT_BG_TIL_FLIPX);
             }
@@ -96,20 +118,21 @@ static void stage_init()
 }
 
 /* --- the walls behind (BG2) ------------------------------------------------------------------- */
-/* A room's wall: from which column of the stage on, its sheet, and its picture, 16 x 14 cells of the
+/* A room's wall: from which column of the stage on, its sheet and palette, and its picture, 16 x 14 cells of the
  * sheet, bit 7 set for one that is mirrored. */
 typedef struct {
     uint16_t from;
-    uint8_t sheet;
+    uint8_t sheet, palette;
 } Room;
 
 constexpr uint8_t WALL_COLS = 16;
 static_assert(STAGE1_BEHIND_WIDTH == WALL_COLS && STAGE1_BEHIND_HEIGHT == ROWS, "a wall is as large as the screen");
 static_assert(STAGE2_BEHIND_WIDTH == WALL_COLS && STAGE2_BEHIND_HEIGHT == ROWS, "a wall is as large as the screen");
 
-#define ROOM(from, sheet) { from, SHEET_##sheet },
-static const Room ROOMS1[] = { STAGE1_BEHIND_LIST(ROOM) };
-static const Room ROOMS2[] = { STAGE2_BEHIND_LIST(ROOM) };
+#define ROOM1(from, sheet, palette) { from, SHEET_##sheet, PAL1_##palette },
+#define ROOM2(from, sheet, palette) { from, SHEET_##sheet, PAL2_##palette },
+static const Room ROOMS1[] = { STAGE1_BEHIND_LIST(ROOM1) };
+static const Room ROOMS2[] = { STAGE2_BEHIND_LIST(ROOM2) };
 static const uint8_t WALLS1[STAGE1_BEHIND_COUNT][ROWS][WALL_COLS] = STAGE1_BEHIND;
 static const uint8_t WALLS2[STAGE2_BEHIND_COUNT][ROWS][WALL_COLS] = STAGE2_BEHIND;
 
@@ -163,9 +186,9 @@ static void build_wall(uint16_t col)
 {
     uint8_t room = room_at((uint16_t)(col * 2));
     const uint8_t (*wall)[WALL_COLS] = stage_no == 0 ? WALLS1[room] : WALLS2[room];
-    uint8_t sheet = stage_no == 0 ? ROOMS1[room].sheet : ROOMS2[room].sheet;
-    uint16_t base = (uint16_t)(sheet * 128);
-    uint16_t pal = PAL(4 + sheet);
+    const Room *it = stage_no == 0 ? &ROOMS1[room] : &ROOMS2[room];
+    uint16_t base = (uint16_t)(it->sheet * 128);
+    uint16_t pal = PAL(it->palette);
     uint8_t r;
 
     for (r = 0; r < ROWS; r++) {

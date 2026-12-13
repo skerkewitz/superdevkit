@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
+import java.awt.image.IndexColorModel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.imageio.ImageIO;
@@ -20,11 +21,12 @@ class MapToCTest {
             {
               "map_lab": 1, "cell": 16,
               "sheets": { "stage": "stage.png", "my wall": "stage.png" },
+              "palettes": { "night": ["#000000", "#f8c840"], "red sky": ["#ff0000"] },
               "kinds": [
                 { "char": " ", "name": "open" },
                 { "char": "=", "name": "stone floor", "sheet": "stage", "solid": true, "weight": 3,
                   "auto": [ { "around": "??? -+? ???", "blocks": [4], "mirror": "x" }, { "around": "??? ?+? ???", "blocks": [5] } ] },
-                { "char": "B", "name": "bar", "sheet": "stage", "blocks": [1, 2, 3], "solid": false },
+                { "char": "B", "name": "bar", "sheet": "stage", "palette": "night", "blocks": [1, 2, 3], "solid": false },
                 { "char": "E", "name": "exit", "unique": true }
               ],
               "values": { "time left": [1, 255] },
@@ -38,17 +40,21 @@ class MapToCTest {
                 { "name": "die Kneipe", "values": { "time left": 90 }, "rows": ["B E ", "B===", "B   "],
                   "objects": [ { "type": "wave", "x": 48, "y": 16, "enemy": "none", "count": 2 }, { "type": "checkpoint", "x": 8 },
                     { "type": "wave", "x": 16, "y": 32, "enemy": "big fly", "count": 10 } ] },
-                { "values": { "time left": 30 }, "rows": ["E="], "objects": [ { "type": "wave", "x": 0, "y": 0, "enemy": "none", "count": 1 } ] }
+                { "values": { "time left": 30 }, "palettes": { "my wall": "red sky" }, "rows": ["E="], "objects": [ { "type": "wave", "x": 0, "y": 0, "enemy": "none", "count": 1 } ] }
               ]
             }
             """;
+
+    private static final String BLACK = String.join(",", java.util.Collections.nCopies(14, "0x0000"));
 
     @TempDir
     Path tmp;
 
     @BeforeEach
     void picture() throws Exception {
-        ImageIO.write(new BufferedImage(128, 16, BufferedImage.TYPE_BYTE_INDEXED), "png", tmp.resolve("stage.png").toFile());   // 8 blocks
+        byte[] white = new byte[16];
+        white[0] = (byte) 0xFF;                          // colour 0 white, the others black
+        ImageIO.write(new BufferedImage(128, 16, BufferedImage.TYPE_BYTE_INDEXED, new IndexColorModel(8, 16, white, white, white)), "png", tmp.resolve("stage.png").toFile());   // 8 blocks
     }
 
     private String convert(String json) throws Exception {
@@ -77,13 +83,13 @@ class MapToCTest {
                 #define PUB_HEIGHT 3
                 #define PUB_CELL 16
 
-                /* The kinds of cell, by their number in PUB_CELLS: X(KIND, solid, weight) */
+                /* The kinds of cell, by their number in PUB_CELLS: X(KIND, PALETTE, solid, weight) */
                 #define PUB_KIND_COUNT 4
                 #define PUB_KIND_LIST(X) \\
-                    X(OPEN, 0, 0) \\
-                    X(STONE_FLOOR, 1, 3) \\
-                    X(BAR, 0, 0) \\
-                    X(EXIT, 0, 0)
+                    X(OPEN, NONE, 0, 0) \\
+                    X(STONE_FLOOR, STAGE, 1, 3) \\
+                    X(BAR, NIGHT, 0, 0) \\
+                    X(EXIT, NONE, 0, 0)
 
                 /* The levels: X(NAME, width, height, time left) */
                 #define PUB_LEVEL_COUNT 2
@@ -105,14 +111,14 @@ class MapToCTest {
                     }, \\
                 }
 
-                /* How cells look, by the number in PUB_LOOKS: X(KIND, SHEET, block, mirrored x, mirrored y, solid, weight) */
+                /* How cells look, by the number in PUB_LOOKS: X(KIND, SHEET, PALETTE, block, mirrored x, mirrored y, solid, weight) */
                 #define PUB_LOOK_COUNT 5
                 #define PUB_LOOK_LIST(X) \\
-                    X(OPEN, NONE, 0, 0, 0, 0, 0) \\
-                    X(STONE_FLOOR, STAGE, 4, 0, 0, 1, 3) \\
-                    X(STONE_FLOOR, STAGE, 5, 0, 0, 1, 3) \\
-                    X(BAR, STAGE, 2, 0, 0, 0, 0) \\
-                    X(EXIT, NONE, 0, 0, 0, 0, 0)
+                    X(OPEN, NONE, NONE, 0, 0, 0, 0, 0) \\
+                    X(STONE_FLOOR, STAGE, STAGE, 4, 0, 0, 1, 3) \\
+                    X(STONE_FLOOR, STAGE, STAGE, 5, 0, 0, 1, 3) \\
+                    X(BAR, STAGE, NIGHT, 2, 0, 0, 0, 0) \\
+                    X(EXIT, NONE, NONE, 0, 0, 0, 0, 0)
 
                 /* The look of every cell, chosen by the kinds' rules: uint8_t [PUB_LEVEL_COUNT][PUB_HEIGHT][PUB_WIDTH] */
                 #define PUB_LOOKS { \\
@@ -140,11 +146,11 @@ class MapToCTest {
                 #define PUB_CHECKPOINT_LIST(X) \\
                     X(0, 8)
 
-                /* The pictures behind, each from a cell of the level on: X(from, SHEET) */
+                /* The pictures behind, each from a cell of the level on: X(from, SHEET, PALETTE) */
                 #define PUB_BEHIND_COUNT 2
                 #define PUB_BEHIND_LIST(X) \\
-                    X(0, MY_WALL) \\
-                    X(2, STAGE)
+                    X(0, MY_WALL, MY_WALL) \\
+                    X(2, STAGE, STAGE)
                 #define PUB_BEHIND_WIDTH 2
                 #define PUB_BEHIND_HEIGHT 2
 
@@ -160,8 +166,29 @@ class MapToCTest {
                     }, \\
                 }
 
+                /* The palettes the cells and the pictures behind use: X(PALETTE) */
+                #define PUB_PALETTE_COUNT 3
+                #define PUB_PALETTE_LIST(X) \\
+                    X(STAGE) \\
+                    X(NIGHT) \\
+                    X(MY_WALL)
+
+                /* Their colours in every level: uint16_t [PUB_LEVEL_COUNT][PUB_PALETTE_COUNT][16] */
+                #define PUB_PALETTES { \\
+                    { \\
+                        { %1$s }, \\
+                        { 0x0000,0x233F,%2$s }, \\
+                        { %1$s }, \\
+                    }, \\
+                    { \\
+                        { %1$s }, \\
+                        { 0x0000,0x233F,%2$s }, \\
+                        { 0x001F,0x0000,%2$s }, \\
+                    }, \\
+                }
+
                 #endif
-                """, convert(LEVEL));
+                """.formatted("0x7FFF," + BLACK + ",0x0000", BLACK), convert(LEVEL));
     }
 
     /** A kind of 8 x 8 tiles has no look that is one block: the game draws such cells itself. */
@@ -170,6 +197,16 @@ class MapToCTest {
         String h = convert(LEVEL.replace("\"blocks\": [1, 2, 3]", "\"tiles\": [1, 2, 3, 4]"));
         assertTrue(h.contains("PUB_CELLS {"), h);
         assertFalse(h.contains("LOOK"), h);
+    }
+
+    /** A picture without a palette of 16 colours: no palettes in the header, unless the file asks for some. */
+    @Test
+    void aPictureWithoutAPalette() throws Exception {
+        ImageIO.write(new BufferedImage(128, 16, BufferedImage.TYPE_INT_RGB), "png", tmp.resolve("stage.png").toFile());
+        refused("\"map_lab\"", "\"map_lab\"", "only an indexed PNG has");
+        String plain = LEVEL.replace("\"palettes\": { \"night\": [\"#000000\", \"#f8c840\"], \"red sky\": [\"#ff0000\"] },", "")
+                .replace("\"palette\": \"night\",", "").replace("\"palettes\": { \"my wall\": \"red sky\" },", "");
+        assertFalse(convert(plain).contains("PUB_PALETTE"));
     }
 
     @Test
@@ -190,6 +227,11 @@ class MapToCTest {
         refused("\"x\": 48", "\"x\": 64", "\"x\" has to be a whole number from 0 to 63");
         refused("{ \"type\": \"checkpoint\", \"x\": 8 }", "{ \"type\": \"wave\", \"x\": 8, \"y\": 0, \"enemy\": \"none\", \"count\": 1 }", "needs 1 to 2 of wave, it has 3");
         refused("\"checkpoint\"", "\"behind\"", "another name");
+        refused("\"palette\": \"night\"", "\"palette\": \"day\"", "no palette and no sheet \"day\"");
+        refused("\"my wall\": \"red sky\"", "\"my wall\": \"sky\"", "no palette and no sheet \"sky\"");
+        refused("#f8c840", "gold", "\"gold\" is no colour");
+        refused("[\"#ff0000\"]", "[]", "needs 1 to 16 colours, it has 0");
+        refused("\"red sky\": [", "\"Stage\": [", "two names become STAGE");
         refused("\"from\": 2", "\"from\": 0", "\"from\" has to be a whole number from 1");
         refused("\"7m 7\", \"0 0\"", "\"7m 7\"", "equally large");
     }

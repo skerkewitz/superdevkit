@@ -13,7 +13,7 @@ has waves as small structs. dampf keeps a constant table in the ROM even when no
 - The header has macros only. Grids are initializers: the kind of every cell (`STAGE1_CELLS`), its
   look (`STAGE1_LOOKS`) and the pictures behind (`STAGE1_BEHIND`). Everything else is a list with
   one `X(...)` an entry: kinds, looks, levels with their numbers, each type of object, the pictures
-  behind. The game defines `X` and gets the table it needs, in its own types.
+  behind, the palettes. The game defines `X` and gets the table it needs, in its own types.
 - The build applies the rules of the kinds (`blocks`, `auto`, `joins`) and numbers the looks that
   occur. A game that does not change its cells needs no code for auto-tiling. A file with a kind of
   8 x 8 tiles (`tiles`, `edges`) gets no looks: such a cell is no single block of a sheet.

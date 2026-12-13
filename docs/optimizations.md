@@ -26,9 +26,9 @@ on 2026-12-13:
 
 | Example | Work per tick, average | Busiest 60 ticks | In dampf's runtime |
 | --- | --- | --- | --- |
-| Er-Tüp | 125,792 | 247,389 | 1.1 % |
+| Er-Tüp | 125,784 | 247,381 | 1.1 % |
 | Schach | 358,879 | 506,666 | 1.2 % |
-| Steinschlag | 70,124 | 118,125 | 1.5 % |
+| Steinschlag | 70,292 | 118,367 | 1.5 % |
 | Mandelbrot | 74,389 | 87,262 | 62.9 % |
 | Catchme | 45,449 | 141,254 | 20.5 % |
 | Hello | 79,854 | 80,856 | 50.3 % |

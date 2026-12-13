@@ -119,6 +119,15 @@ dialog div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 #stage { position: relative; width: max-content; touch-action: none; cursor: crosshair; }
 #map { display: block; position: relative; }
 #stage canvas { image-rendering: pixelated; }
+#stage.greys { filter: grayscale(1); }
+.swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-bottom: 8px; }
+.swatches button { aspect-ratio: 1; padding: 0; border-radius: 4px; border: 1px solid var(--line); }
+.swatches button[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 1px; }
+.strip { display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin-bottom: 6px; border: 1px solid var(--line); }
+.strip i { flex: 1; }
+#rules .slot { padding: 8px 0 2px; }
+#rules .field input[type=range] { width: 150px; padding: 0; }
+#rules .field input[type=color] { width: 60px; height: 30px; padding: 2px; }
 #behind, #objects, #grid, #hover { position: absolute; left: 0; top: 0; pointer-events: none; }
 #objects.dim { opacity: .55; }
 #map.dim { opacity: .35; }
@@ -149,6 +158,8 @@ dialog div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
   <button id="redo" disabled title="Ctrl+Y or Ctrl+Shift+Z">Redo</button>
   <button id="showRules" aria-pressed="false" title="R">Settings</button>
   <button id="showSheets" aria-pressed="false" title="P">Pictures</button>
+  <button id="showColours" aria-pressed="false" title="C">Colours</button>
+  <button id="greys" aria-pressed="false" title="V: the brightness alone, to see whether what is in front stands out">Greys</button>
   <button id="showGrid" aria-pressed="true" title="G">Grid</button>
   <label class="note">Zoom
     <select id="zoom"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>6</option></select>
@@ -192,6 +203,16 @@ function check(doc, sheetTiles, sheetWidth) {
       errors.push(who + ": the sheet " + sheet + " has no block " + JSON.stringify(b));
     }
   };
+  if (doc.palettes !== undefined && !isObject(doc.palettes)) return ["\"palettes\" has to be an object"];
+  for (const [name, list] of Object.entries(doc.palettes || {})) {
+    if (!name || Object.hasOwn(doc.sheets || {}, name)) errors.push("palette " + JSON.stringify(name) + ": it needs a name that no sheet has");
+    if (!Array.isArray(list) || !list.length || list.length > 16 || !list.every(c => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))) {
+      errors.push("palette " + name + " needs 1 to 16 colours such as \"#f8c840\"");
+    }
+  }
+  const palette = (who, name) => {
+    if (typeof name !== "string" || !Object.hasOwn(doc.palettes || {}, name) && !Object.hasOwn(doc.sheets || {}, name)) errors.push(who + ": no palette and no sheet " + JSON.stringify(name));
+  };
   const perCell = (doc.cell / TILE) ** 2, chars = new Set(), names = new Set();
   doc.kinds.forEach((k, i) => {
     if (!isObject(k)) { errors.push("kind " + (i + 1) + " is not an object"); return; }
@@ -203,6 +224,7 @@ function check(doc, sheetTiles, sheetWidth) {
     else if (chars.has(k.char)) errors.push(who + ": the character '" + k.char + "' is taken");
     chars.add(k.char);
     if (k.unique !== undefined && typeof k.unique !== "boolean") errors.push(who + ": \"unique\" has to be true or false");
+    if (k.palette !== undefined) palette(who, k.palette);
     const rules = ["tiles", "edges", "blocks", "auto"].filter(n => k[n] !== undefined);
     if (k.joins !== undefined && (!Array.isArray(k.joins) || !k.joins.every(j => doc.kinds.some(o => o?.name === j)))) {
       errors.push(who + ": \"joins\" has to list names of kinds");
@@ -249,6 +271,7 @@ function check(doc, sheetTiles, sheetWidth) {
       if (!isObject(p) || !Array.isArray(p.rows) || !p.rows.length || !p.rows.every(r => typeof r === "string")) {
         errors.push(who + ": \"rows\" has to be a list of texts"); return;
       }
+      if (p.palette !== undefined) palette(who, p.palette);
       if (!Number.isInteger(p.from) || (i ? p.from <= b.pictures[i - 1].from : p.from !== 0)) errors.push(who + ": \"from\" has to be 0 for the first, then rise");
       const rows = p.rows.map(r => r.split(" "));
       if (rows.some(r => r.length !== rows[0].length)) errors.push(who + ": its rows are not equally long");
@@ -289,6 +312,8 @@ function check(doc, sheetTiles, sheetWidth) {
     if (!isObject(l) || !Array.isArray(l.rows) || !l.rows.length || !l.rows.every(r => typeof r === "string" && r.length)) {
       errors.push(who + ": \"rows\" has to be a list of texts"); return;
     }
+    if (l.palettes !== undefined && !isObject(l.palettes)) errors.push(who + ": \"palettes\" has to be an object");
+    else for (const names of Object.entries(l.palettes || {})) for (const n of names) palette(who, n);
     for (const [name, [min, max]] of Object.entries(values)) {
       const v = l.values?.[name];
       if (!Number.isInteger(v) || v < min || v > max) errors.push(who + ": " + name + " has to be a number from " + min + " to " + max);
@@ -324,6 +349,10 @@ function write(doc) {
     const one = indent === "" ? null : short(v);
     if (one !== null && (one.length <= 110 || typeof v !== "object" || v === null)) return one;
     const inner = indent + "  ", list = Array.isArray(v);
+    if (list && v.length && v.every(x => /^#[0-9a-f]{6}$/i.test(x))) {   // a palette: eight colours a line
+      const lines = Array.from({ length: Math.ceil(v.length / 8) }, (_, i) => inner + v.slice(i * 8, i * 8 + 8).map(x => JSON.stringify(x)).join(", "));
+      return "[\n" + lines.join(",\n") + "\n" + indent + "]";
+    }
     return (list ? "[" : "{") + "\n" + (list ? v.map(x => inner + text(x, inner))
       : Object.entries(v).map(([k, x]) => inner + JSON.stringify(k) + ": " + text(x, inner))).join(",\n") + "\n" + indent + (list ? "]" : "}");
   };
@@ -338,6 +367,7 @@ let path = null;           // the one that is open
 let doc = null, level = 0;
 let onDisk = "";           // its text when it was read or last written
 let sheets = {};           // name -> ImageBitmap
+let pixels = {};           // name -> the picture's colour numbers and its palette, { width, height, data, colours }, or null when it has none
 let backdrop = "#000";
 let kindOf = new Map();    // character -> its kind
 let cells = [];            // the open level: rows of characters
@@ -355,7 +385,9 @@ let mirrored = false;      // and whether they are mirrored
 let rule = 0;              // the chosen rule of the current kind
 let choice = null;         // the chosen choice of a field of the current type: [field, choice], null: the type itself
 let notes = {};            // name -> what is odd about the picture of the sheet, a list of sentences
-let panel = null;          // what is open at the right: "settings", "sheets" or null
+let swatch = null;         // the palette that is open in the panel Colours
+let marked = new Set();    // and its marked colours; none: the sliders change all but colour 0
+let panel = null;          // what is open at the right: "settings", "sheets", "colours" or null
 let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }], value: { name, from, to } or none,
                            // objects, behind, kinds: { from, to } (the whole of it before and after) or none,
                            // doc: { from, to, levelFrom, levelTo } (the whole document) or none }
@@ -420,7 +452,7 @@ function listFiles() {
 
 function close() {
   doc = null; path = null; cells = []; objects = []; selected = null; type = null;
-  picture = 0; stamp = { x: 0, y: 0, w: 1, h: 1 }; mirrored = false; rule = 0; choice = null; notes = {}; pending = [];
+  picture = 0; stamp = { x: 0, y: 0, w: 1, h: 1 }; mirrored = false; rule = 0; choice = null; notes = {}; pending = []; swatch = null; marked.clear();
   for (const id of ["layers", "pictures", "rules"]) $(id).replaceChildren();
   undoList = []; redoList = []; savedAt = null;
   $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren(); $("values").replaceChildren(); $("types").replaceChildren(); $("object").replaceChildren();
@@ -465,9 +497,8 @@ function showDoc(at) {
 
 /* Sheets taken out of the document stay in memory, for undo. */
 function takeSheets(read) {
+  pixels = { ...pixels, ...read.pixels }; recoloured.clear();
   sheets = { ...sheets, ...read.sheets }; seen = { ...seen, ...read.seen }; notes = { ...notes, ...read.notes };
-  backdrop = read.backdrop;
-  $("stage").style.backgroundColor = backdrop;
 }
 function sheetSizes() {
   const own = Object.keys(doc.sheets || {}).filter(n => sheets[n]), of = f => Object.fromEntries(own.map(n => [n, f(sheets[n])]));
@@ -475,8 +506,8 @@ function sheetSizes() {
 }
 
 async function readSheets(d) {
-  const r = { sheets: {}, sizes: {}, widths: {}, seen: {}, notes: {}, errors: [], backdrop: "#000", listed: true };
-  let first = true, toml = "";
+  const r = { sheets: {}, pixels: {}, sizes: {}, widths: {}, seen: {}, notes: {}, errors: [], listed: true };
+  let toml = "";
   try { toml = await (await project.read("superdevkit.toml")).text(); } catch (e) { /* none: no note about it */ }
   if (toml && !toml.includes('"' + path + '"')) r.listed = false;
   for (const [name, file] of Object.entries(d && d.sheets || {})) {
@@ -490,9 +521,8 @@ async function readSheets(d) {
       const png = new Uint8Array(await f.arrayBuffer());
       r.notes[name] = about(png, r.sheets[name], d.cell);
       if (toml && !toml.includes('"' + file + '"')) r.notes[name].push("Not in superdevkit.toml yet: the game gets it once it is listed there, under [graphics].");
-      if (first) r.backdrop = colour0(png) || r.backdrop;
+      r.pixels[name] = await indices(png);
     } catch (e) { r.errors.push("sheet " + name + " (" + file + "): " + e.message); }
-    first = false;
   }
   return r;
 }
@@ -524,7 +554,7 @@ async function refresh() {
     showErrors(errors);
     if (errors.length) return;                                   // the old pictures stay until the file is right
     takeSheets(read);
-    drawLevel(); renderKinds(); renderPictures(); renderRules(); update();
+    setBackdrop(); drawLevel(); renderKinds(); renderPictures(); renderRules(); update();
     $("status").textContent = "The pictures have changed and were read again.";
   } finally { refreshing = false; }
 }
@@ -539,14 +569,32 @@ function about(png, image, cell) {
   return list;
 }
 
-/* Colour 0 of an indexed PNG, which the SNES shows where every layer is transparent. */
-function colour0(png) {
-  const v = new DataView(png.buffer);
+/* The colour numbers and the palette of an indexed PNG, as the build reads it (gfx/Png.java): 8 bits a
+   pixel, not interlaced, colours 0 to 15. The browser's own reader gives colours only, and two
+   numbers can have the same. null for any other picture: it keeps its colours. */
+async function indices(png) {
+  const v = new DataView(png.buffer), parts = [];
+  let plte = null;
   for (let i = 8; i + 8 <= png.length; i += 12 + v.getUint32(i)) {
-    if (v.getUint32(i + 4) === 0x504C5445) return "rgb(" + png[i + 8] + "," + png[i + 9] + "," + png[i + 10] + ")";   // PLTE
+    const body = png.subarray(i + 8, i + 8 + v.getUint32(i)), kind = v.getUint32(i + 4);
+    if (kind === 0x504C5445) plte = body; else if (kind === 0x49444154) parts.push(body);      // PLTE, IDAT
   }
-  return null;
+  if (png[24] !== 8 || png[25] !== 3 || png[28] || !plte) return null;
+  const width = v.getUint32(16), height = v.getUint32(20), data = new Uint8Array(width * height);
+  const raw = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (width + 1)];
+    for (let x = 0; x < width; x++) {
+      const at = y * width + x, a = x ? data[at - 1] : 0, b = y ? data[at - width] : 0, c = x && y ? data[at - width - 1] : 0;
+      const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
+      data[at] = raw[y * (width + 1) + 1 + x]
+        + (filter === 1 ? a : filter === 2 ? b : filter === 3 ? a + b >> 1 : filter === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0);
+    }
+  }
+  if (data.some(n => n > 15)) return null;
+  return { width, height, data, colours: Array.from({ length: 16 }, (_, i) => hex(plte[i * 3] || 0, plte[i * 3 + 1] || 0, plte[i * 3 + 2] || 0)) };
 }
+const hex = (...rgb) => "#" + rgb.map(n => n.toString(16).padStart(2, "0")).join("");
 
 function showErrors(list) {
   $("errors").replaceChildren(...list.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
@@ -601,14 +649,43 @@ window.addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault
 
 /* ---- drawing --------------------------------------------------------------------------------- */
 
-function drawTile(g, sheet, tile, px, py) {
-  const s = sheets[sheet], across = Math.floor(s.width / TILE);
+/* The palette a kind or a picture behind has in the open level: the one it names or its sheet's, unless
+   the level puts another in its place. A sheet's name stands for the colours of its picture. */
+const slotOf = thing => thing.palette ?? thing.sheet;
+const inLevel = slot => doc.levels[level].palettes?.[slot] ?? slot;
+const coloursOf = name => doc.palettes?.[name] ?? pixels[name]?.colours ?? null;
+
+/* The picture of a thing's sheet in its palette. */
+const recoloured = new Map();   // sheet and palette -> { text (the colours it was made with), canvas }
+function imageOf(thing) {
+  const { sheet } = thing, name = inLevel(slotOf(thing)), p = pixels[sheet], colours = coloursOf(name);
+  if (name === sheet || !p || !colours) return sheets[sheet];
+  const key = sheet + "/" + name, text = colours.join(), old = recoloured.get(key);
+  if (old?.text === text) return old.canvas;
+  const canvas = el("canvas", { width: p.width, height: p.height }), g = canvas.getContext("2d"), image = g.createImageData(p.width, p.height);
+  const out = new Uint32Array(image.data.buffer);
+  const rgba = Array.from({ length: 16 }, (_, i) => { const n = parseInt((colours[i] || "#000000").slice(1), 16); return i ? (255 << 24 | (n & 255) << 16 | n & 0xFF00 | n >> 16) >>> 0 : 0; });
+  p.data.forEach((n, i) => { out[i] = rgba[n]; });
+  g.putImageData(image, 0, 0);
+  recoloured.set(key, { text, canvas });
+  return canvas;
+}
+
+/* Colour 0 of the first sheet, which the SNES shows where every layer is transparent. */
+function setBackdrop() {
+  const first = Object.keys(doc.sheets || {})[0];
+  backdrop = first && (coloursOf(inLevel(first)) || pixels[first]?.colours)?.[0] || "#000";
+  $("stage").style.backgroundColor = backdrop;
+}
+
+function drawTile(g, s, tile, px, py) {
+  const across = Math.floor(s.width / TILE);
   g.drawImage(s, tile % across * TILE, Math.floor(tile / across) * TILE, TILE, TILE, px, py, TILE, TILE);
 }
 
 /* A piece of a sheet as large as a cell, counted from 0 in reading order. */
-function drawBlock(g, sheet, block, px, py, mirrorX, mirrorY) {
-  const s = sheets[sheet], c = doc.cell, across = Math.floor(s.width / c);
+function drawBlock(g, s, block, px, py, mirrorX, mirrorY) {
+  const c = doc.cell, across = Math.floor(s.width / c);
   const from = [s, block % across * c, Math.floor(block / across) * c, c, c];
   if (!mirrorX && !mirrorY) { g.drawImage(...from, px, py, c, c); return; }
   g.save(); g.translate(px + (mirrorX ? c : 0), py + (mirrorY ? c : 0)); g.scale(mirrorX ? -1 : 1, mirrorY ? -1 : 1); g.drawImage(...from, 0, 0, c, c); g.restore();
@@ -648,14 +725,14 @@ function drawCell(g, kind, px, py, same) {
   else { g.fillStyle = backdrop; g.fillRect(px, py, doc.cell, doc.cell); }
   if (kind.blocks) {
     const part = kind.blocks.length === 1 || same(0, -1) === false ? 0 : same(0, 1) === false ? 2 : 1;
-    drawBlock(g, kind.sheet, kind.blocks[part], px, py);
+    drawBlock(g, imageOf(kind), kind.blocks[part], px, py);
     return;
   }
   if (kind.auto) {
     const r = ruleFor(kind, same);
     if (!r) return;
     const blocks = kind.auto[r.n].blocks;
-    drawBlock(g, kind.sheet, blocks[variant(px / doc.cell, py / doc.cell, blocks.length)], px, py, r.x, r.y);
+    drawBlock(g, imageOf(kind), blocks[variant(px / doc.cell, py / doc.cell, blocks.length)], px, py, r.x, r.y);
     return;
   }
   if (kind.tiles === undefined && kind.edges === undefined) return;
@@ -664,7 +741,7 @@ function drawCell(g, kind, px, py, same) {
       const tile = kind.tiles ? kind.tiles[ty * n + tx]
         : kind.edges + (ty > 0 || same(0, -1) ? 1 : 0) + (tx < n - 1 || same(1, 0) ? 2 : 0)
           + (ty < n - 1 || same(0, 1) ? 4 : 0) + (tx > 0 || same(-1, 0) ? 8 : 0);
-      if (tile !== null) drawTile(g, kind.sheet, tile, px + tx * TILE, py + ty * TILE);
+      if (tile !== null) drawTile(g, imageOf(kind), tile, px + tx * TILE, py + ty * TILE);
     }
   }
 }
@@ -705,7 +782,7 @@ function drawBehind() {
     const p = doc.behind.pictures[pictureAt(col)];
     p.rows.forEach((row, y) => {
       const blocks = row.split(" "), b = blocks[col % blocks.length];
-      drawBlock(g, p.sheet, parseInt(b), col * c + shift, y * c, b.endsWith("m"));
+      drawBlock(g, imageOf(p), parseInt(b), col * c + shift, y * c, b.endsWith("m"));
     });
   }
 }
@@ -730,7 +807,7 @@ function boxes(o) {
 
 function drawPicture(g, pic, px, py) {
   const [w, h] = pic.size || [1, 1], across = Math.floor(sheets[pic.sheet].width / doc.cell);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawBlock(g, pic.sheet, pic.block + y * across + x, px + x * doc.cell, py + y * doc.cell);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawBlock(g, sheets[pic.sheet], pic.block + y * across + x, px + x * doc.cell, py + y * doc.cell);
 }
 
 function drawObjects() {
@@ -770,14 +847,17 @@ function drawLevel() {
 }
 
 function showLevel(i) {
-  level = i; $("level").value = i;
+  const slot = i !== level && doc.levels[level] && slotsInUse().find(s => inLevel(s) === swatch);   // the open palette follows the level
+  level = i;
+  if (slot && inLevel(slot) !== swatch) { swatch = inLevel(slot); marked.clear(); }
+  $("level").value = i;
   cells = doc.levels[i].rows.map(r => [...r]);
   objects = doc.levels[i].objects || []; selected = null;
   for (const id of ["behind", "map", "objects"]) {
     $(id).width = cells[0].length * doc.cell; $(id).height = cells.length * doc.cell;
   }
   $("stage").hidden = false; $("hover").hidden = true;
-  layout(); drawLevel(); renderLayers(); renderKinds(); renderTypes(); renderObject(); renderPictures(); renderRules(); renderValues(); update();
+  setBackdrop(); layout(); drawLevel(); renderLayers(); renderKinds(); renderTypes(); renderObject(); renderPictures(); renderRules(); renderValues(); update();
 }
 
 function layout() {
@@ -817,8 +897,8 @@ function setLayer(id) {
 
 /* A sheet to choose blocks from. marks: the rectangles that are chosen, in blocks; pick gets the
    one that was clicked, or dragged when several may be chosen at once. */
-function sheetPicker(sheet, marks, several, pick) {
-  const box = document.createElement("div"), pic = document.createElement("canvas"), s = sheets[sheet], c = doc.cell;
+function sheetPicker(sheet, marks, several, pick, s = sheets[sheet]) {
+  const box = document.createElement("div"), pic = document.createElement("canvas"), c = doc.cell;
   const across = Math.floor(s.width / c), down = Math.floor(s.height / c);
   box.className = "sheet"; box.dataset.sheet = sheet;
   pic.width = across * c; pic.height = down * c;
@@ -861,7 +941,7 @@ function renderPictures() {
   flip.textContent = "Mirrored"; flip.title = "X"; flip.id = "mirrored";
   flip.setAttribute("aria-pressed", mirrored);
   flip.onclick = mirror;
-  $("pictures").replaceChildren(choice, flip, sheetPicker(all[picture].sheet, [stamp], true, area => { stamp = area; renderPictures(); }));
+  $("pictures").replaceChildren(choice, flip, sheetPicker(all[picture].sheet, [stamp], true, area => { stamp = area; renderPictures(); }, imageOf(all[picture])));
 }
 function mirror() { mirrored = !mirrored; renderPictures(); }
 function openPicture(i) {
@@ -937,7 +1017,7 @@ function rulesPart() {
       });
       const g = pic.getContext("2d");
       g.fillStyle = backdrop; g.fillRect(0, 0, doc.cell, doc.cell);
-      drawBlock(g, k.sheet, block, 0, 0);
+      drawBlock(g, imageOf(k), block, 0, 0);
       b.append(pic); variants.append(b);
     });
     const flip = (axis, sign, title) => {
@@ -971,7 +1051,7 @@ function rulesPart() {
   sheet.value = k.sheet; sheet.setAttribute("aria-label", "Sheet");
   const across = Math.floor(sheets[k.sheet].width / doc.cell);
   const picker = sheetPicker(k.sheet, k.auto[rule].blocks.map(b => ({ x: b % across, y: Math.floor(b / across), w: 1, h: 1 })), false, (area, block, e) =>
-    editKinds(() => { if (e.ctrlKey || e.metaKey || e.shiftKey) k.auto[rule].blocks.push(block); else k.auto[rule].blocks = [block]; }) );
+    editKinds(() => { if (e.ctrlKey || e.metaKey || e.shiftKey) k.auto[rule].blocks.push(block); else k.auto[rule].blocks = [block]; }), imageOf(k));
   const joins = el("details", { open: $("rules").querySelector("details")?.open || false }, el("summary", { textContent: "Joins also" + (k.joins?.length ? " (" + k.joins.length + ")" : "") }),
     ...doc.kinds.filter(o => o !== k).map(o => {
       const tick = el("input", { type: "checkbox", checked: !!k.joins?.includes(o.name), onchange: () => editKinds(() => {
@@ -997,6 +1077,7 @@ function showPanel(which) {
   panel = panel === which ? null : which;
   $("rules").hidden = !panel;
   $("showRules").setAttribute("aria-pressed", panel === "settings"); $("showSheets").setAttribute("aria-pressed", panel === "sheets");
+  $("showColours").setAttribute("aria-pressed", panel === "colours");
   $("work").classList.toggle("ruled", !!panel);
   if (doc) renderRules();
   drawBehind();
@@ -1005,7 +1086,7 @@ function showPanel(which) {
 function renderRules() {
   if (!panel) { $("rules").replaceChildren(); return; }
   const name = $("rules").contains(document.activeElement) && document.activeElement.name, top = $("rules").scrollTop;
-  $("rules").replaceChildren(...(panel === "sheets" ? sheetsPart() : layer === "objects" ? typePart() : layer === "behind" ? behindPart()
+  $("rules").replaceChildren(...(panel === "sheets" ? sheetsPart() : panel === "colours" ? coloursPart() : layer === "objects" ? typePart() : layer === "behind" ? behindPart()
     : [...kindPart(), el("section", {}, ...rulesPart())]));
   $("rules").scrollTop = top;
   if (name) [...$("rules").querySelectorAll("input")].find(i => i.name === name)?.focus();
@@ -1059,24 +1140,24 @@ function renameKey(obj, from, to) {
 const freeName = (base, taken) => { let n = base, i = 2; while (taken.includes(n)) n = base + " " + i++; return n; };
 
 /* A picture's sheet and block: the fields of a kind, a type or a choice. take(sheet, block, size) */
-function lookFields(sheet, block, size, several, take) {
+function lookFields(sheet, block, size, several, take, image) {
   const choose = el("select", { onchange: () => take(choose.value || null, 0, [1, 1]) }, new Option("no picture", ""), ...sheetNames().map(n => new Option(n)));
   choose.value = sheet || ""; choose.setAttribute("aria-label", "Sheet");
   if (!sheet) return [choose];
   const across = Math.floor(sheets[sheet].width / doc.cell);
   const marks = block === null ? [] : [{ x: block % across, y: Math.floor(block / across), w: size[0], h: size[1] }];
-  return [choose, sheetPicker(sheet, marks, several, (area, b) => take(sheet, b, [area.w, area.h]))];
+  return [choose, sheetPicker(sheet, marks, several, (area, b) => take(sheet, b, [area.w, area.h]), image)];
 }
 function lookPart(k, block) {
   return lookFields(k.sheet, block, [1, 1], false, (sheet, b) => editDoc(() => {
     delete k.tiles; delete k.blocks; delete k.sheet;
-    if (sheet) { k.sheet = sheet; k.blocks = [b]; }
-  }));
+    if (sheet) { k.sheet = sheet; k.blocks = [b]; } else delete k.palette;
+  }), k.sheet && imageOf(k));
 }
 
 /* ---- the kind of cell ---- */
 
-const KIND_KEYS = ["char", "name", "sheet", "tiles", "edges", "blocks", "auto", "joins", "unique"];
+const KIND_KEYS = ["char", "name", "sheet", "tiles", "edges", "blocks", "auto", "joins", "unique", "palette"];
 function kindPart() {
   const k = doc.kinds[current];
   /* what the game has put into the file itself, such as "solid" */
@@ -1097,6 +1178,7 @@ function kindPart() {
       editDoc(() => { const c = v || " ", old = k.char; k.char = c; if (c.length === 1) for (const l of doc.levels) l.rows = l.rows.map(r => r.replaceAll(old, () => c)); });
     }, { maxLength: 1 }),
     field("Only once in a level", !!k.unique, v => editDoc(() => { if (v) k.unique = true; else delete k.unique; })),
+    ...(k.sheet ? [paletteField(k, () => doc.kinds[current])] : []),
     ...own.map(n => field(n, !!k[n], v => editDoc(() => { k[n] = v; }))),
     el("div", { className: "buttons" }, remove)];
 }
@@ -1107,7 +1189,7 @@ async function addKind() {
   const all = [...(name + name.toUpperCase() + name.toLowerCase()), ...Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i))];
   const k = { char: all.find(c => /^[!-~]$/.test(c) && !taken.includes(c) && c !== '"' && c !== "\\"), name };
   const sheet = like.sheet || sheetNames()[0];
-  if (sheet) { k.sheet = sheet; k.blocks = [0]; }
+  if (sheet) { k.sheet = sheet; k.blocks = [0]; if (like.palette) k.palette = like.palette; }
   for (const [key, v] of Object.entries(like)) if (!KIND_KEYS.includes(key)) k[key] = structuredClone(v);
   const was = current;
   current = doc.kinds.length; rule = 0;
@@ -1218,6 +1300,7 @@ function behindPart() {
     field("Speed (1: the level's)", b.speed, v => editDoc(() => { b.speed = v; }), { min: 0, max: 1, step: "any" }),
     el("section", {}, el("h2", { textContent: "Picture " + p.sheet }),
       ...(picture ? [field("From cell", p.from, v => editDoc(() => { p.from = v; }), { min: 1, step: 1 })] : []),
+      paletteField(p, () => doc.behind.pictures[picture]),
       field("Blocks across", rows[0].length, v => whole(v, n => size(n, rows.length)), { min: 1, step: 1 }),
       field("Blocks down", rows.length, v => whole(v, n => size(rows[0].length, n)), { min: 1, step: 1 }),
       el("div", { className: "buttons" }, button("Delete it", "The layer goes with its last picture", () => editDoc(() => {
@@ -1228,7 +1311,7 @@ function behindPart() {
       const a = await ask("New picture behind", [{ name: "Sheet", value: p.sheet, options: sheetNames() },
         { name: "From cell", value: b.pictures.at(-1).from + 16, min: 1 }], ["Add"]);
       if (a) editDoc(() => {
-        const q = { from: a["From cell"], sheet: a.Sheet, rows: p.rows.map(() => rows[0].map(() => "0").join(" ")) };
+        const q = { from: a["From cell"], sheet: a.Sheet, ...(a.Sheet === p.sheet && p.palette && { palette: p.palette }), rows: p.rows.map(() => rows[0].map(() => "0").join(" ")) };
         b.pictures.push(q); b.pictures.sort((x, y) => x.from - y.from); picture = b.pictures.indexOf(q);
         stamp = { x: 0, y: 0, w: 1, h: 1 };
       });
@@ -1248,12 +1331,124 @@ async function addLayer() {
   if (editDoc(() => { doc.behind = { speed: 0.5, pictures: [{ from: 0, sheet: b.Sheet, rows: doc.levels[level].rows.map(() => row) }] }; })) setLayer("behind");
 }
 
+/* ---- colours ---- */
+
+const slotsInUse = () => [...new Set([...doc.kinds, ...doc.behind?.pictures || []].filter(t => t.sheet && coloursOf(slotOf(t))).map(slotOf))];
+const paletteNames = () => [...sheetNames().filter(n => pixels[n]), ...Object.keys(doc.palettes || {})];
+
+/* The palette of a kind or of a picture behind, as a field. whose() finds it again in the document. */
+function paletteField(thing, whose) {
+  return field("Colours", thing.palette ?? "", v => editDoc(() => { if (v) whose().palette = v; else delete whose().palette; }), {},
+    [["", "as in its picture"], ...paletteNames().filter(n => n !== thing.sheet).map(n => [n])]);
+}
+
+/* The SNES has 5 bits for each of red, green and blue. */
+const snes = v => Math.max(0, Math.min(255, Math.round(v))) & 0xF8;
+const rgbOf = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+
+/* A colour turned by hue degrees, its saturation and brightness changed by percent of what they are. */
+function shifted(c, hue, saturation, brightness) {
+  const [r, g, b] = rgbOf(c), max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  const h = d === 0 ? 0 : max === r ? (g - b) / d : max === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+  const H = (((h * 60 + hue) % 360) + 360) % 360 / 60, S = max ? Math.min(1, d / max * (1 + saturation / 100)) : 0, V = Math.min(255, max * (1 + brightness / 100));
+  return hex(...[5, 3, 1].map(n => { const k = (n + H) % 6; return snes(V - V * S * Math.max(0, Math.min(k, 4 - k, 1))); }));
+}
+
+/* Where a palette is used, for the note below its name. */
+function usesOfPalette(name) {
+  return [...doc.kinds.filter(k => k.palette === name).map(k => k.name), ...(doc.behind?.pictures || []).filter(p => p.palette === name).map(p => "the wall from cell " + p.from),
+    ...doc.levels.flatMap((l, i) => Object.entries(l.palettes || {}).filter(([, to]) => to === name).map(([from]) => (l.name || "level " + (i + 1)) + ", for " + from))];
+}
+/* Every place of the document that names a palette gets f(name), undefined takes it away. */
+function changePaletteNames(f) {
+  for (const t of [...doc.kinds, ...doc.behind?.pictures || []]) if (t.palette !== undefined) { const n = f(t.palette); if (n === undefined) delete t.palette; else t.palette = n; }
+  for (const l of doc.levels) {
+    if (!l.palettes) continue;
+    l.palettes = Object.fromEntries(Object.entries(l.palettes).map(([from, to]) => [f(from), f(to)]).filter(([from, to]) => from !== undefined && to !== undefined));
+    if (!Object.keys(l.palettes).length) delete l.palettes;
+  }
+}
+/* Puts another palette in the place of one, in the open level only. */
+function replaceInLevel(slot, name) {
+  const l = doc.levels[level], all = { ...l.palettes, [slot]: name };
+  if (name === slot) delete all[slot];
+  if (Object.keys(all).length) l.palettes = all; else delete l.palettes;
+}
+
+function coloursPart() {
+  const slots = slotsInUse();
+  const names = paletteNames(), head = el("h2", { textContent: "Colours" });
+  if (!names.length) return [head, el("p", { className: "note", textContent: "There is no picture with a palette of 16 colours yet: Pictures, at the top, adds one." })];
+  if (!names.includes(swatch)) { swatch = inLevel(slots[0] ?? names[0]); marked.clear(); }
+  const open = name => { swatch = name; marked.clear(); renderRules(); };
+  const strip = name => el("div", { className: "strip" }, ...coloursOf(name).slice(1).map(c => { const i = el("i", {}); i.style.background = c; return i; }));
+  const rows = slots.map(slot => {
+    const now = inLevel(slot);
+    const row = el("div", { className: "slot" }, field(slot, now, v => { swatch = v; marked.clear(); editDoc(() => replaceInLevel(slot, v)); }, { name: "Colours of " + slot },
+      names.map(n => [n, n === slot ? "its own" : n])), strip(now), button("Change these", "", () => {
+      if (doc.palettes?.[now]) { open(now); return; }            // a picture's own colours stay as they are: the level gets a copy to change
+      const name = freeName(now, [...sheetNames(), ...Object.keys(doc.palettes || {})]);
+      swatch = name; marked.clear();
+      if (editDoc(() => { doc.palettes = { ...doc.palettes, [name]: [...coloursOf(now)] }; replaceInLevel(slot, name); })) say("This level has its own colours for " + slot + " now: " + name + ".");
+    }));
+    row.dataset.slot = slot;
+    return row;
+  });
+  const choose = field("Palette", swatch, open, {}, names.map(n => [n, doc.palettes?.[n] ? n : n + " (picture)"]));
+  const copy = button("New from this", "A copy with a name of its own", () => {
+    const from = swatch, name = freeName(from, [...sheetNames(), ...Object.keys(doc.palettes || {})]);
+    swatch = name;
+    editDoc(() => { doc.palettes = { ...doc.palettes, [name]: [...coloursOf(from)] }; });
+  });
+  return [head, el("p", { className: "note", textContent: "The palettes " + (doc.levels[level].name || "this level") + " is shown with. Another level can have others for the same pictures." }), ...rows,
+    el("section", {}, choose, ...(doc.palettes?.[swatch] ? ownPalette(swatch) : [strip(swatch), el("p", { className: "note", textContent: "The colours of the picture itself. They are changed in a paint program, or in a copy here." })]),
+      el("div", { className: "buttons" }, copy, ...(doc.palettes?.[swatch] ? [button("Delete", "What uses it gets its picture's colours back", () => { const name = swatch; editDoc(() => { changePaletteNames(n => n === name ? undefined : n); delete doc.palettes[name]; if (!Object.keys(doc.palettes).length) delete doc.palettes; }); })] : [])))];
+}
+
+/* The colours of a palette of the level file, to mark and change. */
+function ownPalette(name) {
+  const colours = doc.palettes[name], uses = usesOfPalette(name);
+  const grid = el("div", { className: "swatches" }, ...colours.map((c, i) => {
+    const b = button("", i ? "Colour " + i + ": " + c : "Colour 0: transparent; the first picture's is the backdrop", () => { if (!marked.delete(i)) marked.add(i); renderRules(); });
+    b.style.background = c; b.setAttribute("aria-label", "Colour " + i); b.setAttribute("aria-pressed", marked.has(i));
+    return b;
+  }));
+  const set = list => editDoc(() => { doc.palettes[name] = list; });
+  const one = marked.size === 1 ? [...marked][0] : null;
+  const edit = one === null ? [] : [field("Colour " + one, colours[one], v => set(colours.map((c, i) => i === one ? hex(...rgbOf(v).map(snes)) : c)), { type: "color" })];
+  /* The sliders show their change at once and become one edit when they are let go. */
+  const sliders = [["Hue", -180, 180], ["Saturation", -100, 100], ["Brightness", -100, 100]].map(([text, min, max]) => {
+    const input = el("input", { type: "range", min, max, step: 1, value: 0, name: text });
+    input.setAttribute("aria-label", text);
+    return input;
+  });
+  const now = () => sliders.every(s => +s.value === 0) ? colours : colours.map((c, i) => (marked.size ? marked.has(i) : i) ? shifted(c, ...sliders.map(s => +s.value)) : c);
+  for (const s of sliders) {
+    s.oninput = () => {
+      doc.palettes[name] = now();
+      [...grid.children].forEach((b, i) => { b.style.background = doc.palettes[name][i]; });
+      setBackdrop(); drawLevel(); renderKinds(); renderPictures(); update();
+    };
+    s.onchange = () => { const list = now(); doc.palettes[name] = colours; set(list); };
+  }
+  return [field("Name", name, v => {
+    if (!v || v !== name && [...sheetNames(), ...Object.keys(doc.palettes)].includes(v)) { say("Not possible: the palette needs a name of its own."); renderRules(); return; }
+    swatch = v;
+    editDoc(() => { renameKey(doc.palettes, name, v); changePaletteNames(n => n === name ? v : n); });
+  }, { name: "Name of the palette" }),
+  el("p", { className: "note", textContent: uses.length ? "Used by " + uses.join("; ") + "." : "Not used yet: choose it above, for a kind of cell, or for a picture behind." }), grid, ...edit,
+  el("p", { className: "note", textContent: marked.size ? "The sliders change the marked colours." : "The sliders change all colours but 0. Click colours to change only those." }),
+  ...sliders.map(s => el("label", { className: "field" }, s.name, s)),
+  ...(marked.size ? [button("Unmark all", "", () => { marked.clear(); renderRules(); })] : [])];
+}
+
 /* ---- pictures ---- */
 
 function usesOf(name) {
   const list = doc.kinds.filter(k => k.sheet === name).map(k => k.name);
   for (const [t, o] of Object.entries(doc.objects || {})) if (o.sheet === name || Object.values(o.fields || {}).some(f => !Array.isArray(f) && Object.values(f).some(c => c.sheet === name))) list.push(t);
   if (doc.behind?.pictures.some(p => p.sheet === name)) list.push("the layer behind");
+  if ([...doc.kinds, ...doc.behind?.pictures || []].some(t => t.palette === name) || doc.levels.some(l => Object.entries(l.palettes || {}).flat().includes(name))) list.push("a palette");
   return list;
 }
 function sheetsPart() {
@@ -1281,7 +1476,7 @@ async function pickSheet() {
   if (a) await addSheet(a.Picture);
 }
 async function addSheet(file) {
-  const d = doc, taken = [...sheetNames(), ...Object.keys(sheets)];
+  const d = doc, taken = [...sheetNames(), ...Object.keys(sheets), ...Object.keys(doc.palettes || {})];
   const name = freeName(file.split("/").at(-1).replace(/\.png$/i, "").replace(/_gfx$/, ""), taken).replace(/ (\d+)$/, "_$1");
   const read = await readSheets({ cell: d.cell, sheets: { ...d.sheets, [name]: file } });
   if (d !== doc) return;
@@ -1797,6 +1992,9 @@ $("redo").onclick = redo;
 $("showGrid").onclick = toggleGrid;
 $("showRules").onclick = () => showPanel("settings");
 $("showSheets").onclick = () => showPanel("sheets");
+$("showColours").onclick = () => showPanel("colours");
+function toggleGreys() { $("greys").setAttribute("aria-pressed", $("stage").classList.toggle("greys")); }
+$("greys").onclick = toggleGreys;
 $("add").onclick = () => { if (layer === "objects") addType(); else addKind(); };
 $("zoom").onchange = layout;
 $("view").onscroll = drawBehind;
@@ -1811,7 +2009,7 @@ for (const s of document.querySelectorAll("select")) s.addEventListener("change"
 window.addEventListener("keydown", e => {
   if ($("ask").open) return;
   const key = e.key.toLowerCase();
-  const typing = e.target.tagName === "INPUT" && e.target.type !== "checkbox";
+  const typing = e.target.tagName === "INPUT" && !["checkbox", "range", "color"].includes(e.target.type);
   if (typing && key === "enter") { e.target.blur(); return; }
   if (e.ctrlKey || e.metaKey) {
     if (typing && key !== "s") return;                           // the field's own undo
@@ -1830,6 +2028,8 @@ window.addEventListener("keydown", e => {
   else if (key === "g") toggleGrid();
   else if (key === "r") showPanel("settings");
   else if (key === "p") showPanel("sheets");
+  else if (key === "c") showPanel("colours");
+  else if (key === "v") toggleGreys();
   else if (key === "x" && layer === "behind" && doc) mirror();
   else if (LAYERS.some(l => l[2] === key.toUpperCase())) setLayer(LAYERS.find(l => l[2] === key.toUpperCase())[0]);
   else if (key === "delete" && selected && !stroke) removeObject(selected);

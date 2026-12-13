@@ -18,7 +18,7 @@ static_assert(MAZE_WIDTH == MAZE_W && MAZE_HEIGHT == MAZE_H, "the level file has
 static const uint8_t LAYOUT[MAZE_LEVEL_COUNT][MAZE_H][MAZE_W] = MAZE_CELLS;
 
 /* What the kinds of cell of the level file are here. */
-#define KIND(name) CELL_##name,
+#define KIND(name, palette) CELL_##name,
 static const uint8_t KINDS[] = { MAZE_KIND_LIST(KIND) };
 
 /* The tiles of the background sheet (assets/maze.png). */
@@ -130,11 +130,15 @@ void maze_clear_cell(uint8_t x, uint8_t y)
     bg_map_dirty = 1;
 }
 
-/* The wall colours of palette 0: dark to bright, and all white while blinking. */
-static const uint16_t WALL_COLOURS[5] = {
-    SDEVKIT_RGB8(22, 18, 64), SDEVKIT_RGB8(44, 38, 128), SDEVKIT_RGB8(70, 68, 190),
-    SDEVKIT_RGB8(112, 120, 236), SDEVKIT_RGB8(184, 196, 255),
-};
+/* Palette 0, the maze's, from the level file; its colours 1 to 5 are the walls', dark to bright, all
+ * white while blinking. */
+static_assert(MAZE_PALETTE_COUNT == 1, "the maze has one palette");
+static const uint16_t COLOURS[1][1][16] = MAZE_PALETTES;
+
+void maze_colours()
+{
+    sdevkit_cgram_copy(0, COLOURS[0][0], sizeof COLOURS);
+}
 
 static const uint16_t WALL_WHITE[5] = {
     SDEVKIT_RGB8(250, 250, 250), SDEVKIT_RGB8(250, 250, 250), SDEVKIT_RGB8(250, 250, 250),
@@ -143,7 +147,7 @@ static const uint16_t WALL_WHITE[5] = {
 
 [[nodiscard]] bool maze_blink(uint8_t on)
 {
-    return sdevkit_queue_cgram(1, on ? WALL_WHITE : WALL_COLOURS, sizeof WALL_COLOURS);
+    return sdevkit_queue_cgram(1, on ? WALL_WHITE : &COLOURS[0][0][1], sizeof WALL_WHITE);
 }
 
 static uint16_t glyph(char c, uint8_t yellow)
