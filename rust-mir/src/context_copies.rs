@@ -119,6 +119,7 @@ pub fn run(prog: &mut Program) -> Contexts {
             return_type: prog.functions[orig_idx].return_type.clone(),
             param_types: prog.functions[orig_idx].param_types.clone(),
             pos: prog.functions[orig_idx].pos.clone(),
+            definition_pos: prog.functions[orig_idx].definition_pos.clone(),
             params: new_params,
             locals: new_locals,
             body,

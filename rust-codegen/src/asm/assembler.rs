@@ -6,17 +6,17 @@
 //! its symbols at that line. Every value that needs a symbol is filled in by the linker.
 
 use crate::asm::expr::{self, Expr};
-use crate::asm::obj::{Fixup, FixupKind, ObjectFile, Proc, Section, Symbol};
+use crate::asm::obj::{AsmLine, CLine, DbgFile, Fixup, FixupKind, ObjectFile, Proc, Section, Symbol};
 use crate::asm::opcodes;
 use crate::lir::{self, DirectiveKind, LDirective, LInstr, LItem};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 const INDEX_IMMEDIATE: &[&str] = &["ldx", "ldy", "cpx", "cpy"];
 const BYTE_IMMEDIATE: &[&str] = &["rep", "sep", "brk", "cop", "wdm"];
 
 /// Assemble `source` (name used only in error messages and symbol-definition locations).
 /// `defines` are the `-D` symbols for `.if`/`.else`/`.endif`.
-pub fn assemble(name: &str, source: &str, defines: &HashMap<String, i64>) -> Result<ObjectFile, String> {
+pub fn assemble(name: &str, source: &str, defines: &[(&str, i64)]) -> Result<ObjectFile, String> {
     let mut a = Assembler::new(name, defines);
     a.run(source)?;
     Ok(a.obj)
@@ -24,7 +24,7 @@ pub fn assemble(name: &str, source: &str, defines: &HashMap<String, i64>) -> Res
 
 struct Assembler<'a> {
     obj: ObjectFile,
-    defines: &'a HashMap<String, i64>,
+    defines: &'a [(&'a str, i64)],
     current_section: Option<String>,
     scopes: Vec<String>,
     cheap_scope: String,
@@ -36,10 +36,12 @@ struct Assembler<'a> {
     globals: Vec<String>,
     proc_starts: Vec<Proc>,
     line_number: usize,
+    /// The C file and line of the last `.dbg line`.
+    c_line: Option<(String, usize)>,
 }
 
 impl<'a> Assembler<'a> {
-    fn new(name: &str, defines: &'a HashMap<String, i64>) -> Self {
+    fn new(name: &str, defines: &'a [(&'a str, i64)]) -> Self {
         Self {
             obj: ObjectFile::new(name),
             defines,
@@ -54,16 +56,16 @@ impl<'a> Assembler<'a> {
             globals: Vec::new(),
             proc_starts: Vec::new(),
             line_number: 0,
+            c_line: None,
         }
     }
 
     fn run(&mut self, source: &str) -> Result<(), String> {
         // like ca65's -D: each one becomes a symbol of the file.
-        for (n, v) in self.defines.iter() {
-            let zp = *v >= 0 && *v < 0x100;
+        for &(n, v) in self.defines {
             self.define(Symbol {
-                name: n.clone(), section: None, offset: 0,
-                value: Some(Expr::Num(*v)), zeropage: zp,
+                name: n.to_string(), section: None, offset: 0,
+                value: Some(Expr::Num(v)), zeropage: (0..0x100).contains(&v),
             })?;
         }
         // per .if: (taking-now, taken-already)
@@ -93,6 +95,8 @@ impl<'a> Assembler<'a> {
             if !conditions.iter().all(|c| c[0]) {
                 continue;
             }
+            let before = self.current_section.clone();
+            let start = self.current_size();
             // Split a `label: instr` line into two LItems via the LIR parser.
             if let Some((lbl, rest)) = split_label_and_code(code) {
                 let label_item = lir::parser::line(&format!("{lbl}:"), self.a16)
@@ -106,6 +110,10 @@ impl<'a> Assembler<'a> {
                     .map_err(|e| self.err(&format!("{e} ({})", raw.trim())))?;
                 self.process_item(item)?;
             }
+            let size = self.current_size();
+            if let Some(section) = before.filter(|s| Some(s) == self.current_section.as_ref() && size > start) {
+                self.bytes_of_line(AsmLine { line: self.line_number, section, offset: start, size: size - start });
+            }
         }
         if !self.scopes.is_empty() {
             return Err(format!("{}: .proc {} without .endproc", self.obj.name, self.scopes.last().unwrap()));
@@ -114,13 +122,26 @@ impl<'a> Assembler<'a> {
         Ok(())
     }
 
+    /// How many bytes the current segment has, 0 before the first one.
+    fn current_size(&self) -> usize {
+        self.current_section.as_ref().and_then(|s| self.obj.section(s)).map_or(0, Section::size)
+    }
+
+    fn bytes_of_line(&mut self, bytes: AsmLine) {
+        if let Some((file, line)) = &self.c_line {
+            // as with ca65: the C line holds for all bytes until the next .dbg line, data too
+            self.obj.c_lines.push(CLine { file: file.clone(), line: *line, bytes: bytes.clone() });
+        }
+        self.obj.asm_lines.push(bytes);
+    }
+
     fn err(&self, msg: &str) -> String {
         format!("{}:{}: {}", self.obj.name, self.line_number, msg)
     }
 
     fn evaluate_if(&self, text: &str) -> Result<bool, String> {
         let e = expr::parse(text);
-        let v = e.eval(&mut |n| self.defines.get(n).copied());
+        let v = e.eval(&mut |n| self.defines.iter().find(|(d, _)| *d == n).map(|(_, v)| *v));
         match v {
             Some(v) => Ok(v != 0),
             None => Err(self.err(&format!(".if needs a value known from -D: {text}"))),
@@ -309,7 +330,22 @@ impl<'a> Assembler<'a> {
                 }
             }
             DirectiveKind::Dbg => {
-                // Debug directives do not affect the ROM bytes; silently accept.
+                // `.dbg func` and `.dbg sym` come only from dampf's naive code generator, which is not
+                // ported: the debug file has no C functions and static variables.
+                let arg = |i: usize| d.args.get(i).map_or("", String::as_str);
+                let number = |i: usize| arg(i).parse::<u64>().map_err(|_| format!(".dbg {} needs a number", arg(0)));
+                match arg(0) {
+                    "file" => {
+                        let file = DbgFile { name: unquote(arg(1))?, size: number(2)?, mtime: number(3)? };
+                        match self.obj.dbg_files.iter_mut().find(|f| f.name == file.name) {
+                            Some(known) => *known = file,
+                            None => self.obj.dbg_files.push(file),
+                        }
+                    }
+                    "line" => self.c_line = Some((unquote(arg(1))?, number(2)? as usize)),
+                    "func" | "sym" => {}
+                    what => return Err(self.err(&format!("the debug information .dbg {what} is not supported"))),
+                }
             }
         }
         Ok(())
@@ -735,7 +771,7 @@ mod tests {
     #[test]
     fn tiny_section() {
         let src = "        .segment \"CODE\"\nfoo:\n        rtl\n";
-        let obj = assemble("t.s", src, &HashMap::new()).unwrap();
+        let obj = assemble("t.s", src, &[]).unwrap();
         assert_eq!(obj.section("CODE").unwrap().bytes, vec![0x6B]);
         assert!(obj.has_symbol("foo"));
     }
@@ -743,7 +779,7 @@ mod tests {
     #[test]
     fn immediate_8_and_16() {
         let src = "        .segment \"CODE\"\n        sep #$20\n        .a8\n        lda #$2A\n        .a16\n        lda #$1234\n";
-        let obj = assemble("t.s", src, &HashMap::new()).unwrap();
+        let obj = assemble("t.s", src, &[]).unwrap();
         // sep #$20 → E2 20; lda #$2A → A9 2A; lda #$1234 → A9 34 12
         assert_eq!(obj.section("CODE").unwrap().bytes, vec![0xE2, 0x20, 0xA9, 0x2A, 0xA9, 0x34, 0x12]);
     }
@@ -751,7 +787,7 @@ mod tests {
     #[test]
     fn store_abs() {
         let src = "        .segment \"CODE\"\nfoo:\n        sta $7E0000\n";
-        let obj = assemble("t.s", src, &HashMap::new()).unwrap();
+        let obj = assemble("t.s", src, &[]).unwrap();
         // long store
         assert_eq!(obj.section("CODE").unwrap().bytes, vec![0x8F, 0x00, 0x00, 0x7E]);
     }

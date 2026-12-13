@@ -10,6 +10,7 @@
 pub mod asm;
 pub mod backend;
 pub mod codegen;
+pub mod driver;
 pub mod lir;
 pub mod rom;
 pub mod snes;

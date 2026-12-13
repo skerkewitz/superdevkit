@@ -1,6 +1,7 @@
 //! `rust-codegen` CLI.
 //!
 //! ```text
+//! rust-codegen build <arguments>            what `dampf build` does, see rust_codegen::driver
 //! rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 //! rust-codegen lir-dump <file.c>            compile to LIR as dampf does (optimised MIR), print it
 //! rust-codegen lir-dump --raw-mir <file.c>  the same without the MIR optimizer (tests only)
@@ -27,7 +28,11 @@ use rust_codegen::rom::Interrupt;
 use rust_codegen::target::master_cycles::Code;
 
 fn main() -> ExitCode {
-    let (options, args) = match pp::Options::from_args(std::env::args()) {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "build") {
+        return rust_codegen::driver::build(&args[2..]);
+    }
+    let (options, args) = match pp::Options::from_args(args) {
         Ok(parsed) => parsed,
         Err(e) => {
             eprintln!("rust-codegen: {e}");
@@ -63,6 +68,7 @@ fn main() -> ExitCode {
         }
         None => {
             eprintln!("usage: rust-codegen <subcommand> [args]");
+            eprintln!("  build <arguments>            compile a program as `dampf build` does");
             eprintln!("  lir-text <file.s>            parse LIR text, print it back");
             eprintln!("  lir-dump [--raw-mir] <file.c>  compile via MirCodeGen, print LIR text");
             eprintln!("  compile <file.c> -o <sfc>    compile a C file to an SNES ROM");
@@ -270,7 +276,7 @@ fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Res
     let without_code: HashSet<String> = module.functions.iter()
         .map(|f| f.name.clone()).filter(|n| !need_code.contains(n)).collect();
 
-    let modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code).map_err(|e| match e {
+    let modules = rust_codegen::codegen::emit_module(&module, &entry_label, &without_code, &code, &str::to_string).map_err(|e| match e {
         CodegenError::Unsupported(m) => CompileError::Skip(m),
         CodegenError::Fail(m) => CompileError::Fail(m),
     })?;

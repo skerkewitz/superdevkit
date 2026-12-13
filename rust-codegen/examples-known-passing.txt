@@ -1,0 +1,9 @@
+# Examples (examples/) whose ROM from `rust-codegen build` is dampf's byte for byte, and the assembly,
+# label and debug files with it. rustExamplesDiff fails when one of them is not any more.
+hello
+mandelbrot
+mandelbrot_handrolled
+metasprite
+mode7
+music
+steinschlag

@@ -43,10 +43,19 @@ impl Type {
                 let v = if *volatile_target { "volatile " } else { "" };
                 format!("{}{} *", v, target.name())
             }
-            Type::Struct { name } => format!("struct {}", name),
-            Type::Enum { display, .. } => display.clone(),
+            Type::Struct { name } => format!("struct {}", shown(name)),
+            Type::Enum { display, .. } => shown(display).to_string(),
         }
     }
+}
+
+/// Stands in the name of a struct or enum type before the number that tells it from another one of
+/// the same name in the program (two files may each have their `struct state`).
+pub const TWIN: char = '#';
+
+/// The name of a struct or enum type as the source has it.
+pub fn shown(name: &str) -> &str {
+    name.split(TWIN).next().unwrap_or(name)
 }
 
 impl IntType {
@@ -352,7 +361,10 @@ pub struct Function {
     pub label: String,
     pub return_type: Type,
     pub param_types: Vec<Type>,
+    /// Where the function was first declared.
     pub pos: SourcePos,
+    /// Where its definition is; `pos` without one.
+    pub definition_pos: SourcePos,
     pub params: Vec<Rc<Variable>>,
     pub locals: Vec<Rc<Variable>>,
     pub body: Option<Stmt>,

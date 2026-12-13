@@ -174,7 +174,7 @@ struct Lowerer<'a> {
 }
 
 fn lower_function<'a>(f: &a::Function, sizes: &'a TypeSizes<'a>) -> Function {
-    let mut mf = Function::new(mir_label(&f.label), mtype_of(&f.return_type, sizes), Some(f.pos.clone()));
+    let mut mf = Function::new(mir_label(&f.label), mtype_of(&f.return_type, sizes), Some(f.definition_pos.clone()));
     let entry = mf.new_block(Some("entry"));
     assert_eq!(entry, BlockId(0));
 

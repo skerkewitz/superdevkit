@@ -1505,6 +1505,55 @@ val rustLirRunDiff = registerRustLirRunDiff("rustLirRunDiff",
 registerRustLirRunDiff("rustLirRawMirRunDiff",
     "Runs rust-codegen's LIR (RAW MIR, the optimizer off) of every exec test in dampf's emulator; only reports", raw = true)
 
+// rustExamplesDiff: every example built by dampf and by `rust-codegen build` from the same argument
+// file, the one the kit's build writes. The ROMs of rust-codegen/examples-known-passing.txt must be
+// identical, with the files beside them; of the others only the functions' code may differ, and their
+// check.txt must play the same in dampf's emulator. rust-codegen/java-side/ExampleDiff.java does it.
+// -PexampleJobs=1 builds one at a time, for the compile times it prints.
+val rustExamplesDiff = tasks.register("rustExamplesDiff") {
+    group = "verification"
+    description = "Builds every example with dampf and with rust-codegen, compares the ROMs and plays the checks"
+    val javaSide = rustCodegenDir.file("java-side/ExampleDiff.java").asFile
+    val known = rustCodegenDir.file("examples-known-passing.txt").asFile
+    val headers = rootProject.file("compiler/src/main/resources/dampf/include")
+    val jobs = (findProperty("exampleJobs") ?: Runtime.getRuntime().availableProcessors()).toString()
+    val classpathRoots = listOf("compiler", "cli").flatMap { listOf("$it/build/classes/java/main", "$it/build/resources/main") }
+        .map { rootProject.file(it) }
+    inputs.property("jobs", jobs)
+    listOf("rust", "rust-mir", "rust-codegen").forEach {
+        inputs.dir(rootProject.file("$it/src"))
+        inputs.file(rootProject.file("$it/Cargo.toml"))
+    }
+    inputs.files(javaSide, known)
+    inputs.files(classpathRoots)
+    inputs.dir(rootProject.file("lib"))
+    inputs.files(fileTree("examples") { exclude("*/build/**") })
+    outputs.dir(layout.buildDirectory.dir("rustExamplesDiff"))
+    dependsOn(":compiler:classes", ":cli:classes")
+    onlyIf { cargoAvailable() }
+    doLast {
+        fun run(what: String, vararg command: String, directory: File = rootProject.projectDir) {
+            val process = ProcessBuilder(*command).directory(directory).redirectErrorStream(true).start()
+            process.inputStream.bufferedReader().forEachLine { println(it) }
+            val exit = process.waitFor()
+            if (exit != 0) {
+                throw GradleException("rustExamplesDiff: $what (exit $exit)")
+            }
+        }
+        run("cargo build --release failed", "cargo", "build", "--release", directory = rustCodegenDir.asFile)
+        val antlr = fileTree(file(System.getProperty("user.home")).resolve(".gradle/caches")) { include("**/antlr4-runtime-*.jar") }
+            .files.firstOrNull() ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        val cp = (classpathRoots + antlr).joinToString(File.pathSeparator) { it.absolutePath }
+        val outDir = layout.buildDirectory.dir("rustExamplesDiff").get().asFile
+        outDir.deleteRecursively()
+        val classes = outDir.resolve("classes")
+        run("javac on java-side failed", "javac", "-cp", cp, "-d", classes.path, javaSide.path)
+        run("an example regressed or is wrong; see above", "java", "-Ddampf.include=$headers", "-cp", "$classes${File.pathSeparator}$cp",
+            "superdevkit.project.ExampleDiff", outDir.resolve("examples").path,
+            rustCodegenDir.file("target/release/rust-codegen").asFile.path, headers.path, known.path, jobs)
+    }
+}
+
 // Wire all into `check` so a regression on a known-passing sample fails the build.
 subprojects {
     plugins.withId("java") {
@@ -1517,6 +1566,7 @@ subprojects {
             dependsOn(rustLirDiff)
             dependsOn(rustLirRawMirDiff)
             dependsOn(rustLirRunDiff)
+            dependsOn(rustExamplesDiff)
         }
     }
 }

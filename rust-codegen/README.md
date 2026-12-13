@@ -24,6 +24,7 @@ The dampf compiler has four tracks:
 ## What it does
 
 ```text
+rust-codegen build <arguments>            what `dampf build` does: a program of several files to a ROM
 rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 rust-codegen compile <file.c> -o <sfc>    full pipeline: C → MIR → asm → link → ROM
                                            (--entry <name>: defaults to test_main); the
@@ -39,6 +40,21 @@ The commands that read C take `-I dir` and `-D name[=value]` for the preprocesso
 Exit codes mirror `rust-mir`: `0` success; `2` skip (not ported: for `compile`,
 programs with interrupt handlers or assembly functions); `1` hard failure.
 
+`build` (`src/driver/`) has the arguments of `dampf build`: source files and folders, `@file`, `-I`,
+`-D`, `--lib`, `--entry`, `--sram`, `--slowrom`, `-o`, with the same defaults, messages and exit codes.
+The argument file of an example's build works as it is:
+
+```text
+rust-codegen build @examples/hello/build/snes/hello.args -o /tmp/hello.sfc
+```
+
+It writes what dampf writes next to the ROM (the assembly, `.lbl`, `.dbg`, `dampf_runtime.s`), but no
+`.timing.txt`. `--replace`, `--block-counts`, `--assembler`, `--backend` and `--opt-limit` are refused
+by name (exit 2). A program that needs a part of dampf that is not ported is refused with exit 3 (an
+interrupt handler, an assembly function), and one with `DAMPF_BUDGET` is compiled with a warning that
+nobody checked the budgets. `--headers-dir dir` is an option of its own: the folder the debug file
+names for `stdint.h`, `string.h` and `dampf.h`.
+
 ## Cross-check: the Gradle tasks
 
 The repository's root `build.gradle.kts` registers, among others, these tasks:
@@ -52,6 +68,11 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   and `java dampf.Main build` and diffs the `.sfc` bytes. Where they differ it says whether
   only the code of functions differs; a difference in data, layout, header or linking fails
   the task.
+- `rustExamplesDiff` — builds every example (`examples/`) with dampf and with `rust-codegen build`
+  from the same argument file. Where the ROMs are the same, the assembly, label and debug files must be
+  too. Where they differ, only the functions' code may, and the example's `check.txt` is played with
+  both ROMs in dampf's emulator: a tick that differs fails the task. `java-side/ExampleDiff.java` does
+  the work, and prints how long each compiler took (`-PexampleJobs=1` for times that mean something).
 - `rustLirDiff` — for every `.c` file of the same two folders, diffs the LIR of
   `rust-codegen lir-dump` with dampf's (`java-side/LirDump.java`), both from optimised MIR, as
   dampf compiles. **This is the count that says how far the port is.**
@@ -73,7 +94,8 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
 namespaces: `.s` sample names vs. `.c` test names). `rustWeightsDiff` uses its own gate at
 `rust-codegen/weights-known-passing.txt`, `rustLirDiff` the one at
 `rust-codegen/lir-known-passing.txt` and `rustLirRawMirDiff` the one at
-`rust-codegen/lir-raw-mir-known-passing.txt`. The tests that must compute the right values in
+`rust-codegen/lir-raw-mir-known-passing.txt`, `rustExamplesDiff` the one at
+`rust-codegen/examples-known-passing.txt`. The tests that must compute the right values in
 `rustLirRunDiff` are in `rust-codegen/lir-run-known-passing.txt`. A listed entry that fails is a regression and
 fails the build; one not yet listed is reported informationally. All of them except
 `rustLirRawMirRunDiff` are wired into `check`, so `./gradlew build` catches drift.

@@ -22,13 +22,23 @@ const FIXED: &[&str] = &["STARTUP", "DAMPF_CODE", "DATA", "DATA7F"];
 /// `interrupts` are the interrupts the program has a handler in C for (empty for slice-2's
 /// tiny test: no DAMPF_NMI / DAMPF_IRQ).
 pub fn build_native(modules: &[String], fast_rom: bool, interrupts: &[Interrupt]) -> Result<Vec<u8>, String> {
+    build_image(modules, "module", fast_rom, interrupts).map(|image| image.rom)
+}
+
+/// The name of the assembly file of module `i` of `count`, without `.s`, as dampf gives it.
+pub fn module_name(base: &str, i: usize, count: usize) -> String {
+    if count == 1 { base.to_string() } else { format!("{base}_{}", i + 1) }
+}
+
+/// The same as [`build_native`], with everything the linker knows: the first of the image's objects
+/// is the runtime, the others are the modules, named after `base`.
+pub fn build_image(modules: &[String], base: &str, fast_rom: bool, interrupts: &[Interrupt]) -> Result<Image, String> {
     let defines = runtime_defines(fast_rom, interrupts, modules);
     let mut objects: Vec<ObjectFile> = Vec::new();
     objects.push(assemble("dampf_runtime.s", RUNTIME_SOURCE, &defines)?);
     let mut banked: Vec<String> = Vec::new();
     for (i, src) in modules.iter().enumerate() {
-        let name = if modules.len() == 1 { "module.s".to_string() } else { format!("module_{}.s", i + 1) };
-        objects.push(assemble(&name, src, &HashMap::new())?);
+        objects.push(assemble(&format!("{}.s", module_name(base, i, modules.len())), src, &[])?);
         for seg in banked_segments(src) {
             if !banked.contains(&seg) { banked.push(seg); }
         }
@@ -36,10 +46,9 @@ pub fn build_native(modules: &[String], fast_rom: bool, interrupts: &[Interrupt]
     let mut sizes = linker::sizes(&objects);
     sizes.entry("DATA".to_string()).or_insert(0);
     let banks = pack(&banked, &sizes)?;
-    let image: Image = linker::link(objects, &banks)?;
-    let mut rom = image.rom;
-    fix_header(&mut rom);
-    Ok(rom)
+    let mut image: Image = linker::link(objects, &banks)?;
+    fix_header(&mut image.rom);
+    Ok(image)
 }
 
 /// A hardware interrupt the compiler emits a C handler for. Empty list in slice-2 for the
@@ -50,25 +59,16 @@ pub enum Interrupt {
     Irq,
 }
 
-impl Interrupt {
-    fn name(&self) -> &'static str {
-        match self {
-            Interrupt::Nmi => "NMI",
-            Interrupt::Irq => "IRQ",
-        }
-    }
-}
-
-fn runtime_defines(fast_rom: bool, interrupts: &[Interrupt], modules: &[String]) -> HashMap<String, i64> {
-    let mut d = HashMap::new();
-    d.insert("DAMPF_FASTROM".to_string(), if fast_rom { 1 } else { 0 });
-    d.insert("DAMPF_BSS7F".to_string(), if any_has_segment(modules, "BSS7F") { 1 } else { 0 });
-    d.insert("DAMPF_DATA7F".to_string(), if any_has_segment(modules, "DATA7F") { 1 } else { 0 });
-    for name in ["NMI", "IRQ"] {
-        let on = interrupts.iter().any(|i| i.name() == name);
-        d.insert(format!("DAMPF_{name}"), if on { 1 } else { 0 });
-    }
-    d
+fn runtime_defines(fast_rom: bool, interrupts: &[Interrupt], modules: &[String]) -> [(&'static str, i64); 5] {
+    let has = |segment| i64::from(any_has_segment(modules, segment));
+    let handles = |i| i64::from(interrupts.contains(&i));
+    [
+        ("DAMPF_FASTROM", i64::from(fast_rom)),
+        ("DAMPF_BSS7F", has("BSS7F")),
+        ("DAMPF_DATA7F", has("DATA7F")),
+        ("DAMPF_NMI", handles(Interrupt::Nmi)),
+        ("DAMPF_IRQ", handles(Interrupt::Irq)),
+    ]
 }
 
 fn any_has_segment(modules: &[String], segment: &str) -> bool {
@@ -158,9 +158,47 @@ pub fn fix_header(rom: &mut [u8]) {
     rom[header + 0x1F] = (sum >> 8) as u8;
 }
 
+/// Announces `bytes` of battery-backed save RAM in the header: the cartridge type ROM + RAM +
+/// battery ($02) and the RAM size as 2^n KB, rounded up to 2, 4, 8, 16 or 32 KB; then the checksum
+/// again. Ported from `RomBuilder.setSram`.
+pub fn set_sram(rom: &mut [u8], bytes: u32) {
+    let header = 0x7FC0usize;
+    let kb = bytes.div_ceil(1024).next_power_of_two().max(2);
+    rom[header + 0x16] = 0x02;
+    rom[header + 0x18] = kb.ilog2() as u8;
+    fix_header(rom);
+}
+
+/// The label file: the address of every exported symbol, then the labels of each file. Ported from
+/// `RomBuilder.buildNative`, where the exported symbols are in the order of a hash table.
+pub fn labels(image: &Image) -> String {
+    let line = |name: &str, address: i64| format!("al {:06X} .{name}\n", address & 0xFF_FFFF);
+    let mut out: String = image.globals.iter().map(|(name, address)| line(name, *address)).collect();
+    for (object, addresses) in image.objects.iter().zip(&image.locals) {
+        for s in object.symbols.iter().filter(|s| s.is_label()) {
+            let short = s.name.rsplit_once("::").map_or(s.name.as_str(), |(_, short)| short);
+            if !short.starts_with(':') {
+                out.push_str(&line(short, addresses[&s.name]));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_ram_is_rounded_up_to_what_the_header_can_say() {
+        for (bytes, power) in [(1, 1), (2048, 1), (2049, 2), (8192, 3), (8193, 4), (32768, 5)] {
+            let mut rom = vec![0xFF; 0x8000];
+            set_sram(&mut rom, bytes);
+            assert_eq!((rom[0x7FD6], rom[0x7FD8]), (2, power), "{bytes} bytes");
+            let sum = rom.iter().fold(0u16, |s, b| s.wrapping_add(u16::from(*b)));
+            assert_eq!(sum, u16::from_le_bytes([rom[0x7FDE], rom[0x7FDF]]), "{bytes} bytes");
+        }
+    }
 
     #[test]
     fn banked_segments_finds_c_and_r_segments() {

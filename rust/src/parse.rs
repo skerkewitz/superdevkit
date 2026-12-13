@@ -22,35 +22,47 @@ pub struct ParseError {
 }
 
 pub fn parse(toks: Vec<Tok>) -> Result<Program, ParseError> {
-    parse_with_header_typedefs(toks, HashMap::new())
+    let mut files = Files::new(HashMap::new());
+    files.add(toks)?;
+    files.finish()
 }
 
-pub fn parse_with_header_typedefs(
-    toks: Vec<Tok>, header_typedefs: HashMap<String, Type>,
-) -> Result<Program, ParseError> {
-    let mut p = Parser {
-        toks, i: 0,
-        scopes: vec![HashMap::new()],
-        functions: HashMap::new(),
-        asm_functions: HashSet::new(),
-        typedefs: header_typedefs,
-        struct_defs: HashMap::new(),
-        enum_tags: HashMap::new(),
-        enum_sizes: HashMap::new(),
-        globals: Vec::new(),
-        initial_values: Vec::new(),
-        defined_globals: HashSet::new(),
-        first_call: Vec::new(),
-        labels: HashSet::new(),
-        anonymous: 0,
-        current_locals: Vec::new(),
-        current_function_name: None,
-        loop_depth: 0,
-        break_depth: 0,
-        saw_interrupt: false,
-        pending_interrupt: None,
-    };
-    p.program()
+/// The files of one program, parsed one after the other as Java's `AstBuilder` takes them: each
+/// with its own types, enumerators and `static` names, and one program out of all of them.
+pub(crate) struct Files {
+    parser: Parser,
+    program: Program,
+}
+
+impl Files {
+    /// `struct_names`: what an earlier attempt returned in [`Files::struct_clash`].
+    pub(crate) fn new(struct_names: HashMap<(usize, String), String>) -> Files {
+        Files { parser: Parser { struct_names, ..Parser::default() }, program: Program::default() }
+    }
+
+    /// Parses the next file. After an error the rest of it is missing, and nothing but the errors of
+    /// further files can be had from this object.
+    pub(crate) fn add(&mut self, toks: Vec<Tok>) -> Result<(), ParseError> {
+        self.parser.start_file(toks);
+        self.parser.file(&mut self.program)
+    }
+
+    /// Set when [`Files::add`] failed because a file has another struct under the tag of an earlier
+    /// file's: the file and the tag, and the name that tells the two apart. The types the file has
+    /// used so far carry the wrong name, so the program is parsed again with this one.
+    pub(crate) fn struct_clash(&mut self) -> Option<((usize, String), String)> {
+        self.parser.struct_clash.take()
+    }
+
+    pub(crate) fn has_struct_clash(&self) -> bool { self.parser.struct_clash.is_some() }
+
+    pub(crate) fn functions(&mut self) -> &mut [Function] { &mut self.program.functions }
+
+    /// The checks of the whole program, and the program.
+    pub(crate) fn finish(mut self) -> Result<Program, ParseError> {
+        self.parser.finish(&mut self.program)?;
+        Ok(self.program)
+    }
 }
 
 /// What a name stands for. Variables, enumerators and functions share one name space in C, and the
@@ -60,9 +72,16 @@ enum Named {
     Var(Rc<Variable>),
     /// An enumerator: a constant of type int.
     Enumerator(i64),
-    /// A function; its types are in `Parser::functions`.
-    Function,
+    /// A function, by its label; its types are in `Parser::functions`.
+    Function(String),
 }
+
+/// What a declaration says about a function.
+struct Signature { name: String, return_type: Type, param_types: Vec<Type>, pos: SourcePos }
+
+/// The definition of an enum, to tell two with the same display name apart.
+#[derive(Clone, PartialEq)]
+struct EnumDef { name: String, values: Vec<(String, i64)>, size: i64 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Storage { None, Static, Extern, Typedef, Constexpr }
@@ -77,37 +96,51 @@ struct Declared { name: String, ty: Type, object_const: bool, pos: SourcePos }
 /// A parameter; a prototype may leave the name out.
 struct Param { name: Option<String>, ty: Type, pos: SourcePos }
 
+/// The fields down to `enum_tags` belong to the file being parsed, the others to the program.
+#[derive(Default)]
 struct Parser {
     toks: Vec<Tok>,
     i: usize,
+    /// The file's number, from 1.
+    unit: usize,
     /// The names in scope, innermost last; the first is the file scope.
     scopes: Vec<HashMap<String, Named>>,
-    /// Functions declared so far: name → (return type, parameter types), recorded where the
-    /// parameter list ends, for a prototype as for a definition. Parameter types let a direct Call
-    /// convert its arguments to the function's declared parameter type, so Lower sees a tree
-    /// shape (and thus MIR) that matches Java dampf byte-for-byte.
-    functions: HashMap<String, (Type, Vec<Type>)>,
     /// Typedefs: aliases introduced by `typedef <type> <name>;`, resolved in `type_specifier`.
     typedefs: HashMap<String, Type>,
-    /// Functions whose body is an assembly file (`DAMPF_ASM`).
-    asm_functions: HashSet<String>,
     /// The complete structs: name → field list (name, type). Looked up by member access. A struct
     /// that is only named so far has no entry.
     struct_defs: HashMap<String, Vec<(String, Type)>>,
     /// Enum tags that have been seen, tag → (display name used in the dump, signed-values).
     enum_tags: HashMap<String, (String, bool)>,
-    /// Enum display name → byte size (from a C23 `enum X : T { … }` underlying type, or the
-    /// narrowest that holds the enumerators).
-    enum_sizes: HashMap<String, i64>,
+
+    /// The functions declared so far, by label, recorded where the parameter list ends, for a
+    /// prototype as for a definition. Parameter types let a direct Call convert its arguments to
+    /// the function's declared parameter type, so Lower sees a tree shape (and thus MIR) that
+    /// matches Java dampf byte-for-byte.
+    functions: HashMap<String, Signature>,
+    /// The labels of the functions every file sees (not `static`), by name.
+    extern_functions: HashMap<String, String>,
+    /// The variables every file sees, by name.
+    extern_globals: HashMap<String, Rc<Variable>>,
+    /// Functions whose body is an assembly file (`DAMPF_ASM`), by label.
+    asm_functions: HashSet<String>,
+    /// The complete structs of all files, by the name their type has.
+    all_structs: HashMap<String, Vec<(String, Type)>>,
+    /// The name a file's struct type has instead of its tag: (file, tag) → name.
+    struct_names: HashMap<(usize, String), String>,
+    struct_clash: Option<((usize, String), String)>,
+    /// The enums of all files by display name, with the size from a C23 `enum X : T { … }`
+    /// underlying type, or of the narrowest type that holds the enumerators.
+    enums: HashMap<String, EnumDef>,
     /// The program's objects of static storage so far (globals, static locals, the templates of
     /// automatic arrays and structs, string literals), in the order Java's AstBuilder makes them,
     /// which is their order in ROM and RAM.
     globals: Vec<Rc<Variable>>,
     /// Their initial contents.
     initial_values: Vec<(Rc<Variable>, Init)>,
-    /// Globals with a definition (not only `extern`), by name.
-    defined_globals: HashSet<String>,
-    /// Where each function was called first.
+    /// Globals with a definition (not only `extern`), by label: the file and the place of the first.
+    defined_globals: HashMap<String, (usize, SourcePos)>,
+    /// Where each function, by its label, was called first.
     first_call: Vec<(String, SourcePos)>,
     /// Labels in use, as `mir_label` makes them: a second `static` of the same name in a function
     /// is an object of its own.
@@ -116,8 +149,8 @@ struct Parser {
     anonymous: u32,
     /// Locals of the function currently being parsed (accumulated for Function.locals).
     current_locals: Vec<Rc<Variable>>,
-    /// Name of the function currently being parsed. Prefixes local-variable labels so MIR's
-    /// slot names match Java's (`_funcname__localname`).
+    /// The function currently being parsed, as its label has it. Prefixes local-variable labels so
+    /// MIR's slot names match Java's (`_funcname__localname`).
     current_function_name: Option<String>,
     /// Loops around the current statement, and loops and switches.
     loop_depth: u32,
@@ -197,21 +230,43 @@ impl Parser {
 
     // ---------- top ----------
 
-    fn program(&mut self) -> Result<Program, ParseError> {
-        let mut prog = Program::default();
+    /// The state for the next file: nothing of the last one is in scope.
+    fn start_file(&mut self, toks: Vec<Tok>) {
+        self.toks = toks;
+        self.i = 0;
+        self.unit += 1;
+        self.scopes = vec![HashMap::new()];
+        self.typedefs.clear();
+        self.struct_defs.clear();
+        self.enum_tags.clear();
+        // (an error in the last file can have left these)
+        self.current_locals.clear();
+        self.current_function_name = None;
+        self.loop_depth = 0;
+        self.break_depth = 0;
+        self.pending_interrupt = None;
+    }
+
+    fn file(&mut self, prog: &mut Program) -> Result<(), ParseError> {
         while self.peek() != &TokKind::Eof {
-            self.top_decl(&mut prog)?;
+            self.top_decl(prog)?;
         }
-        for (name, pos) in &self.first_call {
-            if !self.asm_functions.contains(name) && !prog.functions.iter().any(|f| f.name == *name && f.body.is_some()) {
-                return Err(error(pos, format!("function '{name}' is called but never defined")));
+        Ok(())
+    }
+
+    /// What can be said when all files are there (Java's `AstBuilder.finish`).
+    fn finish(&mut self, prog: &mut Program) -> Result<(), ParseError> {
+        let defined: HashSet<&str> = prog.functions.iter().filter(|f| f.body.is_some()).map(|f| f.label.as_str()).collect();
+        for (label, pos) in &self.first_call {
+            if !self.asm_functions.contains(label) && !defined.contains(label.as_str()) {
+                return Err(error(pos, format!("function '{}' is called but never defined", self.functions[label].name)));
             }
         }
         for v in &self.globals {
-            if v.kind == Kind::Global && !self.defined_globals.contains(&v.label) {
+            if v.kind == Kind::Global && !self.defined_globals.contains_key(&v.label) {
                 return Err(error(&v.pos, format!("'{}' is declared extern but never defined", v.name)));
             }
-            if !self.complete(&v.ty) {
+            if matches!(v.ty, Type::Array { length, .. } if length < 0) {
                 return Err(error(&v.pos, format!("the size of '{}' is unknown", v.name)));
             }
         }
@@ -220,6 +275,7 @@ impl Parser {
         // Expose the structural tables the MIR lowering needs. Byte size = sum of field
         // sizes (no padding, matches Java `Type.StructDef.size()`); field layout = (name,
         // type, byte offset) in declaration order.
+        self.struct_defs = std::mem::take(&mut self.all_structs);
         for (name, fields) in &self.struct_defs {
             let mut layout: Vec<(String, Type, i32)> = Vec::with_capacity(fields.len());
             let mut off: i32 = 0;
@@ -230,11 +286,25 @@ impl Parser {
             prog.struct_sizes.insert(name.clone(), off);
             prog.struct_fields.insert(name.clone(), layout);
         }
-        for (display, size) in &self.enum_sizes {
-            prog.enum_sizes.insert(display.clone(), *size as i32);
+        for (display, def) in &self.enums {
+            prog.enum_sizes.insert(display.clone(), def.size as i32);
         }
         prog.has_interrupt_handler = self.saw_interrupt;
-        Ok(prog)
+        Ok(())
+    }
+
+    /// Declares an enum in the program's table and returns its display name there: `display`, or
+    /// with a number behind it where another enum has that name already (in another file, or in
+    /// another function). The same header gives the same enum in every file.
+    fn enum_display(&mut self, display: &str, def: EnumDef) -> String {
+        let mut name = display.to_string();
+        let mut i = 2;
+        while self.enums.get(&name).is_some_and(|d| *d != def) {
+            name = format!("{display}{TWIN}{i}");
+            i += 1;
+        }
+        self.enums.insert(name.clone(), def);
+        name
     }
 
     /// Top-level declaration: types only, typedefs, a function or global variables.
@@ -254,7 +324,7 @@ impl Parser {
                 if specs.storage == Storage::Typedef {
                     return Err(error(&dec.pos, "not supported yet: this kind of typedef"));
                 }
-                return self.function_def(prog, dec.ty, dec.name, dec.pos);
+                return self.function_def(prog, dec, specs.storage == Storage::Static);
             }
             if specs.storage == Storage::Typedef {
                 self.typedef(dec)?;
@@ -344,13 +414,14 @@ impl Parser {
         } else { None };
         // No body → a reference to an existing struct, or to one that is defined later.
         if self.peek() != &TokKind::LBrace {
-            let name = tag.ok_or_else(|| self.err("struct without tag or body"))?;
-            return Ok(Type::Struct { name });
+            let tag = tag.ok_or_else(|| self.err("struct without tag or body"))?;
+            return Ok(Type::Struct { name: self.struct_name(tag) });
         }
         // With body: pick a name. Tagged keeps the tag; anonymous uses the position.
-        let name = tag.unwrap_or_else(|| format!("<anonymous at {kw_pos}>"));
+        let shown = tag.unwrap_or_else(|| format!("<anonymous at {kw_pos}>"));
+        let name = self.struct_name(shown.clone());
         if self.struct_defs.contains_key(&name) {
-            return Err(error(&kw_pos, format!("redefinition of struct {name}")));
+            return Err(error(&kw_pos, format!("redefinition of struct {shown}")));
         }
         self.expect(&TokKind::LBrace, "{")?;
         let mut fields: Vec<(String, Type)> = Vec::new();
@@ -384,8 +455,18 @@ impl Parser {
             self.expect(&TokKind::Semi, ";")?;
         }
         self.expect(&TokKind::RBrace, "}")?;
+        if self.all_structs.get(&name).is_some_and(|known| *known != fields) {
+            self.struct_clash = Some(((self.unit, shown.clone()), format!("{shown}{TWIN}{}", self.unit)));
+            return Err(error(&kw_pos, format!("struct {shown} is another one in an earlier file")));
+        }
+        self.all_structs.insert(name.clone(), fields.clone());
         self.struct_defs.insert(name.clone(), fields);
         Ok(Type::Struct { name })
+    }
+
+    /// The name of this file's struct type with this tag.
+    fn struct_name(&self, tag: String) -> String {
+        self.struct_names.get(&(self.unit, tag.clone())).cloned().unwrap_or(tag)
     }
 
     /// `enum TAG [: <under>] [{ ... }]` — tagged or anonymous C23-style enum. Declares each
@@ -425,6 +506,7 @@ impl Parser {
         // C23 `: T`) can pick the narrowest integer that fits every value (matches Java's
         // `EnumDef` and ADR-6FKZFDJ3).
         let mut next: i64 = 0;
+        let mut values: Vec<(String, i64)> = Vec::new();
         let mut min_value: i64 = i64::MAX;
         let mut max_value: i64 = i64::MIN;
         while self.peek() != &TokKind::RBrace {
@@ -447,6 +529,7 @@ impl Parser {
                 return Err(error(&pos, format!("'{name}' is already declared")));
             }
             self.declare(&name, Named::Enumerator(next));
+            values.push((name, next));
             min_value = min_value.min(next);
             max_value = max_value.max(next);
             next += 1;
@@ -454,14 +537,14 @@ impl Parser {
         }
         self.expect(&TokKind::RBrace, "}")?;
         let signed_values = min_value < 0;
-        if let Some(t) = &tag {
-            self.enum_tags.insert(t.clone(), (display.clone(), signed_values));
-        }
         let size = match underlying {
             Some(t) => t.byte_size(),
             None => auto_enum_size(min_value, max_value, signed_values),
         };
-        self.enum_sizes.insert(display.clone(), size);
+        let display = self.enum_display(&display, EnumDef { name: display.clone(), values, size });
+        if let Some(t) = tag {
+            self.enum_tags.insert(t, (display.clone(), signed_values));
+        }
         Ok(Type::Enum { display, signed_values })
     }
 
@@ -718,10 +801,9 @@ impl Parser {
         // An enum without a tag is shown by its first typedef name.
         if let Type::Enum { display, signed_values } = &ty {
             if display.starts_with("enum <anonymous at ") {
-                if let Some(size) = self.enum_sizes.get(display).copied() {
-                    self.enum_sizes.insert(dec.name.clone(), size);
-                }
-                ty = Type::Enum { display: dec.name.clone(), signed_values: *signed_values };
+                let signed_values = *signed_values;
+                let def = self.enums[display].clone();
+                ty = Type::Enum { display: self.enum_display(&dec.name, def), signed_values };
             }
         }
         self.typedefs.insert(dec.name, ty);
@@ -736,7 +818,11 @@ impl Parser {
         }
         let constexpr = s.storage == Storage::Constexpr;
         if constexpr { self.check_constexpr(&ty, &pos)?; }
-        let mut var = match self.scopes[0].get(&name).cloned() {
+        let shared = s.storage != Storage::Static && !constexpr;
+        // what this file knows under the name, else what another file defines or declares
+        let known = self.scopes[0].get(&name).cloned()
+            .or_else(|| self.extern_globals.get(&name).filter(|_| shared).cloned().map(Named::Var));
+        let mut var = match known {
             Some(Named::Var(old)) => {
                 // One declaration may give the size of an array that the other leaves out. The
                 // variable keeps its label, so earlier uses stay valid.
@@ -750,7 +836,7 @@ impl Parser {
                     return Err(error(&pos, format!("conflicting types for '{name}' (first declared at {})", old.pos)));
                 }
             }
-            Some(Named::Function) =>
+            Some(Named::Function(_)) =>
                 return Err(error(&pos, format!("'{name}' is already declared as a function"))),
             Some(Named::Enumerator(_)) => return Err(error(&pos, format!("'{name}' is already declared"))),
             None => {
@@ -760,12 +846,21 @@ impl Parser {
                     read_only: object_const || constexpr, const_value: None,
                 });
                 self.globals.push(v.clone());
-                self.scopes[0].insert(name.clone(), Named::Var(v.clone()));
+                if shared {
+                    self.extern_globals.insert(name.clone(), v.clone());
+                }
                 v
             }
         };
+        self.scopes[0].insert(name.clone(), Named::Var(var.clone()));
         if s.storage != Storage::Extern {
-            self.defined_globals.insert(var.label.clone());
+            // Repeated (tentative) definitions are fine within one file; in two files they are a
+            // link error with gcc (-fno-common, the default since gcc 10).
+            let (unit, first) = self.defined_globals.entry(var.label.clone()).or_insert_with(|| (self.unit, pos.clone()));
+            if *unit != self.unit {
+                return Err(error(&pos, format!("redefinition of '{name}' (first defined at {first}); declare it extern in \
+                    all files but one")));
+            }
         }
         if self.peek() == &TokKind::Assign {
             if s.storage == Storage::Extern {
@@ -808,6 +903,7 @@ impl Parser {
         for named in self.scopes.iter_mut().flat_map(|s| s.values_mut()) {
             if matches!(named, Named::Var(v) if Rc::ptr_eq(v, old)) { *named = Named::Var(new.clone()); }
         }
+        if let Some(v) = self.extern_globals.get_mut(&new.name).filter(|v| Rc::ptr_eq(v, old)) { *v = new.clone(); }
         new
     }
 
@@ -1002,32 +1098,48 @@ impl Parser {
         }
     }
 
-    fn function_def(&mut self, prog: &mut Program, ret_ty: Type, name: String, pos: SourcePos) -> Result<(), ParseError> {
+    /// A function from its parameter list on: a prototype or a definition.
+    fn function_def(&mut self, prog: &mut Program, dec: Declared, is_static: bool) -> Result<(), ParseError> {
+        let Declared { name, ty: ret_ty, pos, .. } = dec;
         // Pick up the interrupt kind the top-level attribute parser stashed, if any; later
         // `skip_attributes` calls (after the parameter list, inside the body) must not
         // reattach it to the wrong thing.
         let interrupt = self.pending_interrupt.take();
-        // Remember the function name so local-variable labels can include it.
-        let prev_function_name = std::mem::replace(&mut self.current_function_name, Some(name.clone()));
         let parameters = self.parameters()?;
         let param_types: Vec<Type> = parameters.iter().map(|p| p.ty.clone()).collect();
         // The signature is known here, whether a body or a `;` follows: a call after a prototype
         // converts its arguments to the parameter types as one after the body does.
-        match self.scopes[0].insert(name.clone(), Named::Function) {
-            Some(Named::Function) => {
-                if self.functions.get(&name) != Some(&(ret_ty.clone(), param_types.clone())) {
-                    return Err(error(&pos, format!("conflicting types for '{name}'")));
+        let known = self.scopes[0].get(&name).cloned()
+            .or_else(|| self.extern_functions.get(&name).filter(|_| !is_static).cloned().map(Named::Function));
+        let label = match known {
+            Some(Named::Function(label)) => {
+                let first = &self.functions[&label];
+                if first.return_type != ret_ty || first.param_types != param_types {
+                    return Err(error(&pos, format!("conflicting types for '{name}' (first declared at {})", first.pos)));
                 }
+                label
             }
             Some(_) => return Err(error(&pos, format!("'{name}' is already declared as a variable"))),
-            None => { self.labels.insert(name.clone()); }
-        }
-        self.functions.insert(name.clone(), (ret_ty.clone(), param_types.clone()));
+            None => {
+                // a `static` function has its name for itself: another file's gets another label
+                let label = self.unique_label("_f_", &name);
+                if !is_static {
+                    self.extern_functions.insert(name.clone(), label.clone());
+                }
+                self.functions.insert(label.clone(), Signature {
+                    name: name.clone(), return_type: ret_ty.clone(), param_types: param_types.clone(), pos: pos.clone(),
+                });
+                label
+            }
+        };
+        self.scopes[0].insert(name.clone(), Named::Function(label.clone()));
+        // The label's stem goes into the labels of the locals.
+        let prev_function_name = self.current_function_name.replace(label["_f_".len()..].to_string());
         // Attributes after the parameter list: `[[nodiscard]]`, `[[dampf::asm("…")]]`, etc.
         let attributes = self.i;
         self.skip_attributes()?;
         if self.toks[attributes..self.i].iter().any(|t| matches!(&t.kind, TokKind::Ident(n) if n == "asm")) {
-            self.asm_functions.insert(name.clone());
+            self.asm_functions.insert(label.clone());
         }
 
         // Function prototype without body: declaration only. Java's AstBuilder also adds
@@ -1044,8 +1156,8 @@ impl Parser {
             if matches!(ret_ty, Type::Struct { .. }) {
                 return Err(error(&pos, "structs returned by value are not supported"));
             }
-            if prog.functions.iter().any(|f| f.name == name && f.body.is_some()) {
-                return Err(error(&pos, format!("redefinition of '{name}'")));
+            if let Some(f) = prog.functions.iter().find(|f| f.label == label && f.body.is_some()) {
+                return Err(error(&pos, format!("redefinition of '{name}' (first defined at {})", f.definition_pos)));
             }
             self.current_locals.clear();
             self.scopes.push(HashMap::new());
@@ -1073,8 +1185,9 @@ impl Parser {
 
         // On redeclaration: Java's AstBuilder keeps the first Function and only updates
         // fields that the second declaration carries (notably the body). Match that.
-        if let Some(existing) = prog.functions.iter_mut().find(|f| f.name == name) {
+        if let Some(existing) = prog.functions.iter_mut().find(|f| f.label == label) {
             if body.is_some() {
+                existing.definition_pos = pos;
                 existing.body = body;
                 existing.params = params;
                 existing.locals = locals;
@@ -1084,9 +1197,8 @@ impl Parser {
             }
             return Ok(());
         }
-        let label = format!("_f_{name}");
         let f = Function {
-            name, label, return_type: ret_ty, param_types, pos,
+            name, label, return_type: ret_ty, param_types, definition_pos: pos.clone(), pos,
             params, locals, body, interrupt,
         };
         prog.functions.push(f);
@@ -1868,8 +1980,8 @@ impl Parser {
                     return Err(error(&pos, "arrays cannot be assigned"));
                 }
                 if let Type::Enum { display, .. } = &ty {
-                    return Err(error(&pos, format!("'{}' cannot be used on an object of type {display}: it takes only its enumerators",
-                        if increment { "++" } else { "--" })));
+                    return Err(error(&pos, format!("'{}' cannot be used on an object of type {}: it takes only its enumerators",
+                        if increment { "++" } else { "--" }, shown(display))));
                 }
                 let op = if increment { BinOp::Add } else { BinOp::Sub };
                 let one = Expr::Const { value: 1, ty: I32, pos: pos.clone() };
@@ -2051,7 +2163,7 @@ impl Parser {
                     Some(Named::Enumerator(value)) => Ok(Expr::Const { value: *value, ty: I32, pos }),
                     // `_Generic(...) → abs_i16`: lets the `(args)` behind the selection find it.
                     // Anywhere else the checker refuses it.
-                    Some(Named::Function) => Ok(self.function_name(&name, pos)),
+                    Some(Named::Function(label)) => Ok(self.function_name(label, pos)),
                     None => Err(error(&pos, format!("'{name}' is not declared"))),
                 }
             }
@@ -2065,11 +2177,11 @@ impl Parser {
         }
     }
 
-    /// The name of a declared function; its type is the one a call gives.
-    fn function_name(&self, name: &str, pos: SourcePos) -> Expr {
+    /// The name of a declared function, by its label; its type is the one a call gives.
+    fn function_name(&self, label: &str, pos: SourcePos) -> Expr {
         Expr::Unsupported {
-            name: "FunctionName", ty: self.functions[name].0.clone(), pos, side_effects: false,
-            const_value: None, operands: Vec::new(), label: Some(format!("_f_{name}")),
+            name: "FunctionName", ty: self.functions[label].return_type.clone(), pos, side_effects: false,
+            const_value: None, operands: Vec::new(), label: Some(label.to_string()),
         }
     }
 
@@ -2141,27 +2253,28 @@ impl Parser {
                 operands, label: Some(name.trim_start_matches("__dampf_").to_string()),
             });
         }
-        match self.lookup(&name) {
-            Some(Named::Function) => {}
+        let label = match self.lookup(&name) {
+            Some(Named::Function(label)) => label.clone(),
             Some(_) => return Err(error(&pos, format!("'{name}' is not a function"))),
             None => return Err(error(&pos, format!("implicit declaration of function '{name}'"))),
-        }
+        };
         let args = self.arguments()?;
-        let (ty, param_types) = self.functions[&name].clone();
+        let Signature { return_type, param_types, .. } = &self.functions[&label];
+        let (ty, param_types) = (return_type.clone(), param_types.clone());
         if matches!(ty, Type::Struct { .. }) {
             return Err(error(&pos, "calls to functions that return a struct by value are not supported"));
         }
         if args.len() != param_types.len() {
             return Err(error(&pos, format!("'{name}' takes {} argument(s), not {}", param_types.len(), args.len())));
         }
-        if !self.first_call.iter().any(|(n, _)| *n == name) {
-            self.first_call.push((name.clone(), pos.clone()));
+        if !self.first_call.iter().any(|(l, _)| *l == label) {
+            self.first_call.push((label.clone(), pos.clone()));
         }
         // A direct call records the function's name as its callee. The parameter types travel on
         // the Call so the checker can insert implicit Convert nodes on the arguments.
         Ok(Expr::Call {
-            callee: Box::new(self.function_name(&name, pos.clone())), args,
-            label: Some(format!("_f_{name}")), param_types: Some(param_types), ty, pos,
+            callee: Box::new(self.function_name(&label, pos.clone())), args,
+            label: Some(label), param_types: Some(param_types), ty, pos,
         })
     }
 }
@@ -2221,7 +2334,7 @@ impl Parser {
             Type::Array { element, length } => self.size_of(element) * (*length).max(0),
             Type::Struct { name } => self.struct_defs.get(name)
                 .map_or(0, |fields| fields.iter().map(|(_, ty)| self.size_of(ty)).sum()),
-            Type::Enum { display, .. } => self.enum_sizes.get(display).copied().unwrap_or(4) as i32,
+            Type::Enum { display, .. } => self.enums.get(display).map_or(4, |d| d.size as i32),
         }
     }
 
@@ -2240,7 +2353,7 @@ impl Parser {
         });
         // The NUL at the end is a byte no item covers, which is 0.
         let items = bytes.iter().enumerate().map(|(i, b)| InitItem::number(i as i32, 1, *b as i8 as i64)).collect();
-        self.defined_globals.insert(var.label.clone());
+        self.defined_globals.insert(var.label.clone(), (self.unit, pos.clone()));
         self.globals.push(var.clone());
         self.initial_values.push((var.clone(), Init { items }));
         var
@@ -2252,7 +2365,7 @@ impl Parser {
             return Err(error(pos, "'.' needs a struct"));
         };
         self.struct_defs.get(tag).and_then(|fields| fields.iter().find(|(n, _)| n == name)).map(|(_, t)| t.clone())
-            .ok_or_else(|| error(pos, format!("struct {tag} has no field '{name}'")))
+            .ok_or_else(|| error(pos, format!("struct {} has no field '{name}'", shown(tag))))
     }
 
     /// Pointer arithmetic on a `pointer` needs the size of what it points to.
