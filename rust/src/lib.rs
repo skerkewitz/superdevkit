@@ -5,4 +5,5 @@ pub mod check;
 pub mod dump;
 pub mod lex;
 pub mod parse;
+pub mod pp;
 pub mod source;

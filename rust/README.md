@@ -16,13 +16,20 @@ The binary lands at `target/release/dampf-rs`.
 
 ## Use
 
+    dampf-rs preprocess <file.c>    # print the preprocessed text, as dampf's preprocessor writes it
     dampf-rs ast-dump <file.c>      # print typed AST in diff-ready format
     dampf-rs tokens  <file.c>       # debug: print token stream
+
+Each takes `-I dir` and `-D name[=value]` like dampf, and `--headers-dir dir`: the folder that line
+markers and messages name for dampf's own headers, which are built into the binary (`<dampf>`
+without it). A test that includes the kit's headers needs `-I lib/include`.
 
 ## Layout
 
 - `src/ast.rs` — typed AST, mirrors `dampf.ast.*`.
-- `src/lex.rs` — hand-written C lexer.
+- `src/pp/` — dampf's preprocessor, a port of `dampf.frontend.pp`. `pp::preprocess` is the one
+  function a driver calls: source file, include folders and definitions in, text or error out.
+- `src/lex.rs` — hand-written C lexer; reads the preprocessed text and its line markers.
 - `src/parse.rs` — hand-written recursive-descent parser.
 - `src/check.rs` — type check, integer promotions, implicit conversion insertion, const fold.
 - `src/dump.rs` — AST dump in the format that matches `rust/java-side/AstDump.java`.
@@ -30,7 +37,9 @@ The binary lands at `target/release/dampf-rs`.
 - `src/main.rs` — CLI entry point.
 - `java-side/AstDump.java` — standalone Java helper that invokes dampf's own frontend and
   prints the same dump. Not part of `dampf.Main`; invoked only by the diff harness.
+- `fixtures/preprocess/` — the cases of the Gradle task `rustPreprocessDiff`, which compares the
+  preprocessor's text and errors with Java's, also on the tests, the examples and random macros.
 
 ## Journal
 
-See [JOURNAL.md](JOURNAL.md).
+See [JOURNAL.md](JOURNAL.md); newer notes are in `journal/`, one file per branch.
