@@ -425,10 +425,7 @@ subprojects {
 }
 
 // rust-codegen/: the Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Track D).
-// Slice-1 ships the LIR data model, a byte-identical LPrinter and LParser, and a round-trip
-// diff harness on hand-crafted samples. MIR→LIR selection, dampf's assembler/linker and
-// RomBuilder are deferred: the rustRomDiff task is wired with the same shape but with an
-// empty known-passing set, so slice-2+ only has to flip the gate. See rust-codegen/JOURNAL.md.
+// See rust-codegen/README.md for its diff tasks and rust-codegen/JOURNAL.md for the state of the port.
 val rustCodegenDir = layout.projectDirectory.dir("rust-codegen")
 val rustCodegenSamplesDir = rustCodegenDir.dir("samples").asFile
 val rustCodegenKnownPassing = rustCodegenDir.file("known-passing.txt").asFile
@@ -555,12 +552,15 @@ val rustLirTextDiff = tasks.register("rustLirTextDiff") {
     }
 }
 
-// rustRomDiff: build each test with both pipelines and diff the .sfc. Scans two directories —
-// the exec corpus (compiler/src/test/resources/exec, shared with Java tests; slice-2's tiny
-// MirCodeGen exits 2 on all of them) and rust-codegen/fixtures (Rust-specific hand-crafted C
-// files; slice-2 lands `tiny.c` here as the first byte-identical entry). A sample listed in
-// known-passing.txt must match or the task fails; a sample not yet listed is reported
-// informationally. Slice-3+ grows the exec-corpus coverage.
+// rustRomDiff: build each test with both pipelines and diff the .sfc. Scans the exec corpus
+// (compiler/src/test/resources/exec, shared with the Java tests), rust-codegen/fixtures (tiny.c)
+// and rust-codegen/fixtures/rom (what globals and their data can look like; for this task only).
+//
+// Where the ROMs differ, the task says on which side. It is the code when the two programs'
+// assembly is the same but for the bodies of the functions, and rust-codegen makes dampf's own ROM
+// out of dampf's assembly: then the data, the layout, the header and the runtime are right, and the
+// difference is one rustLirDiff has as well. Anything else is a fault of the ROM side and fails the
+// task, listed or not. A test in known-passing.txt must be identical.
 val rustCodegenFixturesDir = rustCodegenDir.dir("fixtures").asFile
 val rustRomDiff = tasks.register("rustRomDiff") {
     group = "verification"
@@ -570,7 +570,7 @@ val rustRomDiff = tasks.register("rustRomDiff") {
     inputs.file(rustCodegenKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     if (rustCodegenFixturesDir.exists()) {
-        inputs.files(rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") })
+        inputs.files(fileTree(rustCodegenFixturesDir) { include("*.c", "rom/*.c") })
     }
     outputs.dir(layout.buildDirectory.dir("rustRomDiff"))
     dependsOn(":compiler:compileJava", ":compiler:processResources")
@@ -600,7 +600,7 @@ val rustRomDiff = tasks.register("rustRomDiff") {
         val allKnown = rustCodegenKnownPassing.readLines().map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
         val execTests: List<File> = (execDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
         val fixtureTests: List<File> = if (rustCodegenFixturesDir.exists()) {
-            (rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") } ?: emptyArray()).toList()
+            fileTree(rustCodegenFixturesDir) { include("*.c", "rom/*.c") }.files.toList()
         } else {
             emptyList()
         }
@@ -612,17 +612,59 @@ val rustRomDiff = tasks.register("rustRomDiff") {
         val outDir = layout.buildDirectory.dir("rustRomDiff").get().asFile
         outDir.mkdirs()
 
+        // the assembly of a program's modules: <name>.s, or <name>_1.s, <name>_2.s, ...
+        fun assemblyModules(dir: File, name: String): List<File> =
+            dir.resolve("$name.s").let { one ->
+                if (one.exists()) listOf(one)
+                else generateSequence(1) { it + 1 }.map { dir.resolve("${name}_$it.s") }.takeWhile { it.exists() }.toList()
+            }
+
+        // what is wrong with the ROM rust-codegen's assembler, linker and ROM builder make of dampf's
+        // assembly in dir, null if it is dampf's
+        fun linkFault(dir: File, name: String): String? {
+            val linked = dir.resolve("$name.linked.sfc")
+            val err = ByteArrayOutputStream()
+            val p = ProcessBuilder(listOf(rustBin.absolutePath, "link") + assemblyModules(dir, name).map { it.absolutePath }
+                    + listOf("-o", linked.absolutePath)).redirectErrorStream(false).start()
+            p.errorStream.copyTo(err)
+            return when {
+                p.waitFor() != 0 -> "link of dampf's assembly: ${err.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
+                !linked.readBytes().contentEquals(dir.resolve("$name.sfc").readBytes()) -> "link of dampf's assembly gives another ROM"
+                else -> null
+            }
+        }
+
+        // its lines without comments, debug information and what is between .proc and .endproc
+        fun withoutCode(module: File): List<String> {
+            var inProc = false
+            return module.readLines().mapNotNull { raw ->
+                val end = raw.indices.firstOrNull { raw[it] == ';' && raw.substring(0, it).count { c -> c == '"' } % 2 == 0 }
+                val line = raw.substring(0, end ?: raw.length).trim().replace(Regex("\\s+"), " ")
+                if (line == ".endproc") inProc = false
+                val keep = !inProc && line.isNotEmpty() && !line.startsWith(".dbg ")
+                if (line.startsWith(".proc ")) inProc = true
+                line.takeIf { keep }
+            }
+        }
+
         val passed = mutableListOf<String>()
-        val skipped = mutableListOf<String>()
+        val skipped = mutableListOf<Pair<String, String>>()
+        val codeDiffers = mutableListOf<String>()
+        val romSideDiffers = mutableListOf<Pair<String, String>>()
         val failedKnown = mutableListOf<Pair<String, String>>()
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
         for (c in testFiles) {
             val name = c.nameWithoutExtension
-            val rustOut = outDir.resolve("$name.rust.sfc")
+            // a folder each, fresh: both write the assembly of every module next to the ROM
+            val rustDir = outDir.resolve("rust-$name")
             val javaDir = outDir.resolve("java-$name")
-            javaDir.mkdirs()
+            for (dir in listOf(rustDir, javaDir)) {
+                dir.deleteRecursively()
+                dir.mkdirs()
+            }
+            val rustOut = rustDir.resolve("$name.sfc")
             val javaOut = javaDir.resolve("$name.sfc")
 
             // Call rust-codegen compile.
@@ -632,13 +674,11 @@ val rustRomDiff = tasks.register("rustRomDiff") {
             rp.errorStream.copyTo(rerr)
             val rc = rp.waitFor()
             if (rc == 2) {
-                skipped += name
+                skipped += name to (rerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: "")
                 if (name in known) {
                     failedKnown += name to "rust-codegen skipped (${rerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""})"
                 }
-                continue
-            }
-            if (rc != 0) {
+            } else if (rc != 0) {
                 val msg = "rust-codegen exit $rc: ${rerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
                 continue
@@ -647,13 +687,20 @@ val rustRomDiff = tasks.register("rustRomDiff") {
             // Call Java dampf. Same entry name (test_main).
             val jerr = ByteArrayOutputStream()
             val jp = ProcessBuilder("java", "-cp", cp, "dampf.Main", "build", "-o", javaOut.absolutePath,
-                    "--entry", "test_main", c.absolutePath)
+                    "--entry", "test_main", "-I", rootProject.file("lib/include").absolutePath, c.absolutePath)
                 .redirectErrorStream(false).start()
             jp.errorStream.copyTo(jerr)
             val jc = jp.waitFor()
             if (jc != 0) {
                 val msg = "dampf build exit $jc: ${jerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
+                continue
+            }
+
+            // dampf's assembly through rust-codegen's assembler, linker and ROM builder, also for a
+            // program rust-codegen cannot compile yet
+            linkFault(javaDir, name)?.let { romSideDiffers += name to it }
+            if (rc == 2) {
                 continue
             }
 
@@ -664,13 +711,16 @@ val rustRomDiff = tasks.register("rustRomDiff") {
                 passed += name
                 if (name !in known) newlyPassing += name
             } else {
-                val firstDiff = (0 until minOf(rbytes.size, jbytes.size)).firstOrNull { rbytes[it] != jbytes[it] }
-                val msg = if (rbytes.size != jbytes.size) {
-                    "size mismatch rust=${rbytes.size} java=${jbytes.size}"
+                // the rest of the assembly: the code is all that may differ
+                val java = assemblyModules(javaDir, name).flatMap { withoutCode(it) }
+                val rust = assemblyModules(rustDir, name).flatMap { withoutCode(it) }
+                val line = (0 until maxOf(java.size, rust.size)).firstOrNull { java.getOrNull(it) != rust.getOrNull(it) }
+                if (line != null) {
+                    romSideDiffers += name to "besides code: dampf '${java.getOrNull(line)}', rust '${rust.getOrNull(line)}'"
                 } else {
-                    "byte mismatch at offset 0x${firstDiff?.toString(16) ?: "?"} rust=0x${"%02X".format(rbytes[firstDiff ?: 0].toInt() and 0xFF)} java=0x${"%02X".format(jbytes[firstDiff ?: 0].toInt() and 0xFF)}"
+                    codeDiffers += name
                 }
-                if (name in known) failedKnown += name to msg else failedOther += name to msg
+                if (name in known) failedKnown += name to "the ROMs differ"
             }
         }
 
@@ -681,10 +731,19 @@ val rustRomDiff = tasks.register("rustRomDiff") {
             println("  newly passing (add to known-passing.txt): ${newlyPassing.size}")
             newlyPassing.sorted().forEach { println("    + $it") }
         }
+        if (codeDiffers.isNotEmpty()) {
+            println("  only the code of functions differs (see rustLirDiff): ${codeDiffers.size}")
+            codeDiffers.sorted().chunked(6).forEach { println("    - ${it.joinToString(", ")}") }
+        }
+        if (skipped.isNotEmpty()) {
+            println("  skipped (${skipped.size}):")
+            skipped.sortedBy { it.first }.forEach { (n, m) -> println("    - $n  ${m.removePrefix("skip: ")}") }
+        }
+        println("  data, layout, header or link differ: ${romSideDiffers.size}")
+        romSideDiffers.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
         if (failedOther.isNotEmpty()) {
-            println("  not yet passing (${failedOther.size}):")
-            failedOther.sortedBy { it.first }.take(20).forEach { (n, m) -> println("    - $n  $m") }
-            if (failedOther.size > 20) println("    ... (${failedOther.size - 20} more)")
+            println("  not compiled by one side (${failedOther.size}):")
+            failedOther.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
         }
         if (failedKnown.isNotEmpty()) {
             println()
@@ -695,6 +754,10 @@ val rustRomDiff = tasks.register("rustRomDiff") {
         val missing = known - passed.toSet()
         if (missing.isNotEmpty()) {
             throw GradleException("rustRomDiff: known-passing tests not found or passed: ${missing.sorted()}")
+        }
+        val broken = (romSideDiffers + failedOther).map { it.first }.sorted()
+        if (broken.isNotEmpty()) {
+            throw GradleException("rustRomDiff: wrong besides the functions' code, or not compiled: $broken")
         }
     }
 }
