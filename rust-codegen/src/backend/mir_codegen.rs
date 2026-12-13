@@ -329,7 +329,7 @@ fn place_and_finish(
     // The places are checked twice: before a register can take one, and with their addresses.
     let is_own = |o: &Owner| own_keys.contains(&o.key);
     let is_parameter = |o: &Owner| o.key.starts_with('p');
-    let check_written = |lf: &LFunction| report(&f.name, place_check::written(lf, &is_own, &is_parameter));
+    let check_written = |lf: &LFunction| report(f, place_check::written(lf, &is_own, &is_parameter));
     check_written(&lf)?;
     choose_registers(&mut lf, &loop_bounds);
     if let Some(mut biased) = biased {
@@ -356,7 +356,7 @@ fn place_and_finish(
     // every function, matching Java's `MirCodeGen.parameterNotes`.
     prepend_parameter_notes(&mut lf, f, &sel, layout, base);
     place_colouring::assign_places(&mut lf, &an_post, &sel.abs_frame);
-    report(&f.name, place_check::check(&lf, &is_own, &is_parameter))?;
+    report(f, place_check::check(&lf, &is_own, &is_parameter))?;
     lf.drop_marks();
 
     // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
@@ -414,13 +414,17 @@ fn place_and_finish(
 }
 
 /// What [`place_check`] found in `function` (five problems at most) as an error: a bug of the
-/// selection, the marks or the colouring, whose code would compute wrong values.
-fn report(function: &str, problems: Vec<String>) -> Result<(), CodegenError> {
+/// selection, the marks or the colouring, whose code would compute wrong values. C can reach it
+/// (`*(uint8_t *)w` with a 16-bit `w`, Java fault j), so the error has the function's place.
+fn report(f: &Function, problems: Vec<String>) -> Result<(), CodegenError> {
     if problems.is_empty() {
         return Ok(());
     }
-    Err(CodegenError::Fail(format!(
-        "the frame places of {function} are wrong: {}", problems[..problems.len().min(5)].join("; "))))
+    let message = format!("the frame places of {} are wrong: {}", f.name, problems[..problems.len().min(5)].join("; "));
+    Err(match &f.pos {
+        Some(pos) => CodegenError::Program(pos.clone(), message),
+        None => CodegenError::Fail(message),
+    })
 }
 
 /// The end of a function's frame whose coloured places begin at `start`: after the highest of its

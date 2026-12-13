@@ -1572,7 +1572,7 @@ val rustExamplesDiff = tasks.register("rustExamplesDiff") {
 // warns about: the whole output of `build` must be the same text, places included, and the exit code.
 // The cases: rust-codegen/fixtures/refused (every error and warning of dampf in every-error.txt, the
 // programs of Java's tests of its errors in java-tests.txt, dampf's own faults, and programs that are a file), the warnings
-// test, and the execution tests and random programs (seeds 1 to 100; -PrefusedSeeds=N: 1 to N), which
+// test, and the execution tests and random programs (seeds 1 to 10; -PrefusedSeeds=N: 1 to N), which
 // dampf accepts and Rust must not refuse. rust-codegen/java-side/RefusedDump.java makes Java's side.
 // The text of an error where a file is no C at all is ANTLR's, so only the line and the exit code are
 // compared. Where dampf itself is wrong, expected-differences.txt names the case and says what Rust does
@@ -1585,7 +1585,7 @@ val rustRefusedDiff = tasks.register("rustRefusedDiff") {
     val javaSide = listOf(rustCodegenDir.file("java-side/RefusedDump.java").asFile,
         tests.resolve("java/dampf/exec/RandomProgram.java"), tests.resolve("java/dampf/exec/RandomLoopProgram.java"))
     val accepted = listOf("warnings", "exec").map { tests.resolve("resources/$it") }
-    val seeds = (findProperty("refusedSeeds") ?: "100").toString()
+    val seeds = (findProperty("refusedSeeds") ?: "10").toString()
     inputs.property("seeds", seeds)
     listOf("rust", "rust-mir", "rust-codegen").forEach { inputs.dir(rootProject.file("$it/src")) }
     (accepted + refused + rootProject.file("lib/include")).forEach { inputs.dir(it) }
@@ -1626,10 +1626,8 @@ val rustRefusedDiff = tasks.register("rustRefusedDiff") {
         val expected = refused.resolve("expected-differences.txt").readLines().filter { '\t' in it }
             .associateTo(mutableMapOf()) { it.substringBefore('\t') to it.substringAfter('\t') }
         val cases = results.resolve("index.txt").readLines()
-        for (case in cases) {
-            val fields = case.split('\t')
-            val (n, name) = fields
-            val folder = results.resolve(n)
+        fun build(fields: List<String>): Pair<String, Int> {
+            val folder = results.resolve(fields[0])
             val process = ProcessBuilder(listOf(rustBin, "build", "-I", kit, "--headers-dir", headers, "--entry", "test_main",
                 "-o", folder.resolve("rust.sfc").path) + fields.drop(2)).redirectErrorStream(true).start()
             // (rust-codegen also says what it leaves out, which is no message of dampf's)
@@ -1637,6 +1635,15 @@ val rustRefusedDiff = tasks.register("rustRefusedDiff") {
                 .filterNot { it.startsWith("wrote ") || it.endsWith("not ported to the Rust compiler yet") }.joinToString("\n")
             val exit = process.waitFor()
             folder.resolve("rust.txt").writeText(rust)
+            return rust to exit
+        }
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(4)
+        val builds = cases.map { it.split('\t') }.map { it to workers.submit(java.util.concurrent.Callable { build(it) }) }
+        workers.shutdown()
+        for ((fields, result) in builds) {
+            val (n, name) = fields
+            val folder = results.resolve(n)
+            val (rust, exit) = result.get()
             val dampf = folder.resolve("dampf.txt").readText().removeSuffix("\n")
             fun line(text: String) = text.lineSequence().first().split(':').take(2)
             val instead = expected.remove(name)

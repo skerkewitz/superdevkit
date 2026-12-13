@@ -1,0 +1,35 @@
+The cases in which Rust does something else than dampf, because dampf is wrong there (faults d, g and j in
+rust/journal/rust-refusals.md): the name of the case, a tab, and the first line Rust writes, or
+"compiles". rustRefusedDiff fails for a difference that is not here, and for a line here without one.
+
+typeName and casts: u = _Alignof u;	a.c:6:28: error: not supported yet: '_Alignof'
+statements: v; return x;	compiles
+statements: a; return x;	compiles
+statements: "abc"; return x;	compiles
+expressions: v = (v = v2);	a.c:8:26: error: not supported yet: the value of a struct assignment
+expressions: v2 = v = v2;	a.c:8:27: error: not supported yet: the value of a struct assignment
+expressions: u = (v = v2).x;	a.c:8:36: error: '.' needs a struct that is a variable or an element
+expressions: g((v = v2).x, 1);	a.c:8:34: error: '.' needs a struct that is a variable or an element
+expressions: (void)v;	compiles
+hints: __dampf_unreachable();	a.c:5:69: error: unreachable() cannot be the end of a function's code
+hints: unreachable();	a.c:5:69: error: unreachable() cannot be the end of a function's code
+hints: u = 1; unreachable();	a.c:5:76: error: unreachable() cannot be the end of a function's code
+hints: if (a) unreachable(); u = 2;	a.c:5:76: error: unreachable() cannot be the end of a function's code
+hints: if (a) unreachable();	a.c:5:76: error: unreachable() cannot be the end of a function's code
+hints: if (a) { u = 2; unreachable(); }	a.c:5:85: error: unreachable() cannot be the end of a function's code
+hints: while (1) { if (a) unreachable(); }	a.c:5:88: error: unreachable() cannot be the end of a function's code
+hints: switch (a) { case 1: u = 1; break; default: unreachable(); }	a.c:5:113: error: unreachable() cannot be the end of a function's code
+hints: switch (a) { default: unreachable(); }	a.c:5:91: error: unreachable() cannot be the end of a function's code
+fault d: v;	compiles
+fault d: a;	compiles
+fault d: "abc";	compiles
+fault d: (void)v;	compiles
+fault d: v = (w = v);	a.c:5:30: error: not supported yet: the value of a struct assignment
+fault d: u = (w = v).x;	a.c:5:39: error: '.' needs a struct that is a variable or an element
+fault d: unreachable();	a.c:5:28: error: unreachable() cannot be the end of a function's code
+fault d: if (x) unreachable();	a.c:5:35: error: unreachable() cannot be the end of a function's code
+fault d: struct open *p = 0; *p = *p;	a.c:5:51: error: the size of struct open is unknown
+fault d: struct open o = { }; (void)&o;	a.c:5:40: error: the size of 'o' is unknown
+fault d: uint8_t e[] = { }; e[0] = 1;	a.c:5:36: error: the size of 'e' is unknown
+fault g	a.c:3:28: error: not supported yet: '_Alignof'
+fault j	a.c:3:6: error: the frame places of _test_main are wrong: _test_main: lda [dampf_frame+0],y reads byte 2 of i0 where it was not written on every way

@@ -1,5 +1,5 @@
 The faults of dampf itself that rust/journal/rust-refusals.md describes, a program for each. Rust copies
-a, b, c, e, f and i, so that the messages can be compared; for d and g it does something else, which
+a, b, c, e, f and i, so that the messages can be compared; for d, g and j it does something else, which
 expected-differences.txt says. h is not here, for dampf runs out of memory. A fix in Java changes these cases and that file.
 
 //// fault a
@@ -49,6 +49,10 @@ void test_main(void) { }
 #include <stdint.h>
 uint8_t u = 7, v;
 void test_main(void) { v = _Alignof u; }
+//// fault j
+#include <stdint.h>
+uint8_t u; uint16_t w = 0x1234;
+void test_main(void) { u = *(uint8_t *)w; }
 //// fault i
 #include <stdint.h>
 struct open;
