@@ -18,6 +18,9 @@ use std::collections::HashSet;
 use std::process::ExitCode;
 use std::rc::Rc;
 
+use dampf_rs::ast::Program;
+use rust_codegen::asm::asm_function::SourceError;
+use rust_codegen::asm_functions;
 use rust_codegen::backend::mir_codegen::CodegenError;
 use rust_codegen::backend::variable_banks;
 use rust_codegen::rom::Interrupt;
@@ -66,8 +69,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// Frontend → check → rust-mir Lower: the MIR before any pass. An error is the reason to skip.
-fn raw_mir(path: &str, src: &str, entry: &str) -> Result<rust_mir::mir::Module, String> {
+/// Frontend → check. An error is the reason to skip.
+fn front_end(path: &str, src: &str, entry: &str) -> Result<Program, String> {
     use dampf_rs::{check, lex, parse};
 
     let toks = lex::lex(src, Rc::new(path.to_string())).map_err(|e| format!("{}: lex: {}", e.pos, e.msg))?;
@@ -76,11 +79,16 @@ fn raw_mir(path: &str, src: &str, entry: &str) -> Result<rust_mir::mir::Module, 
     if !prog.functions.iter().any(|f| f.name == entry && f.body.is_some()) {
         return Err(format!("no {entry} defined"));
     }
+    Ok(prog)
+}
+
+/// rust-mir Lower: the MIR before any pass. An error is the reason to skip.
+fn raw_mir(prog: &Program) -> Result<rust_mir::mir::Module, String> {
     if prog.functions.iter().any(|f| f.interrupt.is_some()) {
         // (so Java's ContextCopies, which comes here, would change nothing)
         return Err("the program has an interrupt handler (DAMPF_INTERRUPT)".to_string());
     }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust_mir::lower::lower(&prog)))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rust_mir::lower::lower(prog)))
         .map_err(|e| format!("lower: {:?}", e.downcast_ref::<String>()))
 }
 
@@ -107,7 +115,7 @@ fn cmd_lir_dump(args: &[String]) -> ExitCode {
         }
     };
     let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}")).and_then(|src| {
-        let mut module = raw_mir(path, &src, "test_main")?;
+        let mut module = raw_mir(&front_end(path, &src, "test_main")?)?;
         let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main")? };
         rust_codegen::codegen::emit_module_lir_text(&module, &code)
     });
@@ -249,8 +257,12 @@ enum CompileError {
 fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
     let src = std::fs::read_to_string(input)
         .map_err(|e| CompileError::Fail(format!("{input}: {e}")))?;
-    let mut module = raw_mir(input, &src, entry).map_err(CompileError::Skip)?;
-    if has_assembly_function(input, &src) {
+    let prog = front_end(input, &src, entry).map_err(CompileError::Skip)?;
+    let source_error = |e: SourceError| CompileError::Fail(e.to_string());
+    let asm = asm_functions::collect(&prog, entry, true).map_err(source_error)?;
+    asm_functions::check_interrupts(&asm, &prog).map_err(source_error)?;
+    let mut module = raw_mir(&prog).map_err(CompileError::Skip)?;
+    if !asm.is_empty() {
         return Err(CompileError::Skip("the program has a function in assembly (DAMPF_ASM)".to_string()));
     }
     let entry_label = rust_mir::lower::mir_label(&format!("_{entry}"));
@@ -273,15 +285,6 @@ fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
     }
     link(&modules, output, &[]).map_err(CompileError::Fail)
-}
-
-/// Whether the program has `[[dampf::asm(...)]]` (DAMPF_ASM), which the parser reads over: dampf
-/// puts the assembly into the ROM, not the C body.
-fn has_assembly_function(path: &str, src: &str) -> bool {
-    use dampf_rs::lex::{lex, TokKind};
-    let ident = |t: &dampf_rs::lex::Tok, name: &str| matches!(&t.kind, TokKind::Ident(n) if n == name);
-    lex(src, Rc::new(path.to_string())).is_ok_and(|toks| toks.windows(4)
-        .any(|t| ident(&t[0], "dampf") && t[1].kind == TokKind::Colon && t[2].kind == TokKind::Colon && ident(&t[3], "asm")))
 }
 
 fn link(modules: &[String], output: &str, interrupts: &[Interrupt]) -> Result<(), String> {

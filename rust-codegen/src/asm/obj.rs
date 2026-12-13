@@ -44,11 +44,12 @@ impl Section {
 
     pub fn size(&self) -> usize { self.bytes.len() + self.reserved }
 
-    pub fn emit(&mut self, b: i64) {
+    pub fn emit(&mut self, b: i64) -> Result<(), String> {
         if self.reserved > 0 {
-            panic!("data after .res without contents in {}", self.name);
+            return Err(format!("data after .res without contents in {}", self.name));
         }
         self.bytes.push((b & 0xFF) as u8);
+        Ok(())
     }
 }
 
@@ -71,6 +72,15 @@ impl Symbol {
 #[derive(Debug, Clone)]
 pub struct Proc {
     pub name: String,
+    pub section: String,
+    pub offset: usize,
+    pub size: usize,
+}
+
+/// The bytes one line of the file made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AsmLine {
+    pub line: usize,
     pub section: String,
     pub offset: usize,
     pub size: usize,
@@ -108,6 +118,7 @@ pub struct ObjectFile {
     pub exports: OrderedSet,
     pub imports: OrderedSet,
     pub procs: Vec<Proc>,
+    pub asm_lines: Vec<AsmLine>,
     /// Line number where each symbol is defined (for error messages).
     pub def_line: HashMap<String, usize>,
 }

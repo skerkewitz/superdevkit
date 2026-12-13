@@ -343,6 +343,12 @@ pub struct Function {
     /// Set by the parser when it sees `[[dampf::interrupt(kind)]]` in front of the
     /// definition; mirror of `dampf.ast.Function.interrupt`.
     pub interrupt: Option<Interrupt>,
+    /// Where the definition has the function's name; `pos` without one. (`pos` is the first
+    /// declaration's.)
+    pub definition_pos: SourcePos,
+    /// The file of `[[dampf::asm("file.s")]]` (DAMPF_ASM) after the definition's parameter list,
+    /// as written: the function's code is in there, and the body only says what it computes.
+    pub asm_file: Option<String>,
 }
 
 #[derive(Debug, Default)]
