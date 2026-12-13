@@ -29,6 +29,7 @@ fn writes(m: &Module, f_idx: usize, memo: &mut HashMap<usize, bool>) -> bool {
     // Optimistic assumption while this one is being looked at — no recursion anyway.
     memo.insert(f_idx, true);
     let f = &m.functions[f_idx];
+    if f.is_asm { return true; }   // hand-written assembly may write anything
     let mut w = false;
     for b in &f.blocks {
         for iid in &b.instrs {

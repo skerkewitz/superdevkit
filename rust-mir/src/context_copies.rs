@@ -123,6 +123,8 @@ pub fn run(prog: &mut Program) -> Contexts {
             locals: new_locals,
             body,
             interrupt: None,
+            definition_pos: prog.functions[orig_idx].definition_pos.clone(),
+            asm_file: None,
         });
     }
 
@@ -148,6 +150,21 @@ pub fn run(prog: &mut Program) -> Contexts {
     // needed (main's context uses the originals directly).
     prog.functions.extend(new_functions);
     Contexts { of: contexts }
+}
+
+/// For each function (its label) an interrupt handler reaches, the first such interrupt: for the
+/// checks that forbid a function there, such as one written in assembly. Java:
+/// `ContextCopies.Result.reachedFrom`.
+pub fn reached_from(prog: &Program) -> HashMap<String, Interrupt> {
+    let calls = build_call_graph(&prog.functions);
+    let handlers = find_handlers(&prog.functions);
+    let mut out = HashMap::new();
+    for kind in [Interrupt::NMI, Interrupt::IRQ] {
+        for f in handlers.get(&kind).map_or(Vec::new(), |h| reached(h, &calls)) {
+            out.entry(f).or_insert(kind);
+        }
+    }
+    out
 }
 
 struct CopyTemplate {

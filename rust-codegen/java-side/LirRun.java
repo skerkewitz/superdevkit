@@ -11,6 +11,8 @@
  *   3. The same exchange with the LIR of `rust-codegen lir-dump`.
  *
  * The runtime, the data and the linker are dampf's in both, so only the functions' code is judged.
+ * The files of functions written in assembly (DAMPF_ASM) are linked as they are; the LIR of their
+ * C bodies is not in the ROM and not run.
  * Both sides must have the same functions: one that Rust lacks would leave Java's code in the ROM.
  *
  * Usage: LirRun <rust-codegen binary> <exec dir> <output dir> <known-passing list>
@@ -28,6 +30,7 @@ package dampf.exec;
 import dampf.Compiler;
 import dampf.ast.Program;
 import dampf.backend.LirDump;
+import dampf.mir.Lower;
 import dampf.snes.RomBuilder;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -122,7 +125,9 @@ public final class LirRun {
             // the optimizer also drops what nothing reaches and gives bank $7F its variables:
             // without it a program can be too large for a ROM, whichever code goes into it
             try {
-                RomBuilder.buildNative(java.modules(), work.resolve("dampf"), "rom", true);
+                List<String> modules = new ArrayList<>(java.modules());
+                modules.addAll(java.assembly());
+                RomBuilder.buildNative(modules, work.resolve("dampf"), "rom", true);
             } catch (Exception e) {
                 return new Outcome(Verdict.SKIPPED, "dampf's own code from raw MIR does not link: " + firstLine(e));
             }
@@ -158,6 +163,7 @@ public final class LirRun {
         while (m.find()) {
             procs.put(m.group(1), m.group());
         }
+        procs.keySet().removeIf(name -> name.startsWith(Lower.CHECK_PREFIX));
         TreeSet<String> missing = new TreeSet<>();
         TreeSet<String> extra = new TreeSet<>(procs.keySet());
         List<String> modules = new ArrayList<>();
@@ -173,6 +179,7 @@ public final class LirRun {
             });
             modules.add(DEBUG.matcher(exchanged).replaceAll(""));
         }
+        modules.addAll(java.assembly());
         if (!missing.isEmpty() || !extra.isEmpty()) {
             return "other functions than dampf's: missing " + missing + ", extra " + extra;
         }

@@ -44,7 +44,7 @@ impl Expr {
                     "+" => x.wrapping_add(y),
                     "-" => x.wrapping_sub(y),
                     "*" => x.wrapping_mul(y),
-                    "/" => x / y,
+                    "/" => x.checked_div(y)?,
                     "&" => x & y,
                     "|" => x | y,
                     "^" => x ^ y,
@@ -74,19 +74,20 @@ impl Expr {
     }
 }
 
-/// Parse the whole string as an expression; panics on malformed input (matches Java's
-/// `IllegalArgumentException`).
-pub fn parse(text: &str) -> Expr {
-    let mut p = Parser { s: text.as_bytes(), pos: 0 };
-    let e = p.or();
+/// Parse the whole string as an expression. An error says what is wrong, without the place (the
+/// assembler adds the line).
+pub fn parse(text: &str) -> Result<Expr, String> {
+    let mut p = Parser { text, s: text.as_bytes(), pos: 0 };
+    let e = p.or()?;
     p.skip();
     if p.pos != p.s.len() {
-        panic!("cannot read the expression '{text}' at {}", p.pos);
+        return Err(format!("cannot read the expression '{text}' at {}", p.pos));
     }
-    e
+    Ok(e)
 }
 
 struct Parser<'a> {
+    text: &'a str,
     s: &'a [u8],
     pos: usize,
 }
@@ -112,89 +113,93 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn or(&mut self) -> Expr {
-        let mut e = self.xor();
+    fn or(&mut self) -> Result<Expr, String> {
+        let mut e = self.xor()?;
         loop {
             self.skip();
-            if self.starts_with("||") { panic!("|| is not supported"); }
+            if self.starts_with("||") { return Err(format!("|| is not supported: {}", self.text)); }
             if self.eat("|") {
-                e = Expr::binary("|", e, self.xor());
+                e = Expr::binary("|", e, self.xor()?);
             } else {
-                return e;
+                return Ok(e);
             }
         }
     }
 
-    fn xor(&mut self) -> Expr {
-        let mut e = self.and();
+    fn xor(&mut self) -> Result<Expr, String> {
+        let mut e = self.and()?;
         while self.eat("^") {
-            e = Expr::binary("^", e, self.and());
+            e = Expr::binary("^", e, self.and()?);
         }
-        e
+        Ok(e)
     }
 
-    fn and(&mut self) -> Expr {
-        let mut e = self.shift();
+    fn and(&mut self) -> Result<Expr, String> {
+        let mut e = self.shift()?;
         loop {
             self.skip();
-            if self.starts_with("&&") { panic!("&& is not supported"); }
+            if self.starts_with("&&") { return Err(format!("&& is not supported: {}", self.text)); }
             if self.eat("&") {
-                e = Expr::binary("&", e, self.shift());
+                e = Expr::binary("&", e, self.shift()?);
             } else {
-                return e;
+                return Ok(e);
             }
         }
     }
 
-    fn shift(&mut self) -> Expr {
-        let mut e = self.sum();
+    fn shift(&mut self) -> Result<Expr, String> {
+        let mut e = self.sum()?;
         loop {
             if self.eat("<<") {
-                e = Expr::binary("<<", e, self.sum());
+                e = Expr::binary("<<", e, self.sum()?);
             } else if self.eat(">>") {
-                e = Expr::binary(">>", e, self.sum());
+                e = Expr::binary(">>", e, self.sum()?);
             } else {
-                return e;
+                return Ok(e);
             }
         }
     }
 
-    fn sum(&mut self) -> Expr {
-        let mut e = self.product();
+    fn sum(&mut self) -> Result<Expr, String> {
+        let mut e = self.product()?;
         loop {
             self.skip();
             if self.pos < self.s.len() && self.s[self.pos] == b':' {
-                return e;
+                return Ok(e);
             }
             if self.eat("+") {
-                e = Expr::binary("+", e, self.product());
+                e = Expr::binary("+", e, self.product()?);
             } else if self.eat("-") {
-                e = Expr::binary("-", e, self.product());
+                e = Expr::binary("-", e, self.product()?);
             } else {
-                return e;
+                return Ok(e);
             }
         }
     }
 
-    fn product(&mut self) -> Expr {
-        let mut e = self.unary();
+    fn product(&mut self) -> Result<Expr, String> {
+        let mut e = self.unary()?;
         loop {
             if self.eat("*") {
-                e = Expr::binary("*", e, self.unary());
+                e = Expr::binary("*", e, self.unary()?);
             } else if self.eat("/") {
-                e = Expr::binary("/", e, self.unary());
+                let by = self.unary()?;
+                if by.eval(&mut |_| None) == Some(0) {
+                    return Err("/ by zero".to_string());
+                }
+                e = Expr::binary("/", e, by);
             } else {
-                return e;
+                return Ok(e);
             }
         }
     }
 
-    fn unary(&mut self) -> Expr {
+    fn unary(&mut self) -> Result<Expr, String> {
         self.skip();
         for op in ["-", "~", "<", ">", "^"] {
             if self.starts_with(op) && !self.starts_with("<<") && !self.starts_with(">>") {
                 self.pos += op.len();
-                return Expr::unary(op, self.unary());
+                return Ok(Expr::unary(op, self.unary()?));
             }
         }
         if self.starts_with("+") {
@@ -204,17 +209,17 @@ impl<'a> Parser<'a> {
         self.primary()
     }
 
-    fn primary(&mut self) -> Expr {
+    fn primary(&mut self) -> Result<Expr, String> {
         self.skip();
         if self.pos >= self.s.len() {
-            panic!("an expression ends early");
+            return Err(format!("an expression ends early: {}", self.text));
         }
         let c = self.s[self.pos];
         if c == b'(' {
             self.pos += 1;
-            let e = self.or();
-            if !self.eat(")") { panic!("missing ')'"); }
-            return e;
+            let e = self.or()?;
+            if !self.eat(")") { return Err(format!("missing ')': {}", self.text)); }
+            return Ok(e);
         }
         if c == b'.' {
             let start = self.pos;
@@ -223,12 +228,12 @@ impl<'a> Parser<'a> {
                 self.pos += 1;
             }
             let f = std::str::from_utf8(&self.s[start..self.pos]).unwrap().to_lowercase();
-            if !self.eat("(") { panic!("expected '(' after {f}"); }
-            let e = self.or();
-            if !self.eat(")") { panic!("missing ')'"); }
+            if !self.eat("(") { return Err(format!("expected '(' after {f}: {}", self.text)); }
+            let e = self.or()?;
+            if !self.eat(")") { return Err(format!("missing ')': {}", self.text)); }
             return match f.as_str() {
-                ".loword" | ".hiword" | ".bankbyte" | ".lobyte" | ".hibyte" => Expr::unary(f, e),
-                _ => panic!("the function {f} is not supported"),
+                ".loword" | ".hiword" | ".bankbyte" | ".lobyte" | ".hibyte" => Ok(Expr::unary(f, e)),
+                _ => Err(format!("the function {f} is not supported: {}", self.text)),
             };
         }
         if c == b'$' {
@@ -237,8 +242,7 @@ impl<'a> Parser<'a> {
             while self.pos < self.s.len() && (self.s[self.pos] as char).is_ascii_hexdigit() {
                 self.pos += 1;
             }
-            let v = i64::from_str_radix(std::str::from_utf8(&self.s[start..self.pos]).unwrap(), 16).unwrap();
-            return Expr::num(v);
+            return self.number(start, 16);
         }
         if c == b'%' {
             self.pos += 1;
@@ -246,21 +250,23 @@ impl<'a> Parser<'a> {
             while self.pos < self.s.len() && (self.s[self.pos] == b'0' || self.s[self.pos] == b'1') {
                 self.pos += 1;
             }
-            let v = i64::from_str_radix(std::str::from_utf8(&self.s[start..self.pos]).unwrap(), 2).unwrap();
-            return Expr::num(v);
+            return self.number(start, 2);
         }
         if c.is_ascii_digit() {
             let start = self.pos;
             while self.pos < self.s.len() && self.s[self.pos].is_ascii_digit() {
                 self.pos += 1;
             }
-            let v: i64 = std::str::from_utf8(&self.s[start..self.pos]).unwrap().parse().unwrap();
-            return Expr::num(v);
+            return self.number(start, 10);
         }
-        if c == b'\'' && self.pos + 2 < self.s.len() && self.s[self.pos + 2] == b'\'' {
-            let v = self.s[self.pos + 1] as i64;
-            self.pos += 3;
-            return Expr::num(v);
+        if c == b'\'' {
+            // one character between quotes, its value as in Java (a UTF-16 unit)
+            let mut rest = self.text[self.pos + 1..].encode_utf16();
+            let mut after = self.text[self.pos + 1..].char_indices().skip(1);
+            if let (Some(v), Some((i, '\''))) = (rest.next(), after.next()) {
+                self.pos += i + 2;
+                return Ok(Expr::num(v as i64));
+            }
         }
         if c == b':' {
             let start = self.pos;
@@ -270,14 +276,21 @@ impl<'a> Parser<'a> {
             }
             if self.pos < self.s.len() && self.s[self.pos] == b':' {
                 self.pos += 1;
-                return Expr::sym(format!("::{}", self.read_name()));
+                return Ok(Expr::sym(format!("::{}", self.read_name())));
             }
-            return Expr::sym(std::str::from_utf8(&self.s[start..self.pos]).unwrap().to_string());
+            return Ok(Expr::sym(std::str::from_utf8(&self.s[start..self.pos]).unwrap().to_string()));
         }
         if (c as char).is_ascii_alphabetic() || c == b'_' || c == b'@' {
-            return Expr::sym(self.read_name());
+            return Ok(Expr::sym(self.read_name()));
         }
-        panic!("cannot read '{}' at {}", c as char, self.pos);
+        Err(format!("cannot read '{}' in {}", &self.text[self.pos..], self.text))
+    }
+
+    /// The digits from `start` to here as a number.
+    fn number(&self, start: usize, radix: u32) -> Result<Expr, String> {
+        let digits = &self.text[start..self.pos];
+        i64::from_str_radix(digits, radix).map(Expr::num)
+            .map_err(|_| format!("cannot read the number '{digits}' in {}", self.text))
     }
 
     fn read_name(&mut self) -> String {
@@ -316,42 +329,49 @@ mod tests {
     #[test]
     fn numbers() {
         let mut none = |_: &str| None;
-        assert_eq!(parse("$FF").eval(&mut none), Some(0xFF));
-        assert_eq!(parse("42").eval(&mut none), Some(42));
-        assert_eq!(parse("%1010").eval(&mut none), Some(10));
-        assert_eq!(parse("'A'").eval(&mut none), Some(65));
+        assert_eq!(parse("$FF").unwrap().eval(&mut none), Some(0xFF));
+        assert_eq!(parse("42").unwrap().eval(&mut none), Some(42));
+        assert_eq!(parse("%1010").unwrap().eval(&mut none), Some(10));
+        assert_eq!(parse("'A'").unwrap().eval(&mut none), Some(65));
     }
 
     #[test]
     fn arithmetic() {
         let mut none = |_: &str| None;
-        assert_eq!(parse("$80 + 1").eval(&mut none), Some(0x81));
-        assert_eq!(parse("3 * 4 + 2").eval(&mut none), Some(14));
-        assert_eq!(parse("1 << 8").eval(&mut none), Some(256));
+        assert_eq!(parse("$80 + 1").unwrap().eval(&mut none), Some(0x81));
+        assert_eq!(parse("3 * 4 + 2").unwrap().eval(&mut none), Some(14));
+        assert_eq!(parse("1 << 8").unwrap().eval(&mut none), Some(256));
     }
 
     #[test]
     fn unary_byte_ops() {
         let mut none = |_: &str| None;
-        assert_eq!(parse("<$1234").eval(&mut none), Some(0x34));
-        assert_eq!(parse(">$1234").eval(&mut none), Some(0x12));
-        assert_eq!(parse("^$7F1234").eval(&mut none), Some(0x7F));
-        assert_eq!(parse(".loword($123456)").eval(&mut none), Some(0x3456));
-        assert_eq!(parse(".hiword($123456)").eval(&mut none), Some(0x12));
+        assert_eq!(parse("<$1234").unwrap().eval(&mut none), Some(0x34));
+        assert_eq!(parse(">$1234").unwrap().eval(&mut none), Some(0x12));
+        assert_eq!(parse("^$7F1234").unwrap().eval(&mut none), Some(0x7F));
+        assert_eq!(parse(".loword($123456)").unwrap().eval(&mut none), Some(0x3456));
+        assert_eq!(parse(".hiword($123456)").unwrap().eval(&mut none), Some(0x12));
     }
 
     #[test]
     fn symbols_and_lookup() {
-        let e = parse("dampf_regs+2");
+        let e = parse("dampf_regs+2").unwrap();
         let v = e.eval(&mut |n| if n == "dampf_regs" { Some(0x10) } else { None });
         assert_eq!(v, Some(0x12));
     }
 
     #[test]
+    fn malformed_expressions_are_errors() {
+        for text in ["", "1 +", "(1", "$", "%2", "a b", "1 || 2", ".sizeof(x)", "'a", "#1", "1/0", "99999999999999999999"] {
+            assert!(parse(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
     fn truncates_marks_byte_funcs() {
-        assert!(parse("<$ff").truncates());
-        assert!(parse(".loword(x)").truncates());
-        assert!(!parse("$ff").truncates());
-        assert!(!parse("a + b").truncates());
+        assert!(parse("<$ff").unwrap().truncates());
+        assert!(parse(".loword(x)").unwrap().truncates());
+        assert!(!parse("$ff").unwrap().truncates());
+        assert!(!parse("a + b").unwrap().truncates());
     }
 }
