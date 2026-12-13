@@ -39,7 +39,7 @@ Linux and Windows and as a page in the browser. The kit holds:
   [Rachael](lib/README.md#rachael), the SNES rebuilt in portable C, with a desktop frontend
   (a window, the keyboard and gamepads, recordings and replays) that also runs in the browser;
 - the **`superdevkit` command**, which builds a game for every target and converts its pictures
-  (`superdevkit png`) and sound effects (`superdevkit sfx`);
+  (`superdevkit png`), levels (`superdevkit map`) and sound effects (`superdevkit sfx`);
 - the **tools** ([tools](tools/README.md)): the editor of a game's sound effects (BRR Lab,
   [docs/sound.md](docs/sound.md)) and the first version of one for its levels (Map Lab,
   [tools/map_lab.md](tools/map_lab.md));
@@ -155,7 +155,7 @@ superdevkit build snes --plan             # the steps, without running them (--v
 superdevkit gen                           # only the conversions, into build/gen
 ```
 
-It converts the assets in Java (`superdevkit png`, `superdevkit sfx`), compiles with dampf in the
+It converts the assets in Java (`superdevkit png`, `superdevkit map`, `superdevkit sfx`), compiles with dampf in the
 same Java for the SNES, and calls the system's C compiler for the desktop (Emscripten's `emcc` for
 the web), one call per file, after fetching raylib if the kit does not hold it. A SNES build also writes `build/snes/<name>.args`, dampf's argument file of
 what it compiled.

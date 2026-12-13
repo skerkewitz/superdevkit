@@ -10,5 +10,8 @@ tiles = [
     "assets/miner_gfx.png", "assets/font_gfx.png",
 ]
 
+[levels]                      # edited with tools/map_lab.html: build/gen/caves.h
+maps = ["assets/caves.map.json"]
+
 [sound]
 sfx = "assets/sfx/sfx.json"   # the sound effects (docs/sound.md)

@@ -83,6 +83,7 @@ Rules choose whole blocks. A wall like CatchMe's, whose 8 x 8 tiles each join on
 3. **Add a type**, in the layer Objects, makes a type of object with a sprite. A new enemy of Er-Tüp is a
    choice instead: the settings of `wave`, "Add a choice" at the field `enemy`, then its sheet and its
    blocks. Dragging over several blocks takes a larger sprite.
+   A new file belongs into `superdevkit.toml` under `[levels]`; until it is there, the line at the top says so.
 4. **Add a layer** is there while the file has no objects or no layer behind.
 
 A deleted kind leaves the first kind in its cells, a deleted type takes its objects with it, and cutting a level
@@ -95,9 +96,49 @@ knows it.
 What it cannot do yet: add numbers every level has (`values`), make a wall of 16 `edges`, or order the
 kinds. Edit the file for that.
 
-`superdevkit build` does not read the level files yet. The game's own source still holds the level
-it plays, so a level changed here has to be carried over by hand; a test fails while the two differ
-([why the file comes first](../docs/adr/6H5QC81Y-a-level-is-a-json-file-that-the-map-lab-edits-a.md)).
+## From the level file into the game
+
+`superdevkit.toml` lists the level files:
+
+```toml
+[levels]
+maps = ["assets/stage1.map.json", { map = "assets/caves-2.map.json", name = "caves" }]
+```
+
+Save in the page, then `superdevkit run`: the build makes `build/gen/stage1.h` from each, and the game
+its tables from that. `superdevkit map assets/stage1.map.json stage1 out_dir` converts one by hand.
+
+The header has only macros, so a game pays for what it uses
+([why](../docs/adr/6H6C4G77-superdevkit-build-makes-a-header-of-macros-from-a.md)). A grid is an
+initializer; a list calls `X` once for each entry:
+
+```c
+#include "stage1.h"
+
+static const uint8_t STAGE[STAGE1_LEVEL_COUNT][STAGE1_HEIGHT][STAGE1_WIDTH] = STAGE1_LOOKS;
+
+#define WAVE(level, x, y, enemy, count, param, drop) { (x) / 16, E_##enemy, (y) / 16, count, param, I_##drop },
+static const Wave WAVES[] = { STAGE1_WAVE_LIST(WAVE) };
+```
+
+| Macro | Holds |
+| --- | --- |
+| `STAGE1_WIDTH`, `STAGE1_HEIGHT`, `STAGE1_CELL` | the size of the grids in cells, the one of the largest level, and of a cell in pixels |
+| `STAGE1_LEVEL_COUNT`, `STAGE1_LEVEL_LIST(X)` | the levels: name, width, height, their `values` |
+| `STAGE1_KIND_COUNT`, `STAGE1_KIND_LIST(X)` | the kinds of cell: name, then the game's own keys (numbers, `true` as 1; a kind without the key has 0) |
+| `STAGE1_CELLS` | the kind of every cell, `[level][row][column]`, a number into the kinds |
+| `STAGE1_LOOK_COUNT`, `STAGE1_LOOK_LIST(X)` | every look that occurs: kind, sheet (`NONE` for the backdrop), block, mirrored in x, in y, then the kind's own keys |
+| `STAGE1_LOOKS` | the look of every cell, as the page shows it, a number into the looks |
+| `STAGE1_WAVE_COUNT`, `STAGE1_WAVE_LIST(X)` | the objects of type `wave`: level, `x`, `y` (a `line` has none), their fields; from left to right in each level |
+| `STAGE1_BEHIND_COUNT`, `STAGE1_BEHIND_LIST(X)` | the pictures behind: from which cell on, sheet |
+| `STAGE1_BEHIND`, `STAGE1_BEHIND_WIDTH`, `STAGE1_BEHIND_HEIGHT` | their blocks, `[picture][row][column]`, with bit 7 set for a mirrored one |
+
+The comment above each macro names the arguments of its `X`. Names become identifiers in capitals, `beer tap`
+`BEER_TAP`. A game that joins them to its own names (`E_##enemy`) does not compile with a name it does not
+know, so after adding an enemy here, add `E_...` there. The looks are missing when a kind has `tiles` or `edges`:
+CatchMe draws its walls itself, since it changes cells while it runs.
+
+`CELLS` suits a game whose cells change (CatchMe, Steinschlag), `LOOKS` one whose level stays as it is (Er-Tüp).
 
 ## The level file
 

@@ -18,3 +18,6 @@ mode7 = [                     # stage 3 in mode 7: its colours from CGRAM 33 on
     { png = "assets/festzelt.png", first = 33 },
     { png = "assets/karussell.png", first = 33 },
 ]
+
+[levels]                      # the stages, edited with tools/map_lab.html: build/gen/stage1.h to stage3.h
+maps = ["assets/stage1.map.json", "assets/stage2.map.json", "assets/stage3.map.json"]

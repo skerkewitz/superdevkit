@@ -5,6 +5,7 @@ import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import superdevkit.map.MapToC;
 import superdevkit.project.Build;
 import superdevkit.project.Init;
 import superdevkit.project.Kit;
@@ -24,6 +25,7 @@ import superdevkit.sfx.Sfx;
  *     --dry-run   checks that everything is there, and does nothing                --debug    -O0; web: the debug view
  * superdevkit gen [FOLDER]                    only the conversions, into build/gen, for a build system of its own
  * superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]
+ * superdevkit map assets/stage1.map.json NAME out_dir
  * superdevkit sfx assets/sfx/sfx.json NAME out_dir
  * superdevkit --version
  * superdevkit [--help|-h]                     bare and --help print the commands
@@ -62,6 +64,13 @@ public final class Main {
                     return 0;
                 }
                 return png(args, err);
+            }
+            case "map" -> {
+                if (hasHelp(args)) {
+                    helpMap(out);
+                    return 0;
+                }
+                return map(args, err);
             }
             case "sfx" -> {
                 if (hasHelp(args)) {
@@ -241,6 +250,23 @@ public final class Main {
         }
     }
 
+    private static int map(String[] args, PrintStream err) {
+        if (args.length != 4) {
+            return usage(err);
+        }
+        Path file = Path.of(args[1]);
+        try {
+            MapToC.convert(file, args[2], Path.of(args[3]), MapToC.rootOf(file));
+            return 0;
+        } catch (java.nio.file.NoSuchFileException e) {
+            err.println("error: no such file: " + e.getFile());
+            return 1;
+        } catch (superdevkit.gfx.ConvertException | IOException e) {
+            err.println("error: " + e.getMessage());
+            return 1;
+        }
+    }
+
     private static int sfx(String[] args, PrintStream out, PrintStream err) {
         if (args.length != 4) {
             return usage(err);
@@ -268,6 +294,7 @@ public final class Main {
                            --verbose  every step   --plan  the steps only   --dry-run  checks only   --debug  -O0 (web: and F1's view)
                        superdevkit gen [FOLDER]                  only the conversions, into build/gen
                        superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]
+                       superdevkit map assets/stage1.map.json NAME out_dir
                        superdevkit sfx assets/sfx/sfx.json NAME out_dir
                        superdevkit --version
                        superdevkit --help                        for the commands and their flags""");
@@ -283,6 +310,7 @@ public final class Main {
                   run    [TARGET] [FOLDER]                  build and start it (desktop, snes in Mesen, web in the browser)
                   gen    [FOLDER]                           only the conversions, into build/gen
                   png    MODE picture.png NAME out_dir [FIRST]   a PNG to tiles, palette or mode 7
+                  map    assets/stage1.map.json NAME out_dir   a level file of the Map Lab to a C header
                   sfx    assets/sfx/sfx.json NAME out_dir   sound effects to BRR
 
                   superdevkit <command> --help              the flags of that command
@@ -322,6 +350,14 @@ public final class Main {
                   Convert a PNG for the SNES into out_dir, named NAME.
                   MODE    tiles | tiles2 | tiles8 | palette | mode7
                   FIRST   first colour (mode7 only; default 1)""");
+    }
+
+    private static void helpMap(PrintStream out) {
+        out.println("""
+                usage: superdevkit map assets/stage1.map.json NAME out_dir
+                  Convert a level file of the Map Lab into out_dir/NAME.h: macros named after
+                  NAME for the game to make its tables from. The pictures it names are found
+                  from the folder of superdevkit.toml.""");
     }
 
     private static void helpSfx(PrintStream out) {

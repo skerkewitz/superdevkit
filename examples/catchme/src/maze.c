@@ -1,7 +1,8 @@
 /*
  * The maze and the background map.
  *
- * The maze is 16 x 13 cells of 16 x 16 pixels, written as text below. On screen every cell is
+ * The maze is 16 x 13 cells of 16 x 16 pixels, the level file assets/maze.map.json, edited with the
+ * Map Lab (tools/map_lab.md); superdevkit build makes maze.h from it. On screen every cell is
  * 2 x 2 background tiles of 8 x 8 pixels: a wall tile is chosen by which of its four neighbours
  * are walls too (the tile sheet has one for each of the 16 cases), so the walls get their bevels
  * and round corners by themselves.
@@ -10,23 +11,15 @@
  * something changed (game_tick in game.c): 2 KB, well within what one vertical blank can copy.
  */
 #include "catchme.h"
+#include "maze.h"                                /* the maze, from assets/maze.map.json */
 
-/* '#' wall, '.' crumb, 'o' chili, '-' the door of the cats' house, 'H' inside the house. */
-static const char *const LAYOUT[MAZE_H] = {
-    "################",
-    "#o.....##.....o#",
-    "#.##.#.##.#.##.#",
-    "#..............#",
-    "#.#..#....#..#.#",
-    "#.#..##--##..#.#",
-    "......#HH#......",
-    "#.#.#.####.#.#.#",
-    "#..............#",
-    "#.##.##..##.##.#",
-    "#o....#..#....o#",
-    "#.....#..#.....#",
-    "################",
-};
+static_assert(MAZE_WIDTH == MAZE_W && MAZE_HEIGHT == MAZE_H, "the level file has the size of the maze");
+
+static const uint8_t LAYOUT[MAZE_LEVEL_COUNT][MAZE_H][MAZE_W] = MAZE_CELLS;
+
+/* What the kinds of cell of the level file are here. */
+#define KIND(name) CELL_##name,
+static const uint8_t KINDS[] = { MAZE_KIND_LIST(KIND) };
 
 /* The tiles of the background sheet (assets/maze.png). */
 constexpr uint8_t TILE_WALL   = 1;    /* + the mask of wall neighbours: 1 up, 2 right, 4 down, 8 left */
@@ -50,19 +43,7 @@ void maze_reset()
     maze_crumbs = 0;
     for (y = 0; y < MAZE_H; y++) {
         for (x = 0; x < MAZE_W; x++) {
-            char c = LAYOUT[y][x];
-            uint8_t cell = CELL_EMPTY;
-            if (c == '#') {
-                cell = CELL_WALL;
-            } else if (c == '.') {
-                cell = CELL_CRUMB;
-            } else if (c == 'o') {
-                cell = CELL_CHILI;
-            } else if (c == '-') {
-                cell = CELL_DOOR;
-            } else if (c == 'H') {
-                cell = CELL_HOUSE;
-            }
+            uint8_t cell = KINDS[LAYOUT[0][y][x]];
             if (cell == CELL_CRUMB || cell == CELL_CHILI) {
                 maze_crumbs++;
             }

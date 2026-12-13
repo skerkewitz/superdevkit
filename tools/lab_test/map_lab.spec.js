@@ -6,10 +6,13 @@
 // base64); the fallback of other browsers opens the real folder through Playwright's file chooser.
 const { test, expect } = require("@playwright/test");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const { execFileSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "../..");
 const LAB = "file://" + path.join(ROOT, "tools/map_lab.html");
+const CLI = path.join(ROOT, "build/install/superdevkit/bin/superdevkit");
 const GAME = path.join(ROOT, "examples/catchme");
 const MAP = "assets/maze.map.json", SHEET = "assets/maze_gfx.png";
 const mapText = fs.readFileSync(path.join(GAME, MAP), "utf8");
@@ -95,13 +98,6 @@ const shows = (page, tx, ty, n) => page.evaluate(async ([tx, ty, n]) => {
   const b = document.getElementById("map").getContext("2d").getImageData(tx * 8, ty * 8, 8, 8).data;
   return a.every((v, i) => v === b[i]);
 }, [tx, ty, n]);
-
-// Until the build makes the game's tables from the level file, the maze is in both.
-test("the level file of CatchMe holds the maze of maze.c", () => {
-  const c = fs.readFileSync(path.join(GAME, "src/maze.c"), "utf8");
-  const layout = /LAYOUT\[MAZE_H\] = \{(.*?)\};/s.exec(c)[1];
-  expect(JSON.parse(mapText).levels[0].rows).toEqual([...layout.matchAll(/"(.*)"/g)].map(m => m[1]));
-});
 
 test("every tile is the one maze.c chooses", async ({ page }) => {
   await open(page);
@@ -317,16 +313,6 @@ async function openCaves(page, text = cavesText) {
 }
 const where = async (page, c) => (await rows(page)).flatMap((r, y) => [...r].flatMap((k, x) => k === c ? [[x, y]] : []));
 
-// Until the build makes the game's tables from the level file, the caves are in both.
-test("the level file of Steinschlag holds the caves of cave.c", () => {
-  const c = fs.readFileSync(path.join(CAVES_DIR, "src/cave.c"), "utf8");
-  const maps = /MAPS\[.*?= \{(.*?)\n\};/s.exec(c)[1], numbers = n => new RegExp(n + "\\[CAVES\\]\\s*= \\{(.*?)\\}").exec(c)[1].split(",").map(Number);
-  const levels = JSON.parse(cavesText).levels;
-  expect(levels.flatMap(l => l.rows)).toEqual([...maps.matchAll(/"(.*)"/g)].map(m => m[1]));
-  expect(levels.map(l => l.values["gems needed"])).toEqual(numbers("NEEDED"));
-  expect(levels.map(l => l.values.seconds)).toEqual(numbers("SECONDS"));
-});
-
 test("the miner moves: painting or dragging it leaves one, and one undo brings it back", async ({ page }) => {
   await openCaves(page);
   expect(await errors(page)).toEqual([]);
@@ -415,27 +401,6 @@ const list = (page, type) => page.evaluate(t => doc.levels[level].objects.filter
 const layerOf = (page, name) => page.locator(`#layers [data-layer=${name}]`);
 async function tool(page, type) { await layerOf(page, "objects").click(); await page.locator(`#types [data-type=${type}]`).click(); }
 const scrollTo = (page, x) => page.evaluate(x => { document.getElementById("view").scrollLeft = x * 3; }, x);
-
-// Until the build makes the game's tables from the level files, the stages are in both.
-test("the level files of Er-Tüp hold the stages, cells, walls, waves and checkpoints of the game", () => {
-  const c = fs.readFileSync(path.join(ERTUEP, "src/stage.c"), "utf8"), w = fs.readFileSync(path.join(ERTUEP, "src/walls.c"), "utf8");
-  const body = (t, name) => t.slice(t.indexOf(name + "[")).match(/= \{(.*?)\n?\};/s)[1];
-  for (const n of [1, 2, 3]) {
-    const doc = JSON.parse(stageText(n)), l = doc.levels[0], of = t => l.objects.filter(o => o.type === t);
-    expect(of("wave").map(o => `{ ${o.x / 16}, E_${o.enemy.toUpperCase()}, ${o.y / 16}, ${o.count}, ${o.param}, I_${o.drop.toUpperCase()} }`))
-      .toEqual(body(c, "WAVES" + n).match(/\{ \d.*?\}/g));
-    expect(of("checkpoint").map(o => o.x).join(", ")).toBe(body(c, "CHECKPOINTS" + n).trim());
-    if (n === 3) continue;                                     // the tent has no cells and no wall
-    expect(l.rows).toEqual([...body(c, "STAGE" + n).matchAll(/"(.*)"/g)].map(m => m[1]));
-    const sheetNo = { stage_bar: 0, stage_cellar: 1, stage_kitchen: 2, stage_brew: 0, stage_mett: 1 };
-    expect(doc.kinds.slice(1).map(k => `{ '${k.char}', ${[sheetNo[k.sheet], ...[0, 1, 2].map(i => k.blocks[i] ?? k.blocks[0]), +k.solid].join(", ")} }`))
-      .toEqual(body(c, "CELLS" + n).match(/\{ '.*?\}/g));
-    for (const p of doc.behind.pictures) {
-      const rows = p.rows.map(r => r.split(" ").map(b => parseInt(b) + (b.endsWith("m") ? 128 : 0)));
-      expect(rows).toEqual([...body(w, p.sheet.toUpperCase()).matchAll(/\{(0x.*)\}/g)].map(m => m[1].split(", ").map(Number)));
-    }
-  }
-});
 
 test("a block gets its top, middle and bottom, and goes on beyond the level's edge", async ({ page }) => {
   await openStage(page, 1);
@@ -809,6 +774,54 @@ test("variants are scattered, always the same, and kept in the file", async ({ p
   expect((await firstKind(page)).auto[2].blocks).toEqual([3]);
 });
 
+/* Rules, mirrored ones, variants, joins and blocks over a level without any order in it: the game
+   gets from superdevkit map what the page shows, in every cell. */
+test("superdevkit map chooses the looks the page shows", async ({ page }) => {
+  const d = JSON.parse(stageText(1)), kind = n => d.kinds.find(k => k.name === n);
+  delete kind("floor").blocks;
+  kind("floor").joins = ["stone"];
+  kind("floor").auto = [
+    { around: "?-? -+? ???", blocks: [4], mirror: "xy" },
+    { around: "?-? ?+? ?+?", blocks: [1, 2, 3], mirror: "y" },
+    { around: "??? -+? ?+-", blocks: [5, 6], mirror: "x" },
+    { around: "+++ +++ +++", blocks: [7, 8, 9, 10] },
+    { around: "??? ?+? ?-?", blocks: [11] },               // and for the rest none: the cell stays open
+  ];
+  kind("bar").joins = ["floor"];
+  let seed = 1;
+  const any = text => text[(seed = seed * 48271 % 2147483647) % text.length];
+  d.levels = [40, 23].map((w, i) => ({ name: "level " + i, objects: Array.from({ length: 5 }, (_, n) => ({ type: "checkpoint", x: n * 8 })).concat(
+    { type: "wave", x: 32, y: 32, enemy: "fly", count: 1, param: 0, drop: "none" }),
+  rows: Array.from({ length: 14 - i }, () => Array.from({ length: w }, () => any("=====SSBB #")).join("")) }));
+  const text = JSON.stringify(d);
+  await openStage(page, 1, text);
+  const shown = await page.evaluate(() => {
+    const all = [], draw = drawBlock;
+    let grid;
+    drawBlock = (g, sheet, n, px, py, x, y) => { if (g.canvas.id === "map") grid[py / 16][px / 16] = [sheet.toUpperCase(), n, +!!x, +!!y].join(); return draw(g, sheet, n, px, py, x, y); };
+    for (let i = 0; i < doc.levels.length; i++) {
+      grid = doc.levels[i].rows.map(r => Array(r.length).fill("NONE,0,0,0"));
+      all.push(grid);
+      showLevel(i); drawLevel();
+    }
+    return all;
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "map-lab-"));
+  try {
+    fs.cpSync(path.join(ERTUEP, "assets"), path.join(dir, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "superdevkit.toml"), "");
+    fs.writeFileSync(path.join(dir, stageFile(1)), text);
+    execFileSync(CLI, ["map", path.join(dir, stageFile(1)), "stage1", path.join(dir, "gen")]);
+    const h = fs.readFileSync(path.join(dir, "gen/stage1.h"), "utf8");
+    const looks = [...h.match(/LOOK_LIST\(X\)(.*?)\n\n/s)[1].matchAll(/X\((.*?)\)/g)].map(m => m[1].split(", ").slice(1, 5).join());
+    const cells = [...h.match(/STAGE1_LOOKS \{(.*?)\n\n/s)[1].matchAll(/\{ ([\d,]+) \}/g)].map(m => m[1].split(",").map(n => looks[n]));
+    expect(cells.length).toBe(28);
+    for (const [i, grid] of shown.entries())
+      expect(cells.slice(i * 14, i * 14 + grid.length).map(r => r.slice(0, grid[0].length))).toEqual(grid);
+    expect(new Set(shown.flat(2)).size).toBeGreaterThan(20);   // many of them were tried
+  } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
 test("a kind joins others, which changes blocks and edges", async ({ page }) => {
   await open(page);
   await page.evaluate(() => { doc.kinds[1].joins = ["door"]; drawLevel(); });
@@ -923,6 +936,13 @@ test("a PNG from elsewhere is copied into assets, and what the game cannot use i
   expect(await page.evaluate(() => window.__files["assets/brew.png"])).toBe(png.toString("base64"));
   await part.getByRole("button").click();
   await expect(part).toHaveCount(0);
+});
+
+test("a level file the build does not know yet is said", async ({ page }) => {
+  await open(page, { "superdevkit.toml": 'name = "catchme"' });
+  await expect(page.locator("#folder")).toContainText("not in superdevkit.toml yet");
+  await open(page, { "superdevkit.toml": fs.readFileSync(path.join(GAME, "superdevkit.toml")) });
+  await expect(page.locator("#folder")).not.toContainText("superdevkit.toml");
 });
 
 test("a kind is renamed, gets another character and is deleted, in every level", async ({ page }) => {

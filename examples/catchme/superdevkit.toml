@@ -12,5 +12,8 @@ palette = [
     "assets/pal_brown.png", "assets/pal_scared.png", "assets/pal_hot.png",
 ]
 
+[levels]                      # edited with tools/map_lab.html: build/gen/maze.h
+maps = ["assets/maze.map.json"]
+
 [sound]
 music = ["assets/music/chase.wav"]   # MUSIC_CHASE (dev/art/music.py made it)

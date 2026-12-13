@@ -169,6 +169,23 @@ class ProjectTest {
     }
 
     @Test
+    void levelFilesBecomeHeaders() throws Exception {
+        String head = "name = \"g\"\nkit = \"..\"\nsources = [\"src\"]\n";
+        Project p = project(head + "[levels]\nmaps = [\"a/stage1.map.json\", { map = \"a/2.json\", name = \"caves\" }]\n");
+        assertEquals(List.of(new Project.LevelFile("a/stage1.map.json", "stage1"), new Project.LevelFile("a/2.json", "caves")), p.maps());
+        assertTrue(p.generates());                 // build/gen is an include folder
+        assertEquals(List.of("a/stage1.map.json stage1 build/gen", "a/2.json caves build/gen"),
+                Build.assets(p).stream().map(Build.Step::line).toList());
+        assertTrue(Build.gameSources(project(head.replace("src", "") + "[levels]\nmaps = [\"a/s.map.json\"]\n")).isEmpty());   // a header, no C file
+        assertTrue(error(head + "[levels]\nmaps = [\"a/1.map.json\"]\n").contains("'1' is no C name"));
+        assertTrue(error(head + "[levels]\nmaps = \"a/s.map.json\"\n").contains("array"));
+        assertTrue(error(head + "[levels]\nmaps = [{ name = \"x\" }]\n").contains("without 'map'"));
+        assertTrue(error(head + "[levels]\nmap = []\n").contains("unknown key 'map'"));
+        assertTrue(error(head + "[graphics]\ntiles = [\"a/Maze.png\"]\n[levels]\nmaps = [\"a/maze.map.json\"]\n").contains("maze.h is taken"));
+        assertTrue(error(head + "[levels]\nmaps = [\"a/s.map.json\", \"b/s.map.json\"]\n").contains("s.h is taken"));
+    }
+
+    @Test
     void aMissingFileIsNamedByTheDryRun() throws Exception {
         Files.createDirectories(tmp.resolve("src"));
         project("""

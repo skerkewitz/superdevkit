@@ -40,7 +40,7 @@ scalar elements (`a[2]`, `s.x`), must have the same values on both sides. Pointe
 | Random programs | Generated programs against clang | dampf's emulator | Minutes for many |
 | The preprocessor | dampf's preprocessor against `clang -E`: every C file dampf compiles in the repository, and random macro programs | JVM and clang | Seconds |
 | Examples | Each example's `check.txt` played on the SNES, on the desktop and on the web, a checksum per tick, and the same DSP writes sent in the same ticks ([docs/sound.md](sound.md#the-checks)) | dampf's emulator, Rachael, and Rachael in headless Chromium (Playwright) when installed; Mesen in `dev/compare_example.sh` | Five minutes, two of them the web |
-| The labs | Every use of `tools/brr_lab.html` and its bytes against `superdevkit sfx`; every setting of `tools/pixel_lab.html` and its PNG against `superdevkit png`; every use of `tools/map_lab.html`, the tiles it shows, and the level files against the games' source ([tools/lab_test](../tools/lab_test/README.md)) | Headless Chromium (Playwright), when installed | 30 seconds |
+| The labs | Every use of `tools/brr_lab.html` and its bytes against `superdevkit sfx`; every setting of `tools/pixel_lab.html` and its PNG against `superdevkit png`; every use of `tools/map_lab.html`, the tiles it shows, and the looks `superdevkit map` chooses for the same level ([tools/lab_test](../tools/lab_test/README.md)) | Headless Chromium (Playwright), when installed | 30 seconds |
 | Timing on the examples | Every call of every example against its static bounds | dampf's emulator | 20 seconds |
 
 **Unit tests** cover the front end (`PreprocessorTest`, `ParserTest`, `AstBuilderTest`;

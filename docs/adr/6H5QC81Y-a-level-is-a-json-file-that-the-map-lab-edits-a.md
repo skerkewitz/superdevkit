@@ -18,8 +18,8 @@ the cell above and below, Steinschlag's cells one tile a kind. The kit had no ed
   several by the cell's place. The patterns know only "joins" and "does not join", and the kind lists which
   others it joins.
 - The page keeps the keys it does not know, so that a game or a later version can add to the file.
-- `superdevkit build` will make the game's data from the file, as C tables or for `#embed`.
-  That is a later step, and its form is not decided here.
+- `superdevkit build` makes the game's data from the file; the form is a decision of its own
+  ([ADR-6H6C4G77](6H6C4G77-superdevkit-build-makes-a-header-of-macros-from-a.md)).
 - Steinschlag's caves are fixed maps, the ones its seeds gave.
 
 **Alternatives.**
@@ -32,8 +32,7 @@ the cell above and below, Steinschlag's cells one tile a kind. The kit had no ed
 - The level holds the tile of every cell, as tile editors do: a wall would be drawn piece by piece,
   and the game, which changes cells while it runs, needs the kinds and the rules anyway.
 
-**Consequences.** Until the build reads the files, a game's level is in its C source and in the
-`.map.json`; a test compares the two for CatchMe, Steinschlag and Er-Tüp. The format grows with the
+**Consequences.** The levels of CatchMe, Steinschlag and Er-Tüp are level files. The format grows with the
 games: Steinschlag brought kinds a level has once and numbers per level; Er-Tüp blocks with a top,
 middle and bottom, the layer behind, and objects with fields (waves, checkpoints), whose meaning only
 the game knows. Steinschlag no longer shows how a cave is made from a seed; Gruft has random levels.

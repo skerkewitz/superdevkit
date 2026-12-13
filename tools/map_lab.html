@@ -443,6 +443,7 @@ async function openFile(p) {
   showErrors(errors);
   if (errors.length) return;
   doc = d; takeSheets(read);
+  if (!read.listed) $("folder").textContent += ", not in superdevkit.toml yet: the game gets it once it is listed there as a file of maps, under [levels]";
   current = Math.min(1, doc.kinds.length - 1);
   showDoc(0);
 }
@@ -474,9 +475,10 @@ function sheetSizes() {
 }
 
 async function readSheets(d) {
-  const r = { sheets: {}, sizes: {}, widths: {}, seen: {}, notes: {}, errors: [], backdrop: "#000" };
+  const r = { sheets: {}, sizes: {}, widths: {}, seen: {}, notes: {}, errors: [], backdrop: "#000", listed: true };
   let first = true, toml = "";
   try { toml = await (await project.read("superdevkit.toml")).text(); } catch (e) { /* none: no note about it */ }
+  if (toml && !toml.includes('"' + path + '"')) r.listed = false;
   for (const [name, file] of Object.entries(d && d.sheets || {})) {
     try {
       const f = await project.read(String(file));

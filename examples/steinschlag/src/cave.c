@@ -1,8 +1,8 @@
 /*
  * The caves and their physics.
  *
- * The caves are written below as text, one character a cell. assets/caves.map.json holds the same
- * caves for the Map Lab (tools/map_lab.md), and a test compares the two until the build reads it.
+ * The caves are the levels of assets/caves.map.json, edited with the Map Lab (tools/map_lab.md);
+ * superdevkit build makes caves.h from it.
  *
  * The physics runs in ticks, a few frames apart (game.c). One tick looks at every cell once, top
  * to bottom: a boulder or a gem falls into the space below it, rolls off another boulder, a gem
@@ -13,87 +13,22 @@
  * (cave_scan_rows), so that no frame takes too long.
  */
 #include "steinschlag.h"
+#include "caves.h"                               /* the caves, from assets/caves.map.json */
 
-/* ' ' space, '.' dirt, '%' brick, '#' steel, 'O' boulder, '*' gem, 'E' the exit, 'B' a beetle, 'M' the
- * miner's start. Steel is all around; the physics relies on it. */
-static const char MAPS[CAVES][CAVE_H][CAVE_W + 1] = {
-    {
-        "########################################",
-        "#.... ........*O...*..OO. O. ..*.......#",
-        "#..M...*OO......*OOOOO....*..... ...*O.#",
-        "#.....*O. ..*..OO.........*...%........#",
-        "#.......*.................*OOO%.... ..O#",
-        "#............*O. ............*%.O..... #",
-        "#..*O...%%%%%%%%%%%%%%......*O%. OO. ..#",
-        "#*OO.......*..OO. ..*OO. O....%..*OO. .#",
-        "#.......*OO. OOOO...*..O......%. ..O. .#",
-        "#.*....*O...*..... OOO. OO....%........#",
-        "#.....................*O. ..*O%O. O....#",
-        "#*.........*..OO....*O...*...*OOOOO. OO#",
-        "#....*.........*O.%%%%%%%%%%%%%%. O...*#",
-        "#........*OO. ....*O. OOOO. O. ........#",
-        "#*..OOOO. O. ..*.......*...............#",
-        "#O. OOO. OO. O....*O.........*OOO   ...#",
-        "#.......*.....*OO. .......... O.  B *..#",
-        "# O. O.....*OOOOOO. ...*O. OO. OO   ...#",
-        "#..... O......*O...*OOO. OO. ..........#",
-        "#....*OO...*OO. ..*O......*O........*E.#",
-        "#........ OOOO....*.........*O. O. OOOO#",
-        "########################################",
-    },
-    {
-        "########################################",
-        "#....OOOO.*.........%.*OOO.*OOOO.......#",
-        "#.M..........*O.*...%..O.*O.*O.*OO.*.EO#",
-        "#..........O.*O...O.%.... O.*OOOO......#",
-        "#.*....*........O.*.%O.................#",
-        "#....%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%OO.*#",
-        "#OOO...... ...OO......*.....*O.........#",
-        "#OOO.....   *OOO.*O.*O.*O.*OO.*OOOOOOOO#",
-        "#......OO B .....*OOOO.......O......O..#",
-        "#.OO.*O.*   ..O....*O.....OO.*OOOO....*#",
-        "#.......*O.*...O....*O.*O...O.*OOO.....#",
-        "#.*. %%%%%%%%%%%%%%%%%%%%%%%%%%%%%% . .#",
-        "#.*OOOOOOO.*. O...OOO.*O.....*...O.*...#",
-        "#..OOO...O...........OO.*..   .......OO#",
-        "#*. . O.*OOOOO.*O...O.*. .  B  OO....*O#",
-        "#O.*. OOOO.....O...O.......   OOO......#",
-        "#......O.*. O.*...O.*.............OOOOO#",
-        "#..*O%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%.*OO#",
-        "#.......*. O.*...O.....*O.*...O.....O.*#",
-        "#..OO.....OO.*O.*O....*....*OO...O.*. O#",
-        "#*...O........O...O...O.*. OOOOOOOO....#",
-        "########################################",
-    },
-    {
-        "########################################",
-        "#O...OOO..%...OOO.... ...... .%.....OOO#",
-        "#..O.*....%....O....EO.*.....O%... .*OO#",
-        "#..O..... %O...OO.*.*OO.*.*.*.%....... #",
-        "#OO...OOO.%OO.   ....O....O.*O%*.*   O.#",
-        "#OO.....OO%*O. B .*.*O...OO...%... B .*#",
-        "#O....O...%. O   O.*.*.*O.*O..%..    .O#",
-        "#... O...O%*O.......OO.*O.....%....... #",
-        "#OOOOOOOO.%.. O.*OOO....... O.%O.*....O#",
-        "#*OOO.*O.*%O....OO.*OO...OOOOO%..... ..#",
-        "#.%%%%%%.......O.*O.*.........OO%%%%%%O#",
-        "#.... ...O.*.............OO.*OOO.*.*...#",
-        "#..OOO.*...O...O.*OO%...OOOO.*.*O......#",
-        "#O...... .*O......OO%*..... O.... OO...#",
-        "#.....O.*.*OOO.*O.*.%...OOO.*O.*OOO.*.*#",
-        "#*OO.*OOO....O......%.*O   ............#",
-        "#O.*O.*....O.*O.*O.*%.*. B OOOOOOO.*...#",
-        "#.OOO.*OOOO..... O..%...   *O.... .....#",
-        "#.*......OO.*...OO..%.O.*O....OOOO...O.#",
-        "#OO......OOOO.*OO.............O.*O.....#",
-        "#....O.....O.*.*.*O.M.......O..... .*..#",
-        "########################################",
-    },
-};
+static_assert(CAVES_WIDTH == CAVE_W && CAVES_HEIGHT == CAVE_H && CAVES_LEVEL_COUNT == CAVES, "the level file has the caves");
+
+/* Steel is all around; the physics relies on it. */
+static const uint8_t MAPS[CAVES][CAVE_H][CAVE_W] = CAVES_CELLS;
+
+/* What the kinds of cell of the level file are here. */
+#define CELL(kind) K_##kind,
+static const uint8_t KINDS[] = { CAVES_KIND_LIST(CELL) };
 
 /* For each cave the gems that open the exit, and the seconds. */
-static const uint8_t NEEDED[CAVES]  = { 10, 14, 18 };
-static const uint8_t SECONDS[CAVES] = { 150, 150, 180 };
+#define NEEDS(name, width, height, gems, seconds) gems,
+#define LASTS(name, width, height, gems, seconds) seconds,
+static const uint8_t NEEDED[CAVES]  = { CAVES_LEVEL_LIST(NEEDS) };
+static const uint8_t SECONDS[CAVES] = { CAVES_LEVEL_LIST(LASTS) };
 
 uint8_t cave[CAVE_H][CAVE_W];
 uint8_t gems_needed, gems_got;
@@ -113,28 +48,13 @@ static void set(uint8_t x, uint8_t y, uint8_t value)
     cell_changed(x, y);
 }
 
-static uint8_t kind_of(char c)
-{
-    switch (c) {
-    case '.': return K_DIRT;
-    case '%': return K_BRICK;
-    case '#': return K_STEEL;
-    case 'O': return K_BOULDER;
-    case '*': return K_GEM;
-    case 'E': return K_EXIT;
-    case 'B': return K_BEETLE;
-    case 'M': return K_MINER;
-    default:  return K_SPACE;
-    }
-}
-
 void cave_start(uint8_t number)
 {
     uint8_t x, y;
 
     for (y = 0; y < CAVE_H; y++) {
         for (x = 0; x < CAVE_W; x++) {
-            uint8_t k = kind_of(MAPS[number][y][x]);
+            uint8_t k = KINDS[MAPS[number][y][x]];
             cave[y][x] = k;
             if (k == K_MINER) {
                 miner_x = x;

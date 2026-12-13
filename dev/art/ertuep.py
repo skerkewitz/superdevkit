@@ -4,8 +4,10 @@ tiles of the three rooms of the pub, the parallax walls behind them and the stat
     python3 dev/art/ertuep.py examples/ertuep/assets
 
 Writes sprites_a.png, sprites_b.png, stage_bar.png, stage_cellar.png, stage_kitchen.png,
-wall_bar.png, wall_cellar.png, wall_kitchen.png and hud.png into the folder given, and the cell
-patterns of the walls into ../src/walls.c next to it.
+wall_bar.png, wall_cellar.png, wall_kitchen.png and hud.png into the folder given. Which cell of a
+wall stands where is in the level files there (the layer "behind" of *.map.json, edited with
+tools/map_lab.html): where a file shows another picture than the one drawn here, the script prints
+the rows that would show it.
 
 Every sheet is 128 pixels wide and cut into cells of 16 x 16; cell k is at (16 * (k % 8),
 16 * (k // 8)), so that a 16 x 16 sprite at cell k is the 8 x 8 tiles t, t + 1, t + 16, t + 17 with
@@ -20,6 +22,8 @@ for mode 7, festzelt.png and karussell.png: 1024 x 1024, a byte a pixel, at most
 8 x 8 tiles (mode 7 cannot mirror a tile, so they are drawn for repetition on the 8 pixel grid) and
 at most 95 colours at indices 1..95, all opaque. The script stops when a picture breaks the limits.
 """
+import glob
+import json
 import math
 import os
 import sys
@@ -2320,17 +2324,16 @@ def hud():
     return s
 
 
-def write_walls_c(path, patterns):
-    lines = ["/* Written by dev/art/ertuep.py. Do not edit.", "",
-             "   The parallax walls: the cell of wall_<room>.png for each cell of the 256 x 224 picture,",
-             "   bit 7 set when the stored cell is to be mirrored horizontally. */", "#include <stdint.h>", ""]
-    for room, pattern in patterns:
-        lines.append(f"const uint8_t WALL_{room.upper()}[14][16] = {{")
-        for row in pattern:
-            lines.append("    {" + ", ".join(f"0x{v:02X}" for v in row) + "},")
-        lines.append("};")
-        lines.append("")
-    open(path, "w").write("\n".join(lines))
+def compare_wall(folder, room, pattern):
+    """Says when the level files put the cells of a wall together in another way than it is drawn here."""
+    rows = [" ".join(f"{v & 0x7F}m" if v & 0x80 else str(v) for v in row) for row in pattern]
+    for path in sorted(glob.glob(os.path.join(folder, "*.map.json"))):
+        with open(path, encoding="utf-8") as f:
+            pictures = json.load(f).get("behind", {}).get("pictures", [])
+        for picture in pictures:
+            if picture["sheet"] == f"wall_{room}" and picture["rows"] != rows:
+                print(f"{path}: the picture from cell {picture['from']} on is not wall_{room} as drawn here, whose rows are")
+                print(",\n".join(f'          "{row}"' for row in rows))
 
 
 # =================================================================================================
@@ -4610,15 +4613,13 @@ def main():
     save_png(os.path.join(out, "stage_bar.png"), stage_bar(), BAR)
     save_png(os.path.join(out, "stage_cellar.png"), stage_cellar(), CELLAR)
     save_png(os.path.join(out, "stage_kitchen.png"), stage_kitchen(), KITCHEN)
-    patterns = []
     for room, draw, pal in (("bar", wall_bar, WALLBAR), ("cellar", wall_cellar, WALLCELLAR),
                             ("kitchen", wall_kitchen, WALLKITCHEN), ("brew", wall_brew, WALLBREW)):
         cells, pattern, _ = cut(draw())
         save_png(os.path.join(out, f"wall_{room}.png"), cells, pal)
-        patterns.append((room, pattern))
+        compare_wall(out, room, pattern)
     src = os.path.join(out, "..", "src")
     os.makedirs(src, exist_ok=True)
-    write_walls_c(os.path.join(src, "walls.c"), patterns)
     save_png(os.path.join(out, "hud.png"), hud(), HUD)
     cells, maps = boss_cut([boss_picture(state) for state in range(3)])
     save_png(os.path.join(out, "boss.png"), cells, BOSS)

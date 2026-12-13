@@ -31,10 +31,10 @@ works for less time.
 | `superdevkit.toml` | the project: its sources, its pictures (converted into `build/gen`), its save RAM (ADR-6F3CJZBY) |
 | `src/catchme.h` | what the files share |
 | `src/game.c` | the course of the game (title, ready, play, a life lost, a level cleared, game over), score and lives, and the frame rhythm: `game_init`, `game_tick` (`sdevkit/loop.h`) |
-| `src/maze.c` | the maze as text, the background map in RAM, the walls drawn from their neighbours, the status line |
+| `src/maze.c` | the maze that is played, the background map in RAM, the walls drawn from their neighbours, the status line |
 | `src/actors.c` | the mouse and the cats: moving cell by cell at speeds in sixteenths of a pixel, the tunnel, how each cat chases |
 | `assets/` | the graphics as PNG: `maze_gfx.png` (background tiles and font), `sprites_gfx.png` (the sprites, 128 pixels wide so the tiles are in VRAM order), `pal_*.png` (the palettes of the cats and the other states). Drawn by `dev/art/catchme.py`; edit them in any paint program |
-| `assets/maze.map.json` | the same maze for the [Map Lab](../../tools/map_lab.md), the level editor; the build does not read it yet, the game plays the one in `src/maze.c` |
+| `assets/maze.map.json` | the maze, edited with the [Map Lab](../../tools/map_lab.md) |
 | `check.txt` | the input for `dev/check_example.sh` |
 
 Things worth looking at for a first SNES game:

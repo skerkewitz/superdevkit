@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import superdevkit.gfx.Png2Snes;
+import superdevkit.map.MapToC;
 import superdevkit.sfx.Krautrecker;
 import superdevkit.sfx.Sfx;
 
@@ -101,7 +102,7 @@ public final class Build {
         return all;
     }
 
-    /** The conversions: every picture, then the sound effects, into build/gen. */
+    /** The conversions: every picture, every level file, then the music and the sound effects, into build/gen. */
     public static List<Step> assets(Project p) {
         List<Step> steps = new ArrayList<>();
         Path gen = p.gen();
@@ -116,6 +117,15 @@ public final class Build {
                             throw new Failure(e.getMessage());
                         }
                     }));
+        }
+        for (Project.LevelFile m : p.maps()) {
+            steps.add(new Step("map", m.file() + " " + m.name() + " build/gen", List.of(p.path(m.file())), out -> {
+                try {
+                    MapToC.convert(p.path(m.file()), m.name(), gen, p.dir());
+                } catch (superdevkit.gfx.ConvertException e) {
+                    throw new Failure(e.getMessage());
+                }
+            }));
         }
         if (!p.music().isEmpty()) {
             List<Path> files = p.music().stream().map(t -> p.path(t.file())).toList();

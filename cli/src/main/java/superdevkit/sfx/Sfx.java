@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import superdevkit.AtomicWrite;
+import superdevkit.Json;
 
 /**
  * {@code superdevkit sfx}: a game's {@code sfx.json} to its samples as C and a header with one name
