@@ -6,7 +6,7 @@ All counts are for the **optimised** pipeline (`build` has no other).
 
 `rust-codegen build @NAME.args -o out.sfc` takes the argument file that `superdevkit build snes`
 writes and makes the ROM, with the files dampf writes beside it. All 12
-examples compile. 7 of the 12 ROMs are dampf's byte for byte.
+examples compile, and all 12 ROMs are dampf's byte for byte.
 
 | Part | Port of |
 |---|---|
@@ -14,7 +14,8 @@ examples compile. 7 of the 12 ROMs are dampf's byte for byte.
 | `rust/src/calls.rs` | the recursion check of `check.CallGraph` |
 | `rust-codegen/src/driver/argument_file.rs` | `ConfigFile` |
 | `rust-codegen/src/driver/arguments.rs` | the options of `Main` for `build` |
-| `rust-codegen/src/driver/compiler.rs` | `Compiler.compile`, the steps from the program to its assembly |
+| `rust-codegen/src/driver/compiler.rs` | the start of `Compiler.compile`: the files to one program |
+| `rust-codegen/src/program.rs` | the middle of it, from the program to its assembly; `compile` and `lir-dump` use it too |
 | `rust-codegen/src/driver/output.rs`, `rom::build_image` | `RomBuilder.buildNative` and `setSram` |
 | `rust-codegen/src/asm/dbg_writer.rs` | `asm.DbgWriter` |
 | `rust-codegen/src/codegen/debug_info.rs` | the source files in `MirCodeGen.prelude` and `sourceLine` |
@@ -34,21 +35,65 @@ ROM and in RAM.
 - The checks between files have dampf's messages: the same name defined twice, types that do not
   match, something called or declared `extern` that no file defines, recursion across files.
 
+## The merge of #239, #241, #240 and #242
+
+This branch took in the four open pull requests, in that order, and `build` uses what they brought:
+functions in assembly (`DAMPF_ASM`) and interrupt handlers (`DAMPF_INTERRUPT`), which it refused before.
+
+`compile`, `lir-dump` and `build` each had the steps from a checked program to its assembly. With
+handlers a step left out gives wrong code without an error, so the steps are in one place now,
+`src/program.rs`: the copies of shared functions for each interrupt, what the program starts from
+(the entry, the handlers, the assembly functions and what they name), and the contexts for the code
+generator. The interrupts with a handler go on to the ROM, whose vectors need them.
+
+What was checked on the merged code, because it fails silently:
+
+- **The path of `build`.** Programs of two files, compared with dampf by hand: an NMI and an IRQ
+  handler in different files, a `static` function of the same name in both files, of which each
+  handler gets its own file's copy, a handler beside an assembly function, FastROM and SlowROM.
+  ROM and assembly were the same each time. The files an assembly function names are looked for next to
+  the source that defines it, also with several files.
+- **The handlers as roots.** Without them their code would be missing; the same programs show it.
+- **`InterruptCheck`** runs in `rustLirRunDiff`. Six faults were put in by hand, one at a time, and each was
+  reported: the CPU's multiplier in a handler, the IRQ's code naming the main code's frames, its
+  frames without an equate of their own, its page on the NMI's, its page at 0, and its direct page
+  register at 0.
+
+`fixtures/refused/handler_reaches_assembly.c` is new: the handler reaches an assembly function through
+a C function that the main code calls too. `rustRefusedDiff` asks `compile` and `build`.
+
+## A wrong value in ertuep, found because its ROM differed
+
+After the merges 11 of the 12 ROMs were dampf's. In ertuep one instruction was missing: the `stz` that
+sets the counter of a loop to 0 before a `switch` (`_slot`, `objects.c`). The loop started with what was
+in memory. All 13,400 ticks of `check.txt` played the same, so only the comparison of the ROMs showed it.
+
+The cause was in `lir/passes/dead_stores.rs`, `sink_once`, and older than the merges. The pass moves a
+store that only one way out of a block reads to that way. It decides a whole round first and then
+changes the code. Rust put the copies in first and took the old stores out after that, by their index.
+A block that got a store and gave one away in the same round had moved by one, so the wrong store was
+taken out. Java replaces by object and has no index. Now the stores are taken out first (one per block and
+round), and the place of a copy is looked up in the block as it is then. The test is
+`a_block_that_gets_a_store_and_gives_one_away_loses_none`; with the old order it fails.
+
+The other passes were read for the same pattern: indexes kept while the list changes. These are all that
+insert or remove: in `lir/passes` `peephole`, `redundant_loads`, `known_carry`, `byte_loops`,
+`byte_stretches`, `high_byte_zero`, `widths`, `branch_relax`; in `backend` `register_choice`,
+`place_colouring`, `visitor_driver`; in `rust-mir` `schedule`, `licm`, `inline`, `compare_sum`, `returns`
+and the helpers of `mir.rs` and `cfg.rs`. None has it: they look the place up again after each change, go
+from the back, or write the new list once from the old one.
+
 ## The comparison
 
 `rustExamplesDiff` (in `check`) builds every example with both compilers from one argument file.
 
-| Example | ROM | `check.txt` with both ROMs |
-|---|---|---|
-| hello, mandelbrot, mandelbrot_handrolled, metasprite, mode7, music, steinschlag | identical | (the same ROM) |
-| catchme | only the code of functions differs | 1500 ticks the same |
-| ertuep | only the code of functions differs | 13,400 ticks the same |
-| gruft | only the code of functions differs | 1500 ticks the same |
-| modes | only the code of functions differs | 420 ticks the same |
-| schach | only the code of functions differs | 9376 ticks the same |
+All 12 ROMs are dampf's byte for byte, and `examples-known-passing.txt` has all 12: a difference in any
+of them fails the build. Before the merges it was 7 of 12; the code of catchme, ertuep, gruft, modes and
+schach differed in some functions.
 
-"The same" is the checksum of the game's state after every tick, and what the sound driver got. The
-speed is the same too: at most 0.003 frames per tick apart (gruft: dampf 1.302, Rust 1.299).
+For an example that is not in the list, the gate checks that only the code of functions differs and plays
+`check.txt` with both ROMs: the checksum of the game's state after every tick, and what the sound
+driver got. ertuep (above) shows what that cannot find.
 
 The gate was tried with a wrong program: hello from a source where the ball moves by 3 instead of 2.
 It named tick 60 and failed.
@@ -101,8 +146,9 @@ generator was not to be touched in this slice.
   ported.
 - **A struct that one file leaves incomplete** (`struct s; void f(struct s *);`) and another defines is
   one type to Rust, as in C. dampf refuses the second declaration of `f`.
-- **A program with an interrupt handler or an assembly function** is refused with exit 3: these are
-  #242 and #239.
+- **An IRQ handler's time.** dampf refuses one whose writes to the PPU may come too late after its wait
+  for the horizontal blank (`IrqWindow`). Rust compiles it and says on standard error that nobody
+  checked. The same goes for the check of an assembly function against its C body.
 - **`--opt-limit`** is refused like `--replace`, `--block-counts`, `--assembler` and `--backend`: Rust's
   optimizer has no limit on its passes. So is `DAMPF_OPT_LIMIT` in the environment.
 - **`--headers-dir`** is Rust's own. dampf gets the folder of its headers from its start script, and the
@@ -120,3 +166,17 @@ generator computes them for every function to choose registers. What is missing:
 - the parser keeping the number in `[[dampf::budget(n)]]`, which it reads over;
 - `writeTiming` and `checkBudgets` of `Compiler`, and for programs with handlers the interrupt windows
   (`IrqWindow`) and the times of the entry stubs.
+
+## Two findings in dampf
+
+Neither was changed here: Java dampf is the reference.
+
+- **Two `static` assembly functions of one name in two files.** `AsmFunctions.collect` keeps them by name,
+  so only the last one is used, and for the other the C body is compiled, without a message. The values are
+  right, but the assembly is not used. Rust uses both, so the ROMs differ.
+- **`DeadStores.sinkOnce` can lose a store** where a block without a label begins with a store that moves
+  away in the same round as another one comes in: both are entered for the same item, and the second entry
+  replaces the first. Shown with LIR written by hand (the test above, without the label). No C program is
+  known that gets there: the pass runs before the branches are shortened, when the blocks after a branch
+  have labels, and in the 101 tests and 12 examples the code of dampf and Rust is the same. Rust keeps
+  both stores.
