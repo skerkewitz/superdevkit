@@ -1,77 +1,49 @@
-//! `rust-emu` CLI: run a ROM in the Rust port and dump the final CPU state.
-//!
-//! Vertical slice 1: a minimal subcommand set. Grows alongside the emulator
-//! (SingleStepTests runner, Java diff harness).
+//! `rust-emu` CLI: runs ROMs and prints the state each one ends in, for `rustEmuDiff`, which compares
+//! it with the state `java-side/EmuState.java` gives.
 
 use std::env;
 use std::fs;
 use std::process::ExitCode;
 
-use rust_emu::bus::TestBus;
-use rust_emu::cpu::Cpu65816;
+use rust_emu::snes::{Snes, Stop};
 
-fn usage() -> ExitCode {
-    eprintln!(
-        "usage:\n  \
-         rust-emu run <rom.sfc> [--cycles N]   # run a ROM against a flat-RAM bus\n  \
-         rust-emu version"
-    );
-    ExitCode::from(2)
-}
+/// Master cycles until a ROM counts as one that does not end.
+const LIMIT: i64 = 2_000_000_000;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    let Some(cmd) = args.first() else {
-        return usage();
-    };
-    match cmd.as_str() {
-        "version" => {
-            println!("rust-emu {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        }
-        "run" => {
-            let Some(path) = args.get(1) else {
-                return usage();
-            };
-            let mut budget: u64 = 10_000_000;
-            if let Some(idx) = args.iter().position(|a| a == "--cycles") {
-                match args.get(idx + 1).and_then(|s| s.parse::<u64>().ok()) {
-                    Some(n) => budget = n,
-                    None => return usage(),
-                }
-            }
-            match run_rom(path, budget) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => {
-                    eprintln!("rust-emu: {e}");
-                    ExitCode::from(1)
+    match args.split_first() {
+        Some((command, [])) if command == "version" => println!("rust-emu {}", env!("CARGO_PKG_VERSION")),
+        Some((command, roms)) if command == "state" && !roms.is_empty() => {
+            for path in roms {
+                match fs::read(path) {
+                    Ok(rom) => println!("{path}: {}", state(rom)),
+                    Err(e) => {
+                        eprintln!("rust-emu: {path}: {e}");
+                        return ExitCode::from(1);
+                    }
                 }
             }
         }
-        _ => usage(),
+        _ => {
+            eprintln!("usage:\n  rust-emu state <rom.sfc>...   # the state each ROM ends in\n  rust-emu version");
+            return ExitCode::from(2);
+        }
     }
+    ExitCode::SUCCESS
 }
 
-fn run_rom(path: &str, cycle_budget: u64) -> Result<(), String> {
-    let rom = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    let mut bus = TestBus::new();
-    // Map the ROM into bank $80 (LoROM, FastROM region), mirroring the lower
-    // half as a dampf-generated ROM expects. Enough to boot the simple ROMs
-    // the first-slice CPU can execute.
-    bus.load(0x80_8000, &rom);
-    bus.load(0x00_8000, &rom);
-    // Reset vector at $00:FFFC.
-    bus.load(0x00_FFFC, &[0x00, 0x80]);
-    let mut cpu = Cpu65816::new();
-    cpu.reset(&mut bus);
-    let steps = cpu.run(&mut bus, cycle_budget);
-    println!(
-        "steps={steps} cycles={} master={} stopped={}",
-        cpu.cycles, cpu.master, cpu.stopped
-    );
-    println!(
-        "a={:04X} x={:04X} y={:04X} s={:04X} d={:04X} dbr={:02X} pbr={:02X} pc={:04X} p={:02X} e={}",
-        cpu.a, cpu.x, cpu.y, cpu.s, cpu.d, cpu.dbr, cpu.pbr, cpu.pc, cpu.p(), cpu.e as u8
-    );
-    Ok(())
+/// Runs a ROM until it writes $21FB: the clocks, the registers and the FNV-1a of its RAM.
+fn state(rom: Vec<u8>) -> String {
+    let mut snes = Snes::new(rom);
+    let end = match snes.run(LIMIT) {
+        Stop::Done => "done",
+        Stop::Limit => "limit",
+        Stop::SoundProcessor => return "sound".to_string(),
+    };
+    let (cpu, bus) = (&snes.cpu, &snes.bus);
+    let ram = bus.wram.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01B3));
+    format!("{end} clock={} cycles={} master={} accesses={} interrupts={} a={:x} x={:x} y={:x} s={:x} d={:x} dbr={:x} \
+        pc={:x} p={:x} ram={ram:x}", bus.master, cpu.cycles, cpu.master, cpu.accesses, cpu.interrupts, cpu.a, cpu.x, cpu.y,
+        cpu.s, cpu.d, cpu.dbr, u32::from(cpu.pbr) << 16 | u32::from(cpu.pc), cpu.p())
 }
