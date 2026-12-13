@@ -109,3 +109,6 @@ loop_collapse
 multiply_runtime
 names_in_scope
 romdata
+#
+# Slice-3u-regchoice: 97 of 97, with the new exec test.
+regress_store_at_blank_line

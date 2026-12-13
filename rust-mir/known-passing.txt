@@ -97,3 +97,4 @@ array_sizes
 constant_expressions
 expression_types
 names_in_scope
+regress_store_at_blank_line

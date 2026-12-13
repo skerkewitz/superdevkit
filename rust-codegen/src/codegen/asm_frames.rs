@@ -26,7 +26,7 @@ pub fn places(f: &Function) -> Vec<(String, i32)> {
 pub fn emit(module: &Module) -> String {
     let mut out = String::new();
     for f in module.functions.iter().filter(|f| f.is_asm) {
-        writeln!(out, "\n        ; {}: hand-written assembly (DAMPF_ASM); its frame", f.name).unwrap();
+        writeln!(out, "\n{:36}; {}: hand-written assembly (DAMPF_ASM); its frame", "", f.name).unwrap();
         let notes = f.params.iter().map(|p| format!("parameter {} %{}", p.ty, p.name)).chain(["its locals".to_string()]);
         for ((symbol, at), note) in places(f).into_iter().zip(notes) {
             writeln!(out, "{symbol} = dampf_frame+{at}           ; {note}").unwrap();

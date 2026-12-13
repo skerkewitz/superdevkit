@@ -100,3 +100,15 @@ array_sizes
 constant_expressions
 expression_types
 names_in_scope
+#
+# Slice-3u-regchoice: 96 of 101. Every blank line is an item of its own in Java, too.
+compare_zero
+licm_likely
+mul_by_256
+pair_loops
+pointer_index
+register_part_of_loop
+regress_do_conditional
+regress_phi_copy_flags
+regress_y_index_range
+regress_store_at_blank_line

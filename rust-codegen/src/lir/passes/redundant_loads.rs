@@ -651,6 +651,68 @@ mod tests {
         assert!(f.instrs().iter().any(|i| i.mnemonic == "adc"));
     }
 
+    /// `mn p` for a place of the value `key`.
+    fn owned(mn: &str, p: &str, key: &str) -> LItem {
+        LItem::Instr(ins(mn, Some(p)).with_owner(owner(key)))
+    }
+
+    fn owner(key: &str) -> Option<crate::lir::Owner> {
+        Some(crate::lir::Owner { key: key.to_string(), incoming: false, word: 0 })
+    }
+
+    /// The loads of A in the block `name`.
+    fn loads_in(f: &LFunction, name: &str) -> Vec<LInstr> {
+        let b = f.blocks.iter().find(|b| b.label().is_some_and(|l| l.name == name)).unwrap();
+        b.instrs().into_iter().filter(|i| i.mnemonic == "lda").cloned().collect()
+    }
+
+    // HighByteZero asks the owner whether a place holds a zero-extended byte: a load that moves
+    // has to take its owner along.
+
+    #[test]
+    fn a_load_moved_before_a_loop_keeps_its_owner() {
+        let mut f = function_from(vec![
+            LItem::Label(label("entry")),
+            LItem::Instr(ins("ldx", Some("_n"))),
+            LItem::Label(label("loop")),
+            owned("lda", "z:dampf_frame+0", "i1"),
+            LItem::Instr(ins("clc", None)),
+            LItem::Instr(ins("adc", Some("#$0001"))),
+            owned("sta", "z:dampf_frame+0", "i1"),
+            LItem::Label(label("latch")),
+            LItem::Instr(ins("dex", None)),
+            LItem::Instr(ins("bne", Some("loop"))),
+            LItem::Instr(ins("rtl", None)),
+        ]);
+        assert_eq!(RedundantLoads::new(false).hoist(&mut f), 1);
+        let moved = loads_in(&f, "entry");
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].owner, owner("i1"));
+    }
+
+    #[test]
+    fn a_load_moved_over_the_loop_test_keeps_its_owner() {
+        let mut f = function_from(vec![
+            LItem::Label(label("entry")),
+            LItem::Instr(ins("ldx", Some("#$0000"))),
+            LItem::Label(label("test")),
+            LItem::Instr(ins("cpx", Some("#$0008"))),
+            LItem::Instr(ins("beq", Some("exit"))),
+            LItem::Label(label("body")),
+            owned("lda", "z:dampf_frame+0", "i1"),
+            LItem::Instr(ins("sta", Some("a:_t,x"))),
+            LItem::Instr(ins("inx", None)),
+            LItem::Instr(ins("jmp", Some("test"))),
+            LItem::Label(label("exit")),
+            LItem::Instr(ins("rtl", None)),
+        ]);
+        assert_eq!(RedundantLoads::new(false).hoist_over_test(&mut f), 1);
+        assert!(loads_in(&f, "body").is_empty());
+        let moved = loads_in(&f, "entry");
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].owner, owner("i1"));
+    }
+
     #[test]
     fn flags_read_table_covers_branches() {
         assert_eq!(reads(&ins("beq", Some("L")), false), Z);

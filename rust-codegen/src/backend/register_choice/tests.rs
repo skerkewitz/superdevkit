@@ -842,3 +842,68 @@ fn forms_do_not_reach_across_a_mark() {
     assert_eq!((prev_instr(&plain, 1), next_instr(&plain, 0)), (0, 1));
     assert!(last_instr(&plain[..1]).is_some() && nz_from_a(&plain, 1));
 }
+
+// ================================================================ blank lines
+
+fn blank() -> LItem {
+    LItem::Directive(LDirective::blank_line())
+}
+
+// Java's blank lines were one object until 2026-12-13, and its maps by item took all of them for
+// one line: a store at one went to all, and two plans with a blank line in each did not share a
+// round. Items are told apart by position here; these two keep it so.
+
+#[test]
+fn a_store_at_a_blank_line_goes_to_that_line_only() {
+    // The loop is left to a block that starts with a blank line; %1 goes back to its place there.
+    let mut lf = fn_from(vec![
+        label("entry"),
+        blank(),
+        LItem::Instr(ins_own("sta", "i1", false, 0)),
+        ins_i("jsl", Some("_f")),
+        blank(),
+        label("loop"),
+        LItem::Instr(ins_own("lda", "i1", false, 0)),
+        ins_i("eor", Some("_c")),
+        LItem::Instr(ins_own("sta", "i1", false, 0)),
+        ins_i("bne", Some("loop")),
+        blank(),
+        ins_i("jsl", Some("_f")),
+        blank(),
+        LItem::Instr(ins_own("lda", "i1", false, 0)),
+        ins_i("sta", Some("_b")),
+        ins_i("rtl", None),
+    ]);
+    let in_loop = lf.blocks.iter().position(|b| b.label().is_some_and(|l| l.name == "loop")).unwrap();
+    let analyse = |lf: &LFunction| analyse_values(lf, &[("i1", false)]);
+    let weights = HashMap::from([(in_loop, 64.0)]);
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &weights, &[HashSet::from([in_loop])], no_shape());
+    assert_eq!(n, 1);
+    assert_eq!(mnemonics(&lf), ["sta", "jsl", "ldx", "txa", "eor", "tax", "bne", "stx", "jsl", "lda", "sta", "rtl"]);
+    assert_eq!(lf.items().iter().filter(|it| **it == blank()).count(), 4);
+}
+
+#[test]
+fn plans_apart_share_a_round_with_a_blank_line_in_each() {
+    // two values that both go to X and are never live at the same time
+    let mut items = vec![label("entry")];
+    for (key, at) in [("i1", 0), ("i2", 2)] {
+        items.extend([
+            LItem::Instr(ins("ldx", Some("_p"))),
+            LItem::Instr(ins_own("stx", key, false, at)),
+            blank(),
+            LItem::Instr(ins_own("ldx", key, false, at)),
+            ins_i("stx", Some("_q")),
+        ]);
+    }
+    items.push(ins_i("rtl", None));
+    let mut lf = fn_from(items);
+    let rounds = std::cell::Cell::new(0);
+    let analyse = |lf: &LFunction| {
+        rounds.set(rounds.get() + 1);
+        analyse_values(lf, &[("i1", false), ("i2", false)])
+    };
+    let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::new(), &[], no_shape());
+    assert_eq!((n, mnemonics(&lf)), (2, ["ldx", "stx", "ldx", "stx", "rtl"].map(str::to_string).to_vec()));
+    assert_eq!(rounds.get(), 3); // both at once, then nothing more for X, nothing for Y
+}
