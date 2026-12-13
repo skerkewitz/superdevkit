@@ -20,6 +20,15 @@ pub const FRAME_START: i32 = 0x20;
 pub const DIRECT_PAGE: i32 = 0x100;
 pub const STACK: i32 = 0x1E00;
 pub const MAX_FRAME: i32 = STACK - FRAME_START;
+/// The end of low RAM: bank 0's $0000-$1FFF, the same memory as the start of WRAM's first bank.
+pub const LOW_RAM_END: i32 = 0x2000;
+
+/// Whether a 24-bit address reaches low RAM: $0000-$1FFF of WRAM's first bank, or of a bank that
+/// mirrors it ($00-$3F, $80-$BF).
+pub fn in_low_ram(address: i64) -> bool {
+    let bank = address >> 16;
+    (address & 0xFFFF) < LOW_RAM_END as i64 && (bank == FRAME_BANK as i64 || (bank & 0x40) == 0)
+}
 
 /// Whether `[FRAME_START + offset, FRAME_START + offset + bytes)` fits in the direct page.
 pub fn in_direct_page(offset: i32, bytes: i32) -> bool {

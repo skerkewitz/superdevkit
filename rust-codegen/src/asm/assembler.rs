@@ -6,7 +6,7 @@
 //! its symbols at that line. Every value that needs a symbol is filled in by the linker.
 
 use crate::asm::expr::{self, Expr};
-use crate::asm::obj::{Fixup, FixupKind, ObjectFile, Proc, Section, Symbol};
+use crate::asm::obj::{AsmLine, Fixup, FixupKind, ObjectFile, Proc, Section, Symbol};
 use crate::asm::opcodes;
 use crate::lir::{self, DirectiveKind, LDirective, LInstr, LItem};
 use std::collections::{HashMap, HashSet};
@@ -70,60 +70,66 @@ impl<'a> Assembler<'a> {
         let mut conditions: Vec<[bool; 2]> = Vec::new();
         for raw in source.split('\n') {
             self.line_number += 1;
-            let text = strip_trailing(&raw.replace('\t', "        "));
-            let code_text = strip_comment(&text);
-            let code = code_text.trim();
-            // .if / .else / .endif
-            if code.starts_with(".if ") || code.starts_with(".if\t") {
-                let outer = conditions.iter().all(|c| c[0]);
-                let v = outer && self.evaluate_if(code[3..].trim())?;
-                conditions.push([v, v]);
-                continue;
-            }
-            if code == ".else" {
-                let outer = conditions.iter().rev().skip(1).all(|c| c[0]);
-                let c = conditions.last_mut().ok_or_else(|| self.err(".else without .if"))?;
-                c[0] = outer && !c[1];
-                continue;
-            }
-            if code == ".endif" {
-                conditions.pop().ok_or_else(|| self.err(".endif without .if"))?;
-                continue;
-            }
-            if !conditions.iter().all(|c| c[0]) {
-                continue;
-            }
-            // Split a `label: instr` line into two LItems via the LIR parser.
-            if let Some((lbl, rest)) = split_label_and_code(code) {
-                let label_item = lir::parser::line(&format!("{lbl}:"), self.a16)
-                    .map_err(|e| self.err(&format!("{e} ({})", raw.trim())))?;
-                self.process_item(label_item)?;
-                let instr_item = lir::parser::line(&format!("        {rest}"), self.a16)
-                    .map_err(|e| self.err(&format!("{e} ({})", raw.trim())))?;
-                self.process_item(instr_item)?;
-            } else {
-                let item = lir::parser::line(&text, self.a16)
-                    .map_err(|e| self.err(&format!("{e} ({})", raw.trim())))?;
-                self.process_item(item)?;
+            let before = self.current_section.clone();
+            let start = self.current_size();
+            self.source_line(raw, &mut conditions)
+                .map_err(|e| format!("{}:{}: {e} ({})", self.obj.name, self.line_number, raw.trim()))?;
+            let size = self.current_size();
+            if let Some(section) = before.filter(|s| Some(s) == self.current_section.as_ref() && size > start) {
+                self.obj.asm_lines.push(AsmLine { line: self.line_number, section, offset: start, size: size - start });
             }
         }
-        if !self.scopes.is_empty() {
-            return Err(format!("{}: .proc {} without .endproc", self.obj.name, self.scopes.last().unwrap()));
+        if let Some(scope) = self.scopes.last() {
+            return Err(format!("{}: .proc {scope} without .endproc", self.obj.name));
         }
-        self.finish()?;
-        Ok(())
+        self.finish()
     }
 
-    fn err(&self, msg: &str) -> String {
-        format!("{}:{}: {}", self.obj.name, self.line_number, msg)
+    /// How many bytes the current segment has, 0 before the first one.
+    fn current_size(&self) -> usize {
+        self.current_section.as_ref().and_then(|s| self.obj.section(s)).map_or(0, Section::size)
+    }
+
+    /// One line of the source. An error says what is wrong, without the place.
+    fn source_line(&mut self, raw: &str, conditions: &mut Vec<[bool; 2]>) -> Result<(), String> {
+        let text = strip_trailing(&raw.replace('\t', "        "));
+        let code_text = strip_comment(&text);
+        let code = code_text.trim();
+        // .if / .else / .endif
+        if code.starts_with(".if ") {
+            let outer = conditions.iter().all(|c| c[0]);
+            let v = outer && self.evaluate_if(code[3..].trim())?;
+            conditions.push([v, v]);
+            return Ok(());
+        }
+        if code == ".else" {
+            let outer = conditions.iter().rev().skip(1).all(|c| c[0]);
+            let c = conditions.last_mut().ok_or(".else without .if")?;
+            c[0] = outer && !c[1];
+            return Ok(());
+        }
+        if code == ".endif" {
+            conditions.pop().ok_or(".endif without .if")?;
+            return Ok(());
+        }
+        if !conditions.iter().all(|c| c[0]) {
+            return Ok(());
+        }
+        // Split a `label: instr` line into two LItems via the LIR parser.
+        if let Some((lbl, rest)) = split_label_and_code(code) {
+            self.process_item(lir::parser::line(&format!("{lbl}:"), self.a16)?)?;
+            self.process_item(lir::parser::line(&format!("        {rest}"), self.a16)?)
+        } else {
+            self.process_item(lir::parser::line(&text, self.a16)?)
+        }
     }
 
     fn evaluate_if(&self, text: &str) -> Result<bool, String> {
-        let e = expr::parse(text);
+        let e = expr::parse(text)?;
         let v = e.eval(&mut |n| self.defines.get(n).copied());
         match v {
             Some(v) => Ok(v != 0),
-            None => Err(self.err(&format!(".if needs a value known from -D: {text}"))),
+            None => Err(format!(".if needs a value known from -D: {text}")),
         }
     }
 
@@ -134,8 +140,8 @@ impl<'a> Assembler<'a> {
             LItem::Directive(d) => self.directive(&d),
             // LIR source-line markers / blank lines / comments are ignored for byte output.
             LItem::SourceLine(_) => Ok(()),
-            LItem::Function(_) => Err(self.err("function item not allowed in assembler input")),
-            LItem::Mark(_) => Err(self.err("a mark is taken out before the code is assembled")),
+            LItem::Function(_) => Err("function item not allowed in assembler input".to_string()),
+            LItem::Mark(_) => Err("a mark is taken out before the code is assembled".to_string()),
         }
     }
 
@@ -183,7 +189,7 @@ impl<'a> Assembler<'a> {
 
     fn define(&mut self, sym: Symbol) -> Result<(), String> {
         if self.obj.has_symbol(&sym.name) {
-            return Err(self.err(&format!("'{}' is defined twice", sym.name)));
+            return Err(format!("'{}' is defined twice", sym.name));
         }
         let name = sym.name.clone();
         let zp = sym.zeropage;
@@ -206,7 +212,7 @@ impl<'a> Assembler<'a> {
             DirectiveKind::Blank | DirectiveKind::Comment | DirectiveKind::Note | DirectiveKind::P816 => {}
             DirectiveKind::Smart => {
                 if d.args != ["off"] {
-                    return Err(self.err("only .smart off is supported"));
+                    return Err("only .smart off is supported".to_string());
                 }
             }
             DirectiveKind::A8 => self.a16 = false,
@@ -214,11 +220,11 @@ impl<'a> Assembler<'a> {
             DirectiveKind::I8 => self.i16 = false,
             DirectiveKind::I16 => self.i16 = true,
             DirectiveKind::Segment => {
-                let name = unquote(d.args.first().ok_or_else(|| self.err(".segment needs a name"))?)?;
+                let name = unquote(d.args.first().ok_or(".segment needs a name")?)?;
                 self.current_section = Some(name);
             }
             DirectiveKind::Proc => {
-                let name = d.args.first().ok_or_else(|| self.err(".proc needs a name"))?.clone();
+                let name = d.args.first().ok_or(".proc needs a name")?.clone();
                 self.label(&name)?;
                 let full = format!("{}{}", self.scope_prefix(), name);
                 let section = self.current_name();
@@ -231,7 +237,7 @@ impl<'a> Assembler<'a> {
             }
             DirectiveKind::EndProc => {
                 if self.scopes.is_empty() {
-                    return Err(self.err(".endproc without .proc"));
+                    return Err(".endproc without .proc".to_string());
                 }
                 self.scopes.pop();
                 let p = self.proc_starts.pop().unwrap();
@@ -245,10 +251,10 @@ impl<'a> Assembler<'a> {
                 self.cheap_scope = name;
             }
             DirectiveKind::Equate => {
-                let arg = d.args.first().ok_or_else(|| self.err("equate needs a value"))?;
-                let parsed = expr::parse(arg);
+                let arg = d.args.first().ok_or("equate needs a value")?;
+                let parsed = expr::parse(arg)?;
                 let resolved = self.resolve_later(parsed);
-                let addr_size = self.address_size(&expr::parse(arg));
+                let addr_size = self.address_size(&expr::parse(arg)?);
                 let full = format!("{}{}", self.scope_prefix(), d.label.as_deref().unwrap_or(""));
                 self.define(Symbol { name: full, section: None, offset: 0, value: Some(resolved), zeropage: addr_size == 1 })?;
             }
@@ -275,41 +281,46 @@ impl<'a> Assembler<'a> {
                 for a in &args {
                     if a.starts_with('"') {
                         let s = unquote(a)?;
-                        for c in s.bytes() {
-                            self.current().emit(c as i64);
+                        for c in s.encode_utf16() {   // a character's low byte, as in Java
+                            self.current().emit(c as i64)?;
                         }
                     } else {
-                        self.value(expr::parse(a), 1, "byte")?;
+                        self.value(expr::parse(a)?, 1, "byte")?;
                     }
                 }
             }
             DirectiveKind::Word => {
                 let args = d.args.clone();
                 for a in &args {
-                    self.value(expr::parse(a), 2, "word")?;
+                    self.value(expr::parse(a)?, 2, "word")?;
                 }
             }
             DirectiveKind::Res => {
-                let n = expr::parse(d.args.first().ok_or_else(|| self.err(".res needs a number"))?)
+                let n = expr::parse(d.args.first().ok_or(".res needs a number")?)?
                     .eval(&mut |_| None)
-                    .ok_or_else(|| self.err(".res needs a number"))?;
+                    .ok_or(".res needs a number")?;
                 let fill = if d.args.len() > 1 {
-                    expr::parse(&d.args[1]).eval(&mut |_| None)
+                    expr::parse(&d.args[1])?.eval(&mut |_| None)
                 } else { None };
+                let n = usize::try_from(n).map_err(|_| ".res needs a number")?;
                 let section_name = self.current_name();
                 let writes_nothing = writes_nothing(&section_name);
                 let s = self.current();
                 if fill.is_none() && writes_nothing {
-                    s.reserved += n as usize;
+                    s.reserved += n;
                 } else {
                     let v = fill.unwrap_or(0);
                     for _ in 0..n {
-                        s.emit(v);
+                        s.emit(v)?;
                     }
                 }
             }
             DirectiveKind::Dbg => {
-                // Debug directives do not affect the ROM bytes; silently accept.
+                // (they do not affect the ROM's bytes)
+                let what = d.args.first().map_or("", String::as_str);
+                if !matches!(what, "file" | "line" | "func" | "sym") {
+                    return Err(format!("the debug information .dbg {what} is not supported"));
+                }
             }
         }
         Ok(())
@@ -320,14 +331,14 @@ impl<'a> Assembler<'a> {
         let m = in_.mnemonic.as_str();
         let op_opt = in_.operand.as_deref();
         if m == "mvn" || m == "mvp" {
-            let op = op_opt.ok_or_else(|| self.err(&format!("{m} needs two banks")))?;
+            let op = op_opt.ok_or_else(|| format!("{m} needs two banks"))?;
             let parts: Vec<&str> = op.split(',').collect();
             if parts.len() != 2 {
-                return Err(self.err(&format!("{m} needs src,dst")));
+                return Err(format!("{m} needs src,dst"));
             }
             self.emit_opcode(m, "")?;
-            self.value(expr::parse(strip_hash(parts[1].trim())), 1, "bank")?;
-            self.value(expr::parse(strip_hash(parts[0].trim())), 1, "bank")?;
+            self.value(expr::parse(strip_hash(parts[1].trim()))?, 1, "bank")?;
+            self.value(expr::parse(strip_hash(parts[0].trim()))?, 1, "bank")?;
             return Ok(());
         }
         let op = match op_opt {
@@ -346,22 +357,22 @@ impl<'a> Assembler<'a> {
             else if INDEX_IMMEDIATE.contains(&m) { if self.i16 { 2 } else { 1 } }
             else if self.a16 { 2 } else { 1 };
             self.emit_opcode(m, "#imm")?;
-            self.value(expr::parse(rest), size, "immediate")?;
+            self.value(expr::parse(rest)?, size, "immediate")?;
             return Ok(());
         }
         if is_conditional_branch(m) || m == "bra" {
             self.emit_opcode(m, "")?;
-            self.relative(expr::parse(&op), 1);
+            self.relative(expr::parse(&op)?, 1)?;
             return Ok(());
         }
         if m == "brl" || m == "per" {
             self.emit_opcode(m, "")?;
-            self.relative(expr::parse(&op), 2);
+            self.relative(expr::parse(&op)?, 2)?;
             return Ok(());
         }
         if m == "pea" {
             self.emit_opcode(m, "")?;
-            self.value(expr::parse(&op), 2, "pea")?;
+            self.value(expr::parse(&op)?, 2, "pea")?;
             return Ok(());
         }
         // memory operands
@@ -382,7 +393,7 @@ impl<'a> Assembler<'a> {
         }
         if body.starts_with('[') && body.ends_with(']') {
             let inner = &body[1..body.len() - 1];
-            let e = expr::parse(inner);
+            let e = expr::parse(inner)?;
             let mode = if m == "jml" || m == "jmp" { "[abs]" }
             else if index == ",y" { "[dp],y" } else { "[dp]" };
             self.emit_opcode(m, mode)?;
@@ -402,10 +413,10 @@ impl<'a> Assembler<'a> {
             };
             self.emit_opcode(m, mode)?;
             let sz = if mode.contains("abs") { 2 } else { 1 };
-            self.value(expr::parse(&inner), sz, mode)?;
+            self.value(expr::parse(&inner)?, sz, mode)?;
             return Ok(());
         }
-        let e = expr::parse(&body);
+        let e = expr::parse(&body)?;
         if index == ",s" {
             self.emit_opcode(m, "sr,s")?;
             self.value(e, 1, "sr,s")?;
@@ -437,8 +448,8 @@ impl<'a> Assembler<'a> {
             if let Some(mode) = names[k as usize] {
                 if opcodes::opcode(m, mode).is_some() {
                     if prefix.is_some() && (k != size - 1) {
-                        return Err(self.err(&format!("{m} has no {} form",
-                            names[(size - 1) as usize].unwrap_or("?"))));
+                        return Err(format!("{m} has no {} form",
+                            names[(size - 1) as usize].unwrap_or("?")));
                     }
                     self.emit_opcode(m, mode)?;
                     self.value(e, (k + 1) as usize, mode)?;
@@ -446,17 +457,17 @@ impl<'a> Assembler<'a> {
                 }
             }
         }
-        Err(self.err(&format!("no form of {m} for {op}")))
+        Err(format!("no form of {m} for {op}"))
     }
 
     fn emit_opcode(&mut self, m: &str, mode: &str) -> Result<(), String> {
         match opcodes::opcode(m, mode) {
             Some(op) => {
-                self.current().emit(op as i64);
+                self.current().emit(op as i64)?;
                 Ok(())
             }
-            None => Err(self.err(&format!("no instruction {m}{}",
-                if mode.is_empty() { String::new() } else { format!(" {mode}") }))),
+            None => Err(format!("no instruction {m}{}",
+                if mode.is_empty() { String::new() } else { format!(" {mode}") })),
         }
     }
 
@@ -474,7 +485,7 @@ impl<'a> Assembler<'a> {
                 }
             }
             for k in 0..size {
-                s.emit(v >> (8 * k));
+                s.emit(v >> (8 * k))?;
             }
             return Ok(());
         }
@@ -484,20 +495,21 @@ impl<'a> Assembler<'a> {
         let offset = s.bytes.len();
         s.fixups.push(Fixup { offset, size, kind: FixupKind::Value, expr: resolved, where_ });
         for _ in 0..size {
-            s.emit(0);
+            s.emit(0)?;
         }
         Ok(())
     }
 
-    fn relative(&mut self, e: Expr, size: usize) {
+    fn relative(&mut self, e: Expr, size: usize) -> Result<(), String> {
         let where_ = format!("{}:{}", self.obj.name, self.line_number);
         let resolved = self.resolve_later(e);
         let s = self.current();
         let offset = s.bytes.len();
         s.fixups.push(Fixup { offset, size, kind: FixupKind::Relative, expr: resolved, where_ });
         for _ in 0..size {
-            s.emit(0);
+            s.emit(0)?;
         }
+        Ok(())
     }
 
     // ------------------------------------------------------------------ symbols
@@ -754,6 +766,24 @@ mod tests {
         let obj = assemble("t.s", src, &HashMap::new()).unwrap();
         // long store
         assert_eq!(obj.section("CODE").unwrap().bytes, vec![0x8F, 0x00, 0x00, 0x7E]);
+    }
+
+    #[test]
+    fn errors_name_the_line() {
+        let fails = |line: &str| assemble("t.s", &format!("        .segment \"C_f\"\n{line}\n"), &HashMap::new()).unwrap_err();
+        assert_eq!(fails("        sep #$123"), "t.s:2: the value 291 does not fit into 1 byte(s) (immediate) (sep #$123)");
+        assert_eq!(fails("        lda (1"), "t.s:2: missing ')': (1 (lda (1)");
+        assert_eq!(fails("        .segment C_g"), "t.s:2: expected a string: C_g (.segment C_g)");
+        assert_eq!(fails("        .include \"x.s\""), "t.s:2: unknown directive .include (.include \"x.s\")");
+        assert_eq!(fails("        .segment \"BSS\"\n        .res 2\n        .byte 1"),
+            "t.s:4: data after .res without contents in BSS (.byte 1)");
+    }
+
+    #[test]
+    fn the_bytes_of_each_line() {
+        let obj = assemble("t.s", "        .segment \"C_f\"\nf:\n@a:     lda #1\n        rtl\n", &HashMap::new()).unwrap();
+        let line = |line, offset, size| AsmLine { line, section: "C_f".to_string(), offset, size };
+        assert_eq!(obj.asm_lines, vec![line(3, 0, 3), line(4, 3, 1)]);
     }
 
     #[test]

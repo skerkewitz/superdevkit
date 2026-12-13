@@ -252,6 +252,13 @@ pub struct Function {
     /// Induction + PointerOffsets, carried across Inline, cleared by Collapse). Not
     /// serialised.
     pub phi_known: HashMap<InstrId, Range>,
+    /// A stand-in for a function written in assembly (DAMPF_ASM): its parameters, a slot for its
+    /// locals and a return. No pass looks into it and no code is made of it. Not serialised, as
+    /// [`Function::check_of`] (Java's `MFunction.isAsm` and `checkOf`).
+    pub is_asm: bool,
+    /// For the C body of a function written in assembly, the function's label: the copy dampf
+    /// checks the assembly against, which nothing calls and the ROM does not have.
+    pub check_of: Option<String>,
     block_counter: usize,
 }
 
@@ -262,6 +269,8 @@ impl Function {
             params: Vec::new(), slots: Vec::new(), blocks: Vec::new(), nodes: Vec::new(),
             param_known: HashMap::new(),
             phi_known: HashMap::new(),
+            is_asm: false,
+            check_of: None,
             block_counter: 0,
         }
     }

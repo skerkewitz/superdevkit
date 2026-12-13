@@ -26,7 +26,6 @@ pub fn call(sel: &mut Selection, module: &Module, iid: InstrId, callee_bases: &C
     };
     let callee = module.function(&callee_name)
         .unwrap_or_else(|| panic!("call of '{callee_name}', which has no MIR"));
-    let callee_is_asm = callee.blocks.is_empty();
 
     // Pre-compute each parameter's absolute frame offset at the callee's base.
     let callee_base = callee_bases.base_of(&callee_name)
@@ -61,7 +60,7 @@ pub fn call(sel: &mut Selection, module: &Module, iid: InstrId, callee_bases: &C
 
     sel.ins("jsl", Some(LOperand::Label(crate::lir::Label::new(callee_name.clone()))));
 
-    if callee_is_asm && instr.ty == MType::I8 {
+    if callee.is_asm && instr.ty == MType::I8 {
         // Assembly functions put their i8 result in the low byte of A; mask the high byte.
         sel.ins("and", Some(LOperand::Imm(sel_mod::imm(0xFF))));
     }
@@ -213,7 +212,8 @@ mod tests {
     #[test]
     fn call_asm_i8_result_masks() {
         // Assembly callee: no blocks. i8 result → mask with AND #$00FF after JSL.
-        let callee = Function::new("asm".into(), MType::I8, Some(pos()));
+        let mut callee = Function::new("asm".into(), MType::I8, Some(pos()));
+        callee.is_asm = true;
         // intentionally no blocks → isAsm()
         let m = mod_with_callee(callee);
         let mut caller = fresh_fn("main", MType::I8);

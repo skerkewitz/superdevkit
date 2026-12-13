@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use rust_mir::analysis::Ranges;
-use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId};
+use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId, SlotId};
 
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::backend::mir_prelude;
@@ -29,6 +29,7 @@ use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::{Selection, ValueKey};
 use crate::backend::timing::{self, Bound, UNBOUNDED as TIMING_UNBOUNDED};
 use crate::backend::{line_costs, visitor_driver};
+use crate::codegen::asm_frames;
 use crate::lir::passes::{
     branch_relax, byte_loops, byte_stretches, dead_stores::DeadStores, high_byte_zero,
     known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
@@ -67,12 +68,14 @@ struct Selected {
     loop_bounds: HashMap<String, i64>,
 }
 
-/// Emit the LIR for every function in `module`, in `module.functions` order.
-/// The variables in `code.ram_long` are the ones in WRAM's second bank.
-pub fn emit_module_functions(module: &Module, code: &Code) -> Result<Vec<LFunction>, CodegenError> {
+/// Emit the LIR for every function in `module`, in `module.functions` order; `None` for one written
+/// in assembly, which has no code here.
+/// The variables in `code.ram_long` are the ones in WRAM's second bank. `asm`: the best and worst
+/// case of each function written in assembly.
+pub fn emit_module_functions(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<Vec<Option<LFunction>>, CodegenError> {
     let mut module = module.clone();
     let ranges = mir_prelude::run(&mut module);
-    emit_placed(&module, &ranges, code).map(|(code, _)| code)
+    emit_placed(&module, &ranges, code, asm).map(|(code, _)| code)
 }
 
 /// The frames must fit between the start of `dampf_frame` and the stack.
@@ -86,9 +89,12 @@ fn check_frame_total(total: i32) -> Result<(), CodegenError> {
 
 /// The LIR of `module` after [`mir_prelude::run`], which gave the functions' `ranges`, and where
 /// each function's frame was placed.
-fn emit_placed(module: &Module, ranges: &[Ranges], code: &Code) -> Result<(Vec<LFunction>, PlacedFrames), CodegenError> {
-    // Skip asm-only functions (no MIR code to generate). The Rust frontend does not yet
-    // produce asm functions; check defensively.
+fn emit_placed(
+    module: &Module,
+    ranges: &[Ranges],
+    code: &Code,
+    asm: &HashMap<String, Bound>,
+) -> Result<(Vec<Option<LFunction>>, PlacedFrames), CodegenError> {
     if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
         return Err(CodegenError::Unsupported(format!("function '{}' has no blocks", f.name)));
     }
@@ -111,22 +117,40 @@ fn emit_placed(module: &Module, ranges: &[Ranges], code: &Code) -> Result<(Vec<L
         .zip(ranges)
         .map(|(f, ranges)| {
             let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
-            Some(select(f, ranges, module, &module_layout, arg_in_place, &rom, code))
+            (!f.is_asm).then(|| select(f, ranges, module, &module_layout, arg_in_place, &rom, code))
         })
         .collect();
 
     // The places, on the code: a function's frame lies above the frames of all it calls.
     let mut placed = PlacedFrames::default();
     let mut bounds = timing::runtime(code.fast_rom);
+    bounds.extend(asm.iter().map(|(label, bound)| (label.clone(), *bound)));
     let mut out: Vec<Option<LFunction>> = module.functions.iter().map(|_| None).collect();
     for fi in module_layout.callees_first(module) {
         let f = &module.functions[fi];
+        if f.is_asm {
+            placed.place(&f.name, 0, asm_frame_end(f, &module_layout));
+            continue;
+        }
         let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
         let s = selected[fi].take().expect("each function is placed once");
         out[fi] = Some(place_and_finish(f, &ranges[fi], s, module, &module_layout, arg_in_place, &mut placed, &mut bounds, code));
     }
     check_frame_total(placed.total)?;
-    Ok((out.into_iter().map(|lf| lf.expect("every function is placed")).collect(), placed))
+    Ok((out, placed))
+}
+
+/// The end of the frame of a function written in assembly: a leaf's, so it begins at dampf_frame.
+/// Its parameters and locals are where the assembly expects them.
+fn asm_frame_end(f: &Function, layouts: &ModuleLayout) -> i32 {
+    let layout = &layouts.layouts[&f.name];
+    let keys = (0..f.params.len()).map(|k| FrameKey::Param(ParamId(k))).chain([FrameKey::Slot(SlotId(0))]);
+    for (key, (symbol, at)) in keys.zip(asm_frames::places(f)) {
+        if let Some(offset) = layout.offset.get(&key) {
+            assert_eq!(*offset, at, "the place of {symbol}");
+        }
+    }
+    layout.slots_end
 }
 
 /// MIR → LIR of one function, with the proposed frame bases.

@@ -32,7 +32,6 @@ pub fn parse_with_header_typedefs(
         toks, i: 0,
         scopes: vec![HashMap::new()],
         functions: HashMap::new(),
-        asm_functions: HashSet::new(),
         typedefs: header_typedefs,
         struct_defs: HashMap::new(),
         enum_tags: HashMap::new(),
@@ -89,8 +88,6 @@ struct Parser {
     functions: HashMap<String, (Type, Vec<Type>)>,
     /// Typedefs: aliases introduced by `typedef <type> <name>;`, resolved in `type_specifier`.
     typedefs: HashMap<String, Type>,
-    /// Functions whose body is an assembly file (`DAMPF_ASM`).
-    asm_functions: HashSet<String>,
     /// The complete structs: name → field list (name, type). Looked up by member access. A struct
     /// that is only named so far has no entry.
     struct_defs: HashMap<String, Vec<(String, Type)>>,
@@ -203,7 +200,7 @@ impl Parser {
             self.top_decl(&mut prog)?;
         }
         for (name, pos) in &self.first_call {
-            if !self.asm_functions.contains(name) && !prog.functions.iter().any(|f| f.name == *name && f.body.is_some()) {
+            if !prog.functions.iter().any(|f| f.name == *name && f.body.is_some()) {
                 return Err(error(pos, format!("function '{name}' is called but never defined")));
             }
         }
@@ -465,9 +462,20 @@ impl Parser {
         Ok(Type::Enum { display, signed_values })
     }
 
-    /// Consume any sequence of `[[ ... ]]` attributes (C23). The dump records nothing about
-    /// them (except `nodiscard`, which only affects warnings, not the AST shape).
+    /// Consume any sequence of `[[ ... ]]` attributes (C23) where DAMPF_ASM does not belong.
     fn skip_attributes(&mut self) -> Result<(), ParseError> {
+        let pos = self.peek_pos().clone();
+        match self.attributes()? {
+            None => Ok(()),
+            Some(_) => Err(misplaced_asm(&pos)),
+        }
+    }
+
+    /// Consume any sequence of `[[ ... ]]` attributes (C23); returns the file of a DAMPF_ASM. The
+    /// dump records nothing about the others (except `nodiscard`, which only affects warnings,
+    /// not the AST shape).
+    fn attributes(&mut self) -> Result<Option<String>, ParseError> {
+        let mut asm_file = None;
         while self.peek() == &TokKind::LBracket && self.peek_at(1) == &TokKind::LBracket {
             self.bump(); self.bump();
             // Scan until the matching ]]. Attributes can nest parentheses with argument lists
@@ -489,7 +497,17 @@ impl Parser {
                     TokKind::Eof => return Err(self.err("unterminated attribute")),
                     TokKind::LParen if after_interrupt => { after_lparen = true; self.bump(); }
                     TokKind::Ident(n) => {
-                        if n == "dampf" { seen_dampf = true; }
+                        if n == "dampf" {
+                            seen_dampf = true;
+                            if matches!(self.peek_at(3), TokKind::Ident(n) if n == "asm") {
+                                let pos = self.peek_pos().clone();
+                                let file = self.asm_attribute()?;
+                                if asm_file.replace(file).is_some() {
+                                    return Err(error(&pos, "a function has at most one DAMPF_ASM"));
+                                }
+                                continue;
+                            }
+                        }
                         if n == "interrupt" && seen_dampf { after_interrupt = true; }
                         if after_lparen && kind.is_none() {
                             kind = Interrupt::of(n.as_str());
@@ -506,7 +524,29 @@ impl Parser {
                 }
             }
         }
-        Ok(())
+        Ok(asm_file)
+    }
+
+    /// `dampf::asm("file.s")`, from `dampf`: the file. Reads on only over what is right, up to the
+    /// closing parenthesis.
+    fn asm_attribute(&mut self) -> Result<String, ParseError> {
+        let pos = self.peek_pos().clone();
+        for _ in ["dampf", ":", ":", "asm"] {
+            self.bump();
+        }
+        match (self.peek(), self.peek_at(1).clone(), self.peek_at(2)) {
+            (TokKind::LParen, TokKind::StringLit(file), TokKind::RParen) => {
+                if file.trim().is_empty() {
+                    return Err(error(&pos, "DAMPF_ASM needs the name of the assembly file"));
+                }
+                for _ in ["(", "file", ")"] {
+                    self.bump();
+                }
+                // (the lexer has a string's bytes, one in each char)
+                Ok(String::from_utf8_lossy(&literal_bytes(&file)).into_owned())
+            }
+            _ => Err(error(&pos, "DAMPF_ASM needs one string, the assembly file: DAMPF_ASM(\"asm/f.s\")")),
+        }
     }
 
     // ---------- declarations ----------
@@ -575,7 +615,9 @@ impl Parser {
         if !dims.is_empty() {
             object_const = const_elements(&ty, base_const, object_const);
         }
-        self.skip_attributes()?;
+        if self.attributes()?.is_some() {
+            return Err(misplaced_asm(&pos));
+        }
         if self.peek() == &TokKind::Colon {
             return Err(self.err("bit fields are not supported"));
         }
@@ -1024,17 +1066,16 @@ impl Parser {
         }
         self.functions.insert(name.clone(), (ret_ty.clone(), param_types.clone()));
         // Attributes after the parameter list: `[[nodiscard]]`, `[[dampf::asm("…")]]`, etc.
-        let attributes = self.i;
-        self.skip_attributes()?;
-        if self.toks[attributes..self.i].iter().any(|t| matches!(&t.kind, TokKind::Ident(n) if n == "asm")) {
-            self.asm_functions.insert(name.clone());
-        }
+        let asm_file = self.attributes()?;
 
         // Function prototype without body: declaration only. Java's AstBuilder also adds
         // these to `functions` at first declaration, in order, so prototype-only functions
         // from a header (e.g. `game_init` in `sdevkit/loop.h`) appear in the dump before any
         // of the functions declared later.
         let is_prototype = self.eat(&TokKind::Semi);
+        if is_prototype && asm_file.is_some() {
+            return Err(misplaced_asm(&pos));
+        }
         let (body, locals, params) = if is_prototype {
             (None, Vec::new(), Vec::new())
         } else {
@@ -1078,6 +1119,8 @@ impl Parser {
                 existing.body = body;
                 existing.params = params;
                 existing.locals = locals;
+                existing.definition_pos = pos;
+                existing.asm_file = asm_file;
             }
             if interrupt.is_some() {
                 existing.interrupt = interrupt;
@@ -1086,8 +1129,8 @@ impl Parser {
         }
         let label = format!("_f_{name}");
         let f = Function {
-            name, label, return_type: ret_ty, param_types, pos,
-            params, locals, body, interrupt,
+            name, label, return_type: ret_ty, param_types, definition_pos: pos.clone(), pos,
+            params, locals, body, interrupt, asm_file,
         };
         prog.functions.push(f);
         Ok(())
@@ -1324,6 +1367,8 @@ impl Parser {
                         self.bump(); self.bump();
                         break;
                     }
+                    TokKind::Ident(n) if n == "dampf" && matches!(self.peek_at(3), TokKind::Ident(n) if n == "asm") =>
+                        return Err(misplaced_asm(&pos)),
                     TokKind::Ident(n) => {
                         if attr_name.is_none() { attr_name = Some(n); }
                         self.bump();
@@ -2164,6 +2209,10 @@ impl Parser {
             label: Some(format!("_f_{name}")), param_types: Some(param_types), ty, pos,
         })
     }
+}
+
+fn misplaced_asm(pos: &SourcePos) -> ParseError {
+    error(pos, "DAMPF_ASM belongs on a function's definition after the parameter list")
 }
 
 fn error<S: Into<String>>(pos: &SourcePos, msg: S) -> ParseError {

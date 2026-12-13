@@ -35,7 +35,7 @@ pub fn run(m: &mut Module) -> bool {
     for fi in 0..n {
         let f_name = m.functions[fi].name.clone();
         let callers = sites.get(&f_name).cloned().unwrap_or_default();
-        if callers.is_empty() || is_asm(&m.functions[fi]) {
+        if callers.is_empty() || m.functions[fi].is_asm {
             continue;
         }
         let params_len = m.functions[fi].params.len();
@@ -134,11 +134,6 @@ pub fn run(m: &mut Module) -> bool {
         }
     }
     changed
-}
-
-/// A function with no blocks is considered "assembly" in Java's `MFunction.isAsm()`.
-pub(crate) fn is_asm(f: &Function) -> bool {
-    f.blocks.is_empty()
 }
 
 /// Walks a chain of ptradds back to a `GlobalAddr`; `None` if the chain does not land on a

@@ -19,7 +19,19 @@ type VarKey = *const a::Variable;
 
 fn key(v: &Rc<a::Variable>) -> VarKey { Rc::as_ptr(v) }
 
+/// What the label of a function's C body starts with when the function is written in assembly.
+pub const CHECK_PREFIX: &str = "_dampf_check";
+
 pub fn lower(program: &a::Program) -> Module {
+    lower_with_assembly(program, &HashMap::new())
+}
+
+/// With functions written in assembly (DAMPF_ASM, docs/hints.md): `asm` maps their labels in MIR to
+/// the bytes of locals their code uses. Each becomes a function without code of its own
+/// ([`Function::is_asm`]). Its C body is lowered too, last, as a function of its own named
+/// [`CHECK_PREFIX`] + label: dampf runs it against the assembly, and what only the body calls has
+/// its place in the ROM. Java: `Lower.lower(program, asm, true)`.
+pub fn lower_with_assembly(program: &a::Program, asm: &HashMap<String, i32>) -> Module {
     let mut module = Module::default();
 
     // Globals: translate the AST's initial values (a dampf.ast.Init tree carrying scalar
@@ -55,13 +67,41 @@ pub fn lower(program: &a::Program) -> Module {
         });
     }
 
-    for f in &program.functions {
-        if f.body.is_some() {
-            let mf = lower_function(f, &sizes);
-            module.push_function(mf);
+    let mut checked = Vec::new();
+    for f in program.functions.iter().filter(|f| f.body.is_some()) {
+        let label = mir_label(&f.label);
+        match asm.get(&label) {
+            Some(locals) => {
+                module.push_function(asm_function(f, label, *locals, &sizes));
+                checked.push(f);
+            }
+            None => module.push_function(lower_function(f, label, &sizes)),
         }
     }
+    for f in checked {
+        let label = mir_label(&f.label);
+        let mut body = lower_function(f, format!("{CHECK_PREFIX}{label}"), &sizes);
+        body.check_of = Some(label);
+        module.push_function(body);
+    }
     module
+}
+
+/// The stand-in for a function written in assembly: parameters, a slot for its `locals` bytes, a
+/// return (of 0); no code is generated for it.
+fn asm_function(f: &a::Function, label: String, locals: i32, sizes: &TypeSizes) -> Function {
+    let mut mf = Function::new(label, mtype_of(&f.return_type, sizes), Some(f.definition_pos.clone()));
+    mf.is_asm = true;
+    for p in &f.params {
+        mf.add_param(p.name.clone(), mtype_of(&p.ty, sizes));
+    }
+    if locals > 0 {
+        mf.add_slot(format!("{}__locals", mf.name), locals);
+    }
+    let entry = mf.new_block(Some("entry"));
+    let result = if mf.result == MType::Void { vec![] } else { vec![Value::constant(mf.result, 0)] };
+    mf.add(entry, Instr { op: Op::Ret, ty: MType::Void, ops: result, pos: f.definition_pos.clone(), block: None });
+    mf
 }
 
 /// Byte-size + field-layout lookups keyed by `Program.struct_sizes` / `struct_fields` /
@@ -173,8 +213,8 @@ struct Lowerer<'a> {
     struct_fields: &'a std::collections::HashMap<String, Vec<(String, Type, i32)>>,
 }
 
-fn lower_function<'a>(f: &a::Function, sizes: &'a TypeSizes<'a>) -> Function {
-    let mut mf = Function::new(mir_label(&f.label), mtype_of(&f.return_type, sizes), Some(f.pos.clone()));
+fn lower_function<'a>(f: &a::Function, label: String, sizes: &'a TypeSizes<'a>) -> Function {
+    let mut mf = Function::new(label, mtype_of(&f.return_type, sizes), Some(f.pos.clone()));
     let entry = mf.new_block(Some("entry"));
     assert_eq!(entry, BlockId(0));
 

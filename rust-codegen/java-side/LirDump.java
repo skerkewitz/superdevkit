@@ -8,6 +8,9 @@
  * VariableBanks. With --raw-mir it does none of them: more shapes of MIR for the tests, but code
  * dampf never generates (the rustLirRawMirDiff harness).
  *
+ * A function written in assembly (DAMPF_ASM) has no LIR. Its C body has: dampf compiles it for its
+ * check of the assembly, as _dampf_check_<name>, and so it is printed, after the other functions.
+ *
  * The rustLirRunDiff harness (LirRun) calls of() for the same text and the modules of the ROM it
  * belongs to.
  *
@@ -23,6 +26,7 @@
 
 package dampf.backend;
 
+import dampf.AsmPrograms;
 import dampf.Compiler;
 import dampf.ast.Function;
 import dampf.ast.Program;
@@ -89,8 +93,11 @@ public final class LirDump {
         }
     }
 
-    /** dampf's code for a program: the LIR of every function as text, and the modules of its ROM. */
-    public record Code(String lir, List<String> modules) {}
+    /**
+     * dampf's code for a program: the LIR of every function as text, the modules of its ROM that
+     * dampf generates, and those written by hand (DAMPF_ASM).
+     */
+    public record Code(String lir, List<String> modules, List<String> assembly) {}
 
     public static Code of(Program program, boolean raw) throws Skip {
         if (program.functions().stream().anyMatch(f -> f.interrupt() != null)) {
@@ -101,9 +108,11 @@ public final class LirDump {
             throw new Skip("no test_main");
         }
 
+        AsmPrograms asm;
         MModule mir;
         try {
-            mir = Lower.lower(program);
+            asm = AsmPrograms.of(program, entry);
+            mir = Lower.lower(program, asm.locals(), true);
         } catch (Exception e) {
             throw new Skip("lower failed: " + e);
         }
@@ -113,14 +122,16 @@ public final class LirDump {
         Set<String> secondBank = Set.of();
         try {
             if (!raw) {
-                Reachable.run(mir, Set.of(entry.label()));
+                Reachable.run(mir, asm.roots());
                 Optimizer.run(mir, false, true, dampf.util.PassLimit.none());
+                Set<String> named = asm.named();
                 secondBank = VariableBanks.secondBank(mir.globals().stream().filter(g -> !g.readOnly())
-                        .map(g -> new VariableBanks.Item(g.symbol(), Math.max(1, g.size()), false)).toList());
+                        .map(g -> new VariableBanks.Item(g.symbol(), Math.max(1, g.size()), named.contains(g.symbol()))).toList());
             }
             gen = new MirCodeGen(mir, entry.label(),
                     f -> f, null, dampf.util.PassLimit.none())   // null: no profile, as without --profile
                     .fastRom(true).secondBank(secondBank);
+            asm.tell(gen);
             modules = gen.generate();
         } catch (Exception e) {
             throw new Skip("MirCodeGen failed: " + e);
@@ -131,7 +142,7 @@ public final class LirDump {
         for (MFunction f : mir.functions()) {
             MirCodeGen.Written w = gen.written.get(f);
             if (w == null) {
-                continue;   // function has no code (inlined, asm, or check-only)
+                continue;   // function has no code (inlined, asm)
             }
             // Timing.lineCosts sets the per-line cycles on LSourceLine headers; MirCodeGen's own
             // text() path does this when it writes the module text, but here we go straight to
@@ -139,6 +150,6 @@ public final class LirDump {
             Timing.lineCosts(w.code(), code);
             unit.add(w.code());
         }
-        return new Code(dampf.lir.LPrinter.print(unit, code), modules);
+        return new Code(dampf.lir.LPrinter.print(unit, code), modules, asm.texts());
     }
 }
