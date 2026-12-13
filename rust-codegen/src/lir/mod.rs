@@ -7,6 +7,7 @@
 //! [`LFunction::drop_marks`] takes it out before the LIR passes, so no printed line maps to it.
 //! Java's `LCopy` is not modelled: a φ copy is a pair of instructions, see [`LInstr::from_copy`].
 
+pub mod block_moves;
 pub mod layout;
 pub mod operand;
 pub mod parser;

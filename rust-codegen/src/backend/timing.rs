@@ -5,15 +5,16 @@
 //! the code in FastROM or SlowROM.
 //!
 //! Within a block the code is straight, except for forward branches over a few instructions
-//! and the small loops the generator marks with their bound (shifts, copies). Every way out of
-//! a block (to another block, or the return) gets a cost interval; a jump table of a switch is
+//! and the small loops the generator marks with their bound (shifts, copies). A block move (MVN)
+//! costs its cycles once per byte it moves ([`block_moves`]); where that number is not known there
+//! is no worst case. Every way out of a block (to another block, or the return) gets a cost interval; a jump table of a switch is
 //! a way out to each of its entries.
 //!
 //! Across blocks: the loops of the function, innermost first, each collapsed into one node.
 //! A loop needs a bound on how often its head runs; without one the worst case is unbounded.
 //! The rest is then acyclic, and the bounds are the shortest and longest paths to the return.
 
-use crate::lir::{LFunction, LInstr, LItem, LLabel};
+use crate::lir::{block_moves, LFunction, LInstr, LItem, LLabel};
 use crate::target::master_cycles::{self, Code};
 use rust_mir::analysis::counted_loops::{FnOracle, Oracle};
 use rust_mir::analysis::{CountedLoops, Ranges};
@@ -101,10 +102,11 @@ pub fn of(
     }
 
     let mut items: Vec<LItemRef> = Vec::new();
-    for b in &code.blocks {
-        for it in &b.items {
+    let moves = block_moves::bytes(code);
+    for (bi, b) in code.blocks.iter().enumerate() {
+        for (ii, it) in b.items.iter().enumerate() {
             match it {
-                LItem::Instr(ins) => items.push(LItemRef::Instr(ins)),
+                LItem::Instr(ins) => items.push(LItemRef::Instr(ins, moves.get(&(bi, ii)).copied())),
                 LItem::Label(l) => items.push(LItemRef::Label(l)),
                 _ => {}
             }
@@ -205,7 +207,8 @@ struct Node {
 }
 
 enum LItemRef<'a> {
-    Instr(&'a LInstr),
+    /// An instruction, and the bytes it copies if it is a block move of known length.
+    Instr(&'a LInstr, Option<i64>),
     Label(&'a LLabel),
 }
 
@@ -313,6 +316,19 @@ fn cost(r: master_cycles::Range) -> Bound {
     Bound { best: r.best as i64, worst: r.worst as i64 }
 }
 
+/// The cost of an instruction, a conditional branch not taken. A block move costs its cycles once
+/// per byte; without their number (`moved`), at least one byte and no worst case.
+pub(crate) fn cost_of(i: &LInstr, fast_rom: &Code, moved: Option<i64>) -> Bound {
+    let one = cost(i.master(fast_rom));
+    if !block_moves::is_move(i) {
+        return one;
+    }
+    match moved {
+        None => Bound { best: one.best, worst: UNBOUNDED },
+        Some(n) => Bound { best: times(n, one.best), worst: times(n, one.worst) },
+    }
+}
+
 fn relax(min: &mut [i64], max: &mut [i64], k: usize, b: Bound) {
     if min[k] < 0 {
         min[k] = b.best;
@@ -326,7 +342,7 @@ fn relax(min: &mut [i64], max: &mut [i64], k: usize, b: Bound) {
 fn back_branch(items: &[LItemRef], label: usize, to: usize, name: &str) -> Result<usize, String> {
     let mut j = label + 1;
     while j < to {
-        if let LItemRef::Instr(it) = &items[j] {
+        if let LItemRef::Instr(it, _) = &items[j] {
             if it.is_conditional_branch() && it.operand.as_deref() == Some(name) {
                 return Ok(j);
             }
@@ -369,11 +385,11 @@ fn block(
                         .unwrap_or_else(|e| panic!("{e}"));
                     let mut body = Bound::zero();
                     for j in (from + i + 1)..back {
-                        if let LItemRef::Instr(it) = &items[j] {
-                            body = body.plus(cost(it.master(fast_rom)));
+                        if let LItemRef::Instr(it, moved) = &items[j] {
+                            body = body.plus(cost_of(it, fast_rom, *moved));
                         }
                     }
-                    let LItemRef::Instr(br) = &items[back] else { unreachable!() };
+                    let LItemRef::Instr(br, _) = &items[back] else { unreachable!() };
                     let last = body.plus(cost(br.master(fast_rom)));
                     let again = body.plus(cost(br.master_taken(fast_rom)));
                     let loop_bound = Bound {
@@ -386,9 +402,9 @@ fn block(
                 }
                 i += 1;
             }
-            LItemRef::Instr(it) => {
+            LItemRef::Instr(it, moved) => {
                 let op = it.operand.as_deref();
-                let own = cost(it.master(fast_rom));
+                let own = cost_of(it, fast_rom, *moved);
                 if it.is_conditional_branch() {
                     let taken = a.plus(cost(it.master_taken(fast_rom)));
                     let op_s = op.unwrap_or("");
