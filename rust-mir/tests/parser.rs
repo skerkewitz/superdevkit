@@ -6,7 +6,7 @@ use rust_mir::{parser, printer, verifier};
 use std::rc::Rc;
 
 fn lower_from_c(path: &str) -> rust_mir::mir::Module {
-    let src = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let src = dampf_rs::pp::preprocess(path, &dampf_rs::pp::Options::default()).unwrap_or_else(|e| panic!("{e}"));
     let file = Rc::new(path.to_string());
     let toks = dampf_rs::lex::lex(&src, file).expect("lex");
     let mut prog = dampf_rs::parse::parse(toks).expect("parse");

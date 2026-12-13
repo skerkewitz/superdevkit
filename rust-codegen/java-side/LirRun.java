@@ -132,7 +132,7 @@ public final class LirRun {
             return new Outcome(Verdict.BROKEN, control);
         }
 
-        List<String> command = new ArrayList<>(List.of(rust.toString(), "lir-dump"));
+        List<String> command = new ArrayList<>(List.of(rust.toString(), "lir-dump", "-I", PcReference.KIT_INCLUDE.toString()));
         if (raw) {
             command.add("--raw-mir");
         }

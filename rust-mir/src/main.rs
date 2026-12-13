@@ -12,6 +12,8 @@
 //!                             the analysis-subset)
 //! ```
 //!
+//! Each takes `-I dir` and `-D name[=value]` for the preprocessor (`dampf_rs::pp`).
+//!
 //! Exit codes:
 //!   0  success (globals or MIR text on stdout)
 //!   2  skip: the frontend or lowering cannot handle this file in this slice (interrupt
@@ -19,22 +21,27 @@
 //!   1  hard failure (interpreter error on a file that lowered successfully) — a bug
 
 use dampf_rs::ast::Type;
-use dampf_rs::{check, lex, parse};
+use dampf_rs::{check, lex, parse, pp};
 use rust_mir::{interpret::Interpreter, lower::lower, optimizer, printer::print as print_mir};
 use std::env;
-use std::fs;
 use std::process::ExitCode;
 use std::rc::Rc;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let (options, args) = match pp::Options::from_args(env::args().skip(1)) {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
     match args.as_slice() {
-        [cmd, path] if cmd == "run" => cmd_run(path),
-        [cmd, path] if cmd == "mir" => cmd_mir(path, false),
-        [cmd, path] if cmd == "mir-opt" => cmd_mir(path, true),
-        [cmd, path] if cmd == "ranges" => cmd_ranges(path),
+        [cmd, path] if cmd == "run" => cmd_run(path, &options),
+        [cmd, path] if cmd == "mir" => cmd_mir(path, &options, false),
+        [cmd, path] if cmd == "mir-opt" => cmd_mir(path, &options, true),
+        [cmd, path] if cmd == "ranges" => cmd_ranges(path, &options),
         _ => {
-            eprintln!("usage: rust-mir (run|mir|mir-opt|ranges) <file.c>");
+            eprintln!("usage: rust-mir (run|mir|mir-opt|ranges) [-I dir] [-D name[=value]] <file.c>");
             ExitCode::from(2)
         }
     }
@@ -45,10 +52,10 @@ enum Prepared {
     Skip(String),
 }
 
-fn prepare(path: &str) -> Prepared {
-    let src = match fs::read_to_string(path) {
-        Ok(s) => s,
-        Err(e) => return Prepared::Skip(format!("cannot read {path}: {e}")),
+fn prepare(path: &str, options: &pp::Options) -> Prepared {
+    let src = match pp::preprocess(path, options) {
+        Ok(text) => text,
+        Err(e) => return Prepared::Skip(e.to_string()),
     };
     let file = Rc::new(path.to_string());
     let toks = match lex::lex(&src, file) {
@@ -80,8 +87,8 @@ fn lower_or_skip(prog: &dampf_rs::ast::Program) -> Result<rust_mir::mir::Module,
     })
 }
 
-fn cmd_mir(path: &str, optimize: bool) -> ExitCode {
-    let prog = match prepare(path) {
+fn cmd_mir(path: &str, options: &pp::Options, optimize: bool) -> ExitCode {
+    let prog = match prepare(path, options) {
         Prepared::Ok(p) => p,
         Prepared::Skip(m) => {
             eprintln!("skip: {m}");
@@ -122,8 +129,8 @@ fn cmd_mir(path: &str, optimize: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cmd_run(path: &str) -> ExitCode {
-    let prog = match prepare(path) {
+fn cmd_run(path: &str, options: &pp::Options) -> ExitCode {
+    let prog = match prepare(path, options) {
         Prepared::Ok(p) => p,
         Prepared::Skip(m) => {
             eprintln!("skip: {m}");
@@ -197,11 +204,11 @@ fn cmd_run(path: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn cmd_ranges(path: &str) -> ExitCode {
+fn cmd_ranges(path: &str, options: &pp::Options) -> ExitCode {
     use rust_mir::analysis::{counted_loops::CountedLoops, Hints};
     use rust_mir::mir::MType;
 
-    let prog = match prepare(path) {
+    let prog = match prepare(path, options) {
         Prepared::Ok(p) => p,
         Prepared::Skip(m) => { eprintln!("skip: {m}"); return ExitCode::from(2); }
     };

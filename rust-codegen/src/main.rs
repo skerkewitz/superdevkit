@@ -9,6 +9,8 @@
 //! rust-codegen weights <file.c>             dump the Weights.of() map per function
 //! ```
 //!
+//! The commands that read C take `-I dir` and `-D name[=value]` for the preprocessor.
+//!
 //! Exit codes mirror `rust-mir`:
 //!   0 success
 //!   2 skip (file outside this slice's scope)
@@ -18,13 +20,20 @@ use std::collections::HashSet;
 use std::process::ExitCode;
 use std::rc::Rc;
 
+use dampf_rs::pp;
 use rust_codegen::backend::mir_codegen::CodegenError;
 use rust_codegen::backend::variable_banks;
 use rust_codegen::rom::Interrupt;
 use rust_codegen::target::master_cycles::Code;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
+    let (options, args) = match pp::Options::from_args(std::env::args()) {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            eprintln!("rust-codegen: {e}");
+            return ExitCode::from(1);
+        }
+    };
     match args.get(1).map(String::as_str) {
         Some("lir-text") => match args.get(2) {
             Some(path) => match run_lir_text(path) {
@@ -42,11 +51,11 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
-        Some("lir-dump") => cmd_lir_dump(&args[2..]),
-        Some("compile") => cmd_compile(&args[2..]),
+        Some("lir-dump") => cmd_lir_dump(&args[2..], &options),
+        Some("compile") => cmd_compile(&args[2..], &options),
         Some("link") => cmd_link(&args[2..]),
-        Some("weights") => cmd_weights(&args[2..]),
-        Some("frame-layout") => cmd_frame_layout(&args[2..]),
+        Some("weights") => cmd_weights(&args[2..], &options),
+        Some("frame-layout") => cmd_frame_layout(&args[2..], &options),
         Some("timing") => cmd_timing(&args[2..]),
         Some(other) => {
             eprintln!("rust-codegen: unknown subcommand '{other}'");
@@ -97,7 +106,7 @@ fn optimise(module: &mut rust_mir::mir::Module, entry: &str) -> Result<Code, Str
 /// [`rust_codegen::lir::printer`], byte-identical to `dampf.lir.LPrinter`. The code is selected
 /// from optimised MIR, as dampf does it; with `--raw-mir` from the MIR as it was lowered, which
 /// dampf never does (more shapes for the tests). Mirrors `java-side/LirDump`.
-fn cmd_lir_dump(args: &[String]) -> ExitCode {
+fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
     let (raw, path) = match args {
         [path] => (false, path),
         [flag, path] if flag == "--raw-mir" => (true, path),
@@ -106,7 +115,7 @@ fn cmd_lir_dump(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}")).and_then(|src| {
+    let text = pp::preprocess(path, options).map_err(|e| e.to_string()).and_then(|src| {
         let mut module = raw_mir(path, &src, "test_main")?;
         let code = if raw { Code::fast() } else { optimise(&mut module, "_test_main")? };
         rust_codegen::codegen::emit_module_lir_text(&module, &code)
@@ -127,7 +136,7 @@ fn cmd_lir_dump(args: &[String]) -> ExitCode {
 /// ```
 ///
 /// Weights are formatted as `%.6f` (Java and Rust produce the same text at this precision).
-fn cmd_weights(args: &[String]) -> ExitCode {
+fn cmd_weights(args: &[String], options: &pp::Options) -> ExitCode {
     let Some(path) = args.first() else {
         eprintln!("usage: rust-codegen weights <file.c>");
         return ExitCode::from(1);
@@ -136,10 +145,10 @@ fn cmd_weights(args: &[String]) -> ExitCode {
     use dampf_rs::{check, lex, parse};
     use rust_mir::lower::lower;
 
-    let src = match std::fs::read_to_string(path) {
-        Ok(s) => s,
+    let src = match pp::preprocess(path, options) {
+        Ok(text) => text,
         Err(e) => {
-            eprintln!("skip: cannot read {path}: {e}");
+            eprintln!("skip: {e}");
             return ExitCode::from(2);
         }
     };
@@ -194,7 +203,7 @@ fn run_lir_text(path: &str) -> Result<String, String> {
 }
 
 /// `rust-codegen compile <file.c> -o <out.sfc> [--entry name]`. Entry defaults to `test_main`.
-fn cmd_compile(args: &[String]) -> ExitCode {
+fn cmd_compile(args: &[String], options: &pp::Options) -> ExitCode {
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
     let mut entry = "test_main".to_string();
@@ -228,7 +237,7 @@ fn cmd_compile(args: &[String]) -> ExitCode {
         return ExitCode::from(1);
     };
 
-    match compile(&input, &output, &entry) {
+    match compile(&input, options, &output, &entry) {
         Ok(()) => ExitCode::SUCCESS,
         Err(CompileError::Skip(msg)) => {
             eprintln!("skip: {msg}");
@@ -246,9 +255,8 @@ enum CompileError {
     Fail(String),
 }
 
-fn compile(input: &str, output: &str, entry: &str) -> Result<(), CompileError> {
-    let src = std::fs::read_to_string(input)
-        .map_err(|e| CompileError::Fail(format!("{input}: {e}")))?;
+fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Result<(), CompileError> {
+    let src = pp::preprocess(input, options).map_err(|e| CompileError::Fail(e.to_string()))?;
     let mut module = raw_mir(input, &src, entry).map_err(CompileError::Skip)?;
     if has_assembly_function(input, &src) {
         return Err(CompileError::Skip("the program has a function in assembly (DAMPF_ASM)".to_string()));
@@ -331,7 +339,7 @@ fn cmd_link(args: &[String]) -> ExitCode {
 ///   slot <name> <offset>
 ///   %<n> fused | folded | <offset>
 /// ```
-fn cmd_frame_layout(args: &[String]) -> ExitCode {
+fn cmd_frame_layout(args: &[String], options: &pp::Options) -> ExitCode {
     let Some(path) = args.first() else {
         eprintln!("usage: rust-codegen frame-layout <file.c>");
         return ExitCode::from(1);
@@ -343,9 +351,9 @@ fn cmd_frame_layout(args: &[String]) -> ExitCode {
     use rust_mir::lower::lower;
     use rust_mir::mir::{BlockId, InstrId, MType, Op, ParamId, SlotId};
 
-    let src = match std::fs::read_to_string(path) {
-        Ok(s) => s,
-        Err(e) => { eprintln!("skip: cannot read {path}: {e}"); return ExitCode::from(2); }
+    let src = match pp::preprocess(path, options) {
+        Ok(text) => text,
+        Err(e) => { eprintln!("skip: {e}"); return ExitCode::from(2); }
     };
     let file = Rc::new(path.to_string());
     let toks = match lex::lex(&src, file) {
