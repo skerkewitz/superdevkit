@@ -37,8 +37,9 @@ ROMs differed. Both causes were mistakes in Rust which the later passes normally
 - **An index that is a constant** was never among those that prefer Y. In Java a `Value.Const` is a
   record, so a set finds it by its value; Rust's `ValueKey` has no constants.
 
-With both repaired, every ROM is the same. `switch_table` is too large for a bank at the first nine limits,
-and both refuse it, in other words: `the code of _big is 37270 bytes` in Java, `C_big is 37270 bytes` in Rust.
+With both repaired, every ROM is the same, also with the limits 4, 6, 10, 17, 27, 44, 70, 110, 180, 300, 500
+and 800, which had no part in finding them. `switch_table` is too large for a bank at the low limits, and
+both refuse it, in other words: `the code of _big is 37270 bytes` in Java, `C_big is 37270 bytes` in Rust.
 
 What is missing: with a limit Java turns a budget, or an interrupt that comes too late, into a warning
 (`PassLimit.limited`). Rust checks neither yet. Whoever ports them needs that method.
