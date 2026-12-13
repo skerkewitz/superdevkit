@@ -75,6 +75,12 @@ None is known to be reachable from C. They state what the frontend promises:
 - the `expect("... value")` on operands: the operand is void
 - `not a comparison`, `not a non-comparison binary`: the caller has looked
 
+## For the code generation
+
+`rustFrameLayoutDiff` does not match Java on `expression_types`: from `%90` on, some values of
+`test_main` have other places in the dump. The finished code is the same, optimised and not, so
+the test is in every list but that one. Not looked into here.
+
 ## A bug in dampf itself
 
 The test of array sizes found that Java dampf copies a constant of 8 bytes or more from the wrong

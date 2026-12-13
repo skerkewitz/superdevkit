@@ -33,3 +33,9 @@ regress_local_array_index
 regress_phi_overlap
 regress_phi_through_cast
 wrap8
+address_of_locals
+array_pointers
+array_sizes
+constant_expressions
+expression_types
+names_in_scope
