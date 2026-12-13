@@ -59,7 +59,8 @@ fn enum_and_pointer_arguments_are_converted() {
 #[test]
 fn a_generic_selection_of_a_prototype_converts_too() {
     let (args, _) = call("int16_t a; int32_t r; int32_t wide(int32_t x);
-        void test_main(void) { r = _Generic(a, int16_t: wide, default: wide)(a); }");
+        void test_main(void) { r = _Generic(a, int16_t: wide, default: wide)(a); }
+        int32_t wide(int32_t x) { return x; }");
     assert!(matches!(&args[0], Expr::Convert { ty, .. } if *ty == I32), "{args:?}");
 }
 

@@ -1,59 +1,56 @@
-//! Thin CLI: `dampf-rs <subcommand> <file.c>`.
+//! Thin CLI: `dampf-rs <subcommand> [-I dir] [-D name[=value]] [--headers-dir dir] <file.c>`.
 //!
-//! `tokens <file.c>` prints the token stream (debug).
-//! `ast-dump <file.c>` prints the typed AST in the dump format for diffing against Java.
+//! `preprocess` prints the preprocessed text ([`dampf_rs::pp`]).
+//! `tokens` prints the token stream (debug).
+//! `ast-dump` prints the typed AST in the dump format for diffing against Java.
 
+use dampf_rs::pp::{self, Options};
 use std::env;
-use std::fs;
 use std::process::ExitCode;
 use std::rc::Rc;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
-    match args.as_slice() {
-        [cmd, path] if cmd == "tokens" => cmd_tokens(path),
-        [cmd, path] if cmd == "ast-dump" => cmd_ast_dump(path),
-        _ => {
-            eprintln!("usage: dampf-rs <tokens|ast-dump> <file.c>");
-            ExitCode::from(2)
+    let (options, args) = match Options::from_args(env::args().skip(1)) {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
         }
-    }
-}
-
-fn read(path: &str) -> Option<(String, Rc<String>)> {
-    match fs::read_to_string(path) {
-        Ok(s) => Some((s, Rc::new(path.to_string()))),
-        Err(e) => { eprintln!("cannot read {path}: {e}"); None }
-    }
-}
-
-fn cmd_tokens(path: &str) -> ExitCode {
-    let Some((src, file)) = read(path) else { return ExitCode::from(1) };
-    match dampf_rs::lex::lex(&src, file) {
-        Ok(toks) => {
-            for t in &toks { println!("{} {:?}", t.pos, t.kind); }
+    };
+    let [cmd, path] = args.as_slice() else { return usage() };
+    let run = match cmd.as_str() {
+        "preprocess" => |text: String, _: &str| Ok(text),
+        "tokens" => tokens,
+        "ast-dump" => ast_dump,
+        _ => return usage(),
+    };
+    match pp::preprocess(path, &options).map_err(|e| e.to_string()).and_then(|text| run(text, path)) {
+        Ok(out) => {
+            print!("{out}");
             ExitCode::SUCCESS
         }
-        Err(e) => { eprintln!("{}: lex error: {}", e.pos, e.msg); ExitCode::from(1) }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::from(1)
+        }
     }
 }
 
-fn cmd_ast_dump(path: &str) -> ExitCode {
-    let Some((src, file)) = read(path) else { return ExitCode::from(1) };
-    let toks = match dampf_rs::lex::lex(&src, (*file).clone().into()) {
-        Ok(t) => t,
-        Err(e) => { eprintln!("{}: lex error: {}", e.pos, e.msg); return ExitCode::from(1); }
-    };
-    let mut prog = match dampf_rs::parse::parse(toks) {
-        Ok(p) => p,
-        Err(e) => { eprintln!("{}: parse error: {}", e.pos, e.msg); return ExitCode::from(1); }
-    };
-    if let Err(e) = dampf_rs::check::check(&mut prog) {
-        eprintln!("{}: check error: {}", e.pos, e.msg);
-        return ExitCode::from(1);
-    }
-    print!("{}", dampf_rs::dump::dump(&prog));
-    ExitCode::SUCCESS
+fn usage() -> ExitCode {
+    eprintln!("usage: dampf-rs <preprocess|tokens|ast-dump> [-I dir] [-D name[=value]] [--headers-dir dir] <file.c>");
+    ExitCode::from(2)
+}
+
+fn tokens(text: String, path: &str) -> Result<String, String> {
+    let toks = dampf_rs::lex::lex(&text, Rc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
+    Ok(toks.iter().map(|t| format!("{} {:?}\n", t.pos, t.kind)).collect())
+}
+
+fn ast_dump(text: String, path: &str) -> Result<String, String> {
+    let toks = dampf_rs::lex::lex(&text, Rc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
+    let mut prog = dampf_rs::parse::parse(toks).map_err(|e| format!("{}: parse error: {}", e.pos, e.msg))?;
+    dampf_rs::check::check(&mut prog).map_err(|e| format!("{}: check error: {}", e.pos, e.msg))?;
+    Ok(dampf_rs::dump::dump(&prog))
 }
 
 #[allow(dead_code)]

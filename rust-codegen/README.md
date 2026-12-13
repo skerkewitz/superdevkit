@@ -34,6 +34,8 @@ rust-codegen lir-dump <file.c>            print the LIR dampf's pipeline gives (
 rust-codegen weights <file.c>             lower to MIR and dump Weights.of() per function
 ```
 
+The commands that read C take `-I dir` and `-D name[=value]` for the preprocessor, as dampf does.
+
 Exit codes mirror `rust-mir`: `0` success; `2` skip (not ported: for `compile`,
 programs with interrupt handlers); `1` hard failure.
 

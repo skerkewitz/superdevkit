@@ -93,3 +93,9 @@ unstored
 wrap8
 x_counters
 x_stepped
+address_of_locals
+array_pointers
+array_sizes
+constant_expressions
+expression_types
+names_in_scope

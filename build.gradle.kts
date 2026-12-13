@@ -127,7 +127,10 @@ fun registerRustMirDiff(
                 return p.waitFor() to err.toString(Charsets.UTF_8)
             }
 
-            val (rc, rerr) = run(listOf(rustBin.absolutePath, rustSubcommand, c.absolutePath), rustOut)
+            val (rc, rerr) = run(
+                listOf(rustBin.absolutePath, rustSubcommand, "-I", rootProject.file("lib/include").absolutePath, c.absolutePath),
+                rustOut,
+            )
             val (jc, jerr) = run(
                 listOf("java", "-cp", "${javaSideDir.absolutePath}${File.pathSeparator}$cp", javaDriver, c.absolutePath, rootProject.file("lib/include").absolutePath),
                 javaOut,
@@ -291,6 +294,7 @@ tasks.register("rustFrontendDiff") {
     group = "verification"
     description = "Diffs dampf-rs' typed AST against Java dampf's on every exec test"
     val execDir = rootProject.file("compiler/src/test/resources/exec")
+    val kitInclude = rootProject.file("lib/include").absolutePath
     val rustDir = rootProject.file("rust")
     val knownPassingFile = rustDir.resolve("known-passing.txt")
     val classpathRoots = listOf(
@@ -358,7 +362,7 @@ tasks.register("rustFrontendDiff") {
                 return p.waitFor() to err.toString(Charsets.UTF_8)
             }
 
-            val (rc, rerr) = capture(listOf(rustBin.absolutePath, "ast-dump", c.absolutePath))
+            val (rc, rerr) = capture(listOf(rustBin.absolutePath, "ast-dump", "-I", kitInclude, c.absolutePath))
             if (rc != 0) {
                 val msg = "dampf-rs exit $rc: ${rerr.lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
@@ -366,7 +370,7 @@ tasks.register("rustFrontendDiff") {
             }
 
             val javaErr = ByteArrayOutputStream()
-            val jp = ProcessBuilder("java", "-cp", "${javaSideDir.absolutePath}${File.pathSeparator}$cp", "AstDump", c.absolutePath)
+            val jp = ProcessBuilder("java", "-cp", "${javaSideDir.absolutePath}${File.pathSeparator}$cp", "AstDump", c.absolutePath, kitInclude)
                 .redirectErrorStream(false).redirectOutput(javaOut).start()
             jp.errorStream.copyTo(javaErr)
             val jrc = jp.waitFor()
@@ -421,6 +425,108 @@ tasks.register("rustFrontendDiff") {
 subprojects {
     plugins.withId("java") {
         tasks.named("check") { dependsOn(rootProject.tasks.named("rustFrontendDiff")) }
+    }
+}
+
+// rustPreprocessDiff: dampf's preprocessor in Rust (rust/src/pp) against Java's. The text with its
+// line markers must be the same byte for byte, and an error the same message at the same place, for
+// the cases of rust/fixtures/preprocess/cases.txt (PreprocessTest's and every error there is), the
+// files of OracleTest, every file of the 12 examples' SNES builds with the folders and defines of the
+// kit's build, and the programs of RandomMacros for the seeds 1 to 300 (-PppSeeds=N: 1 to N).
+// rust-codegen/java-side/PreprocessDump.java makes Java's side and the list of the cases.
+val rustPreprocessDiff = tasks.register("rustPreprocessDiff") {
+    group = "verification"
+    description = "Diffs dampf-rs' preprocessed text and errors against dampf's"
+    val rustDir = rootProject.file("rust")
+    val javaSide = listOf(rootProject.file("rust-codegen/java-side/PreprocessDump.java"),
+        rootProject.file("compiler/src/test/java/dampf/frontend/pp/RandomMacros.java"))
+    val headers = rootProject.file("compiler/src/main/resources/dampf/include")
+    val classpathRoots = listOf("compiler", "cli").flatMap { listOf("$it/build/classes/java/main", "$it/build/resources/main") }
+        .map { rootProject.file(it) }
+    val seeds = (findProperty("ppSeeds") ?: "300").toString()
+    inputs.property("seeds", seeds)
+    inputs.files(fileTree(rustDir) { include("src/**", "Cargo.toml", "fixtures/**") })
+    inputs.files(javaSide)
+    inputs.files(classpathRoots)
+    inputs.files(fileTree("compiler/src/test/resources") { include("exec/**", "spelling/**", "style/**") })
+    inputs.files(fileTree("lib") { include("include/**", "snes/**") })
+    inputs.files(fileTree("examples") { exclude("*/build/**") })
+    outputs.dir(layout.buildDirectory.dir("rustPreprocessDiff"))
+    dependsOn(":compiler:classes", ":cli:classes")
+    onlyIf { cargoAvailable() }
+    doLast {
+        fun run(what: String, vararg command: String, directory: File = rootProject.projectDir) {
+            val process = ProcessBuilder(*command).directory(directory).redirectErrorStream(true).start()
+            process.inputStream.bufferedReader().forEachLine { println(it) }
+            val exit = process.waitFor()
+            if (exit != 0) {
+                throw GradleException("rustPreprocessDiff: $what (exit $exit)")
+            }
+        }
+        run("cargo build --release failed", "cargo", "build", "--release", directory = rustDir)
+        val antlr = fileTree(file(System.getProperty("user.home")).resolve(".gradle/caches")) { include("**/antlr4-runtime-*.jar") }
+            .files.firstOrNull() ?: throw GradleException("antlr4-runtime jar not in ~/.gradle/caches")
+        val cp = (classpathRoots + antlr).joinToString(File.pathSeparator) { it.absolutePath }
+        val outDir = layout.buildDirectory.dir("rustPreprocessDiff").get().asFile
+        outDir.deleteRecursively()
+        val classes = outDir.resolve("classes")
+        val results = outDir.resolve("results")
+        results.mkdirs()
+        run("javac on java-side failed", "javac", "-cp", cp, "-d", classes.path, *javaSide.map { it.path }.toTypedArray())
+        run("PreprocessDump failed", "java", "-Ddampf.include=$headers", "-cp", "$classes${File.pathSeparator}$cp",
+            "dampf.frontend.pp.PreprocessDump", results.path,
+            rustDir.resolve("fixtures/preprocess/cases.txt").path, rustDir.resolve("fixtures/preprocess/files").path, seeds)
+
+        val rustBin = rustDir.resolve("target/release/dampf-rs").path
+        val differ = mutableListOf<String>()
+        val crashes = mutableListOf<String>()
+        var same = 0
+        var errors = 0
+        val cases = results.resolve("index.txt").readLines()
+        for (case in cases) {
+            val fields = case.split('\t')
+            val (n, name) = fields
+            val text = results.resolve("$n.rust.txt")
+            val error = results.resolve("$n.rust.err.txt")
+            val rustExit = ProcessBuilder(listOf(rustBin, "preprocess", "--headers-dir", headers.path) + fields.drop(2))
+                .directory(rootProject.projectDir).redirectOutput(text).redirectError(error).start().waitFor()
+            val javaExit = results.resolve("$n.exit").readText().toInt()
+            val javaText = results.resolve("$n.java.txt")
+            if (javaExit == 3) {
+                // dampf's preprocessor crashes; Rust's must refuse the program
+                crashes += "$name: dampf: ${javaText.readText().trim()}; rust: ${error.readText().trim()}"
+                if (rustExit != 1) differ += "$name: dampf crashes, rust exit $rustExit"
+                continue
+            }
+            val rustText = if (rustExit == 0) text else error
+            if (rustExit != javaExit || !rustText.readBytes().contentEquals(javaText.readBytes())) {
+                val java = javaText.readLines()
+                val rust = rustText.readLines()
+                val line = (0..maxOf(java.size, rust.size)).first { java.getOrNull(it) != rust.getOrNull(it) || it >= java.size }
+                differ += "$name ($n.java.txt, ${rustText.name}), line ${line + 1}:\n" +
+                    "        dampf: ${java.getOrNull(line)}\n        rust:  ${rust.getOrNull(line)}"
+            } else {
+                same++
+                if (javaExit == 1) errors++
+            }
+        }
+        println()
+        println("rustPreprocessDiff: ${cases.size} cases, $same the same byte for byte ($errors of them an error), ${crashes.size} where dampf's preprocessor crashes.")
+        if (crashes.isNotEmpty()) {
+            println("  dampf's preprocessor crashes, rust's must report an error:")
+            crashes.forEach { println("    - $it") }
+        }
+        if (differ.isNotEmpty()) {
+            println("  DIFFER (files in build/rustPreprocessDiff/results):")
+            differ.take(20).forEach { println("    * $it") }
+            throw GradleException("rustPreprocessDiff: ${differ.size} case(s) differ")
+        }
+    }
+}
+
+subprojects {
+    plugins.withId("java") {
+        tasks.named("check") { dependsOn(rustPreprocessDiff) }
     }
 }
 
@@ -670,7 +776,8 @@ val rustRomDiff = tasks.register("rustRomDiff") {
 
             // Call rust-codegen compile.
             val rerr = ByteArrayOutputStream()
-            val rp = ProcessBuilder(rustBin.absolutePath, "compile", c.absolutePath, "-o", rustOut.absolutePath, "--entry", "test_main")
+            val rp = ProcessBuilder(rustBin.absolutePath, "compile", "-I", rootProject.file("lib/include").absolutePath, c.absolutePath,
+                "-o", rustOut.absolutePath, "--entry", "test_main")
                 .redirectErrorStream(false).start()
             rp.errorStream.copyTo(rerr)
             val rc = rp.waitFor()
@@ -1281,7 +1388,7 @@ fun registerRustLirDiff(
                 continue
             }
 
-            val (rc, rerr) = run(listOf(rustBin.absolutePath, "lir-dump") + flags + c.absolutePath, rustOut)
+            val (rc, rerr) = run(listOf(rustBin.absolutePath, "lir-dump", "-I", rootProject.file("lib/include").absolutePath) + flags + c.absolutePath, rustOut)
             if (rc == 2) {
                 skipped += name
                 if (name in known) failedKnown += name to "rust-codegen skipped (${rerr.lines().firstOrNull()?.take(200) ?: ""})"
