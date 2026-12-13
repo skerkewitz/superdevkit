@@ -43,11 +43,12 @@ impl Section {
 
     pub fn size(&self) -> usize { self.bytes.len() + self.reserved }
 
-    pub fn emit(&mut self, b: i64) {
+    pub fn emit(&mut self, b: i64) -> Result<(), String> {
         if self.reserved > 0 {
-            panic!("data after .res without contents in {}", self.name);
+            return Err(format!("data after .res without contents in {}", self.name));
         }
         self.bytes.push((b & 0xFF) as u8);
+        Ok(())
     }
 }
 

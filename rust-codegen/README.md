@@ -38,7 +38,10 @@ rust-codegen weights <file.c>             lower to MIR and dump Weights.of() per
 The commands that read C take `-I dir` and `-D name[=value]` for the preprocessor, as dampf does.
 
 Exit codes mirror `rust-mir`: `0` success; `2` skip (not ported: for `compile`,
-programs with interrupt handlers or assembly functions); `1` hard failure.
+programs with interrupt handlers); `1` hard failure.
+
+A function written in assembly (DAMPF_ASM) is checked as dampf checks it, except that its assembly does not
+run against its C body. `compile` says so on stderr for each one.
 
 `build` (`src/driver/`) has the arguments of `dampf build`: source files and folders, `@file`, `-I`,
 `-D`, `--lib`, `--entry`, `--sram`, `--slowrom`, `-o`, with the same defaults, messages and exit codes.
@@ -123,6 +126,13 @@ Slice-2:
   (slice-3t-rom; slice-2 had a tiny generator for `store const to global` there)
 - CLI `compile` subcommand → `src/main.rs`
 
+Slice-3v-asm (functions written in assembly, DAMPF_ASM):
+
+- `dampf.asm.AsmFunction` → `src/asm/asm_function.rs`
+- `dampf.AsmFunctions` → `src/asm_functions.rs`, without the check of the assembly against its C body
+- `dampf.backend.MirCodeGen.asmFrames` → `src/codegen/asm_frames.rs`
+- `java-side/AsmPrograms.java` gives `LirDump` what `dampf.Compiler` takes from the assembly
+
 Slice-3a:
 
 - `dampf.target.Cycles65816` (full table + cycles/length/mode/opcode/name/flags) →
@@ -146,8 +156,8 @@ Slice-3a:
   optimizer-pipeline slice to land that first.
 - `dampf.lir` passes (`Peephole`, `LLayout`, `BranchRelax`, `Widths`, …) — only land when
   the selector needs them to byte-identify.
-- `dampf.asm.AsmFunction` for DAMPF_ASM hand-written functions and `dampf.asm.DbgWriter`
-  for the `.dbg` debug file. Neither affects `.sfc` byte-identity.
+- `dampf.emu.AsmCheck`, which runs a function written in assembly against its C body, and
+  `dampf.asm.DbgWriter` for the `.dbg` debug file. Neither affects `.sfc` byte-identity.
 
 ## Build
 

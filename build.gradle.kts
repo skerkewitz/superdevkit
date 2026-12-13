@@ -675,8 +675,9 @@ val rustRomDiff = tasks.register("rustRomDiff") {
     inputs.file(rustCodegenDir.file("Cargo.toml"))
     inputs.file(rustCodegenKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
+    inputs.files(fileTree(execDir) { include("asm/*.s") })   // (DAMPF_ASM)
     if (rustCodegenFixturesDir.exists()) {
-        inputs.files(fileTree(rustCodegenFixturesDir) { include("*.c", "rom/*.c") })
+        inputs.files(fileTree(rustCodegenFixturesDir) { include("*.c", "rom/*.c", "rom/asm/*.s") })
     }
     outputs.dir(layout.buildDirectory.dir("rustRomDiff"))
     dependsOn(":compiler:compileJava", ":compiler:processResources")
@@ -1300,9 +1301,11 @@ fun registerRustLirDiff(
     description = "Diffs rust-codegen's LIR ($pipeline) against dampf's on every exec test and fixture"
     inputs.dir(rustCodegenDir.dir("src"))
     inputs.file(rustCodegenDir.file("Cargo.toml"))
-    inputs.file(rustCodegenDir.file("java-side/LirDump.java"))
+    val javaSide = listOf("AsmPrograms", "LirDump").map { rustCodegenDir.file("java-side/$it.java").asFile }
+    inputs.files(javaSide)
     inputs.file(rustCodegenLirKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
+    inputs.files(fileTree(execDir) { include("asm/*.s") })   // (DAMPF_ASM)
     if (rustCodegenFixturesDir.exists()) {
         inputs.files(rustCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") })
     }
@@ -1331,13 +1334,12 @@ fun registerRustLirDiff(
         val cp = (classpathRoots + antlr).joinToString(File.pathSeparator) { it.absolutePath }
 
         val javaSideDir = rustCodegenDirFile.resolve("java-side")
-        val javaSideSrc = javaSideDir.resolve("LirDump.java")
-        val javaSideClass = javaSideDir.resolve("dampf/backend/LirDump.class")
-        if (!javaSideClass.exists() || javaSideClass.lastModified() < javaSideSrc.lastModified()) {
-            val javacStatus = ProcessBuilder("javac", "-cp", cp, "-d", javaSideDir.absolutePath, javaSideSrc.absolutePath)
+        val javaSideClasses = listOf("dampf/AsmPrograms.class", "dampf/backend/LirDump.class").map { javaSideDir.resolve(it) }
+        if (javaSideClasses.any { c -> !c.exists() || javaSide.any { c.lastModified() < it.lastModified() } }) {
+            val javacStatus = ProcessBuilder(listOf("javac", "-cp", cp, "-d", javaSideDir.absolutePath) + javaSide.map { it.absolutePath })
                 .inheritIO().start().waitFor()
             if (javacStatus != 0) {
-                throw GradleException("javac on LirDump.java failed (exit $javacStatus)")
+                throw GradleException("javac on ${javaSide.joinToString { it.name }} failed (exit $javacStatus)")
             }
         }
         val runCp = "${javaSideDir.absolutePath}${File.pathSeparator}$cp"
@@ -1455,7 +1457,7 @@ val rustLirRawMirDiff = registerRustLirDiff(
 // it is not part of `check`: run it by hand.
 fun registerRustLirRunDiff(taskName: String, descriptionText: String, raw: Boolean) = tasks.register(taskName) {
     val knownRight = rustCodegenDir.file("lir-run-known-passing.txt").asFile
-    val javaSide = listOf("LirDump", "LirRun").map { rustCodegenDir.file("java-side/$it.java").asFile }
+    val javaSide = listOf("AsmPrograms", "LirDump", "LirRun").map { rustCodegenDir.file("java-side/$it.java").asFile }
     val classes = layout.buildDirectory.dir("$taskName/classes")
     val results = layout.buildDirectory.dir("$taskName/results")
     group = "verification"

@@ -5,15 +5,17 @@
 //! that asm::assembler, asm::linker and rom make a ROM of (compared by `rustRomDiff`); the
 //! variables and constant data come from [`globals`].
 
+pub mod asm_frames;
 pub mod debug_info;
 pub mod globals;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use rust_mir::mir::Module;
 
 use crate::backend::mir_codegen::{self, CodegenError};
+use crate::backend::timing::Bound;
 use crate::codegen::debug_info::SourceFiles;
 use crate::lir::{LItem, LUnit, printer};
 use crate::snes;
@@ -27,10 +29,16 @@ const SEGMENTS_PER_MODULE: usize = 200;
 /// `dampf.backend.MirCodeGen.generate`.
 ///
 /// The functions in `without_code` are compiled but left out: inlined at every call, nothing
-/// needs them in the ROM ([`rust_mir::reachable::need_code`]). `debug_name` makes the name of a C
-/// file in the debug information from its path.
+/// needs them in the ROM ([`rust_mir::reachable::need_code`]). `asm`: the best and worst case of
+/// each function written in assembly. `debug_name` makes the name of a C file in the debug
+/// information from its path.
 pub fn emit_module(
-    module: &Module, entry: &str, without_code: &HashSet<String>, code: &Code, debug_name: &dyn Fn(&str) -> String,
+    module: &Module,
+    entry: &str,
+    without_code: &HashSet<String>,
+    code: &Code,
+    asm: &HashMap<String, Bound>,
+    debug_name: &dyn Fn(&str) -> String,
 ) -> Result<Vec<String>, CodegenError> {
     if let Some(g) = module.globals.iter().find(|g| g.size > globals::MAX_OBJECT) {
         return Err(CodegenError::Fail(format!(
@@ -41,11 +49,13 @@ pub fn emit_module(
     // the functions, then the constant objects: each in a segment of its own
     let mut segments: Vec<String> = Vec::new();
     // the whole module at once: a caller's frame lies above those of the functions it calls
-    let functions = mir_codegen::emit_module_functions(module, code)?;
+    let functions = mir_codegen::emit_module_functions(module, code, asm)?;
     let mut files = SourceFiles::default();
-    for (f, mut lf) in module.functions.iter().zip(functions) {
+    for (f, lf) in module.functions.iter().zip(functions) {
+        let Some(mut lf) = lf else { continue };
         files.rename(&mut lf, debug_name);
-        if without_code.contains(&f.name) {
+        // (the C body of an assembly function is only for dampf's check of the assembly)
+        if f.check_of.is_some() || without_code.contains(&f.name) {
             continue;
         }
         let mut text = String::new();
@@ -69,6 +79,7 @@ pub fn emit_module(
         let mut out = heading(m, parts.len(), code);
         out.push_str(&prelude(module, without_code, parts.len(), &files));
         if m == 0 {
+            out.push_str(&asm_frames::emit(module));
             out.push_str(&globals.ram);
             out.push('\n');
         }
@@ -101,9 +112,13 @@ fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize, file
     writeln!(out, "        .i16").unwrap();
     writeln!(out, "        .importzp dampf_regs, dampf_ptr").unwrap();
     writeln!(out, "        .import dampf_mul16, dampf_mul32, dampf_udiv16, dampf_udiv32, dampf_sdiv32").unwrap();
-    if modules > 1 {
-        let all: Vec<&str> = module.functions.iter().map(|f| f.name.as_str()).filter(|n| !without_code.contains(*n))
-            .chain(module.globals.iter().map(|g| g.symbol.as_str())).collect();
+    if modules > 1 || module.functions.iter().any(|f| f.is_asm) {
+        // (the assembly of DAMPF_ASM imports the globals and the places of its parameters)
+        let all: Vec<String> = module.functions.iter()
+            .filter(|f| f.check_of.is_none() && !without_code.contains(&f.name)).map(|f| f.name.clone())
+            .chain(module.globals.iter().map(|g| g.symbol.clone()))
+            .chain(module.functions.iter().filter(|f| f.is_asm).flat_map(asm_frames::places).map(|(symbol, _)| symbol))
+            .collect();
         for names in all.chunks(8) {
             writeln!(out, "        .global {}", names.join(", ")).unwrap();
         }
@@ -127,13 +142,14 @@ fn skip_reason(e: CodegenError) -> String {
 
 /// Emit the LIR text of every function in `module` (for the `rustLirDiff` harness). The output
 /// is byte-identical to Java's `dampf.lir.LPrinter.print(unit, code)` on the same MIR, where
-/// `unit` contains one `LFunction` per function in order — matches `java-side/LirDump`.
+/// `unit` contains one `LFunction` per function in order, without those written in assembly but
+/// with their C bodies — matches `java-side/LirDump`.
 ///
 /// Returns `Err(skip-reason)` when a feature outside slice-3c's scope is encountered.
-pub fn emit_module_lir_text(module: &Module, code: &Code) -> Result<String, String> {
-    let lfs = mir_codegen::emit_module_functions(module, code).map_err(skip_reason)?;
+pub fn emit_module_lir_text(module: &Module, code: &Code, asm: &HashMap<String, Bound>) -> Result<String, String> {
+    let lfs = mir_codegen::emit_module_functions(module, code, asm).map_err(skip_reason)?;
     let unit = LUnit {
-        items: lfs.into_iter().map(LItem::Function).collect(),
+        items: lfs.into_iter().flatten().map(LItem::Function).collect(),
     };
     Ok(printer::print_with(&unit, code))
 }

@@ -16,6 +16,8 @@ address_of_locals
 arith32
 array_pointers
 array_sizes
+asm_functions
+asm_variables
 banks
 branches
 c23_anon_struct

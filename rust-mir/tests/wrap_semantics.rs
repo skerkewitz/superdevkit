@@ -61,6 +61,7 @@ fn stores_truncated_value() {
             pos: pos(), end: pos(),
         }),
         interrupt: None,
+        asm_file: None,
     };
     let prog = a::Program {
         globals: vec![x.clone()],
@@ -103,6 +104,7 @@ fn signed_right_shift_sign_extends() {
             pos: pos(), end: pos(),
         }),
         interrupt: None,
+        asm_file: None,
     };
     let prog = a::Program {
         globals: vec![y.clone()],
