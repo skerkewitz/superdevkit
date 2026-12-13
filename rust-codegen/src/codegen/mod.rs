@@ -61,10 +61,6 @@ pub fn emit_module(
     debug_name: &dyn Fn(&str) -> String,
     limit: &PassLimit,
 ) -> Result<Modules, CodegenError> {
-    if let Some(g) = module.globals.iter().find(|g| g.size > globals::MAX_OBJECT) {
-        return Err(CodegenError::Fail(format!(
-            "'{}' is {} bytes; objects can be at most 32 KB (docs/memory-map.md)", g.symbol, g.size)));
-    }
     let globals = globals::emit(module, &code.ram_long.iter().cloned().collect());
 
     // the functions, then the constant objects: each in a segment of its own

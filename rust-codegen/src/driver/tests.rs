@@ -108,7 +108,7 @@ fn an_option_without_its_code_is_refused_by_name() {
 #[test]
 fn errors_of_the_program_exit_with_1() {
     let f = Folder::with("errors", &[
-        ("none.c", "void start(void) { }"), ("args.c", "void main(int x) { }"), ("union.c", "union u { int a; }; int main(void) { return 0; }"),
+        ("none.c", "void start(void) { }"), ("args.c", "#include <stdint.h>\nvoid main(uint8_t x) { }"), ("union.c", "union u { char a; }; int main(void) { return 0; }"),
     ]);
     assert_eq!(f.refused("-o ~/x.sfc ~/none.c"), (1, "~/none.c:1:1: error: entry function 'main' is not defined".to_string()));
     assert_eq!(f.refused("-o ~/x.sfc ~/args.c").0, 1);
@@ -122,8 +122,8 @@ fn errors_of_the_program_exit_with_1() {
 #[test]
 fn a_program_of_two_files_becomes_a_rom_with_its_files() {
     let f = Folder::with("build", &[
-        ("src/a.c", "extern int next(void); static int count; int main(void) { count = next(); for (;;) { } }"),
-        ("src/b.c", "static int count = 7; int next(void) { return count++; }"),
+        ("src/a.c", "#include <stdint.h>\nextern int32_t next(void); static int32_t count; int main(void) { count = next(); for (;;) { } }"),
+        ("src/b.c", "#include <stdint.h>\nstatic int32_t count = 7; int32_t next(void) { return count++; }"),
     ]);
     compile(&f.args("-o ~/out/game.sfc ~/src --sram 8192")).unwrap_or_else(|e| panic!("{}", e.text()));
     let rom = fs::read(f.path("out/game.sfc")).unwrap();
@@ -141,8 +141,8 @@ fn a_program_of_two_files_becomes_a_rom_with_its_files() {
 fn a_handler_gets_a_copy_of_the_function_of_its_own_file() {
     use dampf_rs::ast::Interrupt::IRQ;
     let f = Folder::with("handler", &[
-        ("a.c", "void tick(void); int a; static void step(void) { a += 3; } int main(void) { step(); tick(); return 0; }"),
-        ("b.c", "#include <dampf.h>\nint b; static void step(void) { b += 5; } void tick(void) { step(); }\n\
+        ("a.c", "#include <stdint.h>\nvoid tick(void); int32_t a; static void step(void) { a += 3; } int main(void) { step(); tick(); return 0; }"),
+        ("b.c", "#include <dampf.h>\n#include <stdint.h>\nint32_t b; static void step(void) { b += 5; } void tick(void) { step(); }\n\
             DAMPF_INTERRUPT(irq) void on_irq(void) { step(); }"),
     ]);
     let sources = ["a.c", "b.c"].map(|name| front_end::Source { path: f.path(name), options: Default::default() });

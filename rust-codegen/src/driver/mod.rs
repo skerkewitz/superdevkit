@@ -75,7 +75,7 @@ impl Failure {
                 message.as_deref().into_iter().chain(usage.then_some(USAGE)).collect::<Vec<_>>().join("\n"),
             Failure::Program(errors) => {
                 let mut lines: Vec<String> = errors.iter().map(ToString::to_string).collect();
-                if errors.iter().any(front_end::Error::outside_subset) {
+                if errors.iter().any(|e| e.subset) {
                     lines.push("note: dampf accepts a subset of C: docs/subset.md".to_string());
                 }
                 lines.join("\n")

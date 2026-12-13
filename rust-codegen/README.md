@@ -96,10 +96,16 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   tasks say whether code differs; **this one says whether it is wrong.** A program with interrupt
   handlers also runs under `java-side/InterruptCheck.java`: an interrupt may not touch what the main
   code holds. `fixtures/interrupts/` is for that.
-- `rustRefusedDiff` — a program dampf refuses, `rust-codegen compile` and `build` refuse with the same
-  message at the same line, and with the same timing report if it is refused for its time. For every `.c`
-  file in `rust-codegen/fixtures/refused/`: handlers, budgets, the IRQ's window, and assembly that does not
-  do what its C body does.
+- `rustRefusedDiff` — what dampf refuses or warns about, `rust-codegen build` does as well: the same
+  text, places included, and the same exit code. The cases are in `rust-codegen/fixtures/refused/`:
+  `every-error.txt` has one for each place in dampf that gives an error or a warning, `java-tests.txt`
+  the programs of Java's own tests. The `.c` files (handlers, budgets, the IRQ's window, assembly that
+  does not do what its C body does) also go through `compile`, and their timing reports are compared.
+  `java-side/RefusedDump.java` describes the format. Where dampf itself is wrong, `java-faults.txt` has the
+  program and `expected-differences.txt` names each case in which Rust does something else. The execution
+  tests and random programs (`-PrefusedSeeds=N`) go through as well: Rust may not refuse what dampf
+  accepts. Where a file is no C at all only the line and the exit code are compared, for ANTLR words those
+  messages.
 - `rustArgumentsDiff` — runs every command line of `rust-codegen/fixtures/arguments/cases.txt`
   (`--replace`, `--opt-limit`, assembly against its C body) with both compilers: what they print, the
   exit code and the ROM must be the same.

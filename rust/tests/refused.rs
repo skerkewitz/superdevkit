@@ -1,5 +1,6 @@
 //! What the frontend refuses, with the message. Lower relies on it: each of these used to become
-//! code that guessed a type or a size, or a panic. The messages are Java's where Java has one.
+//! code that guessed a type or a size, or a panic. These are a few that need no Java to run; the gate
+//! `rustRefusedDiff` compares every error with Java's.
 
 use std::rc::Rc;
 
@@ -41,6 +42,9 @@ fn arrays_and_initialisers() {
         ("", "uint8_t x[];", "the size of 'x' is unknown"),
         ("struct s; struct s v;", "", "the size of 'v' is unknown"),
         ("extern uint8_t e;", "", "'e' is declared extern but never defined"),
+        // dampf does not end here (Java fault h)
+        ("struct s; struct s v[] = { 1 };", "", "too many initializers"),
+        ("struct s; struct s *p;", "*p = *p;", "the size of struct s is unknown"),
     ]);
 }
 
@@ -86,15 +90,15 @@ fn what_lower_has_no_code_for() {
         (s, "a[f()] = 1;", "a void value is used"),
         (s, "return 1;", "'return' with a value in a void function"),
         (s, "x = v;", "a number is needed here, not struct s"),
-        (s, "v = 1;", "cannot assign a value of type int32_t to struct s"),
-        (s, "v = (w = v);", "incompatible struct types"),
+        (s, "v = 1;", "incompatible struct types"),
+        (s, "v = (w = v);", "the value of a struct assignment"),
         (s, "x = (v = w).x;", "'.' needs a struct"),
         (s, "a = b;", "arrays cannot be assigned"),
-        (s, "a++;", "'++' needs a number or a pointer"),
+        (s, "a++;", "arrays cannot be assigned"),
         (s, "--a;", "arrays cannot be assigned"),
-        (s, "(void)x = 1;", "a cast cannot be assigned to"),
-        (s, "++(uint8_t)x;", "a cast cannot be assigned to"),
-        (s, "x + 1 = 2;", "the left side of an assignment must be a variable or an element"),
+        (s, "(void)x = 1;", "unexpected Assign"),
+        (s, "++x++;", "the left side of an assignment must be a variable or an element"),
+        (s, "x + 1 = 2;", "unexpected Assign"),
         (s, "p = &5;", "'&' needs a variable or an element"),
         (s, "*x = 1;", "'*' needs a pointer"),
         (s, "x[1] = 1;", "'[]' needs an array or a pointer"),

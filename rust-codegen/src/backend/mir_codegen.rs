@@ -20,9 +20,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use dampf_rs::source::SourcePos;
 use rust_mir::analysis::Ranges;
 use rust_mir::context_copies::Contexts;
-use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId, SlotId};
+use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, ParamId, SlotId};
 use rust_mir::pass_limit::PassLimit;
 
 use crate::backend::contexts::{self, Pages};
@@ -54,6 +55,8 @@ pub enum CodegenError {
     Unsupported(String),
     /// A real failure (missing entry, bad input, I/O). Treat as hard failure (exit 1).
     Fail(String),
+    /// The C program is the reason, at this place.
+    Program(SourcePos, String),
 }
 
 impl std::fmt::Display for CodegenError {
@@ -61,6 +64,7 @@ impl std::fmt::Display for CodegenError {
         match self {
             CodegenError::Unsupported(m) => write!(f, "unsupported: {m}"),
             CodegenError::Fail(m) => write!(f, "{m}"),
+            CodegenError::Program(pos, m) => write!(f, "{pos}: error: {m}"),
         }
     }
 }
@@ -101,6 +105,17 @@ pub fn emit_module_functions(
     emit_placed(&module, &ranges, code, contexts, asm, limit).map(|(code, _)| code)
 }
 
+/// The code of a function must not run on into what lies behind it. `unreachable()` is no code, so it
+/// cannot be the end, which dampf has no message for.
+fn check_end(f: &Function) -> Result<(), CodegenError> {
+    let last = f.blocks.last().and_then(|b| b.instrs.last()).map(|id| &f.nodes[id.0]);
+    match last {
+        Some(i) if matches!(i.op, Op::Unreachable) => Err(CodegenError::Program(i.pos.clone(),
+            "unreachable() cannot be the end of a function's code".to_string())),
+        _ => Ok(()),
+    }
+}
+
 /// The frames must fit between the start of `dampf_frame` and the stack.
 fn check_frame_total(total: i32) -> Result<(), CodegenError> {
     if total > snes::MAX_FRAME {
@@ -123,6 +138,7 @@ fn emit_placed(
     if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
         return Err(CodegenError::Unsupported(format!("function '{}' has no blocks", f.name)));
     }
+    module.functions.iter().filter(|f| !f.is_asm).try_for_each(check_end)?;
 
     // Globals: the ROM symbols go into Selection.rom for every function.
     let rom: HashSet<String> = module
@@ -338,7 +354,7 @@ fn place(
     // The places are checked twice: before a register can take one, and with their addresses.
     let is_own = |o: &Owner| own_keys.contains(&o.key);
     let is_parameter = |o: &Owner| o.key.starts_with('p');
-    let check_written = |lf: &LFunction| report(&f.name, place_check::written(lf, &is_own, &is_parameter));
+    let check_written = |lf: &LFunction| report(f, place_check::written(lf, &is_own, &is_parameter));
     check_written(&lf)?;
     choose_registers(&mut lf, &loop_bounds);
     if let Some(mut biased) = biased {
@@ -365,7 +381,7 @@ fn place(
     // every function, matching Java's `MirCodeGen.parameterNotes`.
     prepend_parameter_notes(&mut lf, f, &sel, layout, base);
     place_colouring::assign_places(&mut lf, &an_post, &sel.abs_frame);
-    report(&f.name, place_check::check(&lf, &is_own, &is_parameter))?;
+    report(f, place_check::check(&lf, &is_own, &is_parameter))?;
     lf.drop_marks();
 
     // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
@@ -451,13 +467,17 @@ impl Unfinished {
 }
 
 /// What [`place_check`] found in `function` (five problems at most) as an error: a bug of the
-/// selection, the marks or the colouring, whose code would compute wrong values.
-fn report(function: &str, problems: Vec<String>) -> Result<(), CodegenError> {
+/// selection, the marks or the colouring, whose code would compute wrong values. C can reach it
+/// (`*(uint8_t *)w` with a 16-bit `w`, Java fault j), so the error has the function's place.
+fn report(f: &Function, problems: Vec<String>) -> Result<(), CodegenError> {
     if problems.is_empty() {
         return Ok(());
     }
-    Err(CodegenError::Fail(format!(
-        "the frame places of {function} are wrong: {}", problems[..problems.len().min(5)].join("; "))))
+    let message = format!("the frame places of {} are wrong: {}", f.name, problems[..problems.len().min(5)].join("; "));
+    Err(match &f.pos {
+        Some(pos) => CodegenError::Program(pos.clone(), message),
+        None => CodegenError::Fail(message),
+    })
 }
 
 /// The end of a function's frame whose coloured places begin at `start`: after the highest of its

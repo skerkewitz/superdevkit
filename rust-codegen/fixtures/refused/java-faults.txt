@@ -1,0 +1,66 @@
+The faults of dampf itself that rust/journal/rust-refusals.md describes, a program for each. Rust copies
+a, b, c, e, f and i, so that the messages can be compared; for d, g and j it does something else, which
+expected-differences.txt says. h is not here, for dampf runs out of memory. A fix in Java changes these cases and that file.
+
+//// fault a
+#include <stdint.h>
+uint8_t u;
+void first(uint8_t x) { nope(); u = x; }
+void second(void) { }
+void test_main(void) { second(); }
+//// fault b
+#include <stdint.h>
+void first(void) { nope(); }
+enum late { LATE = 3 };
+void test_main(void) { uint8_t x = LATE; (void)x; }
+//// fault c
+#include <stdint.h>
+void first(uint8_t x) { switch (x) { case 1: nope(); break; default: break; } }
+void test_main(void) { break; }
+//// fault d
+#include <stdint.h>
+#include <dampf.h>
+struct s { uint8_t x; } v, w; struct open;
+uint8_t a[3], u;
+void f(uint8_t x) { u = x; @@ }
+void test_main(void) { f(1); }
+//// each
+v;
+a;
+"abc";
+(void)v;
+v = (w = v);
+u = (w = v).x;
+unreachable();
+if (x) unreachable();
+struct open *p = 0; *p = *p;
+struct open o = { }; (void)&o;
+uint8_t e[] = { }; e[0] = 1;
+//// fault e
+#include <stdint.h>
+uint8_t u;
+void test_main(void) { u = sizeof(uint8_t[3]); }
+//// fault f
+#include <stdint.h>
+void f(volatile uint8_t *);
+void f(volatile uint8_t *p) { *p = 1; }
+void test_main(void) { }
+//// fault g
+#include <stdint.h>
+uint8_t u = 7, v;
+void test_main(void) { v = _Alignof u; }
+//// fault j
+#include <stdint.h>
+uint8_t u; uint16_t w = 0x1234;
+void test_main(void) { u = *(uint8_t *)w; }
+//// fault i
+#include <stdint.h>
+struct open;
+@@
+void test_main(void) { }
+//// each
+struct open x = { };
+struct open x[2] = { };
+struct open x[] = { };
+uint8_t x[] = { };
+void f(void) { static struct open x = { }; }

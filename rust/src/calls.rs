@@ -82,7 +82,6 @@ fn expression(e: &Expr, visit: &mut dyn FnMut(&Expr)) {
         Expr::Decay { array, .. } => expression(array, visit),
         Expr::PointerAdd { pointer, offset, .. } => { expression(pointer, visit); expression(offset, visit); }
         Expr::Unsupported { operands, .. } => for op in operands { expression(op, visit); },
-        Expr::LvalueCompoundAssign { target, rhs, .. } => { expression(target, visit); expression(rhs, visit); }
         Expr::Const { .. } | Expr::EnumConst { .. } | Expr::Var { .. } => {}
     }
     visit(e);

@@ -1,0 +1,361 @@
+The programs of Java dampf's own tests of its errors and warnings, for rustRefusedDiff (the format is in
+java-side/RefusedDump.java). Those the tests accept are here as well: Rust must not refuse them.
+
+//// AllErrorsTest
+#include <stdint.h>
+int a;
+long b;
+uint8_t fine;
+void f(void) { float x = 1; double y = 2; }
+//// + b.c
+#include <stdint.h>
+void g(void) { goto out; out: ; }
+void main(void) { }
+//// AstBuilderTest, DAMPF_RANGE
+#include <stdint.h>
+#include <dampf.h>
+uint8_t g;
+void f(uint8_t a) { DAMPF_RANGE(@@); (void)a; }
+void test_main(void) { f(1); }
+//// each
+a, 0, 3
+g, 0, 3
+a, 0, g
+a, 5, 3
+a, 0, 300
+//// AstBuilderTest, redefinition in another file
+#include <stdint.h>
+uint8_t phase;
+//// + b.c
+#include <stdint.h>
+uint8_t phase;
+//// AstBuilderTest, redefinition through a header
+#include "g.h"
+//// + b.c
+#include "g.h"
+//// + g.h
+#include <stdint.h>
+uint8_t shared;
+//// AstBuilderTest, tentative definitions
+#include <stdint.h>
+uint8_t a; uint8_t a = 1; static uint8_t s;
+void test_main(void) { a = s; }
+//// + b.c
+#include <stdint.h>
+extern uint8_t a; static uint8_t s;
+//// AstBuilderTest, file scope
+#include <stdint.h>
+@@
+void test_main(void) { }
+//// each
+unsigned short x;
+long x;
+uint16_t x = 3000000000;
+union u { uint8_t a; };
+void f(uint8_t x) { again: goto again; }
+static_assert(sizeof(uint8_t) == 2, "byte should be 1");
+static_assert(1 == 0);
+_Static_assert(sizeof(uint8_t) == 1, "ok");
+uint8_t v = 3; static_assert(v == 3, "v is 3");
+void f(void) { static_assert(sizeof(uint16_t) == 2, "u16"); _Static_assert(sizeof(int32_t) == 4); static_assert(1 + 1 == 2); }
+enum Wide : uint16_t { W_A = 1, W_B = 2 }; enum Wide w;
+enum Narrow : uint8_t { OK = 100, OVERFLOW = 300 };
+enum Bad : void { X };
+uint16_t ref; typeof(ref) copy;
+typeof(int16_t) copy;
+uint16_t ref; typeof_unqual(uint16_t) a; typeof_unqual(ref) b;
+static uint8_t f() { return 7; } void g(void) { uint8_t x = f(); (void)x; }
+static uint8_t f(); static uint8_t f() { return 11; } void g(void) { uint8_t x = f(); (void)x; }
+uint32_t a = 1'000'000; uint32_t b = 0xFF'FF'FF'FF; uint8_t c = 0b1010'1010; uint16_t d = 0'7'7'7;
+void f(void) { __dampf_unreachable(1); }
+[[nodiscard]] static uint8_t get(void) { return 1; } void f(void) { get(); }
+[[nodiscard]] static uint8_t get(void) { return 1; } void f(void) { (void)get(); }
+static uint8_t f(uint8_t x) { return 7; } void g(void) { uint8_t y = f(0); (void)y; }
+void f(void) { uint8_t x; x = 5; }
+static void in(uint8_t *p) { (void)p; } void f(void) { uint8_t x = 5; in(&x); }
+static uint8_t f([[maybe_unused]] uint8_t x) { return 7; } void g(void) { [[maybe_unused]] uint8_t local = 3; uint8_t y = f(0); (void)y; }
+[[nontheless]] static uint8_t f(void) { return 1; } void g(void) { (void)f(); }
+struct R { uint8_t tag; struct { uint16_t x; uint16_t y; }; uint8_t flags; }; struct R r;
+struct B { uint8_t x; struct { uint8_t x; }; };
+struct B { uint8_t t; union { uint16_t a; uint16_t b; }; };
+uint16_t x = nullptr;
+uint8_t *p = nullptr; void f(void) { if (p == nullptr) { p = nullptr; } }
+constexpr uint8_t X;
+constexpr uint8_t ARR[3] = { 1, 2, 3 };
+extern uint8_t runtime; constexpr uint8_t X = runtime;
+static constexpr uint8_t X = 1;
+constexpr uint8_t N = 7; uint8_t arr[N]; void f(void) { arr[0] = 0; }
+constexpr uint16_t A = 100; constexpr uint16_t B = (uint16_t)(A + 5); uint16_t out; void f(void) { out = B; }
+uint8_t out[8]; void f(void) { constexpr uint8_t N = 4; uint8_t arr[N]; for (uint8_t i = 0; i < N; i++) arr[i] = i; for (uint8_t i = 0; i < N; i++) out[i] = arr[i]; }
+//// AstBuilderTest, recursion
+#include <stdint.h>
+static void pop_chain(uint8_t n);
+static void update_bubble(uint8_t n) { pop_chain(n); }
+static void pop_chain(uint8_t n) { if (n) update_bubble((uint8_t)(n - 1)); }
+void test_main(void) { update_bubble(3); }
+//// AstBuilderTest, never defined
+#include <stdint.h>
+void missing(uint8_t x);
+void test_main(void) { missing(1); }
+//// AstBuilderTest, sizeof
+#include <stdint.h>
+typedef struct { uint8_t a; int16_t b; } Pair;
+typedef struct { uint8_t a; uint8_t b; int16_t c; } Quad;
+Pair p;
+Pair pairs[5];
+const char *names[3] = { "a", "b", "c" };
+uint32_t s;
+void test_main(void) { s = @@; }
+//// each
+sizeof(uint8_t *)
+sizeof p
+sizeof names / sizeof names[0]
+sizeof(pairs) / sizeof(Pair)
+sizeof names / 2
+sizeof(Quad)
+//// AstBuilderTest, enums
+#include <stdint.h>
+typedef enum { M_IDLE, M_WALK, M_JUMP } Mode;
+enum Turn { T_LEFT = -1, T_NONE, T_RIGHT };
+enum Other { O_A, O_B };
+Mode mode;
+enum Turn turn;
+uint8_t u;
+uint32_t s;
+Mode list[6];
+static Mode next(Mode m) { return m == M_IDLE ? M_WALK : M_IDLE; }
+static void set(enum Turn *t, enum Turn v) { *t = v; }
+typedef struct { Mode mode; enum Turn turn; } Actor;
+Actor actors[2] = { { M_WALK, T_LEFT }, { M_JUMP, T_RIGHT } };
+const Mode table[2] = { M_JUMP, M_IDLE };
+void test_main(void) {
+@@
+}
+//// each
+Mode m = M_JUMP; mode = m; mode = next(mode); mode = u ? M_WALK : mode; mode = table[u & 1]; mode = actors[1].mode;
+actors[0] = actors[1]; actors[0].turn = turn = T_RIGHT; set(&turn, T_NONE); turn = (enum Turn)-1; turn = (enum Turn)turn;
+u = mode; u = (uint8_t)(turn + 1); switch (mode) { case M_IDLE: u = 1; break; default: break; }
+mode = 1;
+turn = O_B;
+mode = u;
+mode = M_IDLE + 1;
+mode = mode + 1;
+mode += 1;
+mode = u ? M_WALK : 2;
+mode = (uint8_t)mode;
+mode++;
+--turn;
+mode = (Mode)u;
+turn = (enum Turn)2;
+turn = (enum Turn)mode;
+uint8_t *p = (uint8_t *)&mode; *p = 7;
+Mode *p = &u;
+s = sizeof mode;
+s = sizeof list / sizeof list[0];
+mode = next(u);
+//// AstBuilderTest, enums at file scope
+#include <stdint.h>
+typedef enum { M_IDLE, M_WALK, M_JUMP } Mode;
+uint8_t u;
+@@
+void test_main(void) { }
+//// each
+Mode bad = 2;
+Mode f(void) { return 0; }
+void f(Mode m) { (void)m; } void g(void) { f(u); }
+typedef struct { Mode m; } S; S s = { 5 };
+//// AstBuilderTest, the widths of enums
+#include <stdint.h>
+enum Small { S_A, S_B = 255 } small;
+enum Word { W_A, W_B = 256 } word;
+enum Negative { N_A = -128, N_B = 127 } negative;
+enum NegativeWord { NW_A = -129, NW_B } negativeWord;
+enum Long { L_A, L_B = 65536 } wide;
+enum NegativeLong { NL_A = -40000, NL_B } negativeWide;
+typedef struct { uint8_t a; enum Small s; enum Word w; } Packed;
+Packed packed;
+enum Small list[3];
+void test_main(void) { packed.s = S_B; }
+//// AstBuilderTest, an enum from a header
+#include "e.h"
+State state = B;
+State get(void) { return state; }
+//// + b.c
+#include "e.h"
+void test_main(void) { state = get(); }
+//// + e.h
+typedef enum { A, B } State;
+extern State state;
+State get(void);
+//// AstBuilderTest, _Generic
+#include <stdint.h>
+static uint8_t f8(uint8_t x) { return x; }
+static uint16_t f16(uint16_t x) { return x; }
+#define F(x) _Generic((x), uint8_t: f8, uint16_t: f16)(x)
+uint8_t  a; uint16_t b;
+void test_main(void) {
+    int32_t wide = 0; uint8_t x = 0; (void)wide; (void)x;
+    @@
+}
+//// each
+a = _Generic((wide), uint8_t: (uint8_t)1, uint16_t: (uint8_t)2);
+a = _Generic((x), uint8_t: (uint8_t)1, uint8_t: (uint8_t)2);
+a = _Generic((x), default: (uint8_t)1, default: (uint8_t)2);
+a = F((uint8_t)1); b = F((uint16_t)2);
+a = _Generic((x), uint8_t: 42)(x);
+//// AstBuilderTest, fallthrough
+#include <stdint.h>
+#include <dampf.h>
+uint8_t r;
+static uint8_t pick(uint8_t k) {
+    switch (k) { case 0: return 1; case 1: return 2; }
+    unreachable();
+}
+void test_main(void) {
+    uint8_t k = pick(1);
+    switch (k) { @@ }
+}
+//// each
+case 1: r = 1; case 2: r = 2; break;
+case 1: r = 1; [[fallthrough]]; case 2: r = 2; break;
+//// ParserTest
+#include "defs.h"
+#include <stdint.h>
+
+uint8_t f(void) {
+    return ONE + ;
+}
+//// + defs.h
+#define ONE 1
+#define TWO 2
+//// PlainCharTest
+#include <stdint.h>
+char c, d, buf[8];
+const char *s = "TEXT";
+uint8_t u, table[256];
+int8_t i8;
+int16_t i16;
+uint16_t u16;
+int32_t i32;
+typedef char letter;
+letter l = 'a';
+static char pass(char x) { return x; }
+static void take16(int16_t v) { i16 = v; }
+void test_main(void) {
+@@
+}
+//// each
+d = c;
+buf[0] = c;
+buf[1] = *s;
+c = pass(d);
+c = s[2];
+char e = c; d = e;
+c = 'a';
+c = (char)('0' + u % 10);
+c = 200;
+c = u;
+c = (char)i16;
+buf[2] = 0;
+u = c;
+i8 = c;
+u = (uint8_t)c;
+i8 = (int8_t)*s;
+u = c == 'a';
+u = c != '\0';
+u = c == 0;
+u = 'x' == c;
+u = c == d;
+u = *s != buf[0];
+u = c == 127;
+if (c) { u = 1; }
+while (*s) { s++; }
+u = !c;
+u = c && d;
+u = c || u;
+u = c ? 1 : 2;
+for (; *s != 0; s++) { }
+switch (c) { case 'a': u = 1; break; case '\n': u = 2; break; default: break; }
+s = s + 1;
+u = (uint8_t)(s - (const char *)buf);
+s++;
+c = *(s + 2);
+u = (uint8_t)((uint8_t)c - '0');
+i16 = (int16_t)(uint8_t)c;
+u = table[(uint8_t)c];
+u = (uint8_t)c >= '0' && (uint8_t)c <= '9';
+i16 = i8 = c;
+u = sizeof c;
+u = sizeof(char);
+char *p = &c; *p = 'b';
+i8 = (int8_t)(i8 + 1); u = (uint8_t)(i8 >> 1); i16 = i8;
+i16 = c + 1;
+u = (uint8_t)(c - '0');
+u = (uint8_t)(c - ' ');
+i16 = c * 2;
+i16 = c / 2;
+i16 = c % 10;
+i16 = 1 + c;
+i16 = -c;
+i16 = +c;
+i16 = c << 1;
+i16 = c >> 1;
+u = (uint8_t)(c & 0x7f);
+i16 = c | 1;
+i16 = c ^ d;
+i16 = ~c;
+u = c < 'a';
+u = c <= 'z';
+u = c > 0;
+u = c >= ' ';
+u = d < c;
+u = c == -1;
+u = c == 200;
+u = c != u;
+u = i8 == c;
+c++;
+++c;
+c--;
+--c;
+c += 1;
+c -= 'a';
+c |= 0x20;
+d = c++;
+u = table[c];
+u = table[*s];
+s = s + c;
+i16 = c;
+u16 = *s;
+i32 = c;
+take16(c);
+c = u ? c : ' ';
+i16 = d + 1;
+i16 = l + 1;
+i16 = (int16_t)c;
+u16 = (uint16_t)*s;
+i32 = (int32_t)buf[0];
+s = (const char *)c;
+switch (c) { case 'a': break; case -1: break; }
+switch (*s) { case 200: break; }
+switch ((uint8_t)c) { case 200: break; }
+unsigned char x = 1; u = x;
+signed char x = 1; i8 = x;
+//// InterruptContextsTest
+#include <stdint.h>
+#include <dampf.h>
+uint16_t g;
+@@
+//// each
+DAMPF_INTERRUPT(irq) void on_irq(void) { g++; } void test_main(void) { on_irq(); }
+DAMPF_INTERRUPT(irq) void a(void) { } DAMPF_INTERRUPT(irq) void b(void) { } void test_main(void) { }
+DAMPF_INTERRUPT(irq) uint16_t f(void) { return g; } void test_main(void) { }
+DAMPF_INTERRUPT(irq) void test_main(void) { }
+DAMPF_INTERRUPT(brk) void f(void) { } void test_main(void) { }
+//// ConversionWarningTest, the build goes on
+#include <stdint.h>
+uint8_t wait[] = { 420 };
+uint8_t out;
+void test_main(void)
+{
+    out = wait[0];
+}

@@ -137,6 +137,9 @@ generator was not to be touched in this slice.
 
 ## What differs from dampf
 
+The first three have been ported since, and the fourth as dampf has it: see
+`rust/journal/rust-refusals.md`.
+
 - **Plain C types.** dampf refuses `int`, `short` and the like outside `int main(void)`; Rust's parser
   takes them. It also takes an unused parameter, and `sizeof` of a type whose size differs on the PC;
   both are errors in dampf.

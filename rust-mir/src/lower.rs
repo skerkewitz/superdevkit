@@ -370,10 +370,6 @@ fn collect_address_taken_expr(e: &Expr, out: &mut HashSet<VarKey>) {
             collect_address_taken_expr(pointer, out);
             collect_address_taken_expr(offset, out);
         }
-        Expr::LvalueCompoundAssign { target, rhs, .. } => {
-            collect_address_taken_expr(target, out);
-            collect_address_taken_expr(rhs, out);
-        }
         // A cast (`(const uint8_t *)&a`), a hint or a pointer difference: look inside.
         Expr::Unsupported { operands, .. } => {
             for o in operands { collect_address_taken_expr(o, out); }
@@ -568,15 +564,12 @@ impl<'a> Lowerer<'a> {
             for p in &mut b.preds { *p = new_index[p]; }
         }
         for n in &mut self.mf.nodes {
-            // Instructions that belong to a block that is no longer reachable are kept in
-            // `mf.nodes` (nodes is an append-only arena), but their jump targets may also
-            // point to removed blocks. Skip the op remap for them — they are unreferenced,
-            // and `new_index[dead]` would panic.
-            if let Some(b) = &mut n.block {
-                match new_index.get(b).copied() {
-                    Some(nb) => *b = nb,
-                    None => continue,
-                }
+            // `mf.nodes` only grows: an instruction of a removed block, or a φ that was removed, is
+            // still there and may name blocks that are gone. Nothing refers to it.
+            let Some(b) = &mut n.block else { continue };
+            match new_index.get(b).copied() {
+                Some(nb) => *b = nb,
+                None => continue,
             }
             match &mut n.op {
                 Op::Jump { target } => *target = new_index[target],
@@ -1067,9 +1060,6 @@ impl<'a> Lowerer<'a> {
                 let add = Instr { op: Op::PtrAdd, ty: MType::Ptr,
                     ops: vec![ptr, bytes], pos, block: None };
                 Value::Instr(self.emit(add))
-            }
-            Expr::LvalueCompoundAssign { .. } => {
-                panic!("LvalueCompoundAssign should have been expanded to a Block by the parser")
             }
             Expr::Unsupported { name, ty, const_value, pos, operands, .. } => {
                 // Rust frontend's catch-all for shapes AstDump drops: PointerDiff,

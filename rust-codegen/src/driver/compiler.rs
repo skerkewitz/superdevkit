@@ -41,7 +41,9 @@ pub fn compile(args: &Arguments) -> Result<Assembly, Failure> {
         _ => paths::relative(&folder, &paths::normalized(&paths::absolute(file))),
     };
     let write_report = |text: &str| output::write_timing(args, text);
-    Ok(program::compile(checked.program, &options, &debug_name, &write_report)?)
+    let mut assembly = program::compile(checked.program, &options, &debug_name, &write_report)?;
+    assembly.warnings.splice(..0, checked.warnings.iter().map(|(pos, message)| format!("{pos}: warning: {message}")));
+    Ok(assembly)
 }
 
 /// Where an error is that concerns the command line and the program as a whole.
