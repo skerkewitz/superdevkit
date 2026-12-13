@@ -26,19 +26,12 @@ import java.util.Map;
 
 public final class AstDump {
     public static void main(String[] args) throws Exception {
-        if (args.length != 1) {
-            System.err.println("usage: AstDump <file.c>");
+        if (args.length < 1) {
+            System.err.println("usage: AstDump <file.c> [include-dir ...]");
             System.exit(2);
         }
         Path source = Path.of(args[0]);
-        // Walk up from the source file to find a `lib/include` directory, so tests that
-        // include headers from the superdevkit kit (`sdevkit/optional/…`, `sdevkit/easy/…`)
-        // resolve the same way the Rust side already does in `lex::resolve_header`.
-        List<Path> includeDirs = new java.util.ArrayList<>();
-        for (Path d = source.toAbsolutePath().getParent(); d != null; d = d.getParent()) {
-            Path probe = d.resolve("lib/include");
-            if (java.nio.file.Files.isDirectory(probe)) { includeDirs.add(probe); break; }
-        }
+        List<Path> includeDirs = java.util.Arrays.stream(args).skip(1).map(Path::of).toList();
         Preprocessor pp = new Preprocessor(SystemHeaders.directory(), includeDirs, List.of());
         Parser.Result parsed = Parser.parse(pp.run(source), source.toString());
         AstBuilder b = new AstBuilder(SystemHeaders.directory());
