@@ -402,11 +402,14 @@ public final class Induction {
         }
 
         /**
-         * Leaf (or any affine value) v with i replaced by n, at the end of block at (folded where
-         * every operand is a constant). With {@code wide}, n replaces the zero extension of i
-         * instead (a 16-bit value), and the step of a byte counter becomes n + c in 16 bits.
+         * a * n + b: leaf (or any affine value) v with i replaced by n, at the end of block at
+         * (folded where every operand is a constant). n is a 16-bit value, for a byte counter
+         * its zero extension ({@link #wide}), and the counter's step becomes n + c in 16 bits. In
+         * the byte it would wrap where the loop's own steps do not: at a start value for which
+         * no round runs, or at the bound ({@code while (i != 0) { i--; ... a[i] }}: the index at
+         * the bound 0 is -1, not 255).
          */
-        Value clone(Value v, Value n, boolean wide, Block at, SourcePos pos, Map<Value, Value> memo) {
+        Value clone(Value v, Value n, Block at, SourcePos pos, Map<Value, Value> memo) {
             if (!affine(v)) {
                 return v;
             }
@@ -418,14 +421,14 @@ public final class Induction {
             if (v == i) {
                 out = n;
             } else if (v instanceof Instr.Cast c) {
-                out = wide ? clone(c.op(0), n, true, at, pos, memo) : zext(clone(c.op(0), n, false, at, pos, memo), at, pos);
+                out = clone(c.op(0), n, at, pos, memo);
             } else {
                 Instr.Bin b = (Instr.Bin) v;
-                Value x = clone(b.op(0), n, wide, at, pos, memo);
-                Value y = clone(b.op(1), n, wide, at, pos, memo);
-                MType t = wide && b == step ? MType.I16 : b.type();
-                if (wide && b == step && y instanceof Value.Const k) {
-                    y = new Value.Const(MType.I16, MType.I16.wrap(t.signed(b.type().signed(k.bits()))));
+                Value x = clone(b.op(0), n, at, pos, memo);
+                Value y = clone(b.op(1), n, at, pos, memo);
+                MType t = MType.I16;
+                if (b == step && y instanceof Value.Const k) {
+                    y = new Value.Const(t, t.wrap(b.type().signed(k.bits())));
                 }
                 out = x instanceof Value.Const p && y instanceof Value.Const q
                         ? new Value.Const(t, t.wrap(fold(b.op, p.bits(), q.bits())))
@@ -435,7 +438,11 @@ public final class Induction {
             return out;
         }
 
-        private static Value zext(Value v, Block at, SourcePos pos) {
+        /** A value of the counter's type as {@link #clone} takes it: 16 bits, a byte zero-extended at the end of block at. */
+        private static Value wide(Value v, Block at, SourcePos pos) {
+            if (v.type() == MType.I16) {
+                return v;
+            }
             return v instanceof Value.Const k ? new Value.Const(MType.I16, k.bits() & 0xFF)
                     : ins(at, new Instr.Cast(Instr.CastKind.ZEXT, v, MType.I16, pos));
         }
@@ -604,7 +611,7 @@ public final class Induction {
                 o.add(pred, next);
                 continue;
             }
-            o.add(pred, v instanceof Value.Undef ? new Value.Undef(MType.I16) : af.clone(l, v, false, pred, l.pos(), new HashMap<>()));
+            o.add(pred, v instanceof Value.Undef ? new Value.Undef(MType.I16) : af.clone(l, Affine.wide(v, pred, l.pos()), pred, l.pos(), new HashMap<>()));
         }
         return o;
     }
@@ -712,19 +719,8 @@ public final class Induction {
         boolean widened = af.testReads instanceof Instr.Cast;
         boolean stepped = af.testReads == k.step() || widened && ((Instr.Cast) af.testReads).op(0) == k.step();
 
-        // l with i (or its zero extension, for a widened test) replaced by the bound
-        Map<Value, Value> memo = new HashMap<>();
-        if (widened) {
-            for (Instr z : af.a.keySet()) {
-                if (z instanceof Instr.Cast c && c.op(0) == af.i) {
-                    memo.put(z, bound);
-                }
-            }
-            if (memo.isEmpty()) {
-                return;   // the leaf does not read i zero-extended
-            }
-        }
-        Value nb = af.clone(l, bound, widened, at, pos, memo);
+        // l at the bound (of a widened test: a 16-bit value already)
+        Value nb = af.clone(l, Affine.wide(bound, at, pos), at, pos, new HashMap<>());
         // a test of the stepped counter compares o after its step: l(i + c) = o + a * c
         Value lhs = stepped ? o.op(o.from.indexOf(loop.latches().getFirst())) : o;
         moveTo(t, lhs, nb, af.factor(l), m, at, replaced);

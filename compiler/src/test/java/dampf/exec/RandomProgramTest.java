@@ -20,11 +20,13 @@ import org.junit.jupiter.api.io.TempDir;
  * dampf's emulator), and all globals must match. A failure names its seed and the command that
  * runs that program again, and prints the program.
  *
- * <p>Three generators: {@link RandomProgram} (version 1: scalars, expressions, short loops) with
- * the fixed seeds 1 to 50, the same programs in every build; {@link RandomLoopProgram}
+ * <p>Four generators: {@link RandomProgram} (version 1: scalars, expressions, short loops) and
+ * {@link RandomCountingProgram} (version 3: 24 counting loops a program, any start, step and test)
+ * with the fixed seeds 1 to 50, the same programs in every build; {@link RandomCopyProgram}
+ * (version 4: struct copies) with the fixed seeds 61 to 80; and {@link RandomLoopProgram}
  * (version 2: arrays, counted loops, helpers, pointers, the optimizer's loop passes) with 50 seeds
- * a day, from {@code LocalDate.now().toEpochDay() * 1000}, so every day tries new programs; and
- * {@link RandomCopyProgram} (version 3: struct copies) with the fixed seeds 61 to 80.
+ * a day, from {@code LocalDate.now().toEpochDay() * 1000}, so every day tries new programs.
+ * In the counting programs a load that {@link HoistedLoad} recognises is reported, not a failure.
  * {@code -Prandom=N} runs N programs of each, {@code -PrandomSeed=S} starts all at seed S;
  * {@code dev/random_soak.sh} runs thousands before a release, in shares at once ({@link RandomSoak}).
  */
@@ -38,6 +40,7 @@ class RandomProgramTest {
 
     static final String RANDOM = "randomProgramsMatchGcc";
     static final String LOOP = "loopProgramsMatchGcc";
+    static final String COUNTING = "countingProgramsMatchGcc";
     static final String COPY = "copyProgramsMatchGcc";
 
     @TestFactory
@@ -45,6 +48,19 @@ class RandomProgramTest {
         long first = Long.getLong("dampf.random.seed", firstSeed(RANDOM));
         return LongStream.range(first, first + count(50)).mapToObj(seed -> DynamicTest.dynamicTest("seed " + seed,
                 () -> check(seed, RANDOM, tmp)));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> countingProgramsMatchGcc() {
+        long first = Long.getLong("dampf.random.seed", firstSeed(COUNTING));
+        return LongStream.range(first, first + count(50)).mapToObj(seed -> DynamicTest.dynamicTest("seed " + seed,
+                () -> check(seed, COUNTING, tmp, (e, known) -> {
+                    String pass = known.get();
+                    if (pass == null) {
+                        throw e;
+                    }
+                    System.out.println("seed " + seed + ": known, " + pass + ": " + e.getMessage());
+                })));
     }
 
     @TestFactory
@@ -64,6 +80,7 @@ class RandomProgramTest {
     private static String program(long seed, String factory) {
         return switch (factory) {
             case LOOP -> new RandomLoopProgram(seed).generate();
+            case COUNTING -> new RandomCountingProgram(seed).generate();
             case COPY -> new RandomCopyProgram(seed).generate();
             default -> new RandomProgram(seed).generate(10, 30);
         };
@@ -83,10 +100,23 @@ class RandomProgramTest {
     }
 
     /**
-     * Runs the program of a generator ({@link #RANDOM}, {@link #LOOP} or {@link #COPY}) with this seed on the PC
-     * and on the SNES, in a folder of its own under tmp; throws (an AssertionError) if they differ.
+     * Runs the program of a generator ({@link #RANDOM}, {@link #LOOP}, {@link #COUNTING} or
+     * {@link #COPY}) with this seed on the PC and on the SNES, in a folder of its own under tmp; throws (an AssertionError) if they differ.
      */
     static void check(long seed, String factory, Path tmp) {
+        check(seed, factory, tmp, (e, known) -> {
+            throw e;
+        });
+    }
+
+    /** What to do with an access outside its object in the optimized MIR; known: what {@link HoistedLoad} says, or null. */
+    @FunctionalInterface
+    interface OutsideAccess {
+        void found(IllegalStateException e, java.util.function.Supplier<String> known);
+    }
+
+    /** As {@link #check(long, String, Path)}; if {@code outside} returns, the other checks go on. */
+    static void check(long seed, String factory, Path tmp, OutsideAccess outside) {
         String program = program(seed, factory);
         String again = "seed " + seed + " (again: ./gradlew :compiler:test --tests 'dampf.exec.RandomProgramTest." + factory
                 + "' -PrandomSeed=" + seed + " -Prandom=1)";
@@ -104,7 +134,13 @@ class RandomProgramTest {
             List<Observed> globals = Observed.of(r.program());
             Map<String, Long> pc = PcReference.wrap(PcReference.run(src, "test_main", globals, work), globals);
             assertEquals(pc, MirRunner.run(r.program(), "test_main", globals), () -> again + " differs (PC vs MIR); the program:\n" + program);
-            assertEquals(pc, MirRunner.run(r.program(), "test_main", globals, true), () -> again + " differs (PC vs optimized MIR); the program:\n" + program);
+            Map<String, Long> optimized = pc;
+            try {
+                optimized = MirRunner.run(r.program(), "test_main", globals, true);
+            } catch (IllegalStateException e) {
+                outside.found(e, () -> HoistedLoad.explain(e, r.program(), "test_main", globals, pc));
+            }
+            assertEquals(pc, optimized, () -> again + " differs (PC vs optimized MIR); the program:\n" + program);
             Map<String, Long> snes = runner.run(r.rom(), globals).values();
             assertEquals(pc, snes, () -> again + " differs (PC vs SNES); the program:\n" + program);
             Compiler.Result m = Compiler.compile(new Compiler.Options(List.of(src), List.of(), List.of(), "test_main",

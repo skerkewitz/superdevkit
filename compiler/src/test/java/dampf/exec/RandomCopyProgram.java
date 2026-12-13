@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * A random program of struct copies (version 3), for {@link RandomProgramTest}: up to three struct
+ * A random program of struct copies (version 4), for {@link RandomProgramTest}: up to three struct
  * types of 3 to 300 bytes, sizes around 8 (from which dampf uses a block move) and 256 favoured,
  * copied between constant data in ROM, variables and locals, at constant and variable indexes, also
  * through pointers and a {@code ?:}. The code around the copies works on bytes and words, in
