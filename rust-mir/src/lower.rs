@@ -334,7 +334,11 @@ fn collect_address_taken_expr(e: &Expr, out: &mut HashSet<VarKey>) {
             collect_address_taken_expr(target, out);
             collect_address_taken_expr(rhs, out);
         }
-        _ => {}
+        // A cast (`(const uint8_t *)&a`), a hint or a pointer difference: look inside.
+        Expr::Unsupported { operands, .. } => {
+            for o in operands { collect_address_taken_expr(o, out); }
+        }
+        Expr::Const { .. } | Expr::EnumConst { .. } | Expr::Var { .. } => {}
     }
 }
 

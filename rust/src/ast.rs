@@ -52,16 +52,33 @@ impl Type {
 impl IntType {
     /// Byte size of the integer type (matches `IntType.size()` = bits / 8 on the Java side).
     pub fn byte_size(&self) -> i64 { (self.bits as i64) / 8 }
+
+    /// `value` as an object of this type holds it: cut to the type's bits, then read with its
+    /// sign. `-100` in a uint16_t is 65436.
+    pub fn wrap(&self, value: i64) -> i64 {
+        let unused = 64 - self.bits as u32;
+        if self.signed { value << unused >> unused } else { ((value as u64) << unused >> unused) as i64 }
+    }
 }
 
 /// Integer type: `bits` is 8/16/32, `signed` as in C's signed/unsigned. `plain_char` marks
 /// a `char` that is neither explicitly signed nor unsigned — relevant for the subset rule
-/// in AstBuilder's docs, but semantically equivalent to i8 for gcc on x86-64.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// in AstBuilder's docs, but semantically equivalent to i8 for gcc on x86-64: the two are equal.
+#[derive(Clone, Debug)]
 pub struct IntType {
     pub bits: u8,
     pub signed: bool,
     pub plain_char: bool,
+}
+
+impl PartialEq for IntType {
+    fn eq(&self, other: &Self) -> bool { self.bits == other.bits && self.signed == other.signed }
+}
+
+impl Eq for IntType {}
+
+impl std::hash::Hash for IntType {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) { (self.bits, self.signed).hash(state) }
 }
 
 impl IntType {
