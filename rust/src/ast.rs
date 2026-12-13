@@ -43,10 +43,19 @@ impl Type {
                 let v = if *volatile_target { "volatile " } else { "" };
                 format!("{}{} *", v, target.name())
             }
-            Type::Struct { name } => format!("struct {}", name),
-            Type::Enum { display, .. } => display.clone(),
+            Type::Struct { name } => format!("struct {}", shown(name)),
+            Type::Enum { display, .. } => shown(display).to_string(),
         }
     }
+}
+
+/// Stands in the name of a struct or enum type before the number that tells it from another one of
+/// the same name in the program (two files may each have their `struct state`).
+pub const TWIN: char = '#';
+
+/// The name of a struct or enum type as the source has it.
+pub fn shown(name: &str) -> &str {
+    name.split(TWIN).next().unwrap_or(name)
 }
 
 impl IntType {
@@ -336,6 +345,10 @@ impl Interrupt {
     pub fn key(self) -> &'static str {
         match self { Interrupt::NMI => "nmi", Interrupt::IRQ => "irq" }
     }
+    /// As the messages name it: `NMI`, `IRQ`.
+    pub fn name(self) -> &'static str {
+        match self { Interrupt::NMI => "NMI", Interrupt::IRQ => "IRQ" }
+    }
     /// Parse the attribute argument of `[[dampf::interrupt(kind)]]`.
     pub fn of(s: &str) -> Option<Self> {
         match s {
@@ -352,7 +365,10 @@ pub struct Function {
     pub label: String,
     pub return_type: Type,
     pub param_types: Vec<Type>,
+    /// Where the function was first declared.
     pub pos: SourcePos,
+    /// Where its definition is; `pos` without one.
+    pub definition_pos: SourcePos,
     pub params: Vec<Rc<Variable>>,
     pub locals: Vec<Rc<Variable>>,
     pub body: Option<Stmt>,
@@ -360,9 +376,6 @@ pub struct Function {
     /// Set by the parser when it sees `[[dampf::interrupt(kind)]]` in front of the
     /// definition; mirror of `dampf.ast.Function.interrupt`.
     pub interrupt: Option<Interrupt>,
-    /// Where the definition has the function's name; `pos` without one. (`pos` is the first
-    /// declaration's.)
-    pub definition_pos: SourcePos,
     /// The file of `[[dampf::asm("file.s")]]` (DAMPF_ASM) after the definition's parameter list,
     /// as written: the function's code is in there, and the body only says what it computes.
     pub asm_file: Option<String>,
@@ -387,8 +400,7 @@ pub struct Program {
     /// typedef alias). Mirrors Java `EnumDef.valueType().size()`. Not every enum has an
     /// entry; look up with `.get(..).copied().unwrap_or(4)`.
     pub enum_sizes: HashMap<String, i32>,
-    /// `true` if the source has a `[[dampf::interrupt]]` function. MIR lowering mirrors
-    /// Java's skip rule: files with interrupt handlers exit 2 (skip).
+    /// `true` if the source has a `[[dampf::interrupt]]` function.
     pub has_interrupt_handler: bool,
 }
 

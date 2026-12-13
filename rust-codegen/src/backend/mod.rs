@@ -18,6 +18,7 @@ pub mod arith_selection;
 pub mod asm_writer;
 pub mod branch_selection;
 pub mod call_selection;
+pub mod contexts;
 pub mod frame_layout;
 pub mod line_costs;
 pub mod memory_selection;

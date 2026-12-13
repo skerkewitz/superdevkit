@@ -35,7 +35,14 @@ public record LDirective(Kind kind, String label, List<String> args, String comm
         }
     }
 
-    public static final LDirective BLANK_LINE = new LDirective(Kind.BLANK, null, List.of(), null, "");
+    /**
+     * An empty line, a new object each time. The passes know the items of a function by object
+     * (RegisterChoice, DeadStores): with one object for all blank lines, a store put at one of
+     * them went to every blank line of the function.
+     */
+    public static LDirective blankLine() {
+        return new LDirective(Kind.BLANK, null, List.of(), null, "");
+    }
 
     /** A comment indented to the comment column, as the code generators write it next to code. */
     public static LDirective note(String text) {

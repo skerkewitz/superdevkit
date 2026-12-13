@@ -156,15 +156,19 @@ fn an_interrupt_handler_may_not_reach_an_assembly_function() {
         .proc _seven\n        lda     #7\n        rtl\n.endproc\n";
     let files = Files::new("interrupt", seven);
     let check = |src: &str| {
-        let program = files.program(src);
+        let mut program = files.program(src);
         let asm = asm_functions::collect(&program, "test_main", true).expect("analysed");
-        asm_functions::check_interrupts(&asm, &program).map_err(|e| files.without_folder(&e.to_string()))
+        let contexts = rust_mir::context_copies::run(&mut program, "test_main").expect("well formed");
+        asm_functions::check_interrupts(&asm, &contexts, &program).map_err(|e| files.without_folder(&e.to_string()))
     };
     let seven = "uint16_t g;\nuint16_t seven(void) [[dampf::asm(\"asm/f.s\")]] { return 7; }\nvoid through(void) { g = seven(); }\n";
     assert_eq!(check(&format!("{seven}[[dampf::interrupt(irq)]] void on_irq(void) {{ through(); }}\nvoid test_main(void) {{ g = 1; }}")),
         Err("p.c:3:10: error: 'seven' is written in assembly (asm/f.s) and reached from the IRQ handler 'on_irq': an assembly \
             function assumes the direct page 0 and the main code's frames and may use the CPU's multiplier, so interrupt code \
             cannot call it yet (docs/hints.md, DAMPF_ASM)".to_string()));
+    // also through a function that the main code calls too, of which the handler gets a copy
+    assert!(check(&format!("{seven}[[dampf::interrupt(irq)]] void on_irq(void) {{ through(); }}\nvoid test_main(void) {{ through(); }}"))
+        .is_err_and(|e| e.contains("reached from the IRQ handler 'on_irq'")));
     // the main code may, also next to a handler
     assert_eq!(check(&format!("{seven}[[dampf::interrupt(irq)]] void on_irq(void) {{ g = 2; }}\nvoid test_main(void) {{ through(); }}")), Ok(()));
 }

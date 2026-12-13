@@ -101,7 +101,7 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
             s.push_str(&format!("Const {} : {}\n", value, ty.name()));
         }
         Expr::EnumConst { value, display, .. } => {
-            s.push_str(&format!("Const {} : {}\n", value, display));
+            s.push_str(&format!("Const {} : {}\n", value, shown(display)));
         }
         Expr::Var { var, .. } => {
             s.push_str(&format!("Var {} : {}\n", var.name, type_name(&var.ty)));
@@ -135,7 +135,7 @@ fn dump_expr(s: &mut String, expr: &Expr, lvl: usize) {
             dump_expr(s, operand, lvl + 1);
         }
         Expr::ToEnum { operand, display, .. } => {
-            s.push_str(&format!("Convert to {}\n", display));
+            s.push_str(&format!("Convert to {}\n", shown(display)));
             dump_expr(s, operand, lvl + 1);
         }
         Expr::Assign { target, value, .. } => {
