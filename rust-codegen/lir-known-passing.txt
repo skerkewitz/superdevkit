@@ -94,3 +94,6 @@ regress_signed_compare_value
 regress_x_two_entries
 romdata
 switch_table
+# Slice-3v-interrupts: 82 of 94. Interrupt handlers.
+interrupts
+published

@@ -187,3 +187,7 @@ register_part_of_loop
 regress_byte_high_byte
 regress_signed_compare_value
 inlined_outer_loop
+# Slice-3v-interrupts: 92 of 94.
+context_copies
+interrupts
+published

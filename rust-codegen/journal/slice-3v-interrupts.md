@@ -1,6 +1,25 @@
 # Slice-3v-interrupts: programs with interrupt handlers
 
-@@COUNTS@@
+"Before" is `develop` at 2c04849 (#235) as that slice reports it, "now" this branch with it merged. The
+three programs with handlers are `interrupts`, `context_copies` and `published`.
+
+| Task | Pipeline | Before | Now |
+|---|---|---|---|
+| `rustLirDiff` | optimised | 80 of 94 identical, 3 skipped | 82 of 94, none skipped |
+| `rustLirRawMirDiff` | raw MIR | 89 of 94 identical, 3 skipped | 92 of 94, none skipped |
+| `rustLirRunDiff` | optimised | 90 of 90 right, 3 skipped | 94 of 94, none skipped |
+| `rustRomDiff` | optimised | not measured on 2c04849 | 85 of 98 identical, 1 skipped (`asm_functions`) |
+
+The 94th program `rustLirRunDiff` runs is the new `interrupt_anywhere`. `rustRomDiff` was 71 of 97 with 4
+skipped at cb0fa28 (#236). Its list had not been brought up to date since: 44 of the 46 names added to
+it come from #237 and #235, two (`interrupts`, `published`) from here.
+
+`context_copies` computes right but is not identical on the optimised pipeline: 12 lines of one function
+have X and Y the other way round. On raw MIR it is identical. It looks like the register choice, which
+`slice-3u-regchoice` works on; `interrupt_anywhere` differs in its ROM as well, why was not looked into.
+
+Without #235 none of the three finished in the emulator: they write NMITIMEN and the multiplier at
+constant addresses, which went through the data bank into RAM.
 
 ## What was missing
 

@@ -103,3 +103,8 @@ compare
 loop_collapse
 multiply_runtime
 romdata
+# Slice-3v-interrupts: 94 of 94. Interrupt handlers; nothing is skipped any more.
+context_copies
+interrupts
+published
+interrupt_anywhere
