@@ -4,8 +4,9 @@
  *
  * usage: ExampleDiff <out folder> <rust-codegen> <dampf's header folder> <list of the identical ones> <jobs>
  *
- * - The ROMs are the same: then so must be the files beside them, the assembly, the labels (in any
- *   order: dampf's is that of a hash table) and the debug file (but for the time of the assembly).
+ * - The ROMs are the same: then so must be the files beside them, the timing report, the assembly, the
+ *   labels (in any order: dampf's is that of a hash table) and the debug file (but for the time of the
+ *   assembly).
  * - The ROMs differ: whether only the code of functions does, and the example's check.txt is played
  *   with both in dampf's emulator. The checksum of the game's state after every tick and what the
  *   sound driver got must be the same: a difference is wrong code and fails, listed or not.
@@ -39,6 +40,8 @@ import java.util.stream.Stream;
 public final class ExampleDiff {
     private static final int NOT_PORTED = 3;
     private static final int HEADER = 0x7FC0;
+    /** The endings of the files beside the ROM. */
+    private static final String[] BESIDE = {".s", ".lbl", ".dbg", ".timing.txt"};
 
     private enum Kind { SAME, CODE, NOT_PORTED, WRONG }
 
@@ -154,9 +157,9 @@ public final class ExampleDiff {
 
     /** With the same ROM: the first of the files beside it that differs, or null. */
     private static String otherFiles(Path dampf, Path rust) throws IOException {
-        List<String> names = names(dampf, ".s", ".lbl", ".dbg");
-        if (!names.equals(names(rust, ".s", ".lbl", ".dbg"))) {
-            return "the ROM is the same, the files beside it are " + names(rust, ".s", ".lbl", ".dbg") + ", not " + names;
+        List<String> names = names(dampf, BESIDE);
+        if (!names.equals(names(rust, BESIDE))) {
+            return "the ROM is the same, the files beside it are " + names(rust, BESIDE) + ", not " + names;
         }
         for (String name : names) {
             List<String> d = comparable(dampf.resolve(name));

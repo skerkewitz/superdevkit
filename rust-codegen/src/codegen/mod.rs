@@ -17,6 +17,7 @@ use rust_mir::mir::Module;
 
 use crate::backend::contexts::{self, Pages};
 use crate::backend::mir_codegen::{self, CodegenError};
+use crate::backend::module_timing::ModuleTiming;
 use crate::backend::timing::Bound;
 use crate::codegen::debug_info::SourceFiles;
 use crate::lir::{LItem, LUnit, printer};
@@ -30,6 +31,8 @@ const SEGMENTS_PER_MODULE: usize = 200;
 /// in several: each starts with the prelude, the first has the variables. Port of the end of
 /// `dampf.backend.MirCodeGen.generate`.
 ///
+/// With it comes how long the functions take, also those without code.
+///
 /// The functions in `without_code` are compiled but left out: inlined at every call, nothing
 /// needs them in the ROM ([`rust_mir::reachable::need_code`]). `contexts`: which functions
 /// interrupt handlers reach. `asm`: the best and worst case of each function written in assembly.
@@ -42,7 +45,7 @@ pub fn emit_module(
     contexts: &Contexts,
     asm: &HashMap<String, Bound>,
     debug_name: &dyn Fn(&str) -> String,
-) -> Result<Vec<String>, CodegenError> {
+) -> Result<(Vec<String>, ModuleTiming), CodegenError> {
     if let Some(g) = module.globals.iter().find(|g| g.size > globals::MAX_OBJECT) {
         return Err(CodegenError::Fail(format!(
             "'{}' is {} bytes; objects can be at most 32 KB (docs/memory-map.md)", g.symbol, g.size)));
@@ -78,7 +81,7 @@ pub fn emit_module(
     segments.extend(globals.rom);
 
     let parts: Vec<&[String]> = segments.chunks(SEGMENTS_PER_MODULE).collect();
-    Ok(parts.iter().enumerate().map(|(m, part)| {
+    let modules = parts.iter().enumerate().map(|(m, part)| {
         let mut out = heading(m, parts.len(), code);
         out.push_str(&prelude(module, without_code, parts.len(), &files, &emitted.pages));
         if m == 0 {
@@ -92,7 +95,8 @@ pub fn emit_module(
             out.push('\n');
         }
         out
-    }).collect())
+    }).collect();
+    Ok((modules, emitted.timing))
 }
 
 /// The comment on top of the assembly module `m` of `modules`.

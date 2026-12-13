@@ -545,13 +545,13 @@ fn directive(kind: DirectiveKind, name: &str) -> LDirective {
     }
 }
 
-fn is_width(i: &LInstr) -> bool {
+pub fn is_width(i: &LInstr) -> bool {
     (i.mnemonic == "rep" || i.mnemonic == "sep")
         && matches!(i.op(), Some(LOperand::Imm(imm)) if imm.expr == "$20")
 }
 
-/// Width (16 or 8) at the start of each reachable block.
-fn entry_widths(f: &LFunction) -> Option<HashMap<usize, i32>> {
+/// Width (16 or 8) at the start of each reachable block; `None` where two ways into a block disagree.
+pub fn entry_widths(f: &LFunction) -> Option<HashMap<usize, i32>> {
     let mut entry: HashMap<usize, i32> = HashMap::new();
     let mut work: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
     entry.insert(0, 16);

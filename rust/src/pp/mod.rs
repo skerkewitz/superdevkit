@@ -31,6 +31,16 @@ const HEADERS: [(&str, &str); 3] = [
     ("string.h", include_str!("../../../compiler/src/main/resources/dampf/include/string.h")),
 ];
 
+/// What [`Options::headers_dir`] is by default.
+const HEADERS_DIR: &str = "<dampf>";
+
+/// The text of the header of dampf's own that messages and debug lines call `path`, where no folder was
+/// given for them.
+pub fn own_header(path: &str) -> Option<&'static str> {
+    let name = path.strip_prefix(HEADERS_DIR)?.strip_prefix('/')?;
+    HEADERS.iter().find(|(n, _)| *n == name).map(|(_, text)| *text)
+}
+
 /// What a source file is preprocessed with, besides itself.
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -48,7 +58,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { headers_dir: "<dampf>".into(), include_dirs: Vec::new(), defines: Vec::new() }
+        Options { headers_dir: HEADERS_DIR.into(), include_dirs: Vec::new(), defines: Vec::new() }
     }
 }
 

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::ast::Program;
 use crate::calls;
 use crate::check;
-use crate::lex::{self, Tok, TokKind};
+use crate::lex::{self, Tok};
 use crate::parse::Files;
 use crate::pp;
 use crate::source::SourcePos;
@@ -49,16 +49,9 @@ impl fmt::Display for Error {
     }
 }
 
-/// A program, and which of dampf's attributes are in its files.
+/// A program without errors.
 pub struct Checked {
     pub program: Program,
-    /// The `name` of every `[[dampf::name(...)]]`, in the order of the files.
-    pub attributes: Vec<Attribute>,
-}
-
-pub struct Attribute {
-    pub name: String,
-    pub pos: SourcePos,
 }
 
 /// The program of these files: what a file declares `static`, its types and its enumerators are its
@@ -85,16 +78,8 @@ pub fn program(sources: &[Source]) -> Result<Checked, Vec<Error>> {
         }
         let program = program.finish().map_err(|e| vec![Error::at(e.pos, e.msg)])?;
         calls::check_no_recursion(&program).map_err(|(pos, msg)| vec![Error::at(pos, msg)])?;
-        return Ok(Checked { program, attributes: files.iter().flatten().flat_map(|toks| attributes(toks)).collect() });
+        return Ok(Checked { program });
     }
-}
-
-fn attributes(toks: &[Tok]) -> impl Iterator<Item = Attribute> {
-    toks.windows(4).filter_map(|t| match [&t[0].kind, &t[1].kind, &t[2].kind, &t[3].kind] {
-        [TokKind::Ident(space), TokKind::Colon, TokKind::Colon, TokKind::Ident(name)] if space == "dampf" =>
-            Some(Attribute { name: name.clone(), pos: t[0].pos.clone() }),
-        _ => None,
-    })
 }
 
 /// Parses and checks the files into `program`; stops where it finds a struct clash.

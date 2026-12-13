@@ -19,11 +19,14 @@ use crate::backend::timing::Bound;
 use crate::backend::variable_banks;
 use crate::codegen;
 use crate::target::master_cycles::Code;
+use crate::timing_report::{self, Limits};
 
 /// Why there is no code.
 pub enum Error {
     /// dampf refuses the program too, with this message at this place.
     Program(SourcePos, String),
+    /// dampf refuses the program too, for the time its functions take.
+    TooSlow(Vec<(SourcePos, String)>),
     /// The program needs a part of dampf that is not ported.
     NotPorted(String),
     /// Everything else that ends the compilation, such as frames that do not fit.
@@ -54,6 +57,8 @@ pub struct Lowered {
     pub contexts: Contexts,
     /// The functions written in assembly (DAMPF_ASM).
     pub asm: Vec<AsmFunction>,
+    /// What the source says about the time its functions may take.
+    pub limits: Vec<Limits>,
 }
 
 /// Checks what concerns the program as a whole, gives each interrupt its own copy of the functions it
@@ -66,10 +71,11 @@ pub fn lower(mut program: Program, entry: &str, fast_rom: bool) -> Result<Lowere
     check_entry(entry)?;
     let entry = mir_label(&entry.label);
     let locals = asm_functions::locals(&asm);
+    let limits = timing_report::limits(&program);
     let module = catch_unwind(AssertUnwindSafe(|| lower_with_assembly(&program, &locals)))
         .map_err(|e| Error::NotPorted(format!("a construct that the step from C to MIR does not know: {}",
             e.downcast_ref::<String>().map_or("see above", String::as_str))))?;
-    Ok(Lowered { module, entry, contexts, asm })
+    Ok(Lowered { module, entry, contexts, asm, limits })
 }
 
 impl Lowered {
@@ -108,18 +114,25 @@ pub struct Assembly {
     pub modules: Vec<String>,
     /// The interrupts with a handler, which the ROM's vectors need.
     pub interrupts: Vec<Interrupt>,
-    /// What dampf would have checked and nobody did.
+    /// Functions close to their budgets, and what dampf would have checked and nobody did.
     pub warnings: Vec<String>,
 }
 
 /// Compiles `program` from its function `entry` on, as dampf does. `debug_name` makes the name of a C
-/// file in the debug information from its path.
-pub fn compile(program: Program, entry: &str, fast_rom: bool, debug_name: &dyn Fn(&str) -> String) -> Result<Assembly, Error> {
-    let mut warnings: Vec<String> = irq_warning(&program).into_iter().collect();
+/// file in the debug information from its path. `write_report` gets the timing report (`.timing.txt`)
+/// before the checks that refuse a program for its time: their messages point to it.
+pub fn compile(
+    program: Program, entry: &str, fast_rom: bool, debug_name: &dyn Fn(&str) -> String,
+    write_report: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<Assembly, Error> {
     let mut lowered = lower(program, entry, fast_rom)?;
     let (code, without_code) = lowered.optimise(fast_rom)?;
-    let mut modules = codegen::emit_module(&lowered.module, &lowered.entry, &without_code, &code, &lowered.contexts,
+    let (mut modules, timing) = codegen::emit_module(&lowered.module, &lowered.entry, &without_code, &code, &lowered.contexts,
         &lowered.asm_bounds(), debug_name)?;
+    let Lowered { limits, contexts, asm, .. } = &lowered;
+    write_report(&timing_report::text(&timing, limits, contexts, asm, &without_code)).map_err(Error::Other)?;
+    let mut warnings = timing_report::check_budgets(&timing, limits).map_err(Error::TooSlow)?;
+    timing_report::check_irq_window(&timing, limits).map_err(Error::TooSlow)?;
     for a in lowered.asm {
         warnings.push(format!("{}: warning: the assembly of '{}', {}, is not checked against its C body: not ported to the \
             Rust compiler yet", a.pos, a.name, a.file));
@@ -137,13 +150,4 @@ fn check_entry(entry: &Function) -> Result<(), Error> {
     }
     Err(Error::Program(entry.pos.clone(), format!(
         "the entry function '{name}' must be 'void {name}(void)' (or 'int main(void)', whose result is ignored)")))
-}
-
-/// dampf refuses an IRQ handler whose writes to the PPU can come too late after its wait for the
-/// horizontal blank (`dampf.backend.IrqWindow`). That is not ported: the code is right, but the
-/// picture may tear.
-fn irq_warning(program: &Program) -> Option<String> {
-    let handler = program.functions.iter().find(|f| f.interrupt == Some(Interrupt::IRQ))?;
-    Some(format!("{}: warning: whether the writes of the IRQ handler '{}' to the PPU come in time is not checked: not ported to \
-        the Rust compiler yet", handler.definition_pos, handler.name))
 }

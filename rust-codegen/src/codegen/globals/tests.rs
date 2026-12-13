@@ -80,7 +80,7 @@ fn two_hundred_segments_fill_a_module() {
     let with = |constants: i32| {
         let mut m = program("");
         m.globals = (0..constants).map(|i| global(&format!("_c{i}"), 1, vec![], true)).collect();
-        emit_module(&m, "_main", &HashSet::new(), &Code::fast(), &Contexts::default(), &HashMap::new(), &str::to_string).unwrap()
+        emit_module(&m, "_main", &HashSet::new(), &Code::fast(), &Contexts::default(), &HashMap::new(), &str::to_string).unwrap().0
     };
     let one = with(199);
     assert_eq!(one.len(), 1);

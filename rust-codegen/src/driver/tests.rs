@@ -154,15 +154,18 @@ fn a_handler_gets_a_copy_of_the_function_of_its_own_file() {
     let assembly = compiler::compile(&f.read("-o ~/x.sfc ~/a.c ~/b.c")).unwrap_or_else(|e| panic!("{}", e.text()));
     assert_eq!(assembly.interrupts, [IRQ]);
     assert!(assembly.modules[0].contains("dampf_irq_handler = _on_irq "));
-    assert!(assembly.warnings.len() == 1 && assembly.warnings[0].contains("of the IRQ handler 'on_irq' to the PPU"), "{:?}", assembly.warnings);
+    assert_eq!(assembly.warnings, Vec::<String>::new());
 }
 
+/// The message points to the timing report, so that is there; the ROM is not.
 #[test]
-fn budgets_are_not_passed_over_in_silence() {
-    let f = Folder::with("budget", &[("a.c", "#include <dampf.h>\nDAMPF_BUDGET(1000) void f(void) { }\nint main(void) { f(); return 0; }")]);
-    let warnings = compiler::compile(&f.read("-o x.sfc ~/a.c")).unwrap_or_else(|e| panic!("{}", e.text())).warnings;
-    assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].contains("the budgets of 1 function(s) (DAMPF_BUDGET) are not checked"), "{}", warnings[0]);
+fn a_program_over_a_budget_leaves_only_the_timing_report() {
+    let f = Folder::with("budget", &[("a.c", "#include <dampf.h>\nDAMPF_BUDGET(1) void f(void) { }\nint main(void) { f(); return 0; }")]);
+    let (exit, message) = f.refused("-o ~/out/x.sfc ~/a.c");
+    assert_eq!(exit, 1);
+    assert!(message.starts_with("~/a.c:2:") && message.contains(": error: 'f' takes up to ") && message.contains(", over its budget of 1 (DAMPF_BUDGET)"), "{message}");
+    assert!(fs::read_to_string(f.path("out/x.timing.txt")).unwrap().contains("  _f   (inlined at every call, no code of its own)\n"));
+    assert!(!fs::exists(f.path("out/x.sfc")).unwrap());
 }
 
 #[test]

@@ -17,4 +17,5 @@ pub mod program;
 pub mod rom;
 pub mod snes;
 pub mod target;
+pub mod timing_report;
 pub mod weights;

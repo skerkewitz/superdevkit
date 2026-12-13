@@ -15,7 +15,8 @@
 
 use crate::lir::{LFunction, LInstr, LItem, LLabel};
 use crate::target::master_cycles::{self, Code};
-use rust_mir::analysis::counted_loops::{FnOracle, Oracle};
+use dampf_rs::ast::Interrupt;
+use rust_mir::analysis::counted_loops::FnOracle;
 use rust_mir::analysis::{CountedLoops, Ranges};
 use rust_mir::mir::{BlockId, Function, Value};
 use std::collections::HashMap;
@@ -27,7 +28,7 @@ pub fn add(a: i64, b: i64) -> i64 {
     if a >= UNBOUNDED || b >= UNBOUNDED { UNBOUNDED } else { a + b }
 }
 
-fn times(n: i64, a: i64) -> i64 {
+pub fn times(n: i64, a: i64) -> i64 {
     if n == 0 || a == 0 { return 0; }
     if n >= UNBOUNDED || a >= UNBOUNDED || a > UNBOUNDED / n { UNBOUNDED } else { n * a }
 }
@@ -73,6 +74,37 @@ pub fn runtime_slow() -> HashMap<String, Bound> {
 
 pub fn runtime(fast_rom: bool) -> HashMap<String, Bound> {
     if fast_rom { runtime_fast() } else { runtime_slow() }
+}
+
+/// The multiplications of interrupt code, in software (ADR-6FM9TXV4): one round per bit of the second
+/// factor up to its highest, and 32 rounds. Only a program with an interrupt handler has them. Mirrors
+/// `Timing.RUNTIME_SOFT_FAST` and `RUNTIME_SOFT_SLOW`.
+pub fn runtime_soft(fast_rom: bool) -> HashMap<String, Bound> {
+    let bounds = if fast_rom {
+        [("dampf_mul16_soft", Bound::new(146, 3526)), ("dampf_mul32_soft", Bound::new(8046, 13614))]
+    } else {
+        [("dampf_mul16_soft", Bound::new(168, 4060)), ("dampf_mul32_soft", Bound::new(8894, 15294))]
+    };
+    bounds.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
+/// Whether `label` is one of the runtime's routines.
+pub fn is_runtime(label: &str) -> bool {
+    runtime(true).contains_key(label) || runtime_soft(true).contains_key(label)
+}
+
+/// The master cycles of the runtime's entry stub of an interrupt handler (runtime.s): from the
+/// interrupt being taken to the handler's first instruction, and from its RTL's target to the end of
+/// the RTI. The instruction the CPU was running, which it finishes first, is not counted. Mirrors
+/// `Timing.interruptEntry` and `interruptExit`, which say how they were counted.
+pub fn interrupt_stub(interrupt: Interrupt, fast_rom: bool) -> i64 {
+    let entry = match (interrupt, fast_rom) {
+        (Interrupt::NMI, true) => 478,
+        (Interrupt::NMI, false) => 536,
+        (Interrupt::IRQ, true) => 448,
+        (Interrupt::IRQ, false) => 498,
+    };
+    entry + if fast_rom { 212 } else { 224 }
 }
 
 // --------------------------------------------------- Timing.of
@@ -144,9 +176,6 @@ pub fn of(
         nodes.push(Node { entry: bid, out });
     }
 
-    let oracle = FnOracle(|v: &Value, b: BlockId, unsigned: bool| {
-        if unsigned { ranges.at_unsigned(f, v, b) } else { ranges.at(f, v, b) }
-    });
     let loops = CountedLoops::find(f);
     for loop_ in &loops {
         let head = loop_.head();
@@ -154,7 +183,7 @@ pub fn of(
             loop_.blocks().iter().map(|b| node_of[b]).collect();
         let head_idx = node_of[&head];
         let paths_from_head = paths(head_idx, Some(&inside), &nodes, &node_of, true);
-        let rounds = head_runs(loop_, &oracle, f);
+        let rounds = head_runs(loop_, ranges, f);
         let round_bound: Option<Bound> = paths_from_head.iter()
             .find(|(t, _)| matches!(t, Target::Block(b) if *b == head))
             .map(|(_, b)| *b);
@@ -300,12 +329,11 @@ fn visit(
 
 /// How often the loop's head runs at most, from the tests that end it and from its counters'
 /// ranges; [`UNBOUNDED`] without a bound.
-fn head_runs(
-    loop_: &rust_mir::analysis::counted_loops::Loop,
-    oracle: &impl Oracle,
-    f: &Function,
-) -> i64 {
-    let r = loop_.head_runs(oracle, f);
+pub fn head_runs(loop_: &rust_mir::analysis::counted_loops::Loop, ranges: &Ranges, f: &Function) -> i64 {
+    let oracle = FnOracle(|v: &Value, b: BlockId, unsigned: bool| {
+        if unsigned { ranges.at_unsigned(f, v, b) } else { ranges.at(f, v, b) }
+    });
+    let r = loop_.head_runs(&oracle, f);
     if r == rust_mir::analysis::counted_loops::UNKNOWN { UNBOUNDED } else { r }
 }
 
@@ -552,5 +580,7 @@ mod tests {
         let rt = runtime_fast();
         assert_eq!(rt.get("dampf_mul16"), Some(&Bound::new(678, 678)));
         assert_eq!(rt.get("dampf_udiv32"), Some(&Bound::new(12894, 16670)));
+        assert_eq!(runtime_soft(false).get("dampf_mul16_soft"), Some(&Bound::new(168, 4060)));
+        assert!(is_runtime("dampf_mul32_soft") && is_runtime("dampf_mul32") && !is_runtime("_mul32"));
     }
 }

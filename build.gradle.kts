@@ -671,7 +671,7 @@ val rustLirTextDiff = tasks.register("rustLirTextDiff") {
 val rustCodegenFixturesDir = rustCodegenDir.dir("fixtures").asFile
 val rustRomDiff = tasks.register("rustRomDiff") {
     group = "verification"
-    description = "Diffs rust-codegen's .sfc against dampf's for every C fixture and exec test"
+    description = "Diffs rust-codegen's .sfc and .timing.txt against dampf's for every C fixture and exec test"
     inputs.dir(rustCodegenDir.dir("src"))
     inputs.file(rustCodegenDir.file("Cargo.toml"))
     inputs.file(rustCodegenKnownPassing)
@@ -759,6 +759,7 @@ val rustRomDiff = tasks.register("rustRomDiff") {
         val skipped = mutableListOf<Pair<String, String>>()
         val codeDiffers = mutableListOf<String>()
         val romSideDiffers = mutableListOf<Pair<String, String>>()
+        val timingDiffers = mutableListOf<String>()
         val failedKnown = mutableListOf<Pair<String, String>>()
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
@@ -816,7 +817,10 @@ val rustRomDiff = tasks.register("rustRomDiff") {
             // Compare bytes.
             val rbytes = rustOut.readBytes()
             val jbytes = javaOut.readBytes()
-            if (rbytes.contentEquals(jbytes)) {
+            if (rbytes.contentEquals(jbytes) && !rustDir.resolve("$name.timing.txt").readBytes()
+                    .contentEquals(javaDir.resolve("$name.timing.txt").readBytes())) {
+                timingDiffers += name
+            } else if (rbytes.contentEquals(jbytes)) {
                 passed += name
                 if (name !in known) newlyPassing += name
             } else {
@@ -850,6 +854,8 @@ val rustRomDiff = tasks.register("rustRomDiff") {
         }
         println("  data, layout, header or link differ: ${romSideDiffers.size}")
         romSideDiffers.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
+        println("  the same ROM, another timing report (.timing.txt): ${timingDiffers.size}")
+        timingDiffers.sorted().forEach { println("    * $it") }
         if (failedOther.isNotEmpty()) {
             println("  not compiled by one side (${failedOther.size}):")
             failedOther.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
@@ -859,6 +865,9 @@ val rustRomDiff = tasks.register("rustRomDiff") {
             println("REGRESSED known-passing tests (${failedKnown.size}):")
             failedKnown.sortedBy { it.first }.forEach { (n, m) -> println("    * $n  $m") }
             throw GradleException("rustRomDiff: ${failedKnown.size} regression(s) in known-passing tests")
+        }
+        if (timingDiffers.isNotEmpty()) {
+            throw GradleException("rustRomDiff: the timing report of ${timingDiffers.sorted()} is not dampf's")
         }
         val missing = known - passed.toSet()
         if (missing.isNotEmpty()) {
@@ -1226,7 +1235,8 @@ val rustTimingDiff = tasks.register("rustTimingDiff") {
             }
 
             val (jc, jerr) = run(
-                listOf("java", "-cp", runCp, "dampf.backend.TimingDump", c.absolutePath, "--bundle", bundle.absolutePath),
+                listOf("java", "-cp", runCp, "dampf.backend.TimingDump", c.absolutePath, "--bundle", bundle.absolutePath,
+                    rootProject.file("lib/include").absolutePath),
                 javaOut,
             )
             if (jc == 2) {
@@ -1521,7 +1531,7 @@ registerRustLirRunDiff("rustLirRawMirRunDiff",
 
 // rustExamplesDiff: every example built by dampf and by `rust-codegen build` from the same argument
 // file, the one the kit's build writes. The ROMs of rust-codegen/examples-known-passing.txt must be
-// identical, with the files beside them; of the others only the functions' code may differ, and their
+// identical, with the files beside them, the timing report too; of the others only the functions' code may differ, and their
 // check.txt must play the same in dampf's emulator. rust-codegen/java-side/ExampleDiff.java does it.
 // -PexampleJobs=1 builds one at a time, for the compile times it prints.
 val rustExamplesDiff = tasks.register("rustExamplesDiff") {
@@ -1569,7 +1579,8 @@ val rustExamplesDiff = tasks.register("rustExamplesDiff") {
 }
 
 // rustRefusedDiff: a program dampf refuses, rust-codegen refuses as well, with the same message at
-// the same line. For every rust-codegen/fixtures/refused/*.c, all of them about interrupt handlers.
+// the same line, and with the same timing report where it is the time that dampf does not accept. For
+// every rust-codegen/fixtures/refused/*.c: interrupt handlers, budgets, the IRQ's window.
 // The column is not compared: after a macro dampf counts it in the expanded line.
 val rustRefusedDiff = tasks.register("rustRefusedDiff") {
     val refused = rustCodegenFixturesDir.resolve("refused")
@@ -1604,11 +1615,19 @@ val rustRefusedDiff = tasks.register("rustRefusedDiff") {
         val files = refused.listFiles { f -> f.name.endsWith(".c") }!!.sortedBy { it.name }
         val kit = rootProject.file("lib/include").absolutePath
         val rustBin = rustCodegenDir.file("target/release/rust-codegen").asFile.absolutePath
+        // the timing report, which is there if the program is refused for its time
+        fun report(compiler: String): String {
+            val file = out.resolve("$compiler.timing.txt")
+            return if (file.exists()) file.readText().also { file.delete() } else "none"
+        }
         val wrong = files.mapNotNull { c ->
+            listOf("dampf", "rust").forEach { report(it) }
             val dampf = refusal("java", "-cp", cp, "dampf.Main", "build", "-o", out.resolve("dampf.sfc").absolutePath,
                 "--entry", "test_main", "-I", kit, c.absolutePath)
+            val dampfReport = report("dampf")
             val rust = listOf("compile", "build").associateWith { command ->
                 refusal(rustBin, command, "-I", kit, "--entry", "test_main", "-o", out.resolve("rust.sfc").absolutePath, c.absolutePath)
+                    .let { if (report("rust") == dampfReport) it else "$it (and another timing report)" }
             }
             if (dampf != "compiled" && rust.values.all { it == dampf }) null
             else "${c.name}\n      dampf: $dampf" + rust.map { (command, text) -> "\n      rust-codegen $command: $text" }.joinToString("")

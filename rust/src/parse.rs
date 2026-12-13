@@ -96,6 +96,8 @@ struct Attributes {
     interrupt: Option<(Interrupt, SourcePos)>,
     /// The file of a `dampf::asm("file.s")` (DAMPF_ASM).
     asm_file: Option<String>,
+    /// The master cycles of a `dampf::budget(n)` (DAMPF_BUDGET), and where its `[[` stands.
+    budget: Option<(i64, SourcePos)>,
 }
 
 /// A declarator applied to its specifiers. `object_const`: the object itself is const (an array's
@@ -169,6 +171,12 @@ struct Parser {
     /// its place; the function definition takes it. One that is left when the declaration ends
     /// stood in front of something else, which is an error.
     pending_interrupt: Option<(Interrupt, SourcePos)>,
+    /// The same for a `[[dampf::budget(n)]]`.
+    pending_budget: Option<(i64, SourcePos)>,
+    /// The interrupt that the function whose body is being parsed handles, and the HDMA it has
+    /// declared so far (SDEVKIT_IRQ_HDMA).
+    current_interrupt: Option<Interrupt>,
+    irq_hdma: LineHdma,
 }
 
 impl Parser {
@@ -250,11 +258,13 @@ impl Parser {
         self.loop_depth = 0;
         self.break_depth = 0;
         self.pending_interrupt = None;
+        self.pending_budget = None;
     }
 
     fn file(&mut self, prog: &mut Program) -> Result<(), ParseError> {
         while self.peek() != &TokKind::Eof {
             self.top_decl(prog)?;
+            reject_budget(self.pending_budget.take())?;
             let left = self.pending_interrupt.take();
             reject_interrupt(left)?;
         }
@@ -322,6 +332,7 @@ impl Parser {
             return Err(misplaced_asm(&pos));
         }
         self.pending_interrupt = found.interrupt;
+        self.pending_budget = found.budget;
         if self.at_static_assert() {
             return self.static_assert();
         }
@@ -560,11 +571,12 @@ impl Parser {
         Ok(Type::Enum { display, signed_values })
     }
 
-    /// Consume any sequence of `[[ ... ]]` attributes (C23) where neither DAMPF_INTERRUPT nor
-    /// DAMPF_ASM belongs.
+    /// Consume any sequence of `[[ ... ]]` attributes (C23) where none of DAMPF_BUDGET,
+    /// DAMPF_INTERRUPT and DAMPF_ASM belongs.
     fn skip_attributes(&mut self) -> Result<(), ParseError> {
         let pos = self.peek_pos().clone();
         let found = self.attributes()?;
+        reject_budget(found.budget)?;
         reject_interrupt(found.interrupt)?;
         match found.asm_file {
             None => Ok(()),
@@ -578,6 +590,7 @@ impl Parser {
     fn attributes(&mut self) -> Result<Attributes, ParseError> {
         let mut found = Attributes::default();
         while self.peek() == &TokKind::LBracket && self.peek_at(1) == &TokKind::LBracket {
+            let open = self.peek_pos().clone();
             self.bump(); self.bump();
             // Scan until the matching ]]. Attributes can nest parentheses with argument lists
             // like [[deprecated("msg")]]; the lexer gives us those tokens.
@@ -588,6 +601,12 @@ impl Parser {
                     self.i += 4;
                     found.interrupt = Some((self.interrupt_kind(&pos)?, pos));
                     self.saw_interrupt = true;
+                    continue;
+                }
+                if self.at_attribute("budget") {
+                    let pos = self.peek_pos().clone();
+                    self.i += 4;
+                    found.budget = Some((self.budget_cycles(&pos)?, open.clone()));
                     continue;
                 }
                 if self.at_attribute("asm") {
@@ -630,6 +649,17 @@ impl Parser {
         })?;
         self.i += 3;
         Ok(kind)
+    }
+
+    /// The `(number)` after `dampf::budget` at `pos`: a number alone, `U` behind it or not.
+    fn budget_cycles(&mut self, pos: &SourcePos) -> Result<i64, ParseError> {
+        let cycles = match (self.peek(), self.peek_at(1), self.peek_at(2)) {
+            (TokKind::LParen, TokKind::IntLit(n, IntSuffix::None | IntSuffix::U), TokKind::RParen) => i64::try_from(*n).ok(),
+            _ => None,
+        };
+        let cycles = cycles.ok_or_else(|| error(pos, "DAMPF_BUDGET needs a number of master cycles"))?;
+        self.i += 3;
+        Ok(cycles)
     }
 
     /// `dampf::asm("file.s")`, from `dampf`: the file. Reads on only over what is right, up to the
@@ -721,6 +751,7 @@ impl Parser {
             object_const = const_elements(&ty, base_const, object_const);
         }
         let misplaced = self.attributes()?;
+        reject_budget(misplaced.budget)?;
         reject_interrupt(misplaced.interrupt)?;
         if misplaced.asm_file.is_some() {
             return Err(misplaced_asm(&pos));
@@ -1198,7 +1229,8 @@ impl Parser {
         // The label's stem goes into the labels of the locals.
         let prev_function_name = self.current_function_name.replace(label["_f_".len()..].to_string());
         // Attributes after the parameter list: `[[nodiscard]]`, `[[dampf::asm("…")]]`, etc.
-        let Attributes { interrupt: misplaced, asm_file } = self.attributes()?;
+        let Attributes { interrupt: misplaced, asm_file, budget: misplaced_budget } = self.attributes()?;
+        reject_budget(misplaced_budget)?;
         reject_interrupt(misplaced)?;
 
         // Function prototype without body: declaration only. Java's AstBuilder also adds
@@ -1210,6 +1242,8 @@ impl Parser {
             return Err(misplaced_asm(&pos));
         }
         let mut interrupt = None;
+        let mut budget = None;
+        self.irq_hdma = LineHdma::default();
         let (body, locals, params) = if is_prototype {
             (None, Vec::new(), Vec::new())
         } else {
@@ -1244,6 +1278,8 @@ impl Parser {
                 return Err(ParseError { pos, msg: format!("an interrupt handler must be 'void {name}(void)' (DAMPF_INTERRUPT)") });
             }
             interrupt = self.pending_interrupt.take().map(|(kind, _)| kind);
+            budget = self.pending_budget.take().map(|(cycles, _)| cycles);
+            self.current_interrupt = interrupt;
             let body = self.block()?;
             self.scopes.pop();
             (Some(body), std::mem::take(&mut self.current_locals), params)
@@ -1259,6 +1295,8 @@ impl Parser {
                 existing.params = params;
                 existing.locals = locals;
                 existing.asm_file = asm_file;
+                existing.budget = budget;
+                existing.irq_hdma = self.irq_hdma;
             }
             if interrupt.is_some() {
                 existing.interrupt = interrupt;
@@ -1267,7 +1305,7 @@ impl Parser {
         }
         let f = Function {
             name, label, return_type: ret_ty, param_types, definition_pos: pos.clone(), pos,
-            params, locals, body, interrupt, asm_file,
+            params, locals, body, interrupt, asm_file, budget, irq_hdma: self.irq_hdma,
         };
         prog.functions.push(f);
         Ok(())
@@ -1506,6 +1544,7 @@ impl Parser {
                     }
                     TokKind::Ident(n) if n == "dampf" && matches!(self.peek_at(3), TokKind::Ident(n) if n == "asm") =>
                         return Err(misplaced_asm(&pos)),
+                    TokKind::Ident(n) if n == "dampf" && self.at_attribute("budget") => return Err(misplaced_budget(&pos)),
                     TokKind::Ident(n) => {
                         if attr_name.is_none() { attr_name = Some(n); }
                         self.bump();
@@ -1664,13 +1703,21 @@ impl Parser {
     }
 
     /// `__dampf_range(v, lo, hi)`, whose bounds MIR lowering turns into the check Java emits, and
-    /// `__dampf_irq_hdma(channels, bytes)`, which is only for a check that is not here yet.
-    fn hint(&self, name: &str, args: Vec<Expr>, pos: SourcePos) -> Result<Stmt, ParseError> {
+    /// `__dampf_irq_hdma(channels, bytes)`, which is kept for the check of the IRQ's window.
+    fn hint(&mut self, name: &str, args: Vec<Expr>, pos: SourcePos) -> Result<Stmt, ParseError> {
         if name == "__dampf_irq_hdma" {
-            let byte = |e: &Expr| const_int(e).is_some_and(|k| (0..=255).contains(&k));
-            if args.len() != 2 || !args.iter().all(byte) {
-                return Err(error(&pos, "SDEVKIT_IRQ_HDMA needs two constants from 0 to 255: the channels and the bytes they write"));
+            let [channels, bytes] = args.as_slice() else {
+                return Err(error(&pos, "SDEVKIT_IRQ_HDMA needs two arguments: the channels (SDEVKIT_HDMA_CHANNELn or'ed) and the \
+                    bytes they write on the line"));
+            };
+            if self.current_interrupt != Some(Interrupt::IRQ) {
+                return Err(error(&pos, "SDEVKIT_IRQ_HDMA belongs in the IRQ handler (DAMPF_INTERRUPT(irq) void game_irq(void))"));
             }
+            let byte = |e: &Expr, what: &str| const_int(e).and_then(|k| u8::try_from(k).ok())
+                .ok_or_else(|| error(e.pos(), format!("SDEVKIT_IRQ_HDMA: the {what} must be a constant from 0 to 255")));
+            let (channels, bytes) = (byte(channels, "channels")?, byte(bytes, "bytes")?);
+            self.irq_hdma.channels |= channels;
+            self.irq_hdma.bytes = self.irq_hdma.bytes.max(bytes);
             return Ok(Stmt::Block { statements: vec![], pos: pos.clone(), end: pos });
         }
         let [v, lo, hi] = args.as_slice() else {
@@ -2355,6 +2402,15 @@ fn reject_interrupt(interrupt: Option<(Interrupt, SourcePos)>) -> Result<(), Par
         Some((_, pos)) => Err(ParseError { pos, msg: "DAMPF_INTERRUPT belongs in front of a function definition".to_string() }),
         None => Ok(()),
     }
+}
+
+/// The same for a budget.
+fn reject_budget(budget: Option<(i64, SourcePos)>) -> Result<(), ParseError> {
+    budget.map_or(Ok(()), |(_, pos)| Err(misplaced_budget(&pos)))
+}
+
+fn misplaced_budget(pos: &SourcePos) -> ParseError {
+    error(pos, "DAMPF_BUDGET belongs in front of a function definition")
 }
 
 fn misplaced_asm(pos: &SourcePos) -> ParseError {
