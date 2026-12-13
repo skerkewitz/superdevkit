@@ -376,3 +376,37 @@ Three of the game's kit findings are done (findings 16, 17 and 18 of `docs/kit-f
 
 What the game would change: the test code that now calls `sdevkit__reset` before
 `sdevkit_sfx_init` can keep the call (it is still correct) or drop it.
+
+## 16. Build with the fixed kit: struct copies out of ROM read RAM (2026-12-13)
+
+dampf 0.12.0 computes wrong values for a struct or array of 8 bytes and more that is copied out
+of constant data. It copies with one block move (`MVN`) and named the bank of the variables,
+`$7E`, as the source, so the copy got whatever RAM holds at that address. Copies of up to 7 bytes,
+single members and copies from variable to variable are right. The fixed kit reads the bank of the
+data. Five things were wrong about these copies; all are fixed together:
+
+- **The bank**, as above: wrong values.
+- **The high byte of A after the copy**: a byte read right after a struct copy of 8 bytes and more
+  and used as a 16-bit value or as an index could have `$FF` as its high byte. Rare, wrong values.
+- **The timing report and `DAMPF_BUDGET`** counted such a copy as one byte. A copy of 40 bytes takes
+  1,936 master cycles and was reported as 142. Every worst case of a function with such a copy was
+  too low, from variable to variable too.
+- **A crash of dampf**, "ldx in a loop whose ... lives in X": a struct copy of 8 bytes and more in
+  a loop whose counter indexes an array.
+- **A crash of dampf**, "the frame places of ... are wrong": a struct copy of 2 to 7 bytes at the
+  end of a branch that also gives a variable another value.
+
+What the game would change: build with the fixed kit, and nothing in the C. Then read the timing
+report again: a budget that was met before can fail now, because the number was too low, not
+because the code got slower (about 46 master cycles a byte; a copy in a loop counts every round).
+
+Until then, look in the C for these, where the object has 8 bytes or more:
+
+- `x = table[i];` or `x = defaults;` with a `static const` (or `const`) struct on the right, also a
+  struct member of one (`x = table[i].part;`), and the same through a small inlined function that
+  gets the address of constant data;
+- a local array or struct with initial values that are not folded away:
+  `uint16_t steps[4] = {1, 2, 4, 8};` inside a function. Its values lie in ROM and are copied at
+  every call. `static const` in front of it avoids the copy, if the function does not write it;
+- workaround for a struct: copy its members one by one, or take a pointer to the constant object
+  (`const struct row *r = &table[i];`) and read through that.
