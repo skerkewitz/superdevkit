@@ -1,0 +1,33 @@
+# ADR-6H5QC81Y: A level is a JSON file that the Map Lab edits, a grid of kinds of cell with the rule how each is drawn
+
+**Context.** The examples with levels each keep them in their own way: CatchMe's maze and
+Er-Tüp's stages are text in C, Steinschlag's caves come from a fixed seed plus lists of walls and
+beetles. Their code picks the tiles: CatchMe's walls by their four neighbours, Er-Tüp's blocks by
+the cell above and below, Steinschlag's cells one tile a kind. The kit had no editor for levels.
+
+**Decision.**
+
+- `tools/map_lab.html` edits levels: a page without network or libraries, as the other labs are.
+- The source of a level is a file `*.map.json` in the game's folder. The page loads it and saves
+  it; it exports nothing else. A level is a list of texts, one character a cell, so a person
+  and an agent can read and change it without the page, and a diff shows the changed row.
+- The file holds what a cell is (its kind), and the kind holds the rule how it is drawn. The
+  level does not hold tiles. The page applies the rule, so it shows what the game draws.
+- The page keeps the keys it does not know, so that a game or a later version can add to the file.
+- `superdevkit build` will make the game's data from the file, as C tables or for `#embed`.
+  That is a later step, and its form is not decided here.
+- Steinschlag's caves become fixed maps.
+
+**Alternatives.**
+
+- The page exports C: the level would be there twice, and the page could not read back reliably
+  what was changed in the C file.
+- The level holds the tile of every cell, as tile editors do: a wall would be drawn piece by piece,
+  and the game, which changes cells while it runs, needs the kinds and the rules anyway.
+
+**Consequences.** Until the build reads the files, a game's level is in its C source and in the
+`.map.json`; a test compares the two for CatchMe. The format grows with the games: Steinschlag
+needs objects and numbers per level, Er-Tüp blocks with a top, middle and bottom, waves and
+checkpoints. Steinschlag no longer shows how a cave is made from a seed; Gruft has random levels.
+The editor for smart objects off the tile grid ([proposal](../studio-editor-proposal.md)) stays a
+separate, later idea.

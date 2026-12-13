@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 /**
  * The labs in a real browser: runs the Playwright tests of tools/lab_test, every use of the BRR
  * Lab (tools/brr_lab.html) and its bytes against the installed {@code superdevkit sfx}, and the
- * Pixel Lab (tools/pixel_lab.html) with its PNG against {@code superdevkit png}. Skipped
- * where Playwright is not installed (tools/lab_test/README.md: {@code npm ci} and the browser).
+ * Pixel Lab (tools/pixel_lab.html) with its PNG against {@code superdevkit png}, and the Map Lab
+ * (tools/map_lab.html) with the level of examples/catchme. Skipped where Playwright is not installed (tools/lab_test/README.md: {@code npm ci} and the browser).
  */
 class BrrLabTest {
 

@@ -29,7 +29,8 @@ tasks.test {
     useJUnitPlatform()
     workingDir = rootProject.projectDir   // the tests read tools/ and write their files as the compiler's do
     environment("SFX_GOLDEN", System.getenv("SFX_GOLDEN") ?: "")
-    inputs.files(rootProject.file("tools/brr_lab.html"), rootProject.file("tools/pixel_lab.html"))
+    inputs.files(rootProject.file("tools/brr_lab.html"), rootProject.file("tools/pixel_lab.html"), rootProject.file("tools/map_lab.html"))
+    inputs.files(rootProject.file("examples/catchme/assets/maze.map.json"), rootProject.file("examples/catchme/src/maze.c"))
     inputs.files(rootProject.fileTree("tools/lab_test") { include("*.js", "package*.json") })
     dependsOn(tasks.installDist)   // BrrLabTest compares the labs with the installed superdevkit sfx and png
     filter { isFailOnNoMatchingTests = false }   // `./gradlew test --tests X`: X may be the compiler's

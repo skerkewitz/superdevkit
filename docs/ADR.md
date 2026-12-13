@@ -134,6 +134,7 @@ document of its subject.
 | ADR-6GK64V8X | [nullptr rejects non-pointer targets](adr/6GK64V8X-nullptr-rejects-non-pointer-targets.md) | Accepted | 2026-12-06 |
 | ADR-6GKA36KM | [_Generic picks a function to call without a function pointer](adr/6GKA36KM-generic-picks-a-function-to-call-without-a.md) | Accepted | 2026-12-06 |
 | ADR-6GKK31NY | [dampf hints use C23 attribute spelling](adr/6GKK31NY-dampf-hints-use-c23-attribute-spelling.md) | Accepted | 2026-12-06 |
+| ADR-6H5QC81Y | [A level is a JSON file that the Map Lab edits, a grid of kinds of cell with the rule how each is drawn](adr/6H5QC81Y-a-level-is-a-json-file-that-the-map-lab-edits-a.md) | Accepted | 2026-12-13 |
 
 ## Former numbers
 

@@ -1,6 +1,6 @@
 # The labs' tests
 
-Playwright tests of the two pages in `tools/`, in headless Chromium.
+Playwright tests of the pages in `tools/`, in headless Chromium.
 
 `brr_lab.spec.js` tests [`tools/brr_lab.html`](../brr_lab.html): opening a folder
 with and without `sfx.json`, loading files and copying them into the open folder, the cards
@@ -20,6 +20,12 @@ the outline, editing a colour, the snapshot and the view options, and saving and
 recipe. The last test saves the PNG, runs the installed `superdevkit png tiles` on it and compares
 the palette with the one the Lab shows.
 
+`map_lab.spec.js` tests [`tools/map_lab.html`](../map_lab.html) on the level file of
+`examples/catchme`: every tile against the rule of `maze.c`, painting, filling, erasing, undo and
+redo, saving (only the changed row differs, unknown keys stay, a file changed on disk is not
+overwritten without asking), files with mistakes, and the download of a browser that cannot write
+into a folder. It also checks that the level file and `maze.c` hold the same maze.
+
 Once, to install Playwright and its browser (into `~/.cache/ms-playwright`):
 
 ```bash
@@ -28,5 +34,5 @@ npm ci
 npx playwright install --only-shell chromium
 ```
 
-Then `npx playwright test` here, or `./gradlew build` (`BrrLabTest` runs both, which skips with a message
+Then `npx playwright test` here, or `./gradlew build` (`BrrLabTest` runs them all, which skips with a message
 when Playwright is not installed, and installs the distribution first for the tests against the converters).

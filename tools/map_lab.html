@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map Lab</title>
+<!--
+  Map Lab: the editor of a game's levels, its *.map.json files (tools/map_lab.md has the format).
+
+  Open the game's folder (where superdevkit.toml is): the page finds its level files and the
+  pictures they name. A level is a grid of cells, each of a kind ("wall", "crumb"); the kind says
+  how the cell looks, so one paints walls and sees the bevels and corners the game draws.
+
+  Saving: Chrome and Edge write the file back into the folder (File System Access API); other
+  browsers read the folder and offer the changed file as a download. The document is changed in
+  place: keys this page does not know are kept as they are.
+
+  Self-contained: no network, no libraries. Open the file in a browser.
+-->
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --line: #dddcd7;
+  --accent: #3157c8; --accent-text: #ffffff; --warn: #b4441c; --sel: #e8edfb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181b; --panel: #212226; --text: #ececee; --muted: #9c9ca3; --line: #34353b;
+    --accent: #7d9bf0; --accent-text: #0e1220; --warn: #f08a5d; --sel: #2a3150;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.bar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.bar h1 { font-size: 18px; margin: 0 8px 0 0; }
+.grow { flex: 1; }
+button, select {
+  font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  border-radius: 8px; padding: 5px 10px;
+}
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button[aria-pressed=true] { background: var(--sel); border-color: var(--accent); }
+.note { color: var(--muted); font-size: 13px; }
+#errors { margin: 0; padding: 8px 14px 8px 32px; color: var(--warn); }
+#errors:empty { display: none; }
+#work { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px 1fr; }
+#kinds {
+  list-style: none; margin: 0; padding: 10px; overflow: auto; background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+#kinds button {
+  width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 6px;
+}
+#kinds canvas { width: 32px; height: 32px; image-rendering: pixelated; border: 1px solid var(--line); }
+#kinds .count { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+#view { overflow: auto; padding: 16px; }
+#stage { position: relative; width: max-content; touch-action: none; cursor: crosshair; }
+#map { display: block; image-rendering: pixelated; }
+#grid, #hover { position: absolute; pointer-events: none; }
+#grid {
+  inset: 0;
+  background-image: linear-gradient(to right, #ffffff48 1px, transparent 1px),
+    linear-gradient(to bottom, #ffffff48 1px, transparent 1px);
+}
+#hover { outline: 2px solid #fff; box-shadow: 0 0 0 3px #000a; }
+#status { padding: 5px 14px; border-top: 1px solid var(--line); background: var(--panel); min-height: 30px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Map Lab</h1>
+  <button id="open" class="primary">Open game folder</button>
+  <input id="files" type="file" webkitdirectory multiple hidden>
+  <select id="file" aria-label="Level file" hidden></select>
+  <select id="level" aria-label="Level" hidden></select>
+  <button id="save" disabled title="Ctrl+S">Save</button>
+  <span id="folder" class="note">Open the folder of a game, where its superdevkit.toml is.</span>
+  <span class="grow"></span>
+  <button id="paint" aria-pressed="true" title="B">Paint</button>
+  <button id="fill" aria-pressed="false" title="F">Fill</button>
+  <button id="undo" disabled title="Ctrl+Z">Undo</button>
+  <button id="redo" disabled title="Ctrl+Y or Ctrl+Shift+Z">Redo</button>
+  <button id="showGrid" aria-pressed="true" title="G">Grid</button>
+  <label class="note">Zoom
+    <select id="zoom"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>6</option></select>
+  </label>
+</div>
+<ul id="errors" role="alert"></ul>
+<div id="work">
+  <ul id="kinds" aria-label="Kinds of cell"></ul>
+  <div id="view"><div id="stage" hidden>
+    <canvas id="map"></canvas><div id="grid"></div><div id="hover" hidden></div>
+  </div></div>
+</div>
+<div id="status" class="note">Left button: paint. Right button: erase. Middle button: take the kind under the pointer. Keys 1 to 9: choose a kind.</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const TILE = 8;
+
+/* ---- the document: reading, checking, writing ------------------------------------------------ */
+
+/* What is wrong with a level file, as a list of sentences; empty when it can be edited. sheetTiles
+   has the number of 8 x 8 tiles of each sheet that was loaded. */
+function check(doc, sheetTiles) {
+  const errors = [];
+  const isObject = x => x !== null && typeof x === "object" && !Array.isArray(x);
+  if (!isObject(doc)) return ["the file is not a JSON object"];
+  if (doc.map_lab !== 1) return ["\"map_lab\" is " + JSON.stringify(doc.map_lab) + ", this page knows version 1"];
+  if (!Number.isInteger(doc.cell) || doc.cell < TILE || doc.cell > 64 || doc.cell % TILE) {
+    return ["\"cell\" (pixels) has to be a multiple of 8, from 8 to 64"];
+  }
+  if (!Array.isArray(doc.kinds) || !doc.kinds.length) return ["\"kinds\" has to list at least one kind of cell"];
+  if (!Array.isArray(doc.levels) || !doc.levels.length) return ["\"levels\" has to list at least one level"];
+  const perCell = (doc.cell / TILE) ** 2, chars = new Set(), names = new Set();
+  doc.kinds.forEach((k, i) => {
+    if (!isObject(k)) { errors.push("kind " + (i + 1) + " is not an object"); return; }
+    const who = "kind " + (k.name || i + 1);
+    if (typeof k.name !== "string" || !k.name) errors.push(who + " has no name");
+    else if (names.has(k.name)) errors.push(who + " is there twice");
+    names.add(k.name);
+    if (typeof k.char !== "string" || !/^[ -~]$/.test(k.char)) errors.push(who + ": \"char\" has to be one ASCII character");
+    else if (chars.has(k.char)) errors.push(who + ": the character '" + k.char + "' is taken");
+    chars.add(k.char);
+    if (k.tiles === undefined && k.edges === undefined) return;
+    if (k.tiles !== undefined && k.edges !== undefined) { errors.push(who + " has both \"tiles\" and \"edges\""); return; }
+    if (!Object.hasOwn(sheetTiles, k.sheet)) { errors.push(who + ": no sheet " + JSON.stringify(k.sheet)); return; }
+    const room = sheetTiles[k.sheet], inSheet = t => Number.isInteger(t) && t >= 0 && t < room;
+    if (k.edges !== undefined) {
+      if (!inSheet(k.edges) || !inSheet(k.edges + 15)) errors.push(who + ": \"edges\" needs 16 tiles of the sheet, which has " + room);
+    } else if (!Array.isArray(k.tiles) || k.tiles.length !== perCell) {
+      errors.push(who + ": \"tiles\" needs " + perCell + " entries");
+    } else if (!k.tiles.every(t => t === null || inSheet(t))) {
+      errors.push(who + ": a tile is not in the sheet, which has " + room);
+    }
+  });
+  doc.levels.forEach((l, i) => {
+    const who = "level " + (isObject(l) && l.name || i + 1);
+    if (!isObject(l) || !Array.isArray(l.rows) || !l.rows.length || !l.rows.every(r => typeof r === "string" && r.length)) {
+      errors.push(who + ": \"rows\" has to be a list of texts"); return;
+    }
+    l.rows.forEach((r, y) => {
+      if (r.length !== l.rows[0].length) errors.push(who + ", row " + (y + 1) + ": " + r.length + " cells, the first row has " + l.rows[0].length);
+      const bad = [...r].find(c => !chars.has(c));
+      if (bad !== undefined) errors.push(who + ", row " + (y + 1) + ": no kind has the character '" + bad + "'");
+    });
+  });
+  return errors;
+}
+
+/* The file's text: JSON indented by 2, but a list of numbers on one line. A line break in JSON
+   is never inside a string, so the pattern cannot touch one. */
+function write(doc) {
+  return JSON.stringify(doc, null, 2)
+    .replace(/\[\n\s*((?:-?\d+|null)(?:,\n\s*(?:-?\d+|null))*)\n\s*\]/g, (m, list) => "[" + list.replace(/,\n\s*/g, ", ") + "]") + "\n";
+}
+
+/* ---- the state ------------------------------------------------------------------------------- */
+
+let project = null;        // { name, read(path): File or null, write(path, text) or null }
+let maps = [];             // the paths of the level files
+let path = null;           // the one that is open
+let doc = null, level = 0;
+let onDisk = "";           // its text when it was read or last written
+let sheets = {};           // name -> ImageBitmap
+let backdrop = "#000";
+let kindOf = new Map();    // character -> its kind
+let cells = [];            // the open level: rows of characters
+let current = 0;           // the kind one paints with, an index of doc.kinds
+let tool = "paint";
+let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }] }
+let savedAt = null;        // the last edit of undoList when the file was saved, null: none
+
+const isDirty = () => (undoList.at(-1) || null) !== savedAt;
+
+/* ---- the folder ------------------------------------------------------------------------------ */
+
+const SKIP = new Set(["build", "node_modules"]);   // and everything that starts with a dot
+const skipped = name => name.startsWith(".") || SKIP.has(name);
+
+async function projectOfHandle(root) {
+  const found = [];
+  async function walk(dir, prefix) {
+    for await (const [name, h] of dir.entries()) {
+      if (h.kind === "directory") { if (!skipped(name)) await walk(h, prefix + name + "/"); }
+      else if (name.endsWith(".map.json")) found.push(prefix + name);
+    }
+  }
+  await walk(root, "");
+  async function handle(p) {
+    const parts = p.split("/");
+    let dir = root;
+    for (const d of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(d);
+    return dir.getFileHandle(parts.at(-1));
+  }
+  return {
+    name: root.name, maps: found,
+    read: async p => { try { return await (await handle(p)).getFile(); } catch (e) { return null; } },
+    write: async (p, text) => { const w = await (await handle(p)).createWritable(); await w.write(text); await w.close(); },
+  };
+}
+
+/* A browser that only reads folders: the files as the input element lists them. */
+function projectOfFiles(list) {
+  const files = new Map([...list].map(f => [f.webkitRelativePath.split("/").slice(1).join("/"), f]));
+  return {
+    name: list[0].webkitRelativePath.split("/")[0],
+    maps: [...files.keys()].filter(p => p.endsWith(".map.json") && !p.split("/").some(skipped)),
+    read: async p => files.get(p) || null, write: null,
+  };
+}
+
+const mayLeave = () => !isDirty() || confirm("The changes in " + path + " are not saved. Discard them?");
+
+async function openProject(p) {
+  project = p;
+  maps = p.maps.sort();
+  $("file").replaceChildren(...maps.map(m => new Option(m)));
+  $("file").hidden = maps.length < 2;
+  if (maps.length) { await openFile(maps[0]); return; }
+  close();
+  showErrors([p.name + " has no level file: a file whose name ends in .map.json"]);
+}
+
+function close() {
+  doc = null; path = null; cells = [];
+  undoList = []; redoList = []; savedAt = null;
+  $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren();
+  update();
+}
+
+async function openFile(p) {
+  close();
+  path = p; $("file").value = p;
+  $("folder").textContent = project.name + "/" + p + (project.write ? "" : " (this browser cannot write into a folder: Save downloads the file)");
+  let d;
+  try {
+    const f = await project.read(p);
+    if (!f) throw new Error("it is not there any more");
+    onDisk = await f.text();
+    d = JSON.parse(onDisk);
+  } catch (e) { showErrors([p + " cannot be read: " + e.message]); return; }
+  const errors = [], loaded = {}, sizes = {};
+  let colour = "#000", first = true;
+  for (const [name, file] of Object.entries(d && d.sheets || {})) {
+    try {
+      const f = await project.read(String(file));
+      if (!f) throw new Error("not in the folder");
+      loaded[name] = await createImageBitmap(f);
+      sizes[name] = Math.floor(loaded[name].width / TILE) * Math.floor(loaded[name].height / TILE);
+      if (first) colour = colour0(new Uint8Array(await f.arrayBuffer())) || colour;
+    } catch (e) { errors.push("sheet " + name + " (" + file + "): " + e.message); }
+    first = false;
+  }
+  errors.push(...check(d, sizes));
+  showErrors(errors);
+  if (errors.length) return;
+  doc = d; sheets = loaded; backdrop = colour;
+  kindOf = new Map(doc.kinds.map(k => [k.char, k]));
+  current = Math.min(1, doc.kinds.length - 1);
+  $("level").replaceChildren(...doc.levels.map((l, i) => new Option(l.name || "level " + (i + 1), i)));
+  $("level").hidden = doc.levels.length < 2;
+  showLevel(0);
+}
+
+/* Colour 0 of an indexed PNG, which the SNES shows where every layer is transparent. */
+function colour0(png) {
+  const v = new DataView(png.buffer);
+  for (let i = 8; i + 8 <= png.length; i += 12 + v.getUint32(i)) {
+    if (v.getUint32(i + 4) === 0x504C5445) return "rgb(" + png[i + 8] + "," + png[i + 9] + "," + png[i + 10] + ")";   // PLTE
+  }
+  return null;
+}
+
+function showErrors(list) {
+  $("errors").replaceChildren(...list.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
+}
+
+$("open").onclick = async () => {
+  if (!mayLeave()) return;
+  if (!window.showDirectoryPicker) { $("files").click(); return; }
+  let root;
+  try { root = await window.showDirectoryPicker({ mode: "readwrite" }); } catch (e) { return; }
+  await openProject(await projectOfHandle(root));
+};
+$("files").onchange = async e => {
+  const list = [...e.target.files];
+  e.target.value = "";
+  if (list.length) await openProject(projectOfFiles(list));
+};
+$("file").onchange = async e => {
+  if (mayLeave()) await openFile(e.target.value); else e.target.value = path;
+};
+$("level").onchange = e => showLevel(+e.target.value);
+
+let saving = false;        // a save is on its way; a second one would take its file for someone else's
+async function save() {
+  if (!doc || !isDirty() || saving) return;
+  saving = true;
+  try { await saveNow(); } finally { saving = false; }
+}
+async function saveNow() {
+  const text = write(doc), at = undoList.at(-1) || null, p = path;
+  if (project.write) {
+    try {
+      const f = await project.read(p);
+      if (f && await f.text() !== onDisk && !confirm(p + " was changed by someone else since it was opened. Overwrite it?")) return;
+      await project.write(p, text);
+    } catch (e) { showErrors([p + " was not saved: " + e.message]); return; }
+    showErrors([]);
+    $("folder").textContent = project.name + "/" + p + " saved at " + new Date().toLocaleTimeString("en-GB");
+  } else {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = p.split("/").at(-1); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  if (p !== path) return;
+  onDisk = text; savedAt = at;
+  update();
+}
+$("save").onclick = save;
+window.addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ---- drawing --------------------------------------------------------------------------------- */
+
+function drawTile(g, sheet, tile, px, py) {
+  const s = sheets[sheet], across = Math.floor(s.width / TILE);
+  g.drawImage(s, tile % across * TILE, Math.floor(tile / across) * TILE, TILE, TILE, px, py, TILE, TILE);
+}
+
+/* One cell at (px, py). same(dx, dy): is the cell next to it of the same kind? A tile of "edges"
+   is chosen by its own four neighbours, tile by tile: 1 up, 2 right, 4 down, 8 left. */
+function drawCell(g, kind, px, py, same) {
+  const n = doc.cell / TILE;
+  g.fillStyle = backdrop;
+  g.fillRect(px, py, doc.cell, doc.cell);
+  if (kind.tiles === undefined && kind.edges === undefined) return;
+  for (let ty = 0; ty < n; ty++) {
+    for (let tx = 0; tx < n; tx++) {
+      const tile = kind.tiles ? kind.tiles[ty * n + tx]
+        : kind.edges + (ty > 0 || same(0, -1) ? 1 : 0) + (tx < n - 1 || same(1, 0) ? 2 : 0)
+          + (ty < n - 1 || same(0, 1) ? 4 : 0) + (tx > 0 || same(-1, 0) ? 8 : 0);
+      if (tile !== null) drawTile(g, kind.sheet, tile, px + tx * TILE, py + ty * TILE);
+    }
+  }
+}
+
+/* The cell and its neighbours, whose look may depend on it. */
+function drawAround(x, y) {
+  const g = $("map").getContext("2d");
+  for (const [cx, cy] of [[x, y], [x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+    const c = cells[cy]?.[cx];
+    if (c !== undefined) drawCell(g, kindOf.get(c), cx * doc.cell, cy * doc.cell, (dx, dy) => cells[cy + dy]?.[cx + dx] === c);
+  }
+}
+
+function showLevel(i) {
+  level = i; $("level").value = i;
+  cells = doc.levels[i].rows.map(r => [...r]);
+  const map = $("map");
+  map.width = cells[0].length * doc.cell; map.height = cells.length * doc.cell;
+  for (let y = 0; y < cells.length; y++) for (let x = 0; x < cells[0].length; x++) drawAround(x, y);
+  $("stage").hidden = false; $("hover").hidden = true;
+  layout(); renderKinds(); update();
+}
+
+function layout() {
+  if (!doc) return;
+  const z = +$("zoom").value, c = doc.cell * z;
+  $("map").style.width = $("map").width * z + "px";
+  $("grid").style.backgroundSize = c + "px " + c + "px";
+  $("hover").style.width = $("hover").style.height = c + "px";
+}
+
+function renderKinds() {
+  $("kinds").replaceChildren(...doc.kinds.map((k, i) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    const pic = document.createElement("canvas"), name = document.createElement("span"), count = document.createElement("span");
+    pic.width = pic.height = doc.cell;
+    drawCell(pic.getContext("2d"), k, 0, 0, () => false);
+    name.textContent = k.name; count.className = "count";
+    b.append(pic, name, count);
+    b.onclick = () => choose(i);
+    li.append(b);
+    return li;
+  }));
+}
+
+/* The buttons and counts, after anything changed. */
+function update() {
+  $("save").disabled = !doc || !isDirty();
+  $("undo").disabled = !undoList.length; $("redo").disabled = !redoList.length;
+  $("paint").setAttribute("aria-pressed", tool === "paint"); $("fill").setAttribute("aria-pressed", tool === "fill");
+  document.title = (isDirty() ? "* " : "") + (path ? path.split("/").at(-1) + " - " : "") + "Map Lab";
+  if (!doc) return;
+  const count = {};
+  for (const r of cells) for (const c of r) count[c] = (count[c] || 0) + 1;
+  [...$("kinds").querySelectorAll("button")].forEach((b, i) => {
+    b.setAttribute("aria-pressed", i === current);
+    b.querySelector(".count").textContent = count[doc.kinds[i].char] || 0;
+  });
+}
+
+function choose(i) { if (doc && doc.kinds[i]) { current = i; update(); } }
+function setTool(t) { tool = t; update(); }
+
+/* ---- editing --------------------------------------------------------------------------------- */
+
+function put(x, y, c) {
+  cells[y][x] = c;
+  doc.levels[level].rows[y] = cells[y].join("");
+  drawAround(x, y);
+}
+
+/* Changes cell (x, y) as a part of an edit; a cell the edit has changed before keeps its "from". */
+function change(edit, x, y, c) {
+  const from = cells[y]?.[x];
+  if (from === undefined || from === c) return;
+  edit.cells.push({ x, y, from, to: c });
+  put(x, y, c);
+}
+
+function finish(edit) {
+  if (!edit.cells.length) return;
+  undoList.push(edit); redoList = [];
+  update();
+}
+
+function step(from, to, back) {
+  if (stroke || !from.length) return;
+  const edit = from.pop();
+  if (edit.level !== level) showLevel(edit.level);
+  for (const c of back ? [...edit.cells].reverse() : edit.cells) put(c.x, c.y, back ? c.from : c.to);
+  to.push(edit);
+  update();
+}
+const undo = () => step(undoList, redoList, true);
+const redo = () => step(redoList, undoList, false);
+
+function floodFill(edit, x, y, c) {
+  const from = cells[y][x], todo = [[x, y]];
+  if (from === c) return;
+  while (todo.length) {
+    const [cx, cy] = todo.pop();
+    if (cells[cy]?.[cx] !== from) continue;
+    change(edit, cx, cy, c);
+    todo.push([cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]);
+  }
+}
+
+/* The cells on the line from a to b, so that a quick stroke has no holes. */
+function line(a, b, f) {
+  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  for (let i = 0; i <= n; i++) f(Math.round(a.x + (b.x - a.x) * i / (n || 1)), Math.round(a.y + (b.y - a.y) * i / (n || 1)));
+}
+
+let stroke = null;         // while a button is down: { edit, char, at }
+const stage = $("stage");
+
+function cellAt(e) {
+  const r = $("map").getBoundingClientRect(), c = doc.cell * +$("zoom").value;
+  return { x: Math.floor((e.clientX - r.left) / c), y: Math.floor((e.clientY - r.top) / c) };
+}
+
+function hover(p) {
+  const c = cells[p.y]?.[p.x], z = doc.cell * +$("zoom").value;
+  $("hover").hidden = c === undefined;
+  if (c === undefined) return;
+  $("hover").style.left = p.x * z + "px"; $("hover").style.top = p.y * z + "px";
+  $("status").textContent = "x " + p.x + ", y " + p.y + ": " + kindOf.get(c).name;
+}
+
+stage.onpointerdown = e => {
+  if (stroke) return;
+  const p = cellAt(e);
+  if (cells[p.y]?.[p.x] === undefined) return;
+  e.preventDefault();
+  if (e.button === 1) { choose(doc.kinds.indexOf(kindOf.get(cells[p.y][p.x]))); return; }
+  if (e.button !== 0 && e.button !== 2) return;
+  const edit = { level, cells: [] }, char = doc.kinds[e.button === 2 ? 0 : current].char;   // the first kind erases
+  if (tool === "fill") { floodFill(edit, p.x, p.y, char); finish(edit); hover(p); return; }
+  stage.setPointerCapture(e.pointerId);
+  stroke = { edit, char, at: p };
+  change(edit, p.x, p.y, char);
+  hover(p);
+};
+stage.onpointermove = e => {
+  if (!doc) return;
+  const p = cellAt(e);
+  if (stroke) { line(stroke.at, p, (x, y) => change(stroke.edit, x, y, stroke.char)); stroke.at = p; }
+  hover(p);
+};
+stage.onpointerup = stage.onpointercancel = () => {
+  if (!stroke) return;
+  const s = stroke;
+  stroke = null;
+  finish(s.edit);
+};
+stage.onpointerleave = () => { $("hover").hidden = true; };
+stage.oncontextmenu = e => e.preventDefault();
+stage.onmousedown = e => { if (e.button === 1) e.preventDefault(); };   // no scrolling by the middle button
+
+/* ---- the buttons and keys -------------------------------------------------------------------- */
+
+function toggleGrid() {
+  $("grid").hidden = !$("grid").hidden;
+  $("showGrid").setAttribute("aria-pressed", !$("grid").hidden);
+}
+$("paint").onclick = () => setTool("paint");
+$("fill").onclick = () => setTool("fill");
+$("undo").onclick = undo;
+$("redo").onclick = redo;
+$("showGrid").onclick = toggleGrid;
+$("zoom").onchange = layout;
+for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => s.blur());   // the keys are the editor's again
+
+window.addEventListener("keydown", e => {
+  const key = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey) {
+    if (key === "s") save();
+    else if (key === "z") (e.shiftKey ? redo : undo)();
+    else if (key === "y") redo();
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (e.altKey || e.target.tagName === "SELECT") return;
+  if (/^[1-9]$/.test(key)) choose(+key - 1);
+  else if (key === "b") setTool("paint");
+  else if (key === "f") setTool("fill");
+  else if (key === "g") toggleGrid();
+});
+</script>
+</body>
+</html>
