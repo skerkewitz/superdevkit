@@ -2,7 +2,7 @@
  *
  * Reads one .c file, runs it through dampf's frontend + MIR + MirCodeGen, and prints the LIR of
  * every function (its post-selection LFunction) through `dampf.lir.LPrinter.print(unit, code)`
- * — the same bytes `dampfr lir-dump <file>` is expected to produce.
+ * — the same bytes `dampfr-dump lir-dump <file>` is expected to produce.
  *
  * A program with interrupt handlers (DAMPF_INTERRUPT) goes through ContextCopies before Lower, as in
  * dampf.Compiler. Its text begins with the equates of each context's frames and direct page.

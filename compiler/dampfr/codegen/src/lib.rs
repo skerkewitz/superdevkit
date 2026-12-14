@@ -21,6 +21,7 @@ pub mod backend;
 pub mod codegen;
 pub mod driver;
 pub mod lir;
+pub mod one_file;
 pub mod program;
 pub mod rom;
 pub mod snes;

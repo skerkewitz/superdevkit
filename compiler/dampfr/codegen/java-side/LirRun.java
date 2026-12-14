@@ -8,7 +8,7 @@
  *   2. The control: every .proc of dampf's modules is replaced by the one LirDump prints, the ROM is
  *      linked again and runs in dampf's emulator (EmulatorRunner). It must give the PC's values. If
  *      it does not, the harness is broken, whatever dampfr's code does, and the run fails.
- *   3. The same exchange with the LIR of `dampfr lir-dump`.
+ *   3. The same exchange with the LIR of `dampfr-dump lir-dump`.
  *
  * The runtime, the data and the linker are dampf's in both, so only the functions' code is judged,
  * and where the frames of its interrupt contexts lie: their equates are exchanged with the code.
