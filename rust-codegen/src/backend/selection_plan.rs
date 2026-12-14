@@ -16,6 +16,7 @@ use rust_mir::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, Pred
 
 use crate::backend::arith_selection;
 use crate::backend::frame_layout::{self, FrameKey};
+use crate::backend::memory_selection;
 use crate::backend::selection::{Selection, ValueKey, through_copies, words};
 
 // ------------------------------------------------- findForwards
@@ -445,7 +446,7 @@ pub fn find_x_counters(sel: &mut Selection) {
         // any block already belonging to a chosen X-loop blocks nesting.
         let any_block_claimed = loop_.blocks.iter().any(|b| sel.x_blocks.contains_key(b) || entries.contains_key(b));
         if any_block_claimed { continue; }
-        if clobbers_x(&f, loop_) { continue; }
+        if clobbers_x(sel, loop_) { continue; }
         let head = loop_.head;
         let enters: Vec<BlockId> = f.blocks[head.0].preds.iter().copied().filter(|p| !loop_.contains(*p)).collect();
         if enters.iter().any(|e| sel.x_blocks.contains_key(e)) { continue; }
@@ -578,12 +579,14 @@ fn in_inner_loop(b: BlockId, outer: &rust_mir::analysis::counted_loops::Loop, al
     false
 }
 
-fn clobbers_x(f: &Function, loop_: &loops::Loop) -> bool {
+fn clobbers_x(sel: &Selection, loop_: &loops::Loop) -> bool {
+    let f = &sel.function;
     for b in &loop_.blocks {
         for iid in &f.blocks[b.0].instrs {
             let node = &f.nodes[iid.0];
             let bad = match &node.op {
                 Op::Call { .. } => true,
+                Op::Copy { size } => memory_selection::moves(sel, &node.ops[0], &node.ops[1], *size),
                 Op::Bin(bop) => {
                     let two = words(node.ty) == 2;
                     match bop {

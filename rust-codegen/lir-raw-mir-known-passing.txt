@@ -171,6 +171,7 @@ shift_constant
 signed_compare
 sizeof_types
 split_words
+step_before_use
 string_h
 strings
 switch_narrow
@@ -202,3 +203,9 @@ interrupts
 names_in_scope
 published
 regress_store_at_blank_line
+copy_before_phi
+copy_loops
+copy_then_index
+ram_copy
+rom_copy
+rom_copy_7f

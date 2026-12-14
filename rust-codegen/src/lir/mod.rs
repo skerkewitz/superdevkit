@@ -7,6 +7,7 @@
 //! [`LFunction::drop_marks`] takes it out before the LIR passes, so no printed line maps to it.
 //! Java's `LCopy` is not modelled: a φ copy is a pair of instructions, see [`LInstr::from_copy`].
 
+pub mod block_moves;
 pub mod layout;
 pub mod operand;
 pub mod parser;
@@ -605,7 +606,7 @@ fn append_into(f: &mut LFunction, _open: &mut Option<usize>, item: LItem) {
         LItem::Label(_) => {
             let fresh = match f.blocks.last() {
                 None => true,
-                Some(b) => b.has_code() || b.label().is_some(),
+                Some(b) => b.ends_at_label(),
             };
             if fresh {
                 f.blocks.push(LBlock::default());
@@ -667,6 +668,12 @@ impl LBlock {
     /// Whether the block has at least one instruction.
     pub fn has_code(&self) -> bool {
         self.items.iter().any(|i| matches!(i, LItem::Instr(_)))
+    }
+
+    /// Whether a label after its items starts a new block: they have code, or a copy without code,
+    /// which only this way in makes.
+    pub fn ends_at_label(&self) -> bool {
+        self.label().is_some() || self.has_code() || self.items.iter().any(|i| matches!(i, LItem::Mark(_)))
     }
 
     /// The label the block starts with (through leading comments/directives), or `None`.
@@ -784,7 +791,7 @@ fn append_into_function(f: &mut LFunction, open_block: &mut bool, item: LItem) {
         LItem::Label(_) => {
             let fresh = match f.blocks.last() {
                 None => true,
-                Some(b) => b.has_code() || b.label().is_some(),
+                Some(b) => b.ends_at_label(),
             };
             if fresh {
                 f.blocks.push(LBlock::default());

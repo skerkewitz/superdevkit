@@ -5,16 +5,19 @@
 //!
 //! A conditional branch contributes its not-taken cost to the best case and its taken cost to
 //! the worst case; everything else contributes its fixed cost to both. A line that contains a
-//! label gets no sum (entry from a branch skips the preceding instructions). `calls` is set
+//! label gets no sum (entry from a branch skips the preceding instructions), and neither does one
+//! with a block move of unknown length. `calls` is set
 //! when any contributing instruction is `jsl`/`jsr`.
 
-use crate::lir::{Cycles, LBlock, LFunction, LInstr, LItem, LSourceLine};
+use crate::backend::timing::{self, UNBOUNDED};
+use crate::lir::{block_moves, Cycles, LBlock, LFunction, LInstr, LItem, LSourceLine};
 use crate::target::master_cycles::Code;
 
 /// Set `LSourceLine.cycles` on every header of `f` in place, using `code` for FastROM /
 /// SlowROM / bank-$7F variable widths. Matches `dampf.backend.Timing.lineCosts` byte-for-byte on
 /// its output.
 pub fn set(f: &mut LFunction, code: &Code) {
+    let moves = block_moves::bytes(f);
     let mut header_idx: Option<(usize, usize)> = None; // (block, item)
     let mut best: u64 = 0;
     let mut worst: u64 = 0;
@@ -35,7 +38,7 @@ pub fn set(f: &mut LFunction, code: &Code) {
                     labeled = true;
                 }
                 LItem::Instr(ins) => {
-                    let (b_add, w_add) = cost(ins, code);
+                    let (b_add, w_add) = cost(ins, code, moves.get(&(b_idx, i_idx)).copied());
                     best = best.saturating_add(b_add);
                     worst = worst.saturating_add(w_add);
                     if ins.is_call() {
@@ -49,13 +52,13 @@ pub fn set(f: &mut LFunction, code: &Code) {
     commit(&mut f.blocks, header_idx, best, worst, labeled, calls);
 }
 
-fn cost(ins: &LInstr, code: &Code) -> (u64, u64) {
+fn cost(ins: &LInstr, code: &Code, moved: Option<i64>) -> (u64, u64) {
     if ins.is_conditional_branch() {
         let nt = ins.master(code);
         let t = ins.master_taken(code);
         (nt.best as u64, t.worst as u64)
     } else {
-        let m = ins.master(code);
+        let m = timing::cost_of(ins, code, moved);
         (m.best as u64, m.worst as u64)
     }
 }
@@ -65,7 +68,7 @@ fn commit(blocks: &mut [LBlock], header: Option<(usize, usize)>, best: u64, wors
     let LItem::SourceLine(sl) = &mut blocks[b].items[i] else { return; };
     *sl = LSourceLine {
         text: sl.text.clone(),
-        cycles: if !labeled && worst > 0 {
+        cycles: if !labeled && worst > 0 && worst < UNBOUNDED as u64 {
             Some(Cycles { best: best as u32, worst: worst as u32, calls })
         } else {
             None

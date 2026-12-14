@@ -34,6 +34,7 @@ prototypes
 regress_local_array_index
 regress_phi_overlap
 regress_phi_through_cast
+step_before_use
 wrap8
 address_of_locals
 array_pointers
@@ -41,3 +42,9 @@ array_sizes
 constant_expressions
 names_in_scope
 regress_store_at_blank_line
+copy_before_phi
+copy_loops
+copy_then_index
+ram_copy
+rom_copy
+rom_copy_7f
