@@ -516,18 +516,20 @@ test("a stage saved after a change differs only there", async ({ page }) => {
 test("each cat is shown in its own colours, and the build knows where it starts", async ({ page }) => {
   await open(page);
   expect(await errors(page)).toEqual([]);
-  const colours = await page.evaluate(() => Object.fromEntries(objects.filter(o => o.type !== "white").map(o => {
+  const colours = await page.evaluate(() => Object.fromEntries(["mouse", "ginger", "black", "white", "brown"].map(t => objects.find(o => o.type === t)).map(o => {
+    const every = objects;                                       // each alone: the cheese lies below the mouse, the white cat below the brown one
+    objects = [o]; drawObjects(); objects = every;
     const all = document.getElementById("objects").getContext("2d").getImageData(o.x, o.y, 16, 16).data, seen = new Set();
     for (let i = 0; i < all.length; i += 4) if (all[i + 3]) seen.add(hex(all[i], all[i + 1], all[i + 2]));
     return [o.type, [...seen].every(c => pixels[o.type === "mouse" ? "sprites" : o.type].colours.includes(c)) && seen.size];
   })));
-  for (const type of ["mouse", "ginger", "black", "brown"]) expect(colours[type], type).toBeGreaterThan(2);
+  for (const type of ["mouse", "ginger", "black", "white", "brown"]) expect(colours[type], type).toBeGreaterThan(2);
   await page.keyboard.press("p");                               // a strip of colours is no mistake, and is in use
   await expect(page.locator("#rules .warn")).toHaveCount(0);
   await expect(page.locator("#rules [data-name=ginger]").getByRole("button")).toBeDisabled();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maplab"));
   execFileSync(CLI, ["map", path.join(GAME, MAP), "maze", dir]);
-  expect(fs.readFileSync(path.join(dir, "maze.h"), "utf8")).toMatch(/MAZE_BLACK_LIST\(X\) \\\n\s*X\(0, 112, 96, 60\)/);
+  expect(fs.readFileSync(path.join(dir, "maze.h"), "utf8")).toMatch(/MAZE_BLACK_LIST\(X\) \\\n\s*X\(0, 112, 96, 60, TOP_LEFT\)/);
   fs.rmSync(dir, { recursive: true });
 });
 
@@ -544,8 +546,8 @@ test("an object a level has once moves, also from below another", async ({ page 
   await page.mouse.down();
   await page.mouse.move(...await at(page, 7, 6), { steps: 3 });
   await page.mouse.up();
-  expect(await list(page, "white")).toEqual([{ type: "white", x: 112, y: 96, wait: 240 }]);
-  expect(await list(page, "brown")).toEqual([{ type: "brown", x: 128, y: 96, wait: 420 }]);
+  expect(await list(page, "white")).toEqual([{ type: "white", x: 112, y: 96, wait: 240, corner: "bottom_right" }]);
+  expect(await list(page, "brown")).toEqual([{ type: "brown", x: 128, y: 96, wait: 420, corner: "bottom_left" }]);
   await page.locator("#object input[name=wait]").fill("300");
   await page.click("#save");
   await page.waitForFunction(() => !saving && !isDirty());

@@ -55,7 +55,8 @@ static uint8_t extra_given;
 static uint8_t caught_in_row;          /* cats caught on one chili: 200, 400, 800, 1600 */
 static uint8_t eaten;                  /* crumbs eaten in this level, for the cheese */
 static uint16_t cheese_left;           /* frames the cheese stays */
-static uint8_t blink, blink_dirty;     /* the walls blink after a level, queued for the vertical blank */
+static int16_t cheese_x, cheese_y;     /* its place in this maze */
+static uint8_t blink, blink_dirty;     /* the walls blink after a level, and a level has its maze's colours; queued for the vertical blank */
 
 /* A 16-bit linear feedback shift register: the same seed gives the same game. */
 uint16_t random16()
@@ -219,6 +220,9 @@ static void start_level()
     maze_reset();
     clear_map();
     maze_draw();
+    cheese_place(&cheese_x, &cheese_y);
+    blink = 0;
+    blink_dirty = 1;
     hud();
     eaten = 0;
     ready();
@@ -280,12 +284,12 @@ static uint8_t collisions()
     }
     if (cheese_left > 0) {
         cheese_left--;
-        if (touches(&mouse, 7 * 16 + 8, 8 * 16)) {
+        if (touches(&mouse, cheese_x, cheese_y)) {
             add_score((uint16_t)(level < 9 ? 100 * level : 900));
             cheese_left = 0;
         }
         if (cheese_left > 0) {
-            sprite_set(ID_BONUS, 7 * 16 + 8, 8 * 16 + MAZE_TOP, SPRITE_CHEESE, PAL_HOT);
+            sprite_set(ID_BONUS, cheese_x, (int16_t)(cheese_y + MAZE_TOP), SPRITE_CHEESE, PAL_HOT);
         } else {
             sprite_hide(ID_BONUS);
         }
@@ -342,7 +346,7 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
     case ST_READY:
         actors_draw(0);
         if (--timer == 0) {
-            text(13, 19, "      ", 0);
+            maze_draw_cells(6, 9, 8);        /* what "READY!" covered */
             state = ST_PLAY;
         }
         break;
@@ -395,8 +399,6 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
             blink_dirty = 1;
         }
         if (--timer == 0) {
-            blink = 0;
-            blink_dirty = 1;
             level++;
             start_level();
         }

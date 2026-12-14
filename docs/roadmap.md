@@ -167,8 +167,9 @@ Later, bigger pieces (an ADR when decided):
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y), and the build brings them into the games
   (ADR-6H6C4G77). One sheet serves several places, with palettes of the level file (ADR-6H6H47N1).
-  Open: the places CatchMe's code still knows by itself (the house and its door, the tunnel's row, the
-  cheese, the corners of the cats), so that its maze can be changed without care.
+  CatchMe's mazes, with the house, the tunnels and the cheese, come from its file alone.
+  Open in the page: the numbers every level has, a wall of 16 `edges` and the order of the kinds are still
+  made in the file.
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES

@@ -46,10 +46,14 @@ camera. Er-Tüp's stage 3 is a mode 7 picture without cells, so its level file h
 checkpoints on empty ground. A wave comes in when the right edge of the screen reaches it; a
 checkpoint is the camera's left edge.
 
-CatchMe's objects are the mouse and its four cats, each a type of its own with one object. `wait` is how
-many frames a cat stays in the house; one that starts outside chases at once. The white and the brown cat
-start in the same place: choose `white` at the left to see it. The house with its door, the row
-of the tunnel and the place of the cheese are still fixed in the game's code, so leave those where they are.
+CatchMe's objects are the mouse, its four cats and the cheese, each a type of its own with one object. `wait` is
+how many frames a cat stays in the house, `corner` where it goes when it does not chase; one that starts
+outside the house chases at once. The white and the brown cat start in the same place, and the cheese lies where
+the mouse starts: choose a type at the left to see its object in front.
+
+The rest of a maze follows from its cells, so it can be painted freely: the house is what lies
+below the door, and a row that is open on both sides is a tunnel. The house needs walls around it and the door in
+its roof. A second level is a second maze: they take turns. All have 16 x 13 cells.
 
 ## Layers
 

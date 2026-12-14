@@ -15,21 +15,24 @@
 constexpr uint8_t MAZE_W     = 16;    /* cells of 16 x 16 pixels */
 constexpr uint8_t MAZE_H     = 13;
 constexpr uint8_t MAZE_TOP   = 16;    /* the maze starts below the status line, in pixels */
-constexpr uint8_t TUNNEL_ROW = 6;     /* the row that leaves the screen on both sides */
 
 enum { CELL_EMPTY, CELL_WALL, CELL_CRUMB, CELL_CHILI, CELL_DOOR, CELL_HOUSE };
 
 extern uint8_t maze[MAZE_H][MAZE_W];
 extern uint8_t maze_crumbs;            /* crumbs and chilis left */
+extern uint8_t maze_number;            /* which maze of the level file is played */
+extern uint8_t door_x, door_y;         /* the house's door, its left half: the house is below it */
 extern uint16_t bg_map[32 * 32];       /* the background map, queued for VRAM when it changed */
 extern uint8_t bg_map_dirty;
 
-void maze_reset();
+void maze_reset();                     /* the maze of the level that is played, with all its crumbs */
 void maze_draw();
+void maze_draw_cells(uint8_t from, uint8_t to, uint8_t y);   /* a piece of a row, where text stood */
 void maze_colours();                             /* the maze's palette, with the screen off */
 void maze_clear_cell(uint8_t x, uint8_t y);
-[[nodiscard]] bool maze_blink(uint8_t on); /* the walls in white, when a level is cleared; 0: try again */
-uint8_t maze_cell(int8_t x, int8_t y); /* CELL_* of a cell; off the sides of the tunnel row: empty */
+[[nodiscard]] bool maze_blink(uint8_t on); /* the walls in white, when a level is cleared, or the maze's colours; 0: try again */
+uint8_t maze_cell(int8_t x, int8_t y); /* CELL_* of a cell; off the sides of a tunnel: empty */
+bool maze_tunnel(uint8_t y);           /* a row that is open on both sides: one leaves the screen there */
 void text(uint8_t x, uint8_t y, const char *s, uint8_t yellow);
 void number(uint8_t x, uint8_t y, uint32_t value, uint8_t digits);
 
@@ -52,6 +55,7 @@ extern uint16_t scared_left;           /* frames the chili still works */
 extern uint8_t level;
 
 void actors_reset();
+void cheese_place(int16_t *x, int16_t *y);   /* where the cheese lies in this maze */
 void actors_scare();
 void mouse_move(uint16_t pad);         /* returns nothing; eating is game.c's (cell_entered) */
 void cats_move();

@@ -35,6 +35,6 @@ the cell above and below, Steinschlag's cells one tile a kind. The kit had no ed
 **Consequences.** The levels of CatchMe, Steinschlag and Er-Tüp are level files. The format grows with the
 games: Steinschlag brought kinds a level has once and numbers per level; Er-Tüp blocks with a top,
 middle and bottom, the layer behind, and objects with fields (waves, checkpoints), whose meaning only
-the game knows; CatchMe objects a level has once, the mouse and its cats. Steinschlag no longer shows how a cave is made from a seed; Gruft has random levels.
+the game knows; CatchMe objects a level has once, the mouse, its cats and the cheese. Steinschlag no longer shows how a cave is made from a seed; Gruft has random levels.
 The editor for smart objects off the tile grid ([proposal](../studio-editor-proposal.md)) stays a
 separate, later idea.

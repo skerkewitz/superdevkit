@@ -7,7 +7,8 @@
     "ginger": "assets/pal_ginger.png",
     "black": "assets/pal_black.png",
     "white": "assets/pal_white.png",
-    "brown": "assets/pal_brown.png"
+    "brown": "assets/pal_brown.png",
+    "hot": "assets/pal_hot.png"
   },
   "kinds": [
     { "char": " ", "name": "empty" },
@@ -18,6 +19,7 @@
     { "char": "H", "name": "house" }
   ],
   "objects": {
+    "cheese": { "snap": [8, 16], "count": [1, 1], "sheet": "sprites", "block": 22, "palette": "hot" },
     "mouse": { "snap": [8, 16], "count": [1, 1], "sheet": "sprites", "block": 4 },
     "ginger": {
       "snap": 16,
@@ -25,7 +27,7 @@
       "sheet": "sprites",
       "block": 12,
       "palette": "ginger",
-      "fields": { "wait": [0, 3600] }
+      "fields": { "wait": [0, 3600], "corner": { "top_left": {}, "top_right": {}, "bottom_left": {}, "bottom_right": {} } }
     },
     "black": {
       "snap": 16,
@@ -33,7 +35,7 @@
       "sheet": "sprites",
       "block": 14,
       "palette": "black",
-      "fields": { "wait": [0, 3600] }
+      "fields": { "wait": [0, 3600], "corner": { "top_left": {}, "top_right": {}, "bottom_left": {}, "bottom_right": {} } }
     },
     "white": {
       "snap": 16,
@@ -41,7 +43,7 @@
       "sheet": "sprites",
       "block": 14,
       "palette": "white",
-      "fields": { "wait": [0, 3600] }
+      "fields": { "wait": [0, 3600], "corner": { "top_left": {}, "top_right": {}, "bottom_left": {}, "bottom_right": {} } }
     },
     "brown": {
       "snap": 16,
@@ -49,7 +51,7 @@
       "sheet": "sprites",
       "block": 14,
       "palette": "brown",
-      "fields": { "wait": [0, 3600] }
+      "fields": { "wait": [0, 3600], "corner": { "top_left": {}, "top_right": {}, "bottom_left": {}, "bottom_right": {} } }
     }
   },
   "levels": [
@@ -71,11 +73,12 @@
         "################"
       ],
       "objects": [
+        { "type": "cheese", "x": 120, "y": 128 },
         { "type": "mouse", "x": 120, "y": 128 },
-        { "type": "ginger", "x": 112, "y": 64, "wait": 0 },
-        { "type": "black", "x": 112, "y": 96, "wait": 60 },
-        { "type": "white", "x": 128, "y": 96, "wait": 240 },
-        { "type": "brown", "x": 128, "y": 96, "wait": 420 }
+        { "type": "ginger", "x": 112, "y": 64, "wait": 0, "corner": "top_right" },
+        { "type": "black", "x": 112, "y": 96, "wait": 60, "corner": "top_left" },
+        { "type": "white", "x": 128, "y": 96, "wait": 240, "corner": "bottom_right" },
+        { "type": "brown", "x": 128, "y": 96, "wait": 420, "corner": "bottom_left" }
       ]
     }
   ]

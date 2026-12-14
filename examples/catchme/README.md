@@ -34,7 +34,7 @@ works for less time.
 | `src/maze.c` | the maze that is played, the background map in RAM, the walls drawn from their neighbours, the status line |
 | `src/actors.c` | the mouse and the cats: moving cell by cell at speeds in sixteenths of a pixel, the tunnel, how each cat chases |
 | `assets/` | the graphics as PNG: `maze_gfx.png` (background tiles and font), `sprites_gfx.png` (the sprites, 128 pixels wide so the tiles are in VRAM order), `pal_*.png` (the palettes of the cats and the other states). Drawn by `dev/art/catchme.py`; edit them in any paint program |
-| `assets/maze.map.json` | the maze, and where the mouse and the cats start, edited with the [Map Lab](../../tools/map_lab.md) |
+| `assets/maze.map.json` | the maze, where the mouse, the cats and the cheese are, and the corner of each cat, edited with the [Map Lab](../../tools/map_lab.md) |
 | `check.txt` | the input for `dev/check_example.sh` |
 
 Things worth looking at for a first SNES game:
@@ -51,6 +51,8 @@ Things worth looking at for a first SNES game:
   which of its neighbours are walls, from 16 drawn variants, so nobody draws the maze twice.
 - **Speeds without fractions.** The subset has no floating point: a speed of 15 means 15/16 of a
   pixel per frame, and the remainder carries over (`Actor.sub`).
+- **A maze made of cells only.** The house is found by its door and the tunnel by its open ends
+  (`maze_reset`, `maze_tunnel`), so another maze, or a second one, needs no change in the code.
 - **Four chasers with one rule.** Each cat goes to the open cell closest to a target; only the
   targets differ: the mouse, three cells ahead of it, nowhere in particular, or its own corner
   when close.
