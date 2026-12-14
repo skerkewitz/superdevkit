@@ -762,8 +762,8 @@ public final class MirCodeGen {
 
     /**
      * Chooses the registers on f's code (written by selection, places not coloured yet); returns
-     * the finished code's worst case ({@link #finishedWorst}) where {@code needWorst} (else where
-     * it was computed anyway, or Long.MIN_VALUE).
+     * the finished code's worst case ({@link #finishedWorst}) where {@code needWorst}, else
+     * Long.MIN_VALUE.
      */
     private long chooseRegisters(MFunction f, AsmWriter written, java.util.function.Predicate<LOperand.Owner> tracked,
                                  PlaceColouring.Frame frame, int from, FrameLayout l, java.util.Set<Object> own, boolean needWorst) {
@@ -778,16 +778,10 @@ public final class MirCodeGen {
         // then parts of loops in registers, each where the finished code's worst case does not
         // grow (post-passes may recover some of a plan's gains on the form without it, so the
         // raw cycles of the LIR after the plan can mislead; ADR-6GC705EG)
-        long worst = Long.MIN_VALUE;
-        if (RegisterChoice.runParts(lf, tracked, frame, Weights.of(lf, Weights.estimated(f, counts)),
+        RegisterChoice.runParts(lf, tracked, frame, Weights.of(lf, Weights.estimated(f, counts)),
                 code -> finishedWorst(f, code.items(), tracked, frame, from, l, own, loopBounds),
-                highX, resultInA, Weights.loops(f, lf), limit) > 0) {
-            worst = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
-        }
-        if (worst == Long.MIN_VALUE && needWorst) {
-            worst = finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds);
-        }
-        return worst;
+                highX, resultInA, Weights.loops(f, lf), limit);
+        return needWorst ? finishedWorst(f, lf.items(), tracked, frame, from, l, own, loopBounds) : Long.MIN_VALUE;
     }
 
     /** The notes that say where f's parameters are, at the start of its code. */
