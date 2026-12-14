@@ -2,7 +2,7 @@
 //! end and the ROM. Every command that compiles C goes through here, so none of them can leave out a
 //! step on which the interrupt handlers or the functions in assembly depend.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use dampf_rs::ast::{Function, I32, Interrupt, Program, Type};
@@ -81,7 +81,7 @@ pub struct Options {
 impl Options {
     /// The defaults, for a program that starts at `entry`.
     pub fn new(entry: &str) -> Options {
-        Options { entry: entry.to_string(), fast_rom: true, replacements: HashMap::new(), pass_limit: PassLimit::none() }
+        Options { entry: entry.to_string(), fast_rom: true, replacements: HashMap::default(), pass_limit: PassLimit::none() }
     }
 }
 

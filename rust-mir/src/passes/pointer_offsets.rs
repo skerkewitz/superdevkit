@@ -11,7 +11,7 @@
 use crate::cfg;
 use crate::mir::*;
 use crate::range::Range;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Internal key for the maps: Value is not Hash + Eq so we need an owned key.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub fn run(m: &Module, f: &mut Function) -> bool {
     }
 
     // 2. Resolve each phi's root to a fixed point.
-    let mut root_of_phi: HashMap<InstrId, Root> = HashMap::new();
+    let mut root_of_phi: HashMap<InstrId, Root> = HashMap::default();
     let globals: Vec<&str> = m.globals.iter().map(|g| g.symbol.as_str()).collect();
     let is_global = |sym: &str| globals.iter().any(|g| *g == sym);
 
@@ -117,8 +117,8 @@ pub fn run(m: &Module, f: &mut Function) -> bool {
     }
 
     // 3. For each phi with a non-conflicting root, replace it by `ptradd root, offset_of(phi)`.
-    let mut offsets: HashMap<Key, Value> = HashMap::new();
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut offsets: HashMap<Key, Value> = HashMap::default();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
     for &phi in &phis {
         let r = match root_of_phi.get(&phi).cloned() {
             Some(Root::Conflict) | None => continue,

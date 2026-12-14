@@ -7,7 +7,7 @@
 
 use crate::range::Range;
 use dampf_rs::source::SourcePos;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 // ---------------------------------------------------------------------- types
 
@@ -267,8 +267,8 @@ impl Function {
         Self {
             name, result, pos,
             params: Vec::new(), slots: Vec::new(), blocks: Vec::new(), nodes: Vec::new(),
-            param_known: HashMap::new(),
-            phi_known: HashMap::new(),
+            param_known: HashMap::default(),
+            phi_known: HashMap::default(),
             is_asm: false,
             check_of: None,
             block_counter: 0,

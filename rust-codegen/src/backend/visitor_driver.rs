@@ -13,7 +13,7 @@
 //! [`branch_selection`], [`call_selection`]). [`SwitchSelection`] is still unported;
 //! [`Op::Switch`] fails loud with `unimplemented!`.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 use rust_mir::loops as mir_loops;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, Value};
@@ -46,7 +46,7 @@ pub fn layout_order_with(f: &Function, counts: Option<&dyn Fn(&str) -> Option<i6
         return Vec::new();
     }
     let loops = mir_loops::find(f);
-    let mut latches_of: HashMap<BlockId, HashSet<BlockId>> = HashMap::new();
+    let mut latches_of: HashMap<BlockId, HashSet<BlockId>> = HashMap::default();
     for lp in &loops {
         for &x in &lp.blocks {
             latches_of.entry(x).or_default().extend(lp.latches.iter().copied());
@@ -54,7 +54,7 @@ pub fn layout_order_with(f: &Function, counts: Option<&dyn Fn(&str) -> Option<i6
     }
 
     let mut order: Vec<BlockId> = Vec::new();
-    let mut placed: HashSet<BlockId> = HashSet::new();
+    let mut placed: HashSet<BlockId> = HashSet::default();
     let mut scan: usize = 0;
     let mut b: Option<BlockId> = Some(f.entry());
 
@@ -76,7 +76,7 @@ pub fn layout_order_with(f: &Function, counts: Option<&dyn Fn(&str) -> Option<i6
             let successors = f.successors_of(tid);
             // Preserve Java's LinkedHashSet-like ordering: walk successors in declared order
             // and keep each the first time it appears.
-            let mut seen: HashSet<BlockId> = HashSet::new();
+            let mut seen: HashSet<BlockId> = HashSet::default();
             for s in successors {
                 if !seen.insert(s) || placed.contains(&s) {
                     continue;
@@ -138,7 +138,7 @@ fn rank(latches: Option<&HashSet<BlockId>>, f: &Function, b: BlockId) -> i32 {
 /// block that jumps back to it. Matches Java `MirCodeGen.rotateLoops`.
 fn rotate_loops(f: &Function, order: &mut Vec<BlockId>) {
     let loops = mir_loops::find(f);
-    let mut latches: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+    let mut latches: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
     for lp in &loops {
         latches.insert(lp.head, lp.latches.clone());
     }
@@ -535,7 +535,7 @@ fn ptr_add(sel: &mut Selection, iid: InstrId) {
 fn phi_copies(sel: &mut Selection, b: BlockId, terminator: InstrId, load_x: bool) {
     let successors = sel.function.successors_of(terminator);
     // Java uses a LinkedHashSet to dedupe successors while preserving insertion order.
-    let mut seen: HashSet<BlockId> = HashSet::new();
+    let mut seen: HashSet<BlockId> = HashSet::default();
     let mut unique: Vec<BlockId> = Vec::new();
     for s in successors {
         if seen.insert(s) {

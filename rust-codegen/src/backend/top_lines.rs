@@ -1,6 +1,6 @@
 //! Port of `dampf.backend.Timing.topLines`: the C lines where there is most to save.
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use rust_mir::analysis::{CountedLoops, Ranges};
 use rust_mir::mir::Function;
@@ -34,7 +34,7 @@ pub fn of(f: &Function, code: &LFunction, ranges: &Ranges, n: usize) -> Vec<TopL
     }
     let trips: HashMap<&str, i64> = f.blocks.iter().map(|b| b.name.as_str()).zip(trips).collect();
     let mut lines: Vec<TopLine> = Vec::new();
-    let mut at: HashMap<(String, String), usize> = HashMap::new();
+    let mut at: HashMap<(String, String), usize> = HashMap::default();
     let mut visits = 1;
     for block in &code.blocks {
         // (a label the code generator added inside a block: the visits of the block before)

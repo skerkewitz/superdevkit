@@ -18,7 +18,7 @@
 
 use crate::mir::*;
 use dampf_rs::source::SourcePos;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 use std::rc::Rc;
 
 pub fn parse(text: &str) -> Module {
@@ -57,10 +57,10 @@ impl Parser {
             lines,
             line_no: 0,
             module: Module::default(),
-            params: HashMap::new(),
-            slots: HashMap::new(),
-            blocks: HashMap::new(),
-            defined: HashMap::new(),
+            params: HashMap::default(),
+            slots: HashMap::default(),
+            blocks: HashMap::default(),
+            defined: HashMap::default(),
             fixups: Vec::new(),
             current_fn: None,
         }

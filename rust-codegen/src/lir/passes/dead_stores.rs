@@ -11,7 +11,8 @@
 //! pointer kept in a place (`[place],y`) reads its three bytes; an indexed access with a value
 //! place as base reads all of them.
 
-use std::collections::{HashMap, VecDeque};
+use dampf_rs::collections::HashMap;
+use std::collections::VecDeque;
 
 use crate::backend::place_colouring::BitSet;
 use crate::lir::{reg_contents, LBlock, LFunction, LInstr, LItem, LLabel, LOperand};
@@ -83,8 +84,8 @@ impl DeadStores {
     fn sink_once(&self, f: &mut LFunction) -> usize {
         let succ = f.successors();
         let live_out = self.live_out(f);
-        let mut live_in: HashMap<usize, BitSet> = HashMap::new();
-        let mut pred_count: HashMap<usize, usize> = HashMap::new();
+        let mut live_in: HashMap<usize, BitSet> = HashMap::default();
+        let mut pred_count: HashMap<usize, usize> = HashMap::default();
         for bi in 0..f.blocks.len() {
             let mut live = live_out
                 .get(&bi)
@@ -216,14 +217,14 @@ impl DeadStores {
     /// The bytes live at the end of each block.
     fn live_out(&self, f: &LFunction) -> HashMap<usize, BitSet> {
         let succ = f.successors();
-        let mut preds: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut preds: HashMap<usize, Vec<usize>> = HashMap::default();
         for bi in 0..f.blocks.len() {
             for &s in &succ[bi] {
                 preds.entry(s).or_default().push(bi);
             }
         }
-        let mut in_live: HashMap<usize, BitSet> = HashMap::new();
-        let mut out_live: HashMap<usize, BitSet> = HashMap::new();
+        let mut in_live: HashMap<usize, BitSet> = HashMap::default();
+        let mut out_live: HashMap<usize, BitSet> = HashMap::default();
         let mut work: VecDeque<usize> = (0..f.blocks.len()).rev().collect();
         while let Some(bi) = work.pop_front() {
             let mut live = BitSet::new();

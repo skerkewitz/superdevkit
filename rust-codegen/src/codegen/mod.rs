@@ -9,7 +9,7 @@ pub mod asm_frames;
 pub mod debug_info;
 pub mod globals;
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use rust_mir::context_copies::Contexts;

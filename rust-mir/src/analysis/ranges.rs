@@ -11,7 +11,7 @@ use crate::loops;
 use crate::mir::{
     BinOp, Block, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, Pred, SlotId, Value,
 };
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Changes of one value before it is widened.
 pub const WIDEN_AFTER: u32 = 24;
@@ -167,18 +167,18 @@ impl Ranges {
         let idom = cfg::idoms(f);
         let rpo = cfg::reverse_postorder(f);
         let loops_ = CountedLoops::find_with(f, &idom);
-        let mut counters: HashMap<InstrId, usize> = HashMap::new();
+        let mut counters: HashMap<InstrId, usize> = HashMap::default();
         for (li, l) in loops_.iter().enumerate() {
             for c in &l.counters {
                 counters.insert(c.phi, li);
             }
         }
         let mut this = Ranges {
-            range: HashMap::new(),
-            refine: HashMap::new(),
-            not_equal: HashMap::new(),
+            range: HashMap::default(),
+            refine: HashMap::default(),
+            not_equal: HashMap::default(),
             counters,
-            counted: HashMap::new(),
+            counted: HashMap::default(),
             loops_,
             prior: None,
             variable_conditions: false,
@@ -313,7 +313,7 @@ impl Ranges {
         // first: populate refine/not_equal per block from the branch at the one entry predecessor.
         for &b in rpo {
             let (mut m, mut ne) = if b == f.entry() {
-                (HashMap::new(), HashMap::new())
+                (HashMap::default(), HashMap::default())
             } else {
                 let dom = idom[&b];
                 (self.refine.get(&dom).cloned().unwrap_or_default(),
@@ -338,7 +338,7 @@ impl Ranges {
             self.not_equal.insert(b, ne);
         }
 
-        let mut changes: HashMap<InstrId, u32> = HashMap::new();
+        let mut changes: HashMap<InstrId, u32> = HashMap::default();
         let mut changed = true;
         while changed {
             changed = false;
@@ -460,8 +460,8 @@ impl Ranges {
                     let op = &n.ops[k];
                     let Some(o) = self.both_at(f, op, *pred) else { continue };
                     // what the edge pred -> b adds: pred's branch condition
-                    let mut edge: HashMap<Key, Both> = HashMap::new();
-                    let mut edge_ne: HashMap<Key, i64> = HashMap::new();
+                    let mut edge: HashMap<Key, Both> = HashMap::default();
+                    let mut edge_ne: HashMap<Key, i64> = HashMap::default();
                     self.conditions_ro(f, *pred, b, &mut edge, &mut edge_ne);
                     let e = edge.get(&key_of(op)).copied();
                     let both_o = e.and_then(|e| o.meet(&e));

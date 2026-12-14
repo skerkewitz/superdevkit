@@ -2,7 +2,7 @@
 //! refuse a program for its time: DAMPF_BUDGET and the IRQ's window. Port of `writeTiming`,
 //! `writeFrameBudget`, `checkBudgets` and `checkIrqWindow` of `dampf.Compiler`.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use dampf_rs::ast::{LineHdma, Program};

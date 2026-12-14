@@ -14,7 +14,8 @@
 //! [`ModuleLayout::into_callee_frames`] that packs `(name → base)` into the form
 //! [`crate::backend::call_selection::CalleeFrames`] expects.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use rust_mir::analysis::ranges::Ranges;
 use rust_mir::mir::{InstrId, Module, Op, ParamId, Value};
@@ -95,9 +96,9 @@ impl ModuleLayout {
     /// `IllegalStateException`). `ranges` are the functions' ranges from
     /// [`crate::backend::mir_prelude::run`], in the order of `module.functions`.
     pub fn build(module: &Module, ranges: &[Ranges]) -> Self {
-        let mut callees: HashMap<String, Vec<String>> = HashMap::new();
+        let mut callees: HashMap<String, Vec<String>> = HashMap::default();
         for f in &module.functions {
-            let mut seen: HashSet<String> = HashSet::new();
+            let mut seen: HashSet<String> = HashSet::default();
             for b in &f.blocks {
                 for &iid in &b.instrs {
                     if let Op::Call { callee } = &f.nodes[iid.0].op {
@@ -112,15 +113,15 @@ impl ModuleLayout {
             }
         }
 
-        let mut frame_sizes: HashMap<String, i32> = HashMap::new();
-        let mut layouts: HashMap<String, FrameLayout> = HashMap::new();
+        let mut frame_sizes: HashMap<String, i32> = HashMap::default();
+        let mut layouts: HashMap<String, FrameLayout> = HashMap::default();
         for (f, ranges) in module.functions.iter().zip(ranges) {
             let layout = FrameLayout::new(f, ranges);
             frame_sizes.insert(f.name.clone(), layout.size);
             layouts.insert(f.name.clone(), layout);
         }
 
-        let mut bases: HashMap<String, i32> = HashMap::new();
+        let mut bases: HashMap<String, i32> = HashMap::default();
         for f in &module.functions {
             let mut path: Vec<String> = Vec::new();
             base_of(&f.name, &callees, &frame_sizes, &mut bases, &mut path);
@@ -166,7 +167,7 @@ impl ModuleLayout {
         }
         let index: HashMap<&str, usize> =
             module.functions.iter().enumerate().map(|(i, f)| (f.name.as_str(), i)).collect();
-        let mut done = HashSet::new();
+        let mut done = HashSet::default();
         let mut out = Vec::with_capacity(module.functions.len());
         for f in &module.functions {
             visit(&f.name, &index, &self.callees, &mut done, &mut out);
@@ -200,10 +201,10 @@ fn compute_arguments_in_place(
     module: &Module,
     layouts: &HashMap<String, FrameLayout>,
 ) -> HashMap<String, HashMap<InstrId, CalleeParam>> {
-    let mut out: HashMap<String, HashMap<InstrId, CalleeParam>> = HashMap::new();
+    let mut out: HashMap<String, HashMap<InstrId, CalleeParam>> = HashMap::default();
     for f in &module.functions {
         // uses[d] = total number of operand references to instr d across the function.
-        let mut uses: HashMap<InstrId, usize> = HashMap::new();
+        let mut uses: HashMap<InstrId, usize> = HashMap::default();
         for b in &f.blocks {
             for &iid in &b.instrs {
                 for op in &f.nodes[iid.0].ops {

@@ -12,13 +12,13 @@
 
 use crate::analysis::ranges::{self, Range, Ranges};
 use crate::mir::{InstrId, Module, Op, ParamId};
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// Runs ParamRanges on `m`. Returns whether any parameter got a narrower range.
 pub fn run(m: &mut Module) -> bool {
     // Build call sites per callee (index into `m.functions`) and the forward call graph.
-    let mut sites: HashMap<usize, Vec<(usize, InstrId)>> = HashMap::new();
-    let mut callees: HashMap<usize, HashSet<usize>> = HashMap::new();
+    let mut sites: HashMap<usize, Vec<(usize, InstrId)>> = HashMap::default();
+    let mut callees: HashMap<usize, HashSet<usize>> = HashMap::default();
     for (fi, f) in m.functions.iter().enumerate() {
         for b in &f.blocks {
             for iid in &b.instrs {
@@ -35,12 +35,12 @@ pub fn run(m: &mut Module) -> bool {
     // Callers before callees: reverse of a postorder over the call edges.
     let n = m.functions.len();
     let mut post: Vec<usize> = Vec::with_capacity(n);
-    let mut seen: HashSet<usize> = HashSet::new();
+    let mut seen: HashSet<usize> = HashSet::default();
     for i in 0..n {
         postorder(i, &callees, &mut seen, &mut post);
     }
 
-    let mut ranges_by_caller: HashMap<usize, Ranges> = HashMap::new();
+    let mut ranges_by_caller: HashMap<usize, Ranges> = HashMap::default();
     let mut changed = false;
     for &fi in post.iter().rev() {
         let empty: Vec<(usize, InstrId)> = Vec::new();

@@ -9,7 +9,7 @@
 
 use rust_mir::analysis::Ranges;
 use rust_mir::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, SlotId, Value};
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 // --------------------------------------------------------------------- bit set
 
@@ -133,16 +133,16 @@ pub struct FrameLayout {
 impl FrameLayout {
     pub fn new(f: &Function, ranges: &Ranges) -> Self {
         let mut this = FrameLayout {
-            fused: HashSet::new(),
-            folded: HashSet::new(),
-            offset: HashMap::new(),
-            incoming: HashMap::new(),
+            fused: HashSet::default(),
+            folded: HashSet::default(),
+            offset: HashMap::default(),
+            incoming: HashMap::default(),
             size: 0,
             slots_end: 0,
             values: Vec::new(),
-            index: HashMap::new(),
-            live_in: HashMap::new(),
-            live_out_: HashMap::new(),
+            index: HashMap::default(),
+            live_in: HashMap::default(),
+            live_out_: HashMap::default(),
         };
         this.find_folds(f, ranges);
         for (pi, p) in f.params.iter().enumerate() {
@@ -305,7 +305,7 @@ impl FrameLayout {
         // Build user map lazily — same shape as Java's cached `users` field. Here we recompute
         // on every call; the pass runs twice at most per instruction in practice.
         let users = build_users(f);
-        let mut cache: HashMap<InstrId, bool> = HashMap::new();
+        let mut cache: HashMap<InstrId, bool> = HashMap::default();
         only_accessed_rec(f, q, &users, &mut cache)
     }
 
@@ -325,8 +325,8 @@ impl FrameLayout {
     }
 
     fn find_folds(&mut self, f: &Function, ranges: &Ranges) {
-        let mut uses: HashMap<InstrId, u32> = HashMap::new();
-        let mut other_use: HashSet<InstrId> = HashSet::new();
+        let mut uses: HashMap<InstrId, u32> = HashMap::default();
+        let mut other_use: HashSet<InstrId> = HashSet::default();
         for b in &f.blocks {
             for iid in &b.instrs {
                 let n = &f.nodes[iid.0];
@@ -366,7 +366,7 @@ impl FrameLayout {
         }
         // a global indexed by a value, used only as the address of loads and stores (directly or
         // plus a constant): the accesses index with X, the sum is never computed
-        let mut only_addresses: HashMap<InstrId, bool> = HashMap::new();
+        let mut only_addresses: HashMap<InstrId, bool> = HashMap::default();
         for b in &f.blocks {
             for iid in &b.instrs {
                 let n = &f.nodes[iid.0];
@@ -392,7 +392,7 @@ impl FrameLayout {
             if *ok { self.folded.insert(*q); }
         }
         // offset sums i+k used only by folded index sums
-        let mut offset_sums: HashMap<InstrId, bool> = HashMap::new();
+        let mut offset_sums: HashMap<InstrId, bool> = HashMap::default();
         for b in &f.blocks {
             for iid in &b.instrs {
                 let n = &f.nodes[iid.0];
@@ -415,7 +415,7 @@ impl FrameLayout {
             if *ok { self.folded.insert(*d); }
         }
         // REG8(0x210B + i) chains: constant + index made into a pointer, used only as an address
-        let mut sums: HashMap<InstrId, bool> = HashMap::new();
+        let mut sums: HashMap<InstrId, bool> = HashMap::default();
         for b in &f.blocks {
             for iid in &b.instrs {
                 let n = &f.nodes[iid.0];
@@ -485,8 +485,8 @@ impl FrameLayout {
 
     fn compute_live_out(&mut self, f: &Function, ranges: &Ranges) -> HashMap<BlockId, BitSet> {
         let n = self.values.len();
-        let mut r_in: HashMap<BlockId, BitSet> = HashMap::new();
-        let mut r_out: HashMap<BlockId, BitSet> = HashMap::new();
+        let mut r_in: HashMap<BlockId, BitSet> = HashMap::default();
+        let mut r_out: HashMap<BlockId, BitSet> = HashMap::default();
         for (bi, _) in f.blocks.iter().enumerate() {
             r_in.insert(BlockId(bi), BitSet::with_len(n));
             r_out.insert(BlockId(bi), BitSet::with_len(n));
@@ -541,7 +541,7 @@ impl FrameLayout {
         let mut live = BitSet::with_len(n);
         let Some(tid) = f.terminator(b) else { return live };
         let succs = f.successors_of(tid);
-        let mut seen: HashSet<BlockId> = HashSet::new();
+        let mut seen: HashSet<BlockId> = HashSet::default();
         for s in &succs {
             if !seen.insert(*s) { continue; }
             let mut si = r_in.get(s).cloned().unwrap_or_else(|| BitSet::with_len(n));
@@ -612,7 +612,7 @@ impl FrameLayout {
     }
 
     fn affinities(&self, f: &Function) -> HashMap<usize, Vec<usize>> {
-        let mut a: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut a: HashMap<usize, Vec<usize>> = HashMap::default();
         for b in &f.blocks {
             for iid in &b.instrs {
                 let n = &f.nodes[iid.0];
@@ -729,7 +729,7 @@ fn offset_sum(f: &Function, ranges: &Ranges, qid: InstrId) -> Option<OffsetIndex
 }
 
 fn build_users(f: &Function) -> HashMap<InstrId, Vec<InstrId>> {
-    let mut out: HashMap<InstrId, Vec<InstrId>> = HashMap::new();
+    let mut out: HashMap<InstrId, Vec<InstrId>> = HashMap::default();
     for b in &f.blocks {
         for iid in &b.instrs {
             for v in &f.nodes[iid.0].ops {

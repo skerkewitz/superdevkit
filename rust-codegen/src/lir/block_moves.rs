@@ -4,7 +4,8 @@
 //! Y, A as two bytes: the passes may load only its low byte where its high byte is zero already, or
 //! take a constant from X or Y. Where ways meet, what all of them bring holds.
 
-use std::collections::{HashMap, VecDeque};
+use dampf_rs::collections::HashMap;
+use std::collections::VecDeque;
 
 use super::{LFunction, LInstr, LItem, LOperand};
 
@@ -44,7 +45,7 @@ pub fn is_move(i: &LInstr) -> bool {
 /// The bytes every block move of `f` copies, by the block's and the item's index in it; a move
 /// whose length is not known is missing.
 pub fn bytes(f: &LFunction) -> HashMap<(usize, usize), i64> {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     let has_move = f.blocks.iter().flat_map(|b| &b.items).any(|it| matches!(it, LItem::Instr(i) if is_move(i)));
     if !has_move {
         return out;

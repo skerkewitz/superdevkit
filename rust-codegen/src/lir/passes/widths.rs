@@ -12,7 +12,7 @@
 //!
 //! See the Java docstring on `dampf.lir.Widths` for the full rules.
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand};
@@ -81,8 +81,8 @@ pub fn run(
     let Some(entry) = entry_widths(f) else { return 0; };
 
     // Classify every instruction by kind and decide which width it would run in by default.
-    let mut kind: HashMap<(usize, usize), Kind> = HashMap::new();
-    let mut wide: HashMap<(usize, usize), bool> = HashMap::new();
+    let mut kind: HashMap<(usize, usize), Kind> = HashMap::default();
+    let mut wide: HashMap<(usize, usize), bool> = HashMap::default();
     let flags_out = RedundantLoads::new(result_in_a).flags_live_out(f);
     for bi in 0..f.blocks.len() {
         let start = entry.get(&bi).copied();
@@ -123,7 +123,7 @@ pub fn run(
 
     // Build the min-cut graph.
     let mut g = Graph::new();
-    let mut node: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut node: HashMap<(usize, usize), usize> = HashMap::default();
     let mut in_node: Vec<usize> = Vec::with_capacity(f.blocks.len());
     let mut out_node: Vec<usize> = Vec::with_capacity(f.blocks.len());
     let switch_cost_raw = {
@@ -388,7 +388,7 @@ fn high_byte_readers(
         return;
     }
     let mut work: std::collections::VecDeque<usize> = succ[bi].iter().copied().collect();
-    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut seen: dampf_rs::collections::HashSet<usize> = dampf_rs::collections::HashSet::default();
     while let Some(s) = work.pop_front() {
         if !seen.insert(s) {
             continue;
@@ -552,7 +552,7 @@ pub fn is_width(i: &LInstr) -> bool {
 
 /// Width (16 or 8) at the start of each reachable block; `None` where two ways into a block disagree.
 pub fn entry_widths(f: &LFunction) -> Option<HashMap<usize, i32>> {
-    let mut entry: HashMap<usize, i32> = HashMap::new();
+    let mut entry: HashMap<usize, i32> = HashMap::default();
     let mut work: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
     entry.insert(0, 16);
     work.push_back(0);
@@ -793,7 +793,7 @@ mod tests {
     #[test]
     fn empty_function_is_noop() {
         let mut f = function_from(vec![]);
-        let w: HashMap<usize, f64> = HashMap::new();
+        let w: HashMap<usize, f64> = HashMap::default();
         let n = run(&mut f, false, &w, true);
         assert_eq!(n, 0);
     }
@@ -871,7 +871,7 @@ mod tests {
             LItem::Instr(ins("rtl", None, false)),
         ]);
         let before = f.items().len();
-        let w: HashMap<usize, f64> = HashMap::new();
+        let w: HashMap<usize, f64> = HashMap::default();
         let _ = run(&mut f, false, &w, true);
         // Still a valid function with instructions.
         assert!(!f.blocks.is_empty());

@@ -101,7 +101,7 @@ fn param_place_of(sel: &Selection, callee: &rust_mir::mir::Function, callee_base
 /// test harness here uses a precomputed map.
 #[derive(Default, Debug, Clone)]
 pub struct CalleeFrames {
-    bases: std::collections::HashMap<String, i32>,
+    bases: dampf_rs::collections::HashMap<String, i32>,
 }
 
 impl CalleeFrames {

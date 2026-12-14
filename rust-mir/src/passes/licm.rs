@@ -13,8 +13,8 @@ use crate::cfg;
 use crate::loops::{self, Loop};
 use crate::mir::*;
 use crate::passes::gvn;
-use std::collections::HashMap;
-use std::collections::HashSet;
+use dampf_rs::collections::HashMap;
+use dampf_rs::collections::HashSet;
 
 /// Returns whether anything moved. Loads stay in the loop (no alias information).
 pub fn run(f: &mut Function) -> bool {
@@ -35,7 +35,7 @@ fn run_impl(f: &mut Function, m: Option<&Module>, writes: Option<&HashMap<usize,
     let loops = loops::find(f);
     for lp in &loops {
         let Some(pre) = preheader(f, lp) else { continue };
-        let mut every: HashSet<BlockId> = HashSet::new();
+        let mut every: HashSet<BlockId> = HashSet::default();
         for b in &lp.blocks {
             let all = lp.latches.iter().all(|l| loops::dominates(*b, *l, &idom));
             if all { every.insert(*b); }

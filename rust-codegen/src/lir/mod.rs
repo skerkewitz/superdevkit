@@ -534,7 +534,7 @@ impl LFunction {
     /// through to the next one if its last instruction does (or it has no code and is not a
     /// data block). A branch/jump target maps to the index of the named block, if present.
     pub fn successors(&self) -> Vec<Vec<usize>> {
-        let mut named: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut named: dampf_rs::collections::HashMap<String, usize> = dampf_rs::collections::HashMap::default();
         for (k, b) in self.blocks.iter().enumerate() {
             if let Some(l) = b.label() {
                 if !l.unnamed() {
@@ -576,7 +576,7 @@ fn resolve_target(
     f: &LFunction,
     from: usize,
     target: &str,
-    named: &std::collections::HashMap<String, usize>,
+    named: &dampf_rs::collections::HashMap<String, usize>,
 ) -> Option<usize> {
     if target.len() > 1 && target.starts_with(':') && target[1..].chars().all(|c| c == '+' || c == '-') {
         let n = target.len() - 1;

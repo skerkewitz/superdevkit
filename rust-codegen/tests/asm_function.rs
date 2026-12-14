@@ -2,6 +2,7 @@
 //! cycles, the bytes of its locals) and what it rejects, each with the line it names. The cases are
 //! those of `dampf.asm.AsmFunctionTest`.
 
+use dampf_rs::collections::HashSet;
 use rust_codegen::asm::asm_function::{self, Analysis, Param, SourceError, Spec};
 
 const HEAD: &str = r#"        .p816
@@ -22,7 +23,7 @@ fn spec() -> Spec {
         name: "f".to_string(),
         label: "_f".to_string(),
         params: vec![param("_f__a"), param("_f__b")],
-        other_frames: ["_g__x".to_string()].into(),
+        other_frames: HashSet::from_iter(["_g__x".to_string()]),
     }
 }
 

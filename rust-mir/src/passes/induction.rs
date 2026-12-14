@@ -20,14 +20,14 @@ use crate::analysis::ranges::{self, Range, Ranges};
 use crate::cfg;
 use crate::mir::*;
 use dampf_rs::source::SourcePos;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// Runs Induction on `f`. Returns whether anything was rewritten.
 pub fn run(f: &mut Function) -> bool {
     let ranges = Ranges::analyze(f);
     let loops = CountedLoops::find(f);
     let users = users_live(f);
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
 
     if twins(f, &loops, &mut replaced) {
         cfg::replace_uses(f, &replaced);
@@ -175,7 +175,7 @@ fn same_starts(f: &Function, p: InstrId, q: InstrId, l: &counted_loops::Loop) ->
 
 /// For every instruction, its live users (only instructions kept by DCE).
 fn users_live(f: &Function) -> HashMap<InstrId, Vec<InstrId>> {
-    let mut live: HashSet<InstrId> = HashSet::new();
+    let mut live: HashSet<InstrId> = HashSet::default();
     let mut work: Vec<InstrId> = Vec::new();
     for b in &f.blocks {
         for iid in &b.instrs {
@@ -196,7 +196,7 @@ fn users_live(f: &Function) -> HashMap<InstrId, Vec<InstrId>> {
             }
         }
     }
-    let mut users: HashMap<InstrId, Vec<InstrId>> = HashMap::new();
+    let mut users: HashMap<InstrId, Vec<InstrId>> = HashMap::default();
     for b in &f.blocks {
         for iid in &b.instrs {
             if !live.contains(iid) {
@@ -438,7 +438,7 @@ impl Affine {
             step,
             loop_blocks,
             a: Vec::new(),
-            a_map: HashMap::new(),
+            a_map: HashMap::default(),
             leaves: Vec::new(),
             others: false,
             test,
@@ -877,9 +877,9 @@ fn reduce(
         ranges.at(f, &Value::Instr(i_phi), head)
     };
 
-    let mut made: HashMap<String, InstrId> = HashMap::new();
-    let mut by_factor: HashMap<i64, InstrId> = HashMap::new();
-    let mut offsets: HashMap<InstrId, i64> = HashMap::new();
+    let mut made: HashMap<String, InstrId> = HashMap::default();
+    let mut by_factor: HashMap<i64, InstrId> = HashMap::default();
+    let mut offsets: HashMap<InstrId, i64> = HashMap::default();
     let mut target: Option<InstrId> = None;
 
     for l in &leaves {
@@ -1021,14 +1021,14 @@ fn variable(f: &mut Function, af: &Affine, h: BlockId, c: i64, l: InstrId) -> In
                 (pred, Value::Undef(MType::I16))
             } else {
                 let start = wide(f, &v, i_ty, pred, &pos);
-                let cloned = af.clone_val(f, &Value::Instr(l), &start, pred, &pos, &mut HashMap::new());
+                let cloned = af.clone_val(f, &Value::Instr(l), &start, pred, &pos, &mut HashMap::default());
                 (pred, cloned)
             }
         } else if matches!(v, Value::Undef(_)) {
             (pred, Value::Undef(MType::I16))
         } else {
             let start = wide(f, &v, i_ty, pred, &pos);
-            let cloned = af.clone_val(f, &Value::Instr(l), &start, pred, &pos, &mut HashMap::new());
+            let cloned = af.clone_val(f, &Value::Instr(l), &start, pred, &pos, &mut HashMap::default());
             (pred, cloned)
         };
         if let Op::Phi { from } = &mut f.nodes[o.0].op {
@@ -1228,7 +1228,7 @@ fn move_leaf(
     };
     // l at the bound, which has the type of what the test reads (16 bits for a widened test)
     let wide_bound = wide(f, &bound, f.nodes[test_reads_iid.0].ty, at, &pos);
-    let nb = af.clone_val(f, &Value::Instr(l), &wide_bound, at, &pos, &mut HashMap::new());
+    let nb = af.clone_val(f, &Value::Instr(l), &wide_bound, at, &pos, &mut HashMap::default());
     let lhs: Value = if stepped {
         // l(i + c) = o + a*c, taken from the operand of `o` at the first latch.
         let latch = loops[li].latches()[0];

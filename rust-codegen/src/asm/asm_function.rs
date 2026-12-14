@@ -28,7 +28,8 @@ use crate::snes;
 use crate::target::cycles65816;
 use crate::target::master_cycles::{self, Range};
 use dampf_rs::source::SourcePos;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::rc::Rc;
 
@@ -278,7 +279,7 @@ impl Walk<'_> {
 
     /// Follows every way from the label, checks each instruction once, and fills `edges`.
     fn run(&mut self, start: i64) -> Checked<()> {
-        let mut state_at: HashMap<i64, State> = HashMap::from([(start, State::ENTRY)]);
+        let mut state_at: HashMap<i64, State> = HashMap::from_iter([(start, State::ENTRY)]);
         let mut work = VecDeque::from([start]);
         while let Some(at) = work.pop_front() {
             let s = state_at[&at].clone();

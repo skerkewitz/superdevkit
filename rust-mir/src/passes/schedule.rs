@@ -10,14 +10,14 @@
 
 use crate::mir::*;
 use crate::snes_target;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Returns whether anything moved.
 pub fn run(f: &mut Function) -> bool {
     // Count operand uses per instruction; record the single user and whether every user is a phi.
-    let mut uses: HashMap<InstrId, usize> = HashMap::new();
-    let mut user: HashMap<InstrId, InstrId> = HashMap::new();
-    let mut only_phis: HashMap<InstrId, bool> = HashMap::new();
+    let mut uses: HashMap<InstrId, usize> = HashMap::default();
+    let mut user: HashMap<InstrId, InstrId> = HashMap::default();
+    let mut only_phis: HashMap<InstrId, bool> = HashMap::default();
     for b in &f.blocks {
         for iid in &b.instrs {
             let node = &f.nodes[iid.0];

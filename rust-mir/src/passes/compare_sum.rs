@@ -7,7 +7,7 @@
 
 use crate::loops;
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// `a P (b + K)` in the comparison, `a` a 16-bit value.
 #[derive(Clone)]
@@ -21,7 +21,7 @@ struct Form {
 /// Runs CompareSum on `f`. Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
     // Count uses of every instruction (operand occurrences).
-    let mut uses: HashMap<InstrId, usize> = HashMap::new();
+    let mut uses: HashMap<InstrId, usize> = HashMap::default();
     for b in &f.blocks {
         for iid in &b.instrs {
             for v in &f.nodes[iid.0].ops {

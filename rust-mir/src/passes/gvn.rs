@@ -12,12 +12,12 @@
 
 use crate::cfg;
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Maps function index → whether that function may write memory. A function that only reads
 /// (no Store, no Copy, no Call to a writer) is memory-safe for the load cache.
 pub fn writes_memory(m: &Module) -> HashMap<usize, bool> {
-    let mut memo: HashMap<usize, bool> = HashMap::new();
+    let mut memo: HashMap<usize, bool> = HashMap::default();
     for i in 0..m.functions.len() {
         writes(m, i, &mut memo);
     }
@@ -60,10 +60,10 @@ pub fn run(m: &Module, f: &mut Function, writes: &HashMap<usize, bool>) -> bool 
     let mut state = Gvn {
         module_writes: writes,
         module: m,
-        replaced: HashMap::new(),
-        exprs: HashMap::new(),
+        replaced: HashMap::default(),
+        exprs: HashMap::default(),
     };
-    state.walk(f, BlockId(0), &children, HashMap::new());
+    state.walk(f, BlockId(0), &children, HashMap::default());
     let changed = !state.replaced.is_empty();
     let replaced = state.replaced;
     cfg::replace_uses(f, &replaced);
@@ -230,7 +230,7 @@ impl<'a> Gvn<'a> {
         // load cache, anything else starts empty.
         if let Some(cs) = children.get(&b) {
             for c in cs.clone() {
-                let carry = if f.blocks[c.0].preds.len() == 1 { loads.clone() } else { HashMap::new() };
+                let carry = if f.blocks[c.0].preds.len() == 1 { loads.clone() } else { HashMap::default() };
                 self.walk(f, c, children, carry);
             }
         }

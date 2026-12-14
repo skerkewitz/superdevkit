@@ -9,7 +9,7 @@
 
 use crate::mir::*;
 use crate::printer::instr_text_bare;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// All violations in `module`, empty if the module is fine.
 pub fn check(module: &Module) -> Vec<String> {
@@ -94,7 +94,7 @@ fn verify_function(module: &Module, f: &Function, errors: &mut Vec<String>) {
     }
 
     // 2. Predecessors derived from terminators must match each block's `preds` list.
-    let mut preds: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+    let mut preds: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
     for bi in 0..f.blocks.len() {
         preds.insert(BlockId(bi), Vec::new());
     }
@@ -142,7 +142,7 @@ fn verify_function(module: &Module, f: &Function, errors: &mut Vec<String>) {
     }
 
     // 4. Index instructions by (block, position in block) for the SSA check.
-    let mut index: HashMap<InstrId, (BlockId, usize)> = HashMap::new();
+    let mut index: HashMap<InstrId, (BlockId, usize)> = HashMap::default();
     for (bi, b) in f.blocks.iter().enumerate() {
         let bid = BlockId(bi);
         for (k, iid) in b.instrs.iter().enumerate() {
@@ -320,7 +320,7 @@ fn render_blocks(f: &Function, bs: &[BlockId]) -> String {
 /// Dominator sets of the reachable blocks (simple iterative algorithm; functions are small).
 pub fn dominators(f: &Function) -> HashMap<BlockId, HashSet<BlockId>> {
     let mut reachable: Vec<BlockId> = Vec::new();
-    let mut seen: HashSet<BlockId> = HashSet::new();
+    let mut seen: HashSet<BlockId> = HashSet::default();
     let mut work: Vec<BlockId> = vec![BlockId(0)];
     while let Some(b) = work.pop() {
         if seen.insert(b) {
@@ -332,7 +332,7 @@ pub fn dominators(f: &Function) -> HashMap<BlockId, HashSet<BlockId>> {
             }
         }
     }
-    let mut dom: HashMap<BlockId, HashSet<BlockId>> = HashMap::new();
+    let mut dom: HashMap<BlockId, HashSet<BlockId>> = HashMap::default();
     let all: HashSet<BlockId> = reachable.iter().copied().collect();
     for b in &reachable {
         dom.insert(*b, all.clone());

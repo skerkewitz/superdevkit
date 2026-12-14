@@ -9,7 +9,8 @@ use crate::analysis::ranges::{self, Range};
 use crate::cfg;
 use crate::loops;
 use crate::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, Pred, Value};
-use std::collections::{HashMap, HashSet, VecDeque};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 /// No bound on the head runs.
 pub const UNKNOWN: i64 = i64::MAX;
@@ -571,7 +572,7 @@ fn exit_of(b: BlockId, if_true: BlockId, if_false: BlockId, cmp_iid: InstrId,
 /// Whether every way from the head back to it passes through `b`.
 fn every_round(inner: &loops::Loop, b: BlockId, f: &Function) -> bool {
     if b == inner.head { return true; }
-    let mut seen: HashSet<BlockId> = HashSet::new();
+    let mut seen: HashSet<BlockId> = HashSet::default();
     let mut work: VecDeque<BlockId> = VecDeque::new();
     work.push_back(inner.head);
     seen.insert(inner.head);

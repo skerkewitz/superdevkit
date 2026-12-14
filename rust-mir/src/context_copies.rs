@@ -24,7 +24,8 @@ use crate::lower::mir_label;
 use dampf_rs::ast::{Expr, Function, Init, InitItem, Interrupt, Kind, Program, Stmt, Variable};
 use dampf_rs::calls::{self, Edge};
 use dampf_rs::source::SourcePos;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// The interrupt contexts of a program, by MIR label (`_on_irq`, `__irq_clamp`). Empty for a
@@ -66,9 +67,9 @@ pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
     // The context each original function belongs to: the first interrupt that reaches it,
     // or None (= main code). Walk NMI before IRQ to match Java's EnumMap iteration order
     // (NMI comes first in the enum).
-    let mut owner: HashMap<String, Interrupt> = HashMap::new();
+    let mut owner: HashMap<String, Interrupt> = HashMap::default();
     let mut reach: BTreeMap<Interrupt, Vec<String>> = BTreeMap::new();
-    let mut reached_from = HashMap::new();
+    let mut reached_from = HashMap::default();
     for kind in [Interrupt::NMI, Interrupt::IRQ] {
         if let Some(h) = handlers.get(&kind) {
             let mine = reached(h, &calls);
@@ -84,7 +85,7 @@ pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
 
     // Labels already in use — a copy's label gets a `_2`/`_3` suffix if it would collide
     // (matches Java's `unique`). As MIR labels: a C function `_irq_clamp` takes `__irq_clamp`.
-    let mut labels: HashSet<String> = HashSet::new();
+    let mut labels: HashSet<String> = HashSet::default();
     for g in &prog.globals { labels.insert(mir_label(&g.label)); }
     for f in &prog.functions {
         labels.insert(mir_label(&f.label));
@@ -97,9 +98,9 @@ pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
     // are rewritten in the next pass after all versions are known.
     let mut version: BTreeMap<Interrupt, HashMap<String, String>> = BTreeMap::new();
     let mut copy_templates: Vec<CopyTemplate> = Vec::new();
-    let mut contexts: HashMap<String, Interrupt> = HashMap::new();
+    let mut contexts: HashMap<String, Interrupt> = HashMap::default();
     for (&kind, reach_set) in &reach {
-        let mut v: HashMap<String, String> = HashMap::new();
+        let mut v: HashMap<String, String> = HashMap::default();
         for orig_label in reach_set {
             // Lookup the original function by label.
             let Some(orig) = prog.functions.iter().find(|f| &f.label == orig_label) else { continue; };
@@ -152,7 +153,7 @@ pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
         for orig_label in reach_set {
             if owner.get(orig_label).copied() != Some(kind) { continue; }
             let v = &version[&kind];
-            let empty_vars: HashMap<*const Variable, Rc<Variable>> = HashMap::new();
+            let empty_vars: HashMap<*const Variable, Rc<Variable>> = HashMap::default();
             if let Some(f) = prog.functions.iter_mut().find(|f| &f.label == orig_label) {
                 if let Some(b) = &f.body {
                     let new_body = rewrite_stmt(b, &empty_vars, v);
@@ -212,7 +213,7 @@ fn find_handlers(functions: &[Function], entry: &Function, calls: &HashMap<Strin
 /// root reaches (root included), in the order they are first reached. Matches
 /// `CallGraph.reached` in Java.
 fn reached(root: &str, calls: &HashMap<String, Vec<Edge>>) -> Vec<String> {
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<String> = HashSet::default();
     let mut order: Vec<String> = Vec::new();
     let mut q: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     seen.insert(root.to_string());
@@ -268,7 +269,7 @@ fn duplicate_vars(
     kind: Interrupt,
     labels: &mut HashSet<String>,
 ) -> (Vec<Rc<Variable>>, Vec<Rc<Variable>>, HashMap<*const Variable, Rc<Variable>>) {
-    let mut map: HashMap<*const Variable, Rc<Variable>> = HashMap::new();
+    let mut map: HashMap<*const Variable, Rc<Variable>> = HashMap::default();
     let params: Vec<Rc<Variable>> = orig.params.iter().map(|p| copy_var(p, kind, labels, &mut map)).collect();
     let locals: Vec<Rc<Variable>> = orig.locals.iter().map(|v| copy_var(v, kind, labels, &mut map)).collect();
     (params, locals, map)

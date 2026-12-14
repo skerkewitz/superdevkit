@@ -9,7 +9,7 @@
 //! AsmWriter — `insOp`, `copy`, `loopBound`, `unknownInstructions`, `append` — land in
 //! slice-3d when ArithSelection + BranchSelection + the LIR peephole passes they feed need them.
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use crate::lir::{DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LMark, LSourceLine, LUnit, MarkCopy};
 
@@ -27,7 +27,7 @@ pub struct AsmWriter {
 impl AsmWriter {
     /// A fresh writer with A in 16-bit mode (dampf's function entry convention).
     pub fn new() -> Self {
-        Self { unit: LUnit::default(), m16: true, loop_bounds: HashMap::new() }
+        Self { unit: LUnit::default(), m16: true, loop_bounds: HashMap::default() }
     }
 
     /// Record the maximum rounds of the short loop that starts at `label`. Java:

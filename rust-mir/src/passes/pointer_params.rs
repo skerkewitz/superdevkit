@@ -11,12 +11,12 @@
 
 use crate::mir::*;
 use crate::range::Range;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Runs PointerParams on `m`. Returns whether anything changed.
 pub fn run(m: &mut Module) -> bool {
     // Gather call sites per callee name.
-    let mut sites: HashMap<String, Vec<(usize, InstrId)>> = HashMap::new(); // callee -> [(caller_idx, call_iid)]
+    let mut sites: HashMap<String, Vec<(usize, InstrId)>> = HashMap::default(); // callee -> [(caller_idx, call_iid)]
     for (ci, f) in m.functions.iter().enumerate() {
         for b in &f.blocks {
             for iid in &b.instrs {

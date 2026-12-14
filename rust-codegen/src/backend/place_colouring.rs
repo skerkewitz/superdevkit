@@ -18,7 +18,7 @@ use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::lir::{LFunction, LInstr, LItem, LMark, LOperand, MarkCopy, FRAME};
 use crate::snes;
 use rust_mir::mir::{Function, InstrId, MType, ParamId, SlotId};
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 // --------------------------------------------------- Place
 
@@ -398,7 +398,7 @@ pub fn colour(analysis: &mut Analysis, start: i32, name_for_errors: &str) -> Has
         groups[i].at = o;
     }
 
-    let mut out: HashMap<Place, i32> = HashMap::new();
+    let mut out: HashMap<Place, i32> = HashMap::default();
     let groups_ro: &[Group] = groups;
     for g in groups_ro {
         let at_rep = groups_ro[rep(groups_ro, g.index)].at;
@@ -431,9 +431,9 @@ impl OwnerLookup {
     /// and φ-incoming places are not fixed.
     pub fn from_mir(func: &Function, layout: &FrameLayout, base: i32) -> Self {
         let mut this = OwnerLookup {
-            bytes: HashMap::new(),
-            fixed: HashMap::new(),
-            external: HashSet::new(),
+            bytes: HashMap::default(),
+            fixed: HashMap::default(),
+            external: HashSet::default(),
         };
         for (pi, p) in func.params.iter().enumerate() {
             if let Some(&off) = layout.offset.get(&FrameKey::Param(ParamId(pi))) {
@@ -532,7 +532,7 @@ struct Interner {
 }
 
 impl Interner {
-    fn new() -> Self { Self { map: HashMap::new(), list: Vec::new() } }
+    fn new() -> Self { Self { map: HashMap::default(), list: Vec::new() } }
     fn intern(&mut self, key: &str, incoming: bool) -> Place {
         let k = (key.to_string(), incoming);
         let idx = match self.map.get(&k) {
@@ -657,9 +657,9 @@ pub fn analyse_limited(
     limit: &PassLimit,
 ) -> Analysis {
     let mut interner = Interner::new();
-    let mut group_of: HashMap<Place, usize> = HashMap::new();
+    let mut group_of: HashMap<Place, usize> = HashMap::default();
     let mut groups: Vec<Group> = Vec::new();
-    let mut named_at_op: HashMap<String, (Place, i32)> = HashMap::new();
+    let mut named_at_op: HashMap<String, (Place, i32)> = HashMap::default();
 
     // Pass 1: walk every item, create a group for each distinct Place the code names,
     // in the order the code names it. Also build place_at_op from operand text.
@@ -722,9 +722,9 @@ pub fn analyse_limited(
         group_of,
         groups,
         by_unit: Vec::new(),
-        access: HashMap::new(),
+        access: HashMap::default(),
         place_at_op,
-        live_in: HashMap::new(),
+        live_in: HashMap::default(),
         place_info,
     };
     let copies = interfere(lf, tracked, &mut an, units);
@@ -805,7 +805,7 @@ fn interfere(
         }
     }
 
-    let mut access: HashMap<usize, Access> = HashMap::new();
+    let mut access: HashMap<usize, Access> = HashMap::default();
     let mut copies: Vec<(usize, usize)> = Vec::new();
 
     // Pass 1: per-block, left-to-right: determine each item's Access + record STA-of-A as copy.
@@ -896,13 +896,13 @@ fn interfere(
 
     // Pass 2: backward liveness to a fixed point.
     let successors = lf.successors();
-    let mut preds: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut preds: HashMap<usize, Vec<usize>> = HashMap::default();
     for bi in 0..lf.blocks.len() {
         for &s in &successors[bi] {
             preds.entry(s).or_default().push(bi);
         }
     }
-    let mut live_in: HashMap<usize, BitSet> = HashMap::new();
+    let mut live_in: HashMap<usize, BitSet> = HashMap::default();
     for bi in 0..lf.blocks.len() {
         live_in.insert(bi, BitSet::new());
     }
@@ -1148,7 +1148,7 @@ mod tests {
             Group { members: vec![p0], bytes: 2, index: 0, ..Group::new() },
             Group { members: vec![p1], bytes: 2, index: 1, ..Group::new() },
         ];
-        let mut group_of = HashMap::new();
+        let mut group_of = HashMap::default();
         group_of.insert(p0, 0);
         group_of.insert(p1, 1);
         let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default(), place_info: Vec::new() };
@@ -1168,7 +1168,7 @@ mod tests {
         ];
         groups[0].conflicts.set(1);
         groups[1].conflicts.set(0);
-        let mut group_of = HashMap::new();
+        let mut group_of = HashMap::default();
         group_of.insert(p0, 0);
         group_of.insert(p1, 1);
         let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default(), place_info: Vec::new() };
@@ -1186,7 +1186,7 @@ mod tests {
         let mut groups = vec![
             Group { members: vec![p0], bytes: 2, fixed: Some(0x4321), index: 0, ..Group::new() },
         ];
-        let mut group_of = HashMap::new();
+        let mut group_of = HashMap::default();
         group_of.insert(p0, 0);
         let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default(), place_info: Vec::new() };
         let addrs = colour(&mut an, 0x10, "t");
@@ -1218,7 +1218,7 @@ mod tests {
         let mut groups = vec![
             Group { members: vec![p0], bytes: 4, direct: true, index: 0, ..Group::new() },
         ];
-        let mut group_of = HashMap::new();
+        let mut group_of = HashMap::default();
         group_of.insert(p0, 0);
         let mut an = Analysis { group_of, groups: std::mem::take(&mut groups), by_unit: Vec::new(), access: Default::default(), live_in: Default::default(), place_at_op: Default::default(), place_info: Vec::new() };
         let addrs = colour(&mut an, 0, "t");
@@ -1251,8 +1251,8 @@ mod tests {
     fn lookup(values: &[(&str, i32)]) -> OwnerLookup {
         OwnerLookup {
             bytes: values.iter().map(|(k, n)| ((k.to_string(), false), *n)).collect(),
-            fixed: HashMap::new(),
-            external: HashSet::new(),
+            fixed: HashMap::default(),
+            external: HashSet::default(),
         }
     }
 
@@ -1335,7 +1335,7 @@ mod tests {
     #[should_panic(expected = "two fixed places")]
     fn mark_between_two_fixed_places_is_refused() {
         let mut look = lookup(&[("a", 2), ("b", 2)]);
-        look.fixed = HashMap::from([(("a".to_string(), false), Some(0)), (("b".to_string(), false), Some(4))]);
+        look.fixed = HashMap::from_iter([(("a".to_string(), false), Some(0)), (("b".to_string(), false), Some(4))]);
         analyse(&code(vec![ins("sta", "a", 0), mark("b", "a", 0)]), &|_, _| true, &look);
     }
 }

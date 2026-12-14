@@ -4,7 +4,7 @@
 //! with static storage, functions, programs. No pointers/arrays/structs/enums yet.
 
 use crate::source::SourcePos;
-use std::collections::HashMap;
+use crate::collections::HashMap;
 use std::rc::Rc;
 
 // ---------- types ----------

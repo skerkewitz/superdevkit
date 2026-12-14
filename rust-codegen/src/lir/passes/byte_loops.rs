@@ -7,7 +7,8 @@
 //! 8 bits run in the loop in 8 bits; no call, no return, no inner REP/SEP; A's high byte is not
 //! read while the loop runs or after it.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand};
@@ -73,9 +74,9 @@ fn once(f: &mut LFunction, a: &RedundantLoads) -> bool {
 /// edge to the header without passing it. Iterative DFS, matching Java's algorithm.
 fn loops_of(f: &LFunction, preds: &HashMap<usize, Vec<usize>>) -> Vec<HashSet<usize>> {
     let succ_all = f.successors();
-    let mut by_header: HashMap<usize, HashSet<usize>> = HashMap::new();
-    let mut done: HashSet<usize> = HashSet::new();
-    let mut on_stack: HashSet<usize> = HashSet::new();
+    let mut by_header: HashMap<usize, HashSet<usize>> = HashMap::default();
+    let mut done: HashSet<usize> = HashSet::default();
+    let mut on_stack: HashSet<usize> = HashSet::default();
     let mut stack: Vec<(usize, usize)> = Vec::new(); // (block_idx, next successor index)
     stack.push((0, 0));
     on_stack.insert(0);
@@ -93,7 +94,7 @@ fn loops_of(f: &LFunction, preds: &HashMap<usize, Vec<usize>>) -> Vec<HashSet<us
         let s = succ[k];
         if on_stack.contains(&s) {
             let body = by_header.entry(s).or_insert_with(|| {
-                let mut n = HashSet::new();
+                let mut n = HashSet::default();
                 n.insert(s);
                 n
             });
@@ -152,7 +153,7 @@ fn convert(
     let mut reads_high = false;
     // store narrow instructions by (block_idx, local_instr_idx), since after a rebuild the
     // LInstr identity changes but position stays stable within our scan.
-    let mut narrow: HashSet<(usize, usize)> = HashSet::new();
+    let mut narrow: HashSet<(usize, usize)> = HashSet::default();
     for &bi in loop_ {
         let mut m16 = true;
         let instrs = f.blocks[bi].instrs();
@@ -294,7 +295,7 @@ fn convert(
     }
 
     // Insert SEP #$20 before the fall-through/jump to the header in each entry.
-    let mut entry_set: HashSet<usize> = HashSet::new();
+    let mut entry_set: HashSet<usize> = HashSet::default();
     for p in &entries {
         if !entry_set.insert(*p) {
             continue;
@@ -326,7 +327,7 @@ fn convert(
     }
 
     // Insert REP #$20 at the start of each exit block (before any instruction).
-    let mut exit_set: HashSet<usize> = HashSet::new();
+    let mut exit_set: HashSet<usize> = HashSet::default();
     for t in &exits {
         if !exit_set.insert(*t) {
             continue;

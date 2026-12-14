@@ -249,7 +249,7 @@ fn cmd_ranges(path: &str, options: &pp::Options) -> ExitCode {
         let r = &all_ranges[fi];
 
         // Number value-producing instructions %0, %1, … in block order, matching Printer.
-        let mut ids: std::collections::HashMap<usize, i32> = std::collections::HashMap::new();
+        let mut ids: dampf_rs::collections::HashMap<usize, i32> = dampf_rs::collections::HashMap::default();
         let mut n = 0i32;
         for b in &f.blocks {
             for iid in &b.instrs {

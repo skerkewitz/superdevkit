@@ -18,7 +18,7 @@
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
 //! * `SwitchSelection`, `VariableBanks`.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 use dampf_rs::source::SourcePos;
 use rust_mir::analysis::Ranges;
@@ -151,7 +151,7 @@ fn emit_placed(
     let module_layout = ModuleLayout::build(module, ranges);
     check_frame_total(module_layout.proposed_total())?;
     contexts::check_calls(module, &module_layout, contexts).map_err(CodegenError::Fail)?;
-    let empty = HashMap::new();
+    let empty = HashMap::default();
 
     // A function with signed comparisons of 16-bit values in both forms; each selection starts
     // from nothing, so neither sees what the other left.
@@ -501,7 +501,7 @@ fn frame_end(
 /// MIR block label in or above it does. Matches Java's `Weights.of(LFunction, Map)`.
 fn lir_weights(lf: &LFunction, by_name: &HashMap<String, f64>) -> HashMap<usize, f64> {
     let mut current = 1.0;
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for (bi, b) in lf.blocks.iter().enumerate() {
         for it in &b.items {
             if let LItem::Label(l) = it {
@@ -521,7 +521,7 @@ fn lir_weights(lf: &LFunction, by_name: &HashMap<String, f64>) -> HashMap<usize,
 fn lir_loops_for(f: &Function, lf: &LFunction) -> Vec<HashSet<usize>> {
     use crate::lir::LItem;
     let mir_names: HashSet<&str> = f.blocks.iter().map(|b| b.name.as_str()).collect();
-    let mut under: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut under: HashMap<String, Vec<usize>> = HashMap::default();
     let mut current: Option<String> = None;
     for (bi, b) in lf.blocks.iter().enumerate() {
         for it in &b.items {
@@ -537,7 +537,7 @@ fn lir_loops_for(f: &Function, lf: &LFunction) -> Vec<HashSet<usize>> {
     }
     let mut out: Vec<HashSet<usize>> = Vec::new();
     for lp in rust_mir::loops::find(f) {
-        let mut set: HashSet<usize> = HashSet::new();
+        let mut set: HashSet<usize> = HashSet::default();
         for bid in &lp.blocks {
             let name = &f.blocks[bid.0].name;
             if let Some(ixs) = under.get(name) {
@@ -554,7 +554,7 @@ fn lir_loops_for(f: &Function, lf: &LFunction) -> Vec<HashSet<usize>> {
 /// Owner keys (`p<pi>`, `i<iid>`) of this function's own places — the set the `tracked`
 /// predicate accepts in PlaceColouring and RegisterChoice.
 fn own_key_set(f: &Function) -> HashSet<String> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for (pi, _) in f.params.iter().enumerate() {
         out.insert(format!("p{}", pi));
     }
@@ -619,7 +619,7 @@ fn own_value_bytes(
 /// Java: `MirCodeGen.zeroExtended`.
 fn zero_extended_keys(f: &Function, module: &Module, callees: &[String], clean: &HashSet<ValueKey>) -> HashSet<String> {
     let byte = |t: MType| matches!(t, MType::I8 | MType::I1);
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for (pi, _) in f.params.iter().enumerate().filter(|(_, p)| byte(p.ty)) {
         out.insert(format!("p{pi}"));
     }

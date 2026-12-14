@@ -11,7 +11,7 @@
 //!
 //! [`ADR-6FM7MWGX`]: see `docs/adr/`.
 
-use std::collections::HashSet;
+use dampf_rs::collections::HashSet;
 
 use rust_mir::mir::{BlockId, InstrId, MType, Op, Value};
 use rust_mir::range::Range;
@@ -195,7 +195,7 @@ pub fn plan(sel: &Selection, s_iid: InstrId, b: BlockId) -> Option<Table> {
         return None;
     }
     // Dedup cases, keeping first occurrence.
-    let mut seen: HashSet<i32> = HashSet::new();
+    let mut seen: HashSet<i32> = HashSet::default();
     let mut uniq: Vec<i32> = Vec::new();
     for &c in &cases {
         let w = ty.wrap(c) as i32;
@@ -215,7 +215,7 @@ pub fn plan(sel: &Selection, s_iid: InstrId, b: BlockId) -> Option<Table> {
 /// Preserves insertion order of successors (Java uses `LinkedHashSet`).
 pub fn x_inits(sel: &Selection, b: BlockId, terminator: InstrId) -> Vec<(BlockId, Value)> {
     let mut out: Vec<(BlockId, Value)> = Vec::new();
-    let mut seen: HashSet<BlockId> = HashSet::new();
+    let mut seen: HashSet<BlockId> = HashSet::default();
     let successors = sel.function.successors_of(terminator);
     for succ in successors {
         if !seen.insert(succ) {

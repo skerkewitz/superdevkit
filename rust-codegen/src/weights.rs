@@ -17,7 +17,8 @@
 
 use rust_mir::loops::{self, Loop};
 use rust_mir::mir::{BlockId, Function};
-use std::collections::{HashMap, VecDeque};
+use dampf_rs::collections::HashMap;
+use std::collections::VecDeque;
 
 /// How often a loop's head runs per entry, without a profile.
 pub const TRIPS: f64 = 8.0;
@@ -30,13 +31,13 @@ where
     F: Fn(&str) -> Option<i64>,
 {
     let loops = loops::find(f);
-    let mut depth: HashMap<BlockId, u32> = HashMap::new();
+    let mut depth: HashMap<BlockId, u32> = HashMap::default();
     for l in &loops {
         for &b in &l.blocks {
             *depth.entry(b).or_insert(0) += 1;
         }
     }
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for (i, b) in f.blocks.iter().enumerate() {
         let n = counts(&b.name);
         let w = match n {
@@ -54,7 +55,7 @@ where
     F: Fn(&str) -> Option<i64>,
 {
     let est = estimate(f);
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for (i, b) in f.blocks.iter().enumerate() {
         let n = counts(&b.name);
         let w = match n {
@@ -77,14 +78,14 @@ where
 pub fn estimate(f: &Function) -> HashMap<BlockId, f64> {
     let loops = loops::find(f); // innermost first
     // innermost: for each block, the smallest loop that contains it, or None.
-    let mut innermost: HashMap<BlockId, usize> = HashMap::new();
+    let mut innermost: HashMap<BlockId, usize> = HashMap::default();
     for (li, l) in loops.iter().enumerate() {
         for &b in &l.blocks {
             innermost.entry(b).or_insert(li);
         }
     }
     // parent: for each loop, the next loop that contains all its blocks.
-    let mut parent: HashMap<usize, usize> = HashMap::new();
+    let mut parent: HashMap<usize, usize> = HashMap::default();
     for i in 0..loops.len() {
         for j in (i + 1)..loops.len() {
             let o = &loops[j];
@@ -107,9 +108,9 @@ pub fn estimate(f: &Function) -> HashMap<BlockId, f64> {
             None => BlockId(0),
             Some(li) => loops[li].head,
         };
-        let mut edges: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
-        let mut probs: HashMap<BlockId, Vec<f64>> = HashMap::new();
-        let mut indegree: HashMap<BlockId, i32> = HashMap::new();
+        let mut edges: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
+        let mut probs: HashMap<BlockId, Vec<f64>> = HashMap::default();
+        let mut indegree: HashMap<BlockId, i32> = HashMap::default();
 
         for (bi, _block) in f.blocks.iter().enumerate() {
             let bid = BlockId(bi);
@@ -167,7 +168,7 @@ pub fn estimate(f: &Function) -> HashMap<BlockId, f64> {
         }
 
         // Dataflow: push shares from start forward until stable.
-        let mut got: HashMap<BlockId, f64> = HashMap::new();
+        let mut got: HashMap<BlockId, f64> = HashMap::default();
         got.insert(start, 1.0);
         let mut ready: VecDeque<BlockId> = VecDeque::new();
         for (bi, _b) in f.blocks.iter().enumerate() {
@@ -200,7 +201,7 @@ pub fn estimate(f: &Function) -> HashMap<BlockId, f64> {
         share[region_slot] = if has_cycle { None } else { Some(got) };
     }
 
-    let mut out: HashMap<BlockId, f64> = HashMap::new();
+    let mut out: HashMap<BlockId, f64> = HashMap::default();
     for (bi, _b) in f.blocks.iter().enumerate() {
         let bid = BlockId(bi);
         let own_region = innermost.get(&bid).copied();

@@ -4,7 +4,8 @@
 //! Only places of the frame and immediates are followed; X and Y only at 16 bits. Where ways
 //! meet, what all of them bring holds.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 use crate::lir::{LFunction, LInstr, LOperand};
 
@@ -17,7 +18,7 @@ pub struct State {
 }
 
 impl State {
-    pub fn none() -> Self { Self { a: HashSet::new(), x: HashSet::new(), y: HashSet::new() } }
+    pub fn none() -> Self { Self { a: HashSet::default(), x: HashSet::default(), y: HashSet::default() } }
 
     /// What is known both in `self` and in `other` (set intersection per register).
     pub fn meet(&self, other: &Self) -> Self {
@@ -39,7 +40,7 @@ impl State {
 ///
 /// The successor map from [`LFunction::successors`] is used to walk the CFG.
 pub fn entries(f: &LFunction) -> HashMap<usize, State> {
-    let mut in_: HashMap<usize, State> = HashMap::new();
+    let mut in_: HashMap<usize, State> = HashMap::default();
     if f.blocks.is_empty() {
         return in_;
     }
@@ -104,10 +105,10 @@ pub fn after(i: &LInstr, s: &State) -> State {
         "sty" => if !x8 && !writes_any_place(op.as_ref()) && trackable(op.as_ref()) {
             if let Some(o) = op.as_ref() { y.insert(o.clone()); }
         },
-        "tax" => x = if m8 || x8 { HashSet::new() } else { a.clone() },
-        "tay" => y = if m8 || x8 { HashSet::new() } else { a.clone() },
-        "txy" => y = if x8 { HashSet::new() } else { x.clone() },
-        "tyx" => x = if x8 { HashSet::new() } else { y.clone() },
+        "tax" => x = if m8 || x8 { HashSet::default() } else { a.clone() },
+        "tay" => y = if m8 || x8 { HashSet::default() } else { a.clone() },
+        "txy" => y = if x8 { HashSet::default() } else { x.clone() },
+        "tyx" => x = if x8 { HashSet::default() } else { y.clone() },
         "inx" | "dex" | "tsx" | "plx" => x.clear(),
         "iny" | "dey" | "ply" => y.clear(),
         "mvn" | "mvp" | "jsl" | "jsr" => { a.clear(); x.clear(); y.clear(); }
@@ -135,8 +136,8 @@ pub fn after(i: &LInstr, s: &State) -> State {
                 if let Some(o) = op.as_ref() { a.insert(o.clone()); }
             }
         }
-        "txa" => a = if m8 || x8 { HashSet::new() } else { s.x.clone() },
-        "tya" => a = if m8 || x8 { HashSet::new() } else { s.y.clone() },
+        "txa" => a = if m8 || x8 { HashSet::default() } else { s.x.clone() },
+        "tya" => a = if m8 || x8 { HashSet::default() } else { s.y.clone() },
         "stx" | "sty" | "stz" | "cmp" | "cpx" | "cpy" | "ldx" | "ldy" | "inx" | "dex" | "iny" | "dey"
         | "tax" | "tay" | "txy" | "tyx" | "phx" | "phy" | "pha" | "php"
         | "bcc" | "bcs" | "beq" | "bne" | "bmi" | "bpl" | "bvc" | "bvs" | "bra" | "jmp" | "clc" | "sec" => {}
@@ -153,7 +154,7 @@ pub fn after(i: &LInstr, s: &State) -> State {
 
 /// What an index register loaded with `op` holds (an empty set for `x8`).
 fn known(op: Option<&LOperand>, x8: bool) -> HashSet<LOperand> {
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     if !x8 && trackable(op) {
         if let Some(o) = op { out.insert(o.clone()); }
     }

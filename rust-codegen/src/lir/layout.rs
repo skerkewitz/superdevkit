@@ -1,13 +1,13 @@
 //! Byte offsets inside a function's code and the reach of short branches. Port of
 //! `dampf.lir.LLayout`.
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use crate::lir::{LBlock, LFunction, LInstr, LItem};
 
 /// Byte offset of every named label in `f`, from the start of the function.
 pub fn label_offsets(f: &LFunction) -> HashMap<String, u32> {
-    let mut at = HashMap::new();
+    let mut at = HashMap::default();
     let mut position: u32 = 0;
     for b in &f.blocks {
         for i in &b.items {

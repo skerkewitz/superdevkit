@@ -5,7 +5,8 @@
 //! value already in A, unless the carry it changes is also read. `LDX` and `LDY` go only where
 //! their flags are not read.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::collections::VecDeque;
 
 use crate::lir::reg_contents::{self, State};
 use crate::lir::{LBlock, LFunction, LInstr, LItem, LOperand};
@@ -342,8 +343,8 @@ impl RedundantLoads {
     pub fn flags_live_out(&self, f: &LFunction) -> HashMap<usize, u32> {
         let succ = f.successors();
         let preds = predecessors(f);
-        let mut in_: HashMap<usize, u32> = HashMap::new();
-        let mut out: HashMap<usize, u32> = HashMap::new();
+        let mut in_: HashMap<usize, u32> = HashMap::default();
+        let mut out: HashMap<usize, u32> = HashMap::default();
         let mut work: VecDeque<usize> = (0..f.blocks.len()).rev().collect();
         while let Some(bi) = work.pop_front() {
             let mut live: u32 = 0;
@@ -368,8 +369,8 @@ impl RedundantLoads {
     pub fn a_live_out(&self, f: &LFunction) -> HashMap<usize, bool> {
         let succ = f.successors();
         let preds = predecessors(f);
-        let mut in_: HashMap<usize, bool> = HashMap::new();
-        let mut out: HashMap<usize, bool> = HashMap::new();
+        let mut in_: HashMap<usize, bool> = HashMap::default();
+        let mut out: HashMap<usize, bool> = HashMap::default();
         let mut changed = true;
         while changed {
             changed = false;
@@ -450,7 +451,7 @@ fn long_branch(f: &LFunction, bi: usize, preds: &HashMap<usize, Vec<usize>>) -> 
 /// Predecessors — the reverse of `successors()`.
 pub fn predecessors(f: &LFunction) -> HashMap<usize, Vec<usize>> {
     let succ = f.successors();
-    let mut preds: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut preds: HashMap<usize, Vec<usize>> = HashMap::default();
     for (bi, ss) in succ.iter().enumerate() {
         for &t in ss {
             preds.entry(t).or_default().push(bi);
@@ -462,7 +463,7 @@ pub fn predecessors(f: &LFunction) -> HashMap<usize, Vec<usize>> {
 /// Whether a path of one edge or more leads from `a` to `b`.
 fn reaches_block(f: &LFunction, a: usize, b: usize) -> bool {
     let succ = f.successors();
-    let mut seen: HashSet<usize> = HashSet::new();
+    let mut seen: HashSet<usize> = HashSet::default();
     let mut work: VecDeque<usize> = succ.get(a).cloned().unwrap_or_default().into();
     while let Some(x) = work.pop_front() {
         if x == b { return true; }

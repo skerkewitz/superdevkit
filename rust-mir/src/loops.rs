@@ -7,7 +7,7 @@
 
 use crate::cfg;
 use crate::mir::*;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct Loop {
@@ -38,7 +38,7 @@ pub fn find(f: &Function) -> Vec<Loop> {
         if latches.is_empty() {
             continue;
         }
-        let mut set: HashSet<BlockId> = HashSet::new();
+        let mut set: HashSet<BlockId> = HashSet::default();
         let mut order: Vec<BlockId> = Vec::new();
         set.insert(head);
         order.push(head);

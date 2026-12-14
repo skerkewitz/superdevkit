@@ -4,14 +4,14 @@
 //! in the order they are defined, so their names depend only on the code, not on how often or
 //! in which order it was written.
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use crate::lir::{LFunction, LItem};
 
 /// Renames the labels of `f` that start with `prefix`. Returns a map from the old name to the
 /// new one.
 pub fn renumber(f: &mut LFunction, prefix: &str) -> HashMap<String, String> {
-    let mut to: HashMap<String, String> = HashMap::new();
+    let mut to: HashMap<String, String> = HashMap::default();
     for b in &f.blocks {
         for i in &b.items {
             if let LItem::Label(l) = i {

@@ -14,7 +14,7 @@
 //! Dataflow state is keyed by `(block_index, position_within_block_instrs)`, mirroring Java's
 //! `IdentityHashMap<LInstr, Integer>` (same lookups, without instruction identity).
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{block_moves, DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand, Owner};
@@ -524,7 +524,7 @@ where
 {
     use std::collections::VecDeque;
     let n = f.blocks.len();
-    let mut in_: HashMap<usize, u32> = HashMap::new();
+    let mut in_: HashMap<usize, u32> = HashMap::default();
     let mut work: VecDeque<usize> = VecDeque::new();
     in_.insert(0, 0);
     work.push_back(0);
@@ -548,7 +548,7 @@ where
             }
         }
     }
-    let mut out: HashMap<(usize, usize), u32> = HashMap::new();
+    let mut out: HashMap<(usize, usize), u32> = HashMap::default();
     for bi in 0..n {
         let Some(z0) = in_.get(&bi).copied() else { continue; };
         let mut zz = z0;

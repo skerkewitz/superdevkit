@@ -13,12 +13,12 @@
 
 use crate::loops;
 use crate::mir::*;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
     // the loops each block lies in, by their index
-    let mut loops_of: HashMap<BlockId, HashSet<usize>> = HashMap::new();
+    let mut loops_of: HashMap<BlockId, HashSet<usize>> = HashMap::default();
     for (n, l) in loops::find(f).iter().enumerate() {
         for &b in &l.blocks {
             loops_of.entry(b).or_default().insert(n);
@@ -26,7 +26,7 @@ pub fn run(f: &mut Function) -> bool {
     }
     // The uses of every instruction, taken once: the copies made below are not in it, as in Java.
     // An instruction that uses another twice is listed twice.
-    let mut users: HashMap<InstrId, Vec<InstrId>> = HashMap::new();
+    let mut users: HashMap<InstrId, Vec<InstrId>> = HashMap::default();
     for b in &f.blocks {
         for &i in &b.instrs {
             for v in &f.nodes[i.0].ops {
@@ -36,7 +36,7 @@ pub fn run(f: &mut Function) -> bool {
             }
         }
     }
-    let none = HashSet::new();
+    let none = HashSet::default();
     let mut changed = false;
     for b in (0..f.blocks.len()).map(BlockId) {
         for p in f.blocks[b.0].instrs.clone() {

@@ -6,11 +6,11 @@
 
 use crate::cfg;
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Returns whether a load was replaced.
 pub fn run(m: &Module, f: &mut Function) -> bool {
-    let mut consts: HashMap<String, usize> = HashMap::new();
+    let mut consts: HashMap<String, usize> = HashMap::default();
     for (i, g) in m.globals.iter().enumerate() {
         if g.read_only {
             consts.insert(g.symbol.clone(), i);
@@ -19,7 +19,7 @@ pub fn run(m: &Module, f: &mut Function) -> bool {
     if consts.is_empty() {
         return false;
     }
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
     let block_ids: Vec<BlockId> = (0..f.blocks.len()).map(BlockId).collect();
     for b in block_ids {
         let instrs: Vec<InstrId> = f.blocks[b.0].instrs.clone();

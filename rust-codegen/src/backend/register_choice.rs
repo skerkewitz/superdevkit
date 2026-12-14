@@ -21,7 +21,7 @@
 //! across one.
 
 use rust_mir::pass_limit::PassLimit;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 use crate::backend::place_colouring::{owner_group, Analysis, BitSet, Group};
 use crate::lir::reg_contents;
@@ -197,7 +197,7 @@ fn rounds(
     // live; without this guard the group would be considered again every round and keep stealing
     // Y after X on the same code.
     // Keyed by the members (Java's `key(g)`): the groups are found again in every round.
-    let mut in_part: HashSet<Vec<(String, bool)>> = HashSet::new();
+    let mut in_part: HashSet<Vec<(String, bool)>> = HashSet::default();
     loop {
         let an = &analyse(lf);
         let code = without_copies(lf);
@@ -250,7 +250,7 @@ fn rounds(
         plans.sort_by(|a, b| b.benefit.partial_cmp(&a.benefit).unwrap_or(std::cmp::Ordering::Equal));
 
         let mut taken = BitSet::new();
-        let mut replace: HashMap<usize, Vec<LItem>> = HashMap::new();
+        let mut replace: HashMap<usize, Vec<LItem>> = HashMap::default();
         let mut chosen = 0usize;
         for p in plans {
             // Java takes one part per round so the worst-case guard can judge each one on the
@@ -341,7 +341,7 @@ fn follow(
     weights: &mut HashMap<usize, f64>,
     loops: &mut [HashSet<usize>],
 ) {
-    let mut was: HashMap<usize, usize> = HashMap::new();
+    let mut was: HashMap<usize, usize> = HashMap::default();
     let mut flat = 0usize;
     for (bi, b) in lf.blocks.iter().enumerate() {
         if !b.items.is_empty() {
@@ -349,7 +349,7 @@ fn follow(
         }
         flat += b.items.len();
     }
-    let mut new_weights: HashMap<usize, f64> = HashMap::new();
+    let mut new_weights: HashMap<usize, f64> = HashMap::default();
     for (&b, &old) in &was {
         if let Some(&w) = weights.get(&old) {
             new_weights.insert(b, w);
@@ -358,7 +358,7 @@ fn follow(
     *weights = new_weights;
     for k in 0..loops.len() {
         let old_loop = loops[k].clone();
-        let mut new_loop: HashSet<usize> = HashSet::new();
+        let mut new_loop: HashSet<usize> = HashSet::default();
         for (&b, &old) in &was {
             if old_loop.contains(&old) {
                 new_loop.insert(b);
@@ -370,9 +370,9 @@ fn follow(
 
 /// The groups each block's items name (by rep index). Matches Java's `named`.
 fn named_groups(lf: &LFunction, an: &Analysis) -> HashMap<usize, HashSet<usize>> {
-    let mut out: HashMap<usize, HashSet<usize>> = HashMap::new();
+    let mut out: HashMap<usize, HashSet<usize>> = HashMap::default();
     for (bi, b) in lf.blocks.iter().enumerate() {
-        let mut s: HashSet<usize> = HashSet::new();
+        let mut s: HashSet<usize> = HashSet::default();
         for it in &b.items {
             match it {
                 LItem::Instr(i) => {
@@ -423,7 +423,7 @@ fn read_units(an: &Analysis) -> BitSet {
 /// Matches Java's `freeLoads`, which passes over the φ copies: `code` is `lf` without them.
 /// Returns a set of flat item indices of `lf`.
 fn free_loads(lf: &LFunction, code: &LFunction) -> HashSet<usize> {
-    let mut out: HashSet<usize> = HashSet::new();
+    let mut out: HashSet<usize> = HashSet::default();
     let entries = reg_contents::entries(code);
     let mut flat = 0usize;
     for (bi, b) in lf.blocks.iter().enumerate() {
@@ -460,8 +460,8 @@ fn a_live_out(lf: &LFunction, shape: ReturnShape) -> HashMap<usize, bool> {
     use std::collections::VecDeque;
     let succ = lf.successors();
     let preds = redundant_loads::predecessors(lf);
-    let mut in_: HashMap<usize, bool> = HashMap::new();
-    let mut out: HashMap<usize, bool> = HashMap::new();
+    let mut in_: HashMap<usize, bool> = HashMap::default();
+    let mut out: HashMap<usize, bool> = HashMap::default();
     let mut work: VecDeque<usize> = (0..lf.blocks.len()).rev().collect();
     while let Some(bi) = work.pop_front() {
         let mut live = false;
@@ -490,8 +490,8 @@ fn register_live_out(lf: &LFunction, r: Reg, shape: ReturnShape) -> HashMap<usiz
     use std::collections::VecDeque;
     let succ = lf.successors();
     let preds = redundant_loads::predecessors(lf);
-    let mut in_: HashMap<usize, bool> = HashMap::new();
-    let mut out: HashMap<usize, bool> = HashMap::new();
+    let mut in_: HashMap<usize, bool> = HashMap::default();
+    let mut out: HashMap<usize, bool> = HashMap::default();
     let mut work: VecDeque<usize> = (0..lf.blocks.len()).rev().collect();
     while let Some(bi) = work.pop_front() {
         let mut live = false;
@@ -605,7 +605,7 @@ fn last_instr(out: &[LItem]) -> Option<&LItem> {
 /// Returns whether any went. Matches Java's `dropFlagTransfers`.
 pub fn drop_flag_transfers(lf: &mut LFunction, shape: ReturnShape) -> bool {
     let preds = redundant_loads::predecessors(lf);
-    let mut out: HashMap<usize, i32> = HashMap::new();
+    let mut out: HashMap<usize, i32> = HashMap::default();
     let mut changed = true;
     while changed {
         changed = false;
@@ -745,7 +745,7 @@ fn parts(
     loop_set: &HashSet<usize>,
     shape: ReturnShape,
 ) -> Vec<HashSet<usize>> {
-    let mut free: HashSet<usize> = HashSet::new();
+    let mut free: HashSet<usize> = HashSet::default();
     let mut most: f64 = 0.0;
     for &bi in loop_set {
         let w = weights.get(&bi).copied().unwrap_or(1.0);
@@ -772,7 +772,7 @@ fn parts(
     if free.is_empty() || free.len() == loop_set.len() {
         return out;
     }
-    let mut hot: HashSet<usize> = HashSet::new();
+    let mut hot: HashSet<usize> = HashSet::default();
     for &b in &free {
         if weights.get(&b).copied().unwrap_or(1.0) * 4.0 >= most {
             hot.insert(b);
@@ -813,7 +813,7 @@ fn plan(
     }
 
     let successors_all = lf.successors();
-    let mut replace: HashMap<usize, Vec<LItem>> = HashMap::new();
+    let mut replace: HashMap<usize, Vec<LItem>> = HashMap::default();
     let mut region = BitSet::new();
     let mut benefit: f64 = 0.0;
     let mut reads_count = 0usize;
@@ -839,8 +839,8 @@ fn plan(
         let mut a_live = round.a_live_out.get(&bi).copied().unwrap_or(true);
         let w = weights.get(&bi).copied().unwrap_or(1.0);
         let items = b.items.clone();
-        let mut a_live_after: HashMap<usize, bool> = HashMap::new();
-        let mut done: HashSet<usize> = HashSet::new();
+        let mut a_live_after: HashMap<usize, bool> = HashMap::default();
+        let mut done: HashSet<usize> = HashSet::default();
 
         for k in (0..items.len()).rev() {
             let flat_k = block_flat_start + k;
@@ -1649,7 +1649,7 @@ fn loop_edges(
         }
     }
     if writes_g {
-        let mut stored: HashSet<usize> = HashSet::new();
+        let mut stored: HashSet<usize> = HashSet::default();
         for &bi in loop_set {
             for &t in &successors_all[bi] {
                 if loop_set.contains(&t) { continue; }
@@ -1712,8 +1712,8 @@ fn part_edges(
     }
 
     let mut cost = 0.0;
-    let mut loaded: HashSet<usize> = HashSet::new();
-    let mut stored: HashSet<usize> = HashSet::new();
+    let mut loaded: HashSet<usize> = HashSet::default();
+    let mut stored: HashSet<usize> = HashSet::default();
     for bi in 0..lf.blocks.len() {
         if !part.contains(&bi) { continue; }
         let live_in_b = an.live_in.get(&bi).cloned().unwrap_or_default();

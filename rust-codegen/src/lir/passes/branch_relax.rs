@@ -13,7 +13,7 @@
 //! - `Bc @s / ... / @s: JMP T`, where nothing falls into `@s`, → `Bc T / ...`, and the jump
 //!   after `@s` goes.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 use crate::lir::layout;
 use crate::lir::{LFunction, LInstr, LItem};
@@ -29,9 +29,9 @@ fn round(f: &mut LFunction) -> bool {
     let items = f.items();
     let n = items.len();
     let mut pos: Vec<u32> = vec![0; n + 1];
-    let mut label_pos: HashMap<String, u32> = HashMap::new();
-    let mut label_index: HashMap<String, usize> = HashMap::new();
-    let mut refs: HashMap<String, u32> = HashMap::new();
+    let mut label_pos: HashMap<String, u32> = HashMap::default();
+    let mut label_index: HashMap<String, usize> = HashMap::default();
+    let mut refs: HashMap<String, u32> = HashMap::default();
     for (k, i) in items.iter().enumerate() {
         pos[k + 1] = pos[k] + match i {
             LItem::Instr(in_) => in_.length(),
@@ -56,8 +56,8 @@ fn round(f: &mut LFunction) -> bool {
         }
     }
 
-    let mut replace: HashMap<usize, LItem> = HashMap::new();
-    let mut remove: HashSet<usize> = HashSet::new();
+    let mut replace: HashMap<usize, LItem> = HashMap::default();
+    let mut remove: HashSet<usize> = HashSet::default();
 
     for k in 0..n {
         if remove.contains(&k) { continue; }

@@ -26,7 +26,7 @@ struct Table {
     /// `"mnemonic"` or `"mnemonic mode"`; indexed by opcode.
     name: [&'static str; 256],
     /// `"mnemonic mode"` → opcode.
-    by_name: std::collections::HashMap<&'static str, u8>,
+    by_name: dampf_rs::collections::HashMap<&'static str, u8>,
 }
 
 fn table() -> &'static Table {
@@ -38,7 +38,7 @@ fn build() -> Table {
     let mut base = [0u8; 256];
     let mut flags = [0u8; 256];
     let mut name: [&'static str; 256] = [""; 256];
-    let mut by_name: std::collections::HashMap<&'static str, u8> = std::collections::HashMap::new();
+    let mut by_name: dampf_rs::collections::HashMap<&'static str, u8> = dampf_rs::collections::HashMap::default();
 
     let mut op = |code: u8, n: &'static str, cycles: u8, f: u8| {
         if !name[code as usize].is_empty() {

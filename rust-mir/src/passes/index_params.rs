@@ -10,7 +10,7 @@
 use crate::dead_code;
 use crate::mir::*;
 use crate::range::Range;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 struct Plan {
     param_idx: usize,
@@ -21,7 +21,7 @@ struct Plan {
 
 /// Runs IndexParams on `m`. Returns whether anything changed.
 pub fn run(m: &mut Module) -> bool {
-    let mut sites: HashMap<String, Vec<(usize, InstrId)>> = HashMap::new();
+    let mut sites: HashMap<String, Vec<(usize, InstrId)>> = HashMap::default();
     for (ci, f) in m.functions.iter().enumerate() {
         for b in &f.blocks {
             for iid in &b.instrs {
@@ -106,7 +106,7 @@ pub fn run(m: &mut Module) -> bool {
                 Range::new(0, 255 * plan.scale),
             );
             // Mul products become the i16 Param directly.
-            let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+            let mut replaced: HashMap<InstrId, Value> = HashMap::default();
             for mul in &plan.products {
                 replaced.insert(*mul, Value::Param(ParamId(plan.param_idx)));
             }

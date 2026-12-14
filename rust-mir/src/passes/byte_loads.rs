@@ -7,7 +7,7 @@
 
 use crate::cfg;
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
@@ -24,7 +24,7 @@ pub fn run(f: &mut Function) -> bool {
         }
     }
     // Users of each such load, in block order of their defining instruction.
-    let mut users: HashMap<InstrId, Vec<InstrId>> = HashMap::new();
+    let mut users: HashMap<InstrId, Vec<InstrId>> = HashMap::default();
     for iid in &load_order {
         users.insert(*iid, Vec::new());
     }
@@ -40,7 +40,7 @@ pub fn run(f: &mut Function) -> bool {
             }
         }
     }
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
     for load_id in load_order {
         let use_list = users.remove(&load_id).unwrap_or_default();
         let load_block = match f.nodes[load_id.0].block {

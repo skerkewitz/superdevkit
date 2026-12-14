@@ -19,7 +19,7 @@
 //!   The real driver — `MirCodeGen.layout()` — builds those from `FrameLayout.offset` plus
 //!   the base of each function's frame. Tests populate `place` directly.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 use rust_mir::analysis::ranges::Ranges;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, ParamId, Value};
@@ -232,18 +232,18 @@ impl Selection {
             out: AsmWriter::new(),
             abs_frame: FRAME.to_string(),
             interrupt: false,
-            place: HashMap::new(),
-            incoming: HashMap::new(),
-            forward: HashSet::new(),
-            masked: HashSet::new(),
-            clean: HashSet::new(),
-            y_indexes: HashSet::new(),
-            x_resident: HashMap::new(),
-            x_steps: HashMap::new(),
-            x_blocks: HashMap::new(),
-            x_bounds: HashSet::new(),
-            rom: HashSet::new(),
-            second_bank: HashSet::new(),
+            place: HashMap::default(),
+            incoming: HashMap::default(),
+            forward: HashSet::default(),
+            masked: HashSet::default(),
+            clean: HashSet::default(),
+            y_indexes: HashSet::default(),
+            x_resident: HashMap::default(),
+            x_steps: HashMap::default(),
+            x_blocks: HashMap::default(),
+            x_bounds: HashSet::default(),
+            rom: HashSet::default(),
+            second_bank: HashSet::default(),
             m8: false,
             last_transfer: false,
             nz_from_a: false,

@@ -6,7 +6,7 @@ use crate::asm::assembler::assemble;
 use crate::asm::linker::{self, Image};
 use crate::asm::obj::ObjectFile;
 pub use dampf_rs::ast::Interrupt;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// The dampf SNES runtime source, bundled into the binary so the Rust pipeline needs no
 /// resource lookup at runtime.

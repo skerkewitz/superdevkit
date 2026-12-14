@@ -10,7 +10,7 @@
 //! slice-3c floor remain for the stripped [`crate::backend::mir_codegen`] that still only
 //! handles the `tiny.c` shape; they share no code with the new path.
 
-use std::collections::HashSet;
+use dampf_rs::collections::HashSet;
 
 use rust_mir::mir::{InstrId, Op, Value};
 
@@ -26,7 +26,7 @@ const MVN_THRESHOLD: i32 = 8;
 
 /// Instructions dampf uses with an absolute,Y operand (Java `ABS_Y`).
 fn abs_y() -> HashSet<&'static str> {
-    HashSet::from(["lda", "sta", "adc", "sbc", "and", "ora", "eor", "cmp"])
+    HashSet::from_iter(["lda", "sta", "adc", "sbc", "and", "ora", "eor", "cmp"])
 }
 
 // ---------------------------------------------------------------- legacy (floor) entry points

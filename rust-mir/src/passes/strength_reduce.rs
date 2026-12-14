@@ -15,11 +15,11 @@
 
 use crate::cfg;
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
     let all_instrs: Vec<InstrId> = f
         .blocks
         .iter()

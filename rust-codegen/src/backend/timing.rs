@@ -20,7 +20,7 @@ use dampf_rs::ast::Interrupt;
 use rust_mir::analysis::counted_loops::FnOracle;
 use rust_mir::analysis::{CountedLoops, Ranges};
 use rust_mir::mir::{BlockId, Function, Value};
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// No bound (worst case: unbounded). Matches Java's `Timing.UNBOUNDED`.
 pub const UNBOUNDED: i64 = i64::MAX / 4;
@@ -128,7 +128,7 @@ pub fn of(
     fast_rom: &Code,
     callees: &dyn Fn(&str) -> Bound,
 ) -> Bound {
-    let mut by_name: HashMap<String, BlockId> = HashMap::new();
+    let mut by_name: HashMap<String, BlockId> = HashMap::default();
     for (i, b) in f.blocks.iter().enumerate() {
         by_name.insert(b.name.clone(), BlockId(i));
     }
@@ -144,7 +144,7 @@ pub fn of(
             }
         }
     }
-    let mut label_at: HashMap<String, usize> = HashMap::new();
+    let mut label_at: HashMap<String, usize> = HashMap::default();
     for (i, it) in items.iter().enumerate() {
         if let LItemRef::Label(l) = it {
             label_at.insert(l.name.clone(), i);
@@ -152,7 +152,7 @@ pub fn of(
     }
 
     // every block's ways out
-    let mut exits: HashMap<BlockId, Vec<(Target, Bound)>> = HashMap::new();
+    let mut exits: HashMap<BlockId, Vec<(Target, Bound)>> = HashMap::default();
     for (k, bid) in order.iter().enumerate() {
         let b = &f.blocks[bid.0];
         let Some(&from) = label_at.get(&b.name) else {
@@ -170,7 +170,7 @@ pub fn of(
 
     // loops, innermost first, become single nodes (block → node index, with in-place collapse)
     let mut nodes: Vec<Node> = Vec::new();
-    let mut node_of: HashMap<BlockId, usize> = HashMap::new();
+    let mut node_of: HashMap<BlockId, usize> = HashMap::default();
     for (bi, _) in f.blocks.iter().enumerate() {
         let bid = BlockId(bi);
         let out = exits.remove(&bid).unwrap_or_default();
@@ -181,7 +181,7 @@ pub fn of(
     let loops = CountedLoops::find(f);
     for loop_ in &loops {
         let head = loop_.head();
-        let inside: std::collections::HashSet<usize> =
+        let inside: dampf_rs::collections::HashSet<usize> =
             loop_.blocks().iter().map(|b| node_of[b]).collect();
         let head_idx = node_of[&head];
         let paths_from_head = paths(head_idx, Some(&inside), &nodes, &node_of, true);
@@ -267,17 +267,17 @@ fn join_map(m: &mut HashMap<Target, Bound>, k: Target, b: Bound) {
 /// `None`), and — in loop mode — back to its head.
 fn paths(
     start: usize,
-    inside: Option<&std::collections::HashSet<usize>>,
+    inside: Option<&dampf_rs::collections::HashSet<usize>>,
     nodes: &[Node],
     node_of: &HashMap<BlockId, usize>,
     loop_mode: bool,
 ) -> Vec<(Target, Bound)> {
-    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut seen: dampf_rs::collections::HashSet<usize> = dampf_rs::collections::HashSet::default();
     let mut topo: Vec<usize> = Vec::new();
     visit(start, start, inside, nodes, node_of, &mut seen, &mut topo);
     topo.reverse();
 
-    let mut arrive: HashMap<usize, Bound> = HashMap::new();
+    let mut arrive: HashMap<usize, Bound> = HashMap::default();
     arrive.insert(start, Bound::zero());
     let mut result: Vec<(Target, Bound)> = Vec::new();
 
@@ -310,10 +310,10 @@ fn paths(
 fn visit(
     u: usize,
     start: usize,
-    inside: Option<&std::collections::HashSet<usize>>,
+    inside: Option<&dampf_rs::collections::HashSet<usize>>,
     nodes: &[Node],
     node_of: &HashMap<BlockId, usize>,
-    seen: &mut std::collections::HashSet<usize>,
+    seen: &mut dampf_rs::collections::HashSet<usize>,
     post: &mut Vec<usize>,
 ) {
     if !seen.insert(u) { return; }
@@ -400,7 +400,7 @@ fn block(
     let mut max: Vec<i64> = vec![0; n + 1];
     min[0] = 0;
     max[0] = 0;
-    let mut out: HashMap<Target, Bound> = HashMap::new();
+    let mut out: HashMap<Target, Bound> = HashMap::default();
 
     let mut i = 0;
     while i < n {
@@ -545,7 +545,7 @@ mod tests {
             }],
         };
         let order = vec![BlockId(0)];
-        let bound = of(&f, &lf, &HashMap::new(), &order, &ranges, &Code::fast(), &|_| Bound::zero());
+        let bound = of(&f, &lf, &HashMap::default(), &order, &ranges, &Code::fast(), &|_| Bound::zero());
         assert!(bound.bounded());
         assert!(bound.best > 0);
         assert_eq!(bound.best, bound.worst);
@@ -572,7 +572,7 @@ mod tests {
             }],
         };
         let order = vec![BlockId(0)];
-        let bound = of(&f, &lf, &HashMap::new(), &order, &ranges, &Code::fast(), &|_| Bound::zero());
+        let bound = of(&f, &lf, &HashMap::default(), &order, &ranges, &Code::fast(), &|_| Bound::zero());
         assert_eq!(bound.worst, UNBOUNDED);
     }
 

@@ -25,7 +25,7 @@ use crate::cfg;
 use crate::loops;
 use crate::mir::*;
 use crate::pass_limit::PassLimit;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 pub const SMALL: usize = 60;
 pub const SINGLE: usize = 150;
@@ -39,7 +39,7 @@ pub const CALLER_LIMIT: usize = 1500;
 /// application of `limit`.
 pub fn run(m: &mut Module, mut simplify: impl FnMut(&mut Module, usize), limit: &PassLimit) -> bool {
     // Count call sites for every callee across the whole module.
-    let mut sites: HashMap<String, usize> = HashMap::new();
+    let mut sites: HashMap<String, usize> = HashMap::default();
     for f in &m.functions {
         for b in &f.blocks {
             for iid in &b.instrs {
@@ -240,13 +240,13 @@ fn inline(m: &mut Module, caller_idx: usize, call_iid: InstrId, callee_idx: usiz
     }
 
     // --- 2. The callee's values, slots and blocks, copied.
-    let mut map: HashMap<usize, Value> = HashMap::new(); // callee InstrId.0 -> caller Value
-    let mut param_map: HashMap<usize, Value> = HashMap::new(); // callee ParamId.0 -> caller Value
+    let mut map: HashMap<usize, Value> = HashMap::default(); // callee InstrId.0 -> caller Value
+    let mut param_map: HashMap<usize, Value> = HashMap::default(); // callee ParamId.0 -> caller Value
     for (k, _p) in callee.params.iter().enumerate() {
         param_map.insert(k, call_ops[k].clone());
     }
 
-    let mut slot_map: HashMap<usize, SlotId> = HashMap::new();
+    let mut slot_map: HashMap<usize, SlotId> = HashMap::default();
     for (k, s) in callee.slots.iter().enumerate() {
         let new_name = format!("{}_{}", s.name, tag);
         let new_id = f.add_slot(new_name, s.size);
@@ -254,7 +254,7 @@ fn inline(m: &mut Module, caller_idx: usize, call_iid: InstrId, callee_idx: usiz
     }
 
     // One new block per callee block, created in callee's block order.
-    let mut block_map: HashMap<usize, BlockId> = HashMap::new();
+    let mut block_map: HashMap<usize, BlockId> = HashMap::default();
     for (k, cb) in callee.blocks.iter().enumerate() {
         let hint = strip_block_prefix(&cb.name);
         let full_hint = format!("{}_{}", tag, hint);
@@ -416,7 +416,7 @@ fn inline(m: &mut Module, caller_idx: usize, call_iid: InstrId, callee_idx: usiz
     };
 
     if let Some(v) = value {
-        let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+        let mut replaced: HashMap<InstrId, Value> = HashMap::default();
         replaced.insert(call_iid, v);
         cfg::replace_uses(&mut f, &replaced);
     }

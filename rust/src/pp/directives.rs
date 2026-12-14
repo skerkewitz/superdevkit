@@ -17,7 +17,7 @@ use super::expander::{expand, quote};
 use super::lexer::{lex, lex_line, PUNCTUATORS};
 use super::token::{Kind, Macro, Macros, Token};
 use super::{condition, Error, Options, HEADERS};
-use std::collections::HashSet;
+use crate::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
@@ -57,7 +57,7 @@ impl Preprocess {
         let headers_dir = path_text(&options.headers_dir);
         let mut search_dirs = vec![headers_dir.clone()];
         search_dirs.extend(options.include_dirs.iter().map(|d| path_text(d)));
-        let mut p = Preprocess { headers_dir, search_dirs, macros: Macros::new(), once: HashSet::new(), out: Emitter::default() };
+        let mut p = Preprocess { headers_dir, search_dirs, macros: Macros::default(), once: HashSet::default(), out: Emitter::default() };
         for d in ["__STDC__ 1", "__STDC_VERSION__ 199901L", "__STDC_HOSTED__ 1", "__DAMPF__ 1"] {
             p.define_text(d, "<built-in>")?;
         }

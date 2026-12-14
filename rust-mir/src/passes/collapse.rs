@@ -9,7 +9,7 @@
 use crate::analysis::counted_loops::{CountedLoops, Loop};
 use crate::cfg;
 use crate::mir::*;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// Runs Collapse on `f`. Returns whether a nest was collapsed.
 pub fn run(f: &mut Function) -> bool {
@@ -175,7 +175,7 @@ fn collapse(f: &mut Function, outer: &Loop, inner: &Loop) -> bool {
     }
 
     // Outer phis besides o: each paired with an inner phi in ih whose back edge is the outer phi.
-    let mut pairs: HashMap<InstrId, InstrId> = HashMap::new(); // inner_phi -> outer_phi
+    let mut pairs: HashMap<InstrId, InstrId> = HashMap::default(); // inner_phi -> outer_phi
     {
         let oh_instrs = f.blocks[oh.0].instrs.clone();
         for iid in oh_instrs {
@@ -230,7 +230,7 @@ fn collapse(f: &mut Function, outer: &Loop, inner: &Loop) -> bool {
     }
 
     // The inner loop reads nothing of the outer loop but E (in its test) and the pair starts.
-    let mut outer_values: HashSet<InstrId> = HashSet::new();
+    let mut outer_values: HashSet<InstrId> = HashSet::default();
     for &b in &own {
         for iid in &f.blocks[b.0].instrs {
             outer_values.insert(*iid);
@@ -269,7 +269,7 @@ fn collapse(f: &mut Function, outer: &Loop, inner: &Loop) -> bool {
         return false;
     }
     // atEnd maps outer phi -> value after the last row (x for o, q for p).
-    let mut at_end: HashMap<InstrId, InstrId> = HashMap::new();
+    let mut at_end: HashMap<InstrId, InstrId> = HashMap::default();
     // Java: for o the pair is x (the inner phi); for the others it's the inner phi (q).
     // atEnd.put(o, x); pairs.forEach((q, p) -> atEnd.put(p, q));
     at_end.insert(o_phi, x_phi);
@@ -333,7 +333,7 @@ fn collapse(f: &mut Function, outer: &Loop, inner: &Loop) -> bool {
     // Build new phis in `exit`. Java adds them to the exit block in iteration order of
     // atEnd (LinkedHashMap by construction).
     let pos = f.nodes[o_phi.0].pos.clone();
-    let mut new_phi_of: HashMap<InstrId, InstrId> = HashMap::new();
+    let mut new_phi_of: HashMap<InstrId, InstrId> = HashMap::default();
     for &(outer_phi, inner_phi) in &at_end_order {
         let ty = f.nodes[outer_phi.0].ty;
         let new_instr = Instr {

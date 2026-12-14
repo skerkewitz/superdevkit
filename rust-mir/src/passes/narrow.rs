@@ -7,12 +7,12 @@
 use crate::cfg;
 use crate::dead_code;
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
     let mut n = Narrow {
-        replaced: HashMap::new(),
+        replaced: HashMap::default(),
         changed: false,
         uses: dead_code::use_counts(f),
     };

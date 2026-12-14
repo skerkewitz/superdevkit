@@ -8,7 +8,7 @@
 use crate::analysis::ranges::{self, Range, Ranges};
 use crate::cfg;
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 const S16: Range = Range { lo: -0x8000, hi: 0x7FFF };
 const U16: Range = Range { lo: 0, hi: 0xFFFF };
@@ -16,7 +16,7 @@ const U16: Range = Range { lo: 0, hi: 0xFFFF };
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
     let ranges = Ranges::analyze(f);
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
     let block_ids: Vec<BlockId> = (0..f.blocks.len()).map(BlockId).collect();
     for b in block_ids {
         let snapshot: Vec<InstrId> = f.blocks[b.0].instrs.clone();

@@ -12,11 +12,11 @@ use crate::cfg;
 use crate::interpret;
 use crate::mir::*;
 use dampf_rs::source::SourcePos;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
     let mut changed = false;
     for bi in 0..f.blocks.len() {
         let bid = BlockId(bi);
@@ -40,7 +40,7 @@ pub fn run(f: &mut Function) -> bool {
     }
     // Trivial-phi cleanup to fixed point.
     loop {
-        let mut trivial: HashMap<InstrId, Value> = HashMap::new();
+        let mut trivial: HashMap<InstrId, Value> = HashMap::default();
         for bi in 0..f.blocks.len() {
             for iid in f.blocks[bi].instrs.clone() {
                 if matches!(f.nodes[iid.0].op, Op::Phi { .. }) {
@@ -613,7 +613,7 @@ fn merge_blocks(f: &mut Function) -> bool {
             let phis: Vec<InstrId> = f.blocks[target.0].instrs.iter()
                 .take_while(|i| matches!(f.nodes[i.0].op, Op::Phi { .. }))
                 .copied().collect();
-            let mut map: HashMap<InstrId, Value> = HashMap::new();
+            let mut map: HashMap<InstrId, Value> = HashMap::default();
             for phi_id in &phis {
                 let op0 = f.nodes[phi_id.0].ops[0].clone();
                 map.insert(*phi_id, op0);

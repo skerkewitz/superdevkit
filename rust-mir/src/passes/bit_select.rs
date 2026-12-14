@@ -7,12 +7,12 @@
 
 use crate::cfg;
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
     let idom = cfg::idoms(f);
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
     let block_ids: Vec<BlockId> = (0..f.blocks.len()).map(BlockId).collect();
     for j in block_ids {
         let instrs: Vec<InstrId> = f.blocks[j.0].instrs.clone();

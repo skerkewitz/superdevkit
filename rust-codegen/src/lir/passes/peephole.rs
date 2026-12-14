@@ -9,7 +9,8 @@
 //!   first.
 //! - `LDA x / XBA / AND #$00FF` → `LDA x+1 / AND #$00FF` (the high byte of the word at x is at x+1).
 
-use std::collections::{HashMap, VecDeque};
+use dampf_rs::collections::HashMap;
+use std::collections::VecDeque;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{LFunction, LInstr, LItem, LOperand, Mem, Width};
@@ -325,7 +326,7 @@ fn describes(i: &LInstr, s: u32) -> u32 {
 
 /// What N and Z describe at the start of each block, on every way there (nothing at the entry).
 fn described_at_entry(f: &LFunction) -> HashMap<usize, u32> {
-    let mut map: HashMap<usize, u32> = HashMap::new();
+    let mut map: HashMap<usize, u32> = HashMap::default();
     if f.blocks.is_empty() {
         return map;
     }

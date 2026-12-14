@@ -3,7 +3,7 @@
 //! `dampf.backend.MirCodeGen.globals` writes.
 
 use rust_mir::pass_limit::PassLimit;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use super::*;
 use crate::codegen::emit_module;
@@ -34,7 +34,7 @@ fn an_address_carries_the_bank_of_what_it_points_to() {
         ],
         ..Module::default()
     };
-    let g = emit(&module, &HashSet::from(["_far".to_string()]));
+    let g = emit(&module, &HashSet::from_iter(["_far".to_string()]));
     assert!(g.ram.ends_with("
         .segment \"DATA\"
 _p:
@@ -56,7 +56,7 @@ fn numbers_are_little_endian_at_their_offsets_and_the_rest_is_zero() {
         globals: vec![global("_v", 18, vec![number(17, 1, -1), number(1, 4, 0x89AB_CDEF), number(6, 2, -2)], false)],
         ..Module::default()
     };
-    assert_eq!(emit(&module, &HashSet::new()).ram, "
+    assert_eq!(emit(&module, &HashSet::default()).ram, "
         .segment \"DATA\"
 _v:
         .byte   $00,$EF,$CD,$AB,$89,$00,$FE,$FF,$00,$00,$00,$00,$00,$00,$00,$00
@@ -73,7 +73,7 @@ fn two_hundred_segments_fill_a_module() {
     let with = |constants: i32| {
         let mut m = program("");
         m.globals = (0..constants).map(|i| global(&format!("_c{i}"), 1, vec![], true)).collect();
-        emit_module(&m, "_main", &HashSet::new(), &Code::fast(), &Contexts::default(), &HashMap::new(), &str::to_string, &PassLimit::none()).unwrap().modules
+        emit_module(&m, "_main", &HashSet::default(), &Code::fast(), &Contexts::default(), &HashMap::default(), &str::to_string, &PassLimit::none()).unwrap().modules
     };
     let one = with(199);
     assert_eq!(one.len(), 1);
