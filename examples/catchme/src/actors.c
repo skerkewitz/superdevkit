@@ -11,6 +11,7 @@
  * Its x then runs from -16 to 256, where the cell just off the screen is the same on both sides.
  */
 #include "catchme.h"
+#include "maze.h"                                /* where they start, from assets/maze.map.json */
 
 Actor mouse;
 Actor cats[CATS];
@@ -23,10 +24,28 @@ static uint8_t was_scatter;
 static const int8_t DX[4] = { 1, 0, -1, 0 };
 static const int8_t DY[4] = { 0, -1, 0, 1 };
 
-/* Where each cat starts, its first wait in the house, and the corner it goes to. */
-static const uint8_t START_X[CATS] = { 7, 7, 8, 8 };
-static const uint8_t START_Y[CATS] = { 4, 6, 6, 6 };
-static const uint16_t START_WAIT[CATS] = { 0, 60, 240, 420 };
+/* Where the mouse and each cat start in the maze, in pixels, and how many frames a cat waits in the
+ * house first: the objects of the level file. The order of the cats here is the one of cats[], and
+ * with it how each chases (chase() below) and its palette. */
+typedef struct {
+    uint8_t x, y;
+    uint16_t wait;
+} Start;
+
+#define MOUSE(level, x, y) { x, y, 0 },
+#define CAT(level, x, y, wait) { x, y, wait },
+static const Start MOUSE_START[MAZE_LEVEL_COUNT] = { MAZE_MOUSE_LIST(MOUSE) };
+static const Start CAT_START[CATS][MAZE_LEVEL_COUNT] = {
+    { MAZE_GINGER_LIST(CAT) }, { MAZE_BLACK_LIST(CAT) }, { MAZE_WHITE_LIST(CAT) }, { MAZE_BROWN_LIST(CAT) },
+};
+
+/* An actor turns only where it stands exactly on a cell. The mouse may start between two. */
+#define BETWEEN(level, x, y) static_assert((x) % 8 == 0 && (y) % 16 == 0, "the mouse starts in a row of cells");
+#define ON_CELL(level, x, y, wait) static_assert((x) % 16 == 0 && (y) % 16 == 0, "a cat starts on a cell");
+MAZE_MOUSE_LIST(BETWEEN)
+MAZE_GINGER_LIST(ON_CELL) MAZE_BLACK_LIST(ON_CELL) MAZE_WHITE_LIST(ON_CELL) MAZE_BROWN_LIST(ON_CELL)
+
+/* The corner each cat goes to. */
 static const uint8_t CORNER_X[CATS] = { 15, 0, 15, 0 };
 static const uint8_t CORNER_Y[CATS] = { 0, 0, 12, 12 };
 
@@ -79,22 +98,26 @@ static void step(Actor *a)
     }
 }
 
+/* A cat that starts in the house waits there; one that starts in the maze chases at once. */
 void actors_reset()
 {
     uint8_t i;
 
-    mouse.x = 7 * 16 + 8;
-    mouse.y = 8 * 16;
+    mouse.x = MOUSE_START[0].x;
+    mouse.y = MOUSE_START[0].y;
     mouse.dir = DIR_LEFT;
     mouse.sub = 0;
     want = DIR_LEFT;
     for (i = 0; i < CATS; i++) {
-        cats[i].x = (int16_t)(START_X[i] * 16);
-        cats[i].y = (int16_t)(START_Y[i] * 16);
-        cats[i].dir = i == 0 ? DIR_LEFT : DIR_UP;
+        const Start *s = &CAT_START[i][0];
+        uint8_t home = maze[s->y >> 4][s->x >> 4] == CELL_HOUSE;
+
+        cats[i].x = s->x;
+        cats[i].y = s->y;
+        cats[i].dir = home ? DIR_UP : DIR_LEFT;
         cats[i].sub = 0;
-        cats[i].mode = i == 0 ? CAT_CHASE : CAT_HOME;
-        cats[i].wait = START_WAIT[i];
+        cats[i].mode = home ? CAT_HOME : CAT_CHASE;
+        cats[i].wait = s->wait;
     }
     scared_left = 0;
     phase = 0;

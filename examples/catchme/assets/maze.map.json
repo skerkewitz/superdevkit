@@ -1,7 +1,14 @@
 {
   "map_lab": 1,
   "cell": 16,
-  "sheets": { "maze": "assets/maze_gfx.png" },
+  "sheets": {
+    "maze": "assets/maze_gfx.png",
+    "sprites": "assets/sprites_gfx.png",
+    "ginger": "assets/pal_ginger.png",
+    "black": "assets/pal_black.png",
+    "white": "assets/pal_white.png",
+    "brown": "assets/pal_brown.png"
+  },
   "kinds": [
     { "char": " ", "name": "empty" },
     { "char": "#", "name": "wall", "sheet": "maze", "edges": 1 },
@@ -10,6 +17,41 @@
     { "char": "-", "name": "door", "sheet": "maze", "tiles": [18, 18, null, null] },
     { "char": "H", "name": "house" }
   ],
+  "objects": {
+    "mouse": { "snap": [8, 16], "count": [1, 1], "sheet": "sprites", "block": 4 },
+    "ginger": {
+      "snap": 16,
+      "count": [1, 1],
+      "sheet": "sprites",
+      "block": 12,
+      "palette": "ginger",
+      "fields": { "wait": [0, 3600] }
+    },
+    "black": {
+      "snap": 16,
+      "count": [1, 1],
+      "sheet": "sprites",
+      "block": 14,
+      "palette": "black",
+      "fields": { "wait": [0, 3600] }
+    },
+    "white": {
+      "snap": 16,
+      "count": [1, 1],
+      "sheet": "sprites",
+      "block": 14,
+      "palette": "white",
+      "fields": { "wait": [0, 3600] }
+    },
+    "brown": {
+      "snap": 16,
+      "count": [1, 1],
+      "sheet": "sprites",
+      "block": 14,
+      "palette": "brown",
+      "fields": { "wait": [0, 3600] }
+    }
+  },
   "levels": [
     {
       "name": "maze",
@@ -27,6 +69,13 @@
         "#o....#..#....o#",
         "#.....#..#.....#",
         "################"
+      ],
+      "objects": [
+        { "type": "mouse", "x": 120, "y": 128 },
+        { "type": "ginger", "x": 112, "y": 64, "wait": 0 },
+        { "type": "black", "x": 112, "y": 96, "wait": 60 },
+        { "type": "white", "x": 128, "y": 96, "wait": 240 },
+        { "type": "brown", "x": 128, "y": 96, "wait": 420 }
       ]
     }
   ]

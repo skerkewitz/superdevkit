@@ -25,8 +25,8 @@ When the file was changed on disk since it was opened, Save asks before it overw
 | Name and size of the level, a new one, a copy, delete | **Level...** |
 | A new level file | **New file** (Chrome and Edge) |
 | Choose a level | the list at the top, when the file has several |
-| Place an object (a wave, a checkpoint) | in the layer Objects: its type, then click an empty place; the new one is like the last chosen |
-| Choose, move an object | in the layer Objects: click it, drag it |
+| Place an object (a wave, a checkpoint) | in the layer Objects: its type, then click an empty place; the new one is like the last chosen. One that a level has exactly once (CatchMe's mouse) moves there |
+| Choose, move an object | in the layer Objects: click it, drag it. Of several in one place the one of the chosen type; a type with one object has it chosen at once |
 | Change a chosen object | its fields at the left |
 | Delete an object | right button, or `Del` |
 | Change a number of the level | the fields below the kinds; `Enter` takes it over |
@@ -45,6 +45,11 @@ The layer behind a level moves as in the game while you scroll: the left edge of
 camera. Er-Tüp's stage 3 is a mode 7 picture without cells, so its level file has waves and
 checkpoints on empty ground. A wave comes in when the right edge of the screen reaches it; a
 checkpoint is the camera's left edge.
+
+CatchMe's objects are the mouse and its four cats, each a type of its own with one object. `wait` is how
+many frames a cat stays in the house; one that starts outside chases at once. The white and the brown cat
+start in the same place: choose `white` at the left to see it. The house with its door, the row
+of the tunnel and the place of the cheese are still fixed in the game's code, so leave those where they are.
 
 ## Layers
 
@@ -91,7 +96,9 @@ A layer on the SNES has eight palettes, so a game says how many it has room for.
 **Greys** shows only how bright everything is. What the player can hit should still stand out from the wall
 behind.
 
-The colours of a picture itself are changed in a paint program. Sprites keep theirs.
+The colours of a picture itself are changed in a paint program. An object has the colours of its picture, or
+those of another one: CatchMe draws four cats with one sprite and a PNG of colours for each. "Colours" in the
+settings of its type or choice names that picture; it only has to hold the palette, so a strip of 16 x 1 pixels will do.
 
 ## New pictures, kinds, sprites and levels
 
@@ -246,11 +253,11 @@ A type of object, here the waves of Er-Tüp, shortened:
 
 | Key | Meaning |
 | --- | --- |
-| `snap` | the grid objects of this type land on, in pixels |
+| `snap` | the grid objects of this type land on, in pixels; two numbers when it differs across and down, `[8, 16]` |
 | `count` | how many a level may have, smallest and largest; outside it the count turns red |
 | `line` | `true`: the object is a place along the level, with an `x` only |
 | `fields` | the settings of an object: two numbers (smallest, largest), or the choices by name |
-| `sheet`, `block`, `size` | the picture of a choice, or of the type itself when no field is its `picture`: a block, or `size` blocks wide and high (`[2, 2]`) |
+| `sheet`, `block`, `size`, `palette` | the picture of a choice, or of the type itself when no field is its `picture`: a block, or `size` blocks wide and high (`[2, 2]`). `palette` names another sheet whose colours it has. Only the page uses these: which tiles and palettes a sprite has is up to the game |
 | `picture` | the field whose choice is the picture of the object |
 | `repeat` | the field that says how often the picture is repeated to the right, `gap` pixels apart |
 | `carries` | the field whose picture is shown above the object |

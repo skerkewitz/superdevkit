@@ -9,7 +9,7 @@ catchme _SDEVKIT_OBSEL_2 212
 catchme _SDEVKIT_OBSEL_6 212
 catchme _actors_draw 27324
 catchme _actors_hide 898
-catchme _actors_reset 4452
+catchme _actors_reset 5734
 catchme _actors_scare 2008
 catchme _add_score -1
 catchme _aligned 266

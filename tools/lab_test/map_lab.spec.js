@@ -71,7 +71,8 @@ async function opening(page, action) {
 }
 
 async function open(page, files = {}) {
-  const all = { "superdevkit.toml": "", [MAP]: mapText, [SHEET]: sheet, ...files };
+  const all = { "superdevkit.toml": "", [MAP]: mapText, ...files };
+  for (const p of Object.values(JSON.parse(mapText).sheets)) all[p] ??= fs.readFileSync(path.join(GAME, p));
   await page.evaluate(f => { window.__files = f; },
     Object.fromEntries(Object.entries(all).map(([p, d]) => [p, Buffer.from(d).toString("base64")])));
   await opening(page, () => page.click("#open"));
@@ -510,6 +511,71 @@ test("a stage saved after a change differs only there", async ({ page }) => {
   expect(await saved(page, stageFile(2))).toBe(stageText(2).replace(line + 6, line + 4));
 });
 
+/* ---- CatchMe: objects a level has once, in the colours of other pictures ---- */
+
+test("each cat is shown in its own colours, and the build knows where it starts", async ({ page }) => {
+  await open(page);
+  expect(await errors(page)).toEqual([]);
+  const colours = await page.evaluate(() => Object.fromEntries(objects.filter(o => o.type !== "white").map(o => {
+    const all = document.getElementById("objects").getContext("2d").getImageData(o.x, o.y, 16, 16).data, seen = new Set();
+    for (let i = 0; i < all.length; i += 4) if (all[i + 3]) seen.add(hex(all[i], all[i + 1], all[i + 2]));
+    return [o.type, [...seen].every(c => pixels[o.type === "mouse" ? "sprites" : o.type].colours.includes(c)) && seen.size];
+  })));
+  for (const type of ["mouse", "ginger", "black", "brown"]) expect(colours[type], type).toBeGreaterThan(2);
+  await page.keyboard.press("p");                               // a strip of colours is no mistake, and is in use
+  await expect(page.locator("#rules .warn")).toHaveCount(0);
+  await expect(page.locator("#rules [data-name=ginger]").getByRole("button")).toBeDisabled();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maplab"));
+  execFileSync(CLI, ["map", path.join(GAME, MAP), "maze", dir]);
+  expect(fs.readFileSync(path.join(dir, "maze.h"), "utf8")).toMatch(/MAZE_BLACK_LIST\(X\) \\\n\s*X\(0, 112, 96, 60\)/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test("an object a level has once moves, also from below another", async ({ page }) => {
+  await open(page);
+  await tool(page, "mouse");
+  await page.mouse.click(...await at(page, 3.5, 3));            // between two cells, but in a row
+  expect(await list(page, "mouse")).toEqual([{ type: "mouse", x: 56, y: 48 }]);
+  await page.click("#undo");
+  expect(await list(page, "mouse")).toEqual([{ type: "mouse", x: 120, y: 128 }]);
+  await tool(page, "white");                                    // it lies below the brown one; its name finds it
+  await expect(page.locator("#object input[name=wait]")).toHaveValue("240");
+  await page.mouse.move(...await at(page, 8, 6));
+  await page.mouse.down();
+  await page.mouse.move(...await at(page, 7, 6), { steps: 3 });
+  await page.mouse.up();
+  expect(await list(page, "white")).toEqual([{ type: "white", x: 112, y: 96, wait: 240 }]);
+  expect(await list(page, "brown")).toEqual([{ type: "brown", x: 128, y: 96, wait: 420 }]);
+  await page.locator("#object input[name=wait]").fill("300");
+  await page.click("#save");
+  await page.waitForFunction(() => !saving && !isDirty());
+  expect(await saved(page)).toBe(mapText.replace('"white", "x": 128, "y": 96, "wait": 240', '"white", "x": 112, "y": 96, "wait": 300'));
+});
+
+test("the colours and the grid of a type are set", async ({ page }) => {
+  await open(page);
+  await tool(page, "ginger");
+  await page.keyboard.press("r");
+  await setting(page, "Colours").selectOption("white");
+  await expect.poll(() => page.evaluate(() => doc.objects.ginger.palette)).toBe("white");
+  await setting(page, "Colours").selectOption("");
+  await expect.poll(() => page.evaluate(() => "palette" in doc.objects.ginger)).toBe(false);
+  await expect(page.locator("#rules").getByLabel("Sheet").locator("option")).toHaveText(["no picture", "maze", "sprites"]);
+  await setting(page, "Grid down, in pixels").fill("8");
+  await setting(page, "Grid down, in pixels").press("Enter");
+  await expect.poll(() => page.evaluate(() => doc.objects.ginger.snap)).toEqual([16, 8]);
+});
+
+test("mistakes in the colours and the grid of a type are named", async ({ page }) => {
+  const d = JSON.parse(mapText);
+  d.objects.ginger.palette = "tabby";
+  await open(page, { [MAP]: JSON.stringify(d) });
+  expect(await errors(page)).toContain('object ginger: its "palette" has to name a sheet, there is no "tabby"');
+  d.objects.ginger.palette = "ginger"; d.objects.ginger.snap = [16, 0];
+  await open(page, { [MAP]: JSON.stringify(d) });
+  expect(await errors(page)).toEqual(['object ginger: "snap" (pixels) has to be 1 or more, or two such numbers (across, down)']);
+});
+
 test("a picture changed in a paint program is shown when the window is used again", async ({ page }) => {
   await openStage(page, 1);
   await click(page, 1, 5);                                     // unsaved work stays
@@ -583,7 +649,7 @@ async function inSheet(page, where, x, y) {
 }
 
 test("only the layers a level file has are listed, and each shows what it is edited with", async ({ page }) => {
-  await open(page);
+  await openCaves(page);
   await expect(page.locator("#layers [data-layer]")).toHaveText(["Level"]);
   await page.keyboard.press("o");                              // there are none: nothing happens
   await page.keyboard.press("k");

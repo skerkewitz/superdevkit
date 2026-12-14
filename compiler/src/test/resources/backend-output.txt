@@ -1,7 +1,7 @@
-example_catchme.mir.s0 131c46b398d38feb989c9cc6
-example_catchme.mir.timing d0f337aca0f90702721891fe
-example_catchme.naive.s0 d05f4d227e9f5c696c638615
-example_catchme.naive.s1 6a9247e10f497e14cb18b170
+example_catchme.mir.s0 0fef830c1aebc0854b693676
+example_catchme.mir.timing 9880fde2d2128be984d30d18
+example_catchme.naive.s0 0c31ba7e3dfca98bb64c7746
+example_catchme.naive.s1 d707382fde6a2c3dc25d74f8
 example_ertuep.mir.s0 7428562d0f43edb8d4d0240d
 example_ertuep.mir.s1 68ab9ab62c76d3148200e9e6
 example_ertuep.mir.timing 423bb9ab43a3843a11e2d7f7

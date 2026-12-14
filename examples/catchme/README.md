@@ -34,7 +34,7 @@ works for less time.
 | `src/maze.c` | the maze that is played, the background map in RAM, the walls drawn from their neighbours, the status line |
 | `src/actors.c` | the mouse and the cats: moving cell by cell at speeds in sixteenths of a pixel, the tunnel, how each cat chases |
 | `assets/` | the graphics as PNG: `maze_gfx.png` (background tiles and font), `sprites_gfx.png` (the sprites, 128 pixels wide so the tiles are in VRAM order), `pal_*.png` (the palettes of the cats and the other states). Drawn by `dev/art/catchme.py`; edit them in any paint program |
-| `assets/maze.map.json` | the maze, edited with the [Map Lab](../../tools/map_lab.md) |
+| `assets/maze.map.json` | the maze, and where the mouse and the cats start, edited with the [Map Lab](../../tools/map_lab.md) |
 | `check.txt` | the input for `dev/check_example.sh` |
 
 Things worth looking at for a first SNES game:

@@ -280,6 +280,7 @@ function check(doc, sheetTiles, sheetWidth) {
   }
   const pictureIn = (who, pic) => {
     const [w, h] = pic.size || [1, 1];
+    if (pic.palette !== undefined && !Object.hasOwn(sheetTiles, pic.palette)) errors.push(who + ": its \"palette\" has to name a sheet, there is no " + JSON.stringify(pic.palette));
     block(who, pic.sheet, pic.block);
     block(who, pic.sheet, pic.block + (h - 1) * Math.floor(sheetWidth[pic.sheet] / doc.cell) + w - 1);
   };
@@ -287,7 +288,9 @@ function check(doc, sheetTiles, sheetWidth) {
   if (!isObject(types)) return [...errors, "\"objects\" has to be an object"];
   const isRange = x => Array.isArray(x) && x.length === 2 && x.every(Number.isInteger) && x[0] <= x[1];
   for (const [name, t] of Object.entries(types)) {
-    if (!isObject(t) || !Number.isInteger(t.snap) || t.snap < 1) return [...errors, "object " + name + ": \"snap\" (pixels) has to be 1 or more"];
+    if (!isObject(t) || ![t.snap].flat().every(n => Number.isInteger(n) && n >= 1) || Array.isArray(t.snap) && t.snap.length !== 2) {
+      return [...errors, "object " + name + ": \"snap\" (pixels) has to be 1 or more, or two such numbers (across, down)"];
+    };
     if (t.sheet !== undefined) pictureIn("object " + name, t);
     if (t.count !== undefined && !isRange(t.count)) return [...errors, "object " + name + ": \"count\" needs the smallest and the largest number"];
     if (t.fields !== undefined && !isObject(t.fields)) return [...errors, "object " + name + ": \"fields\" has to be an object"];
@@ -564,6 +567,7 @@ window.addEventListener("focus", refresh);
 function about(png, image, cell) {
   const list = [], size = image.width + " x " + image.height;
   if (png[25] !== 3) list.push("Not an indexed PNG: the build needs one with a palette of at most 16 colours. The Pixel Lab makes one.");
+  if (png[25] === 3 && image.height === 1 && image.width <= 16) return list;     // a strip of colours: only its palette is used
   if (image.width % TILE || image.height % TILE) list.push("Its size, " + size + ", is not a multiple of 8.");
   else if (image.width < cell || image.height < cell) list.push("Smaller than a cell: it has no block.");
   return list;
@@ -655,10 +659,11 @@ const slotOf = thing => thing.palette ?? thing.sheet;
 const inLevel = slot => doc.levels[level].palettes?.[slot] ?? slot;
 const coloursOf = name => doc.palettes?.[name] ?? pixels[name]?.colours ?? null;
 
-/* The picture of a thing's sheet in its palette. */
+/* The picture of a thing's sheet in its palette. An object's is not the level's to replace: sprites
+   have palettes of their own. */
 const recoloured = new Map();   // sheet and palette -> { text (the colours it was made with), canvas }
-function imageOf(thing) {
-  const { sheet } = thing, name = inLevel(slotOf(thing)), p = pixels[sheet], colours = coloursOf(name);
+function imageOf(thing, name = inLevel(slotOf(thing))) {
+  const { sheet } = thing, p = pixels[sheet], colours = coloursOf(name);
   if (name === sheet || !p || !colours) return sheets[sheet];
   const key = sheet + "/" + name, text = colours.join(), old = recoloured.get(key);
   if (old?.text === text) return old.canvas;
@@ -806,14 +811,14 @@ function boxes(o) {
 }
 
 function drawPicture(g, pic, px, py) {
-  const [w, h] = pic.size || [1, 1], across = Math.floor(sheets[pic.sheet].width / doc.cell);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawBlock(g, sheets[pic.sheet], pic.block + y * across + x, px + x * doc.cell, py + y * doc.cell);
+  const [w, h] = pic.size || [1, 1], image = imageOf(pic, slotOf(pic)), across = Math.floor(image.width / doc.cell);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawBlock(g, image, pic.block + y * across + x, px + x * doc.cell, py + y * doc.cell);
 }
 
 function drawObjects() {
   const g = $("objects").getContext("2d");
   g.clearRect(0, 0, g.canvas.width, g.canvas.height);
-  for (const o of objects) {
+  for (const o of [...objects.filter(o => o !== selected), ...objects.filter(o => o === selected)]) {   // the chosen one in front
     const t = doc.objects[o.type], all = boxes(o), pic = pictureOf(o);
     const carried = t.carries && t.fields[t.carries][o[t.carries]];
     if (t.line) { g.fillStyle = "#ff4fd8"; g.fillRect(o.x, 0, 1, g.canvas.height); }
@@ -831,10 +836,12 @@ function drawObjects() {
   }
 }
 
-/* The object at a point: one that is itself there before one whose repetitions are. */
+/* The object at a point: one that is itself there before one whose repetitions are, and of several
+   the chosen one, then one of the chosen type. */
 function objectAt(x, y) {
   const within = b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
-  return objects.findLast(o => within(boxes(o)[0])) || objects.findLast(o => boxes(o).some(within)) || null;
+  const best = list => list.find(o => o === selected) || list.findLast(o => o.type === type) || list.at(-1);
+  return best(objects.filter(o => within(boxes(o)[0]))) || best(objects.filter(o => boxes(o).some(within))) || null;
 }
 
 function drawLevel() {
@@ -988,10 +995,10 @@ function rulesPart() {
       : k.blocks?.length === 3 ? "It has a top, a middle and a bottom block." : k.sheet ? "It is one block everywhere." : "It shows nothing.";
     const more = rules ? [button("Draw it with rules", "", () => editKinds(() => {
       delete k.blocks; delete k.tiles;
-      if (!k.sheet) k.sheet = sheetNames()[0];
+      if (!k.sheet) k.sheet = blockSheets()[0];
       k.auto = rules; rule = 0;
     }))] : [];
-    if (!sheetNames().length) return [head, el("p", { className: "note", textContent: "There is no picture yet: Pictures, at the top, adds one." })];
+    if (!blockSheets().length) return [head, el("p", { className: "note", textContent: "There is no picture yet: Pictures, at the top, adds one." })];
     const look = k.edges !== undefined || k.blocks?.length === 3 ? [] : lookPart(k, rules && k.sheet ? rules[0].blocks[0] : null);
     return [head, el("p", { className: "note", textContent: about }), ...look, ...more];
   }
@@ -1047,7 +1054,7 @@ function rulesPart() {
     const room = Math.floor(sheets[sheet.value].width / doc.cell) * Math.floor(sheets[sheet.value].height / doc.cell);
     k.sheet = sheet.value;
     for (const a of k.auto) a.blocks = a.blocks.map(b => b < room ? b : 0);
-  }) }, ...sheetNames().map(n => new Option(n)));
+  }) }, ...blockSheets().map(n => new Option(n)));
   sheet.value = k.sheet; sheet.setAttribute("aria-label", "Sheet");
   const across = Math.floor(sheets[k.sheet].width / doc.cell);
   const picker = sheetPicker(k.sheet, k.auto[rule].blocks.map(b => ({ x: b % across, y: Math.floor(b / across), w: 1, h: 1 })), false, (area, block, e) =>
@@ -1070,6 +1077,7 @@ function rulesPart() {
 function el(tag, props, ...inside) { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; }
 const button = (text, title, f) => el("button", { textContent: text, title, onclick: e => { e.stopPropagation(); flush(); f(); } });
 const sheetNames = () => Object.keys(doc.sheets || {});
+const blockSheets = () => sheetNames().filter(n => sheets[n].width >= doc.cell && sheets[n].height >= doc.cell);   // a strip of colours has no blocks
 const say = text => { $("status").textContent = text; };
 
 function showPanel(which) {
@@ -1141,7 +1149,7 @@ const freeName = (base, taken) => { let n = base, i = 2; while (taken.includes(n
 
 /* A picture's sheet and block: the fields of a kind, a type or a choice. take(sheet, block, size) */
 function lookFields(sheet, block, size, several, take, image) {
-  const choose = el("select", { onchange: () => take(choose.value || null, 0, [1, 1]) }, new Option("no picture", ""), ...sheetNames().map(n => new Option(n)));
+  const choose = el("select", { onchange: () => take(choose.value || null, 0, [1, 1]) }, new Option("no picture", ""), ...blockSheets().map(n => new Option(n)));
   choose.value = sheet || ""; choose.setAttribute("aria-label", "Sheet");
   if (!sheet) return [choose];
   const across = Math.floor(sheets[sheet].width / doc.cell);
@@ -1188,7 +1196,7 @@ async function addKind() {
   const taken = doc.kinds.map(k => k.char), like = doc.kinds[current], name = a.Name.trim();
   const all = [...(name + name.toUpperCase() + name.toLowerCase()), ...Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i))];
   const k = { char: all.find(c => /^[!-~]$/.test(c) && !taken.includes(c) && c !== '"' && c !== "\\"), name };
-  const sheet = like.sheet || sheetNames()[0];
+  const sheet = like.sheet || blockSheets()[0];
   if (sheet) { k.sheet = sheet; k.blocks = [0]; if (like.palette) k.palette = like.palette; }
   for (const [key, v] of Object.entries(like)) if (!KIND_KEYS.includes(key)) k[key] = structuredClone(v);
   const was = current;
@@ -1207,11 +1215,12 @@ function typePart() {
     if (pic.sheet) drawPicture(c.getContext("2d"), pic, 0, 0);
     return c;
   };
-  const look = (pic, whose) => lookFields(pic.sheet, pic.sheet ? pic.block : null, pic.size || [1, 1], true, (sheet, block, size) => editDoc(() => {
+  const look = (pic, whose) => [...lookFields(pic.sheet, pic.sheet ? pic.block : null, pic.size || [1, 1], true, (sheet, block, size) => editDoc(() => {
     const p = whose();
     delete p.sheet; delete p.block; delete p.size;
-    if (sheet) { p.sheet = sheet; p.block = block; if (size[0] * size[1] > 1) p.size = size; }
-  }));
+    if (sheet) { p.sheet = sheet; p.block = block; if (size[0] * size[1] > 1) p.size = size; } else delete p.palette;
+  }), pic.sheet && imageOf(pic, slotOf(pic))), ...(pic.sheet ? [field("Colours", pic.palette ?? "", v => editDoc(() => { if (v) whose().palette = v; else delete whose().palette; }), {},
+    [["", "as in its picture"], ...sheetNames().filter(n => n !== pic.sheet && pixels[n]).map(n => [n, "as in " + n])])] : [])];
   const fields = Object.entries(t.fields || {}).map(([name, f]) => {
     const drop = button("\u00d7", "Delete the field " + name, () => editDoc(() => {
       delete t.fields[name];
@@ -1262,7 +1271,10 @@ function typePart() {
       const was = type;
       if (v !== was) editDoc(() => { const all = own(); renameKey(doc.objects, was, v); for (const o of all) o.type = v; type = v; });
     }),
-    field("Grid, in pixels", t.snap, v => editDoc(() => { t.snap = v; }), { min: 1, step: 1 }),
+    ...(t.line ? ["Grid"] : ["Grid across", "Grid down"]).map((text, i) => field(text + ", in pixels", snapOf(t)[i], v => editDoc(() => {
+      const s = snapOf(t); s[i] = v; if (t.line) s[1] = v;
+      t.snap = s[0] === s[1] ? s[0] : s;
+    }), { min: 1, step: 1 })),
     field("At least", t.count?.[0] ?? 0, v => editDoc(() => { t.count = [v, Math.max(v, t.count?.[1] ?? 9999)]; }), { min: 0, step: 1 }),
     field("At most", t.count?.[1] ?? 9999, v => editDoc(() => { t.count = [Math.min(v, t.count?.[0] ?? 0), v]; }), { min: 0, step: 1 }),
     field("A line across the level", !!t.line, v => editDoc(() => { for (const o of own()) if (v) delete o.y; else o.y = 0; if (v) t.line = true; else delete t.line; })),
@@ -1280,7 +1292,7 @@ async function addType() {
   if (!a) return;
   const name = a.Name.trim();
   if (!name || Object.hasOwn(doc.objects || {}, name)) { say("Not possible: the type needs a name of its own."); return; }
-  const t = { snap: doc.cell }, sheet = sheetNames().at(-1);
+  const t = { snap: doc.cell }, sheet = blockSheets().at(-1);
   if (sheet) Object.assign(t, { sheet, block: 0 });
   if (!editDoc(() => { doc.objects = { ...doc.objects, [name]: t }; })) return;
   type = name; choice = null;
@@ -1308,7 +1320,7 @@ function behindPart() {
         if (!b.pictures.length) delete doc.behind; else b.pictures[0].from = 0;
       })))),
     el("section", {}, button("Add a picture", "", async () => {
-      const a = await ask("New picture behind", [{ name: "Sheet", value: p.sheet, options: sheetNames() },
+      const a = await ask("New picture behind", [{ name: "Sheet", value: p.sheet, options: blockSheets() },
         { name: "From cell", value: b.pictures.at(-1).from + 16, min: 1 }], ["Add"]);
       if (a) editDoc(() => {
         const q = { from: a["From cell"], sheet: a.Sheet, ...(a.Sheet === p.sheet && p.palette && { palette: p.palette }), rows: p.rows.map(() => rows[0].map(() => "0").join(" ")) };
@@ -1324,8 +1336,8 @@ async function addLayer() {
   const a = missing.length > 1 ? await ask("New layer", [{ name: "Layer", value: missing[0], options: missing }], ["Add"]) : { Layer: missing[0] };
   if (!a) return;
   if (a.Layer === "Objects") { await addType(); return; }
-  if (!sheetNames().length) { say("The layer behind needs a picture first: Pictures, at the top."); return; }
-  const b = await ask("New layer behind", [{ name: "Sheet", value: sheetNames()[0], options: sheetNames() }], ["Add"]);
+  if (!blockSheets().length) { say("The layer behind needs a picture first: Pictures, at the top."); return; }
+  const b = await ask("New layer behind", [{ name: "Sheet", value: blockSheets()[0], options: blockSheets() }], ["Add"]);
   if (!b) return;
   const row = Array(Math.ceil(256 / doc.cell)).fill("0").join(" ");
   if (editDoc(() => { doc.behind = { speed: 0.5, pictures: [{ from: 0, sheet: b.Sheet, rows: doc.levels[level].rows.map(() => row) }] }; })) setLayer("behind");
@@ -1447,6 +1459,7 @@ function ownPalette(name) {
 function usesOf(name) {
   const list = doc.kinds.filter(k => k.sheet === name).map(k => k.name);
   for (const [t, o] of Object.entries(doc.objects || {})) if (o.sheet === name || Object.values(o.fields || {}).some(f => !Array.isArray(f) && Object.values(f).some(c => c.sheet === name))) list.push(t);
+  for (const [t, o] of Object.entries(doc.objects || {})) if ([o, ...Object.values(o.fields || {}).flatMap(f => Array.isArray(f) ? [] : Object.values(f))].some(p => p.palette === name)) list.push("the colours of " + t);
   if (doc.behind?.pictures.some(p => p.sheet === name)) list.push("the layer behind");
   if ([...doc.kinds, ...doc.behind?.pictures || []].some(t => t.palette === name) || doc.levels.some(l => Object.entries(l.palettes || {}).flat().includes(name))) list.push("a palette");
   return list;
@@ -1575,7 +1588,7 @@ function renderTypes() {
     const b = document.createElement("button"), count = document.createElement("span");
     count.className = "count";
     b.append(name, count); b.dataset.type = name;
-    b.onclick = () => { flush(); type = name; choice = null; renderRules(); if (selected && selected.type !== name) select(null); update(); };
+    b.onclick = () => { flush(); type = name; choice = null; renderRules(); if (selected?.type !== name) select(onlyOne(name) || null); update(); };
     return b;
   }));
 }
@@ -1805,11 +1818,17 @@ function newObject(x, y) {
   return o;
 }
 
+/* The grid of a type, across and down. */
+const snapOf = t => Array.isArray(t.snap) ? [...t.snap] : [t.snap, t.snap];
+
+/* The one object of a type that a level has at most once, or none. */
+const onlyOne = name => doc.objects[name].count?.[1] === 1 ? objects.find(o => o.type === name) : undefined;
+
 /* Where an object lands: on its type's grid, in the level. */
 function snapped(o, x, y) {
-  const s = doc.objects[o.type].snap, map = $("map");
-  const to = (v, size) => Math.max(0, Math.min(Math.floor((size - 1) / s), Math.round(v / s))) * s;
-  return { x: to(x, map.width), y: to(y, map.height) };
+  const s = snapOf(doc.objects[o.type]), map = $("map");
+  const to = (v, size, s) => Math.max(0, Math.min(Math.floor((size - 1) / s), Math.round(v / s))) * s;
+  return { x: to(x, map.width, s[0]), y: to(y, map.height, s[1]) };
 }
 
 function objectsDown(e) {
@@ -1821,8 +1840,9 @@ function objectsDown(e) {
   let o = hit;
   if (!o) {
     const half = doc.objects[type].line ? 0 : doc.cell / 2, at = snapped({ type }, p.x - half, p.y - half);
-    o = newObject(at.x, at.y);
-    objects.push(o);
+    o = onlyOne(type);
+    if (!o) { o = newObject(at.x, at.y); objects.push(o); }
+    else { o.x = at.x; if (o.y !== undefined) o.y = at.y; }       // it moves, as a kind a level has once does
   }
   select(o); lastOf[o.type] = o;
   stage.setPointerCapture(e.pointerId);

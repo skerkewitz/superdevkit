@@ -12,6 +12,9 @@ to be made.
 - A kind of cell and a picture behind can name a palette. Without one they have their sheet's.
 - A level can put one palette in the place of another (`"palettes": { "cave_a": "moss" }`). Its kinds
   stay the same, so a whole level gets another look with one line.
+- An object's picture can have the colours of another sheet, as CatchMe's cats have: one sprite, a PNG of
+  colours each. It cannot name a palette of the level file, and a level replaces none: sprites have
+  palettes apart from the layers', which the game loads from its PNGs, so the page would show colours the game does not.
 - The page recolours by the colour numbers of the PNG, which it reads itself, and changes only
   palettes of the level file. It does not write into pictures.
 - The build resolves it ([ADR-6H6C4G77](6H6C4G77-superdevkit-build-makes-a-header-of-macros-from-a.md)): the
@@ -30,5 +33,5 @@ to be made.
 **Consequences.** Steinschlag's caves 2 and 3 have colours of their own with the same tiles. CatchMe, Steinschlag and
 Er-Tüp load their palettes from the level file's header, so a colour changed in the page is in the game with the next
 build. Er-Tüp numbers its palettes in the order of the list, up to seven a stage; its boss uses palette 7.
-The pictures of objects keep their own colours, since sprites have palettes apart from the layers'. Only indexed PNGs with
+Only indexed PNGs with
 colours 0 to 15 can be recoloured.
