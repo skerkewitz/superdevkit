@@ -276,9 +276,9 @@ test/resources/exec/           execution test programs
 
 `compiler/dampfr` is dampf written in Rust ([ADR-6H7WYDFK](docs/adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md)),
 which no release brings yet: a Cargo workspace with the crates `frontend/`, `mir/`, `codegen/` (the
-command, `dampfr build ...`) and `emu/`, each with its README.md. `./gradlew build` compares it with
-dampf when Cargo is installed (the tasks `dampfr...Diff`), runs its unit tests and checks it with clippy
-([docs/testing.md](docs/testing.md#supporting-pieces)).
+command, `dampfr build ...`), `asm/` (assembler, linker and ROM) and `emu/`, each with its README.md.
+`./gradlew build` compares it with dampf when Cargo is installed (the tasks `dampfr...Diff`), runs its
+unit tests and checks it with clippy ([docs/testing.md](docs/testing.md#supporting-pieces)).
 
 ## Trademarks
 

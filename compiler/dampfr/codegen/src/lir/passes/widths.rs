@@ -13,6 +13,7 @@
 
 use dampfr_frontend::collections::HashMap;
 
+pub use crate::lir::entry_widths::{entry_widths, is_width};
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand};
 use crate::target::cycles65816;
@@ -518,39 +519,6 @@ fn directive(kind: DirectiveKind, name: &str) -> LDirective {
         comment: None,
         text: format!("        {name}"),
     }
-}
-
-pub fn is_width(i: &LInstr) -> bool {
-    (i.mnemonic == "rep" || i.mnemonic == "sep")
-        && matches!(i.op(), Some(LOperand::Imm(imm)) if imm.expr == "$20")
-}
-
-/// Width (16 or 8) at the start of each reachable block; `None` where two ways into a block disagree.
-pub fn entry_widths(f: &LFunction) -> Option<HashMap<usize, i32>> {
-    let mut entry: HashMap<usize, i32> = HashMap::default();
-    let mut work: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-    entry.insert(0, 16);
-    work.push_back(0);
-    let succ = f.successors();
-    while let Some(bi) = work.pop_front() {
-        let mut width = entry[&bi];
-        for i in f.blocks[bi].instrs() {
-            if is_width(i) {
-                width = if i.mnemonic == "rep" { 16 } else { 8 };
-            }
-        }
-        for &s in &succ[bi] {
-            match entry.get(&s).copied() {
-                None => {
-                    entry.insert(s, width);
-                    work.push_back(s);
-                }
-                Some(w) if w != width => return None,
-                _ => {}
-            }
-        }
-    }
-    Some(entry)
 }
 
 /// Whether every width-sensitive instruction runs in the width it was written for.
