@@ -152,6 +152,28 @@ class AstBuilderTest {
     }
 
     @Test
+    void anOctalEscapeHasUpToThreeDigits() {
+        assertEquals("\0", AstBuilder.unescape("\"\\0\""));
+        assertEquals("\0" + "8", AstBuilder.unescape("\"\\08\""));
+        assertEquals("\1" + "2", AstBuilder.unescape("\"\\0012\""));
+        assertEquals("\nx", AstBuilder.unescape("\"\\012x\""));
+        assertEquals("A1", AstBuilder.unescape("\"\\1011\""));
+        assertEquals("\0" + "12", AstBuilder.unescape("\"\\0\" \"12\""));
+        assertEquals("\u00ff\u00ff", AstBuilder.unescape("\"\\377\\x00ff\""));
+    }
+
+    @Test
+    void anEscapeThatIsNoByteIsAnErrorAtItsPlace() {
+        for (String escape : List.of("\\400", "\\x141", "\\x1234567890")) {
+            for (String code : List.of("const char s[] = \"%s\";", "const char *s = \"%s\";", "const char s[1][2] = { \"%s\" };",
+                    "static_assert(1, \"%s\");")) {
+                CompileError e = assertThrows(CompileError.class, () -> build(code.formatted(escape) + "\n"), code);
+                assertTrue(e.getMessage().contains("escape " + escape + " does not fit in a byte"), e.getMessage());
+            }
+        }
+    }
+
+    @Test
     void unsupportedConstructsSaySo() {
         assertTrue(fails("#include <stdint.h>\nunion u { uint8_t a; };\n").getMessage().contains("unions are not supported"));
         assertTrue(fails("#include <stdint.h>\nvoid f(uint8_t x) { again: goto again; }\n").getMessage().contains("not supported yet: labels and goto"));

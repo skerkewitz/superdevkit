@@ -555,7 +555,14 @@ impl Parser {
         self.bump();
         self.expect(&TokKind::LParen, "(")?;
         let cond = self.constant()?;
-        let message = if self.eat(&TokKind::Comma) { self.string_literal()? } else { String::new() };
+        let message = if self.eat(&TokKind::Comma) {
+            if let TokKind::Refused { message, subset } = self.peek().clone() {
+                return Err(refused(&pos, message, subset));
+            }
+            self.string_literal()?
+        } else {
+            String::new()
+        };
         self.expect(&TokKind::RParen, ")")?;
         self.expect(&TokKind::Semi, ";")?;
         match cond {
@@ -1440,6 +1447,10 @@ impl Parser {
             return Ok(n);
         }
         if !is_scalar_type(ty) {
+            if let (Type::Array { .. }, TokKind::Refused { message, subset: false }) = (ty, self.peek())
+                && ["escape ", "wide and unicode string"].iter().any(|s| message.starts_with(s)) {
+                return Err(error(&pos, message.clone()));
+            }
             return Err(error(&pos, "an array or struct needs a brace initializer"));
         }
         let v = self.assign()?;

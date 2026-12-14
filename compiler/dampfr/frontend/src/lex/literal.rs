@@ -188,33 +188,44 @@ pub(super) fn string(s: &str) -> Result<(usize, TokKind), String> {
             return Ok((n, refused(format!("wide and unicode string literals are not supported: {}", &s[..n]))));
         };
         if let Err(escape) = unescape(piece, &mut content) {
-            return Ok((n, refused(format!("escape \\{escape} is not supported"))));
+            return Ok((n, refused(format!("escape {escape}"))));
         }
     }
     Ok((n, TokKind::StringLit(content)))
 }
 
-/// The characters a string stands for; the error is the escape dampf does not have.
-fn unescape(s: &str, out: &mut String) -> Result<(), char> {
+/// The characters a string stands for; the error is an escape and why dampf does not take it.
+fn unescape(s: &str, out: &mut String) -> Result<(), String> {
+    // a number with so many digits, which gcc would cut off and clang refuses
+    let byte = |digits: &str, radix, prefix| match u32::from_str_radix(digits.trim_start_matches('0'), radix) {
+        Ok(value) if value <= 0xFF => Ok(value as u8 as char),
+        Err(_) if digits.bytes().all(|b| b == b'0') => Ok('\0'),
+        _ => Err(format!("\\{prefix}{digits} does not fit in a byte")),
+    };
     let mut rest = s.chars();
     while let Some(c) = rest.next() {
         if c != '\\' {
             out.push(c);
             continue;
         }
+        let after = rest.as_str();
         out.push(match rest.next().unwrap_or('\\') {
             'n' => '\n',
             't' => '\t',
             'r' => '\r',
-            '0' => '\0',
+            '0'..='7' => { // one to three octal digits (C99 6.4.4.4)
+                let n = run(after, |b| matches!(b, b'0'..=b'7')).min(3);
+                rest = after[n..].chars();
+                byte(&after[..n], 8, "")?
+            }
             same @ ('\\' | '\'' | '"') => same,
             'x' => {
                 let hex = rest.as_str();
                 let n = run(hex, u8::is_ascii_hexdigit);
                 rest = hex[n..].chars();
-                char::from_u32(u32::from_str_radix(&hex[..n], 16).unwrap_or(u32::MAX) & 0xFFFF).unwrap_or('?')
+                byte(&hex[..n], 16, "x")?
             }
-            other => return Err(other),
+            other => return Err(format!("\\{other} is not supported")),
         });
     }
     Ok(())
@@ -242,7 +253,19 @@ mod tests {
 
     #[test]
     fn strings_are_joined_and_unescaped() {
-        assert_eq!(string("\"a\\x41\" \n \"\\0012\";"), Ok((17, TokKind::StringLit("aA\0012".into()))));
+        assert_eq!(string("\"a\\x41\" \n \"\\0012\";"), Ok((17, TokKind::StringLit("aA\x012".into()))));
+        for (text, chars) in [
+            ("\"\\0\"", "\0"), ("\"\\08\"", "\08"), ("\"\\1\"", "\x01"), ("\"\\012x\"", "\nx"), ("\"\\1011\"", "A1"),
+            ("\"\\0\" \"12\"", "\x0012"), ("\"\\x41\" \"1\"", "A1"), ("\"\\377\\x00ff\\x0\"", "\u{ff}\u{ff}\0"),
+        ] {
+            assert_eq!(string(text), Ok((text.len(), TokKind::StringLit(chars.into()))), "{text}");
+        }
+        for (text, escape) in [
+            ("\"\\400\"", "\\400 does not fit in a byte"), ("\"\\x141\"", "\\x141 does not fit in a byte"),
+            ("\"\\x1234567890\"", "\\x1234567890 does not fit in a byte"), ("\"\\a\"", "\\a is not supported"),
+        ] {
+            assert_eq!(string(text), Ok((text.len(), refused(format!("escape {escape}")))), "{text}");
+        }
         assert!(string("\"a\\q\"").is_err());
         assert!(matches!(string("\"a\" L\"b\""), Ok((8, TokKind::Refused { message, .. })) if message.ends_with("\"a\" L\"b\"")));
     }

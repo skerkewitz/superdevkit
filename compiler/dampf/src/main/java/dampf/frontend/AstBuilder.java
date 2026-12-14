@@ -9,6 +9,7 @@ import dampf.ast.Stmt;
 import dampf.ast.Type;
 import dampf.ast.Variable;
 import dampf.parser.CParser;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -1240,16 +1241,25 @@ public final class AstBuilder {
     }
 
     /** The bytes of a string literal expression (adjacent literals joined), or null. */
-    private static byte[] stringLiteral(CParser.AssignmentExpressionContext a) {
+    private byte[] stringLiteral(CParser.AssignmentExpressionContext a) throws CompileError {
         CParser.PrimaryExpressionContext p = primaryOf(a);
         if (p == null || p.StringLiteral().isEmpty()) {
             return null;
         }
+        return characters(p, p.StringLiteral()).getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    /** The characters of string literals, joined; an error at {@code at} if dampf does not support one. */
+    private String characters(ParserRuleContext at, List<TerminalNode> literals) throws CompileError {
         StringBuilder sb = new StringBuilder();
-        for (TerminalNode s : p.StringLiteral()) {
-            sb.append(unescape(s.getText()));
+        try {
+            for (TerminalNode s : literals) {
+                sb.append(unescape(s.getText()));
+            }
+        } catch (IllegalArgumentException e) {
+            throw error(at, e.getMessage());
         }
-        return sb.toString().getBytes(StandardCharsets.ISO_8859_1);
+        return sb.toString();
     }
 
     /** The primary expression an assignment expression consists of, if it is nothing more. */
@@ -1304,16 +1314,23 @@ public final class AstBuilder {
                     case 'n' -> sb.append('\n');
                     case 't' -> sb.append('\t');
                     case 'r' -> sb.append('\r');
-                    case '0' -> sb.append('\0');
                     case '\\' -> sb.append('\\');
                     case '\'' -> sb.append('\'');
                     case '"' -> sb.append('"');
+                    case '0', '1', '2', '3', '4', '5', '6', '7' -> { // one to three octal digits (C99 6.4.4.4)
+                        int j = i;
+                        while (j < n && j < i + 2 && Character.digit(literal.charAt(j), 8) >= 0) {
+                            j++;
+                        }
+                        sb.append(byteOf(literal.substring(i - 1, j), 8, literal.substring(i - 2, j)));
+                        i = j;
+                    }
                     case 'x' -> {
                         int j = i;
                         while (j < n && Character.digit(literal.charAt(j), 16) >= 0) {
                             j++;
                         }
-                        sb.append((char) Integer.parseInt(literal.substring(i, j), 16));
+                        sb.append(byteOf(literal.substring(i, j), 16, literal.substring(i - 2, j)));
                         i = j;
                     }
                     default -> throw new IllegalArgumentException("escape \\" + e + " is not supported");
@@ -1321,6 +1338,15 @@ public final class AstBuilder {
             }
         }
         return sb.toString();
+    }
+
+    /** The byte an octal or hexadecimal escape stands for; gcc would cut off a larger number, clang refuses it. */
+    private static char byteOf(String digits, int radix, String escape) {
+        BigInteger value = new BigInteger(digits, radix);
+        if (value.bitLength() > 8) {
+            throw new IllegalArgumentException("escape " + escape + " does not fit in a byte");
+        }
+        return (char) value.intValue();
     }
 
     // ---------------------------------------------------------------- functions and statements
@@ -1511,11 +1537,11 @@ public final class AstBuilder {
      */
     private void staticAssert(CParser.StaticAssertDeclarationContext sa) throws CompileError {
         Long v = fold(conditional(sa.constantExpression().conditionalExpression()));
+        String msg = sa.StringLiteral() != null ? characters(sa, List.of(sa.StringLiteral())) : "";
         if (v == null) {
             throw error(sa, "static_assert needs a compile-time constant condition");
         }
         if (v == 0) {
-            String msg = sa.StringLiteral() != null ? unescape(sa.StringLiteral().getText()) : "";
             throw error(sa, "static assertion failed" + (msg.isEmpty() ? "" : ": " + msg));
         }
     }
@@ -2695,17 +2721,10 @@ public final class AstBuilder {
 
     /** A string literal: an anonymous const char array in ROM. */
     private Expr stringLiteralObject(CParser.PrimaryExpressionContext prim) throws CompileError {
-        StringBuilder sb = new StringBuilder();
-        try {
-            for (TerminalNode s : prim.StringLiteral()) {
-                sb.append(unescape(s.getText()));
-            }
-        } catch (IllegalArgumentException e) {
-            throw error(prim, e.getMessage());
-        }
-        byte[] bytes = sb.toString().getBytes(StandardCharsets.ISO_8859_1);
+        String text = characters(prim, prim.StringLiteral());
+        byte[] bytes = text.getBytes(StandardCharsets.ISO_8859_1);
         Type.Array t = new Type.Array(Type.I8, bytes.length + 1);
-        Variable v = new Variable("\"" + sb.toString().replace("\n", "\\n") + "\"", uniqueLabel("__str" + (anonymous++)), t,
+        Variable v = new Variable("\"" + text.replace("\n", "\\n") + "\"", uniqueLabel("__str" + (anonymous++)), t,
                 Variable.Kind.GLOBAL, pos(prim), true);
         globals.add(v);
         definedGlobals.add(v.label());
