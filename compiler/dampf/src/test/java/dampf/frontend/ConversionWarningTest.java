@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
  * nowhere else (docs/subset.md, "Warnings").
  */
 class ConversionWarningTest {
-    private static final Path CASES = Path.of("compiler/src/test/resources/warnings/overflow.c");
+    private static final Path CASES = Path.of("compiler/dampf/src/test/resources/warnings/overflow.c");
 
     /** gcc's conversion warning, with ASCII quotes or the typographic ones of a UTF-8 locale. */
     private static final Pattern GCC = Pattern.compile("overflow\\.c:(\\d+):(\\d+): warning: (unsigned conversion|conversion|overflow in conversion)"

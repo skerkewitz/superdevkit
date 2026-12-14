@@ -1,4 +1,4 @@
-//! dampf-rs: port of the dampf frontend to Rust.
+//! dampfr-frontend: port of the dampf frontend to Rust.
 
 pub mod ast;
 pub mod calls;

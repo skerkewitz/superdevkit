@@ -1,6 +1,6 @@
-//! rust-mir: Rust port of dampf's MIR interpreter and (slice-2) text printer.
+//! dampfr-mir: Rust port of dampf's MIR interpreter and (slice-2) text printer.
 //!
-//! Pipeline: C source → (dampf-rs frontend) → typed AST → (lower) → MIR →
+//! Pipeline: C source → (dampfr-frontend) → typed AST → (lower) → MIR →
 //! (printer | interpret) → MIR text or final globals.
 
 pub mod analysis;

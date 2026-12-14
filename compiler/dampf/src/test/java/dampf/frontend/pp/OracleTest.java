@@ -26,8 +26,8 @@ class OracleTest {
     @TestFactory
     Stream<DynamicTest> theSameTokensOnTheSameLinesAsClang() throws IOException {
         List<Path> files = new ArrayList<>();
-        for (String dir : List.of("compiler/src/test/resources/exec", "compiler/src/test/resources/spelling",
-                "compiler/src/test/resources/style", "lib/snes")) {
+        for (String dir : List.of("compiler/dampf/src/test/resources/exec", "compiler/dampf/src/test/resources/spelling",
+                "compiler/dampf/src/test/resources/style", "lib/snes")) {
             files.addAll(cFiles(Path.of(dir)));
         }
         try (Stream<Path> examples = Files.list(Path.of("examples"))) {

@@ -1,6 +1,6 @@
-# rust-emu
+# dampfr-emu
 
-Rust port of dampf's SNES emulator (`compiler/src/main/java/dampf/emu`).
+Rust port of dampf's SNES emulator (`compiler/dampf/src/main/java/dampf/emu`).
 
 ## Goal
 
@@ -15,7 +15,7 @@ MIR interpreter (Track C) run independently. See `docs/roadmap.md`.
 
 Complete except for the sound processor: every 65816 instruction, interrupts, and
 the SNES around the CPU as far as dampf's emulator has it (timing, H/V-IRQ, NMI,
-DMA, multiplication and division, the joypads). `rust-codegen` runs functions
+DMA, multiplication and division, the joypads). `dampfr` runs functions
 written in assembly against their C bodies in it.
 
 The SPC700 is missing. `src/apu.rs` answers a program's upload to it as its boot
@@ -26,7 +26,7 @@ How it is checked:
 - `tests/single_step.rs` runs the SingleStepTests files that dampf's own test has
   downloaded to `~/.cache/dampf/65816-tests` (registers, memory and cycles of each
   test); without them it says so and passes.
-- `./gradlew rustEmuDiff` runs dampf's ROMs of all execution tests in both
+- `./gradlew dampfrEmuDiff` runs dampf's ROMs of all execution tests in both
   emulators and compares clock, cycles, accesses, interrupts, registers and RAM.
 
 ## Layout
@@ -38,7 +38,7 @@ How it is checked:
 - `src/snes.rs` — `Snes`, mirroring `dampf.emu.Snes`: the memory map, the registers,
   the clock and what it triggers.
 - `src/apu.rs` — the four ports to the sound processor and its boot code's protocol.
-- `src/bin/rust_emu.rs` — the `rust-emu` CLI; `rust-emu state <rom>...` prints how a
+- `src/bin/dampfr_emu.rs` — the `dampfr-emu` CLI; `dampfr-emu state <rom>...` prints how a
   ROM ends, `java-side/EmuState.java` does the same in dampf's emulator.
 - `tests/` — integration tests.
 
@@ -56,12 +56,12 @@ cargo test
 Or from the repo root:
 
 ```
-./gradlew rustEmulatorTest
+./gradlew dampfrEmulatorTest
 ```
 
 ## Reference
 
-- `compiler/src/main/java/dampf/emu/Cpu65816.java` — the authoritative CPU.
-- `compiler/src/main/java/dampf/emu/Bus.java` — the Bus interface.
-- `compiler/src/main/java/dampf/target/MasterCycles.java` — speed tables.
+- `compiler/dampf/src/main/java/dampf/emu/Cpu65816.java` — the authoritative CPU.
+- `compiler/dampf/src/main/java/dampf/emu/Bus.java` — the Bus interface.
+- `compiler/dampf/src/main/java/dampf/target/MasterCycles.java` — speed tables.
 - SingleStepTests 65816: https://github.com/SingleStepTests/65816

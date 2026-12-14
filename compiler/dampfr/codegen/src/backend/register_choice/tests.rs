@@ -73,14 +73,14 @@ fn analysis_one_group(lf: &LFunction, _key: &str) -> Analysis {
     let p0 = Place { key: PlaceKey(0), incoming: false };
     let mut g = Group { members: vec![p0], bytes: 2, index: 0, ..Group::new() };
     g.first = 0;
-    let mut group_of = dampf_rs::collections::HashMap::default();
+    let mut group_of = dampfr_frontend::collections::HashMap::default();
     group_of.insert(p0, 0);
-    let mut place_at_op: dampf_rs::collections::HashMap<crate::lir::Text, (usize, i32)> = dampf_rs::collections::HashMap::default();
+    let mut place_at_op: dampfr_frontend::collections::HashMap<crate::lir::Text, (usize, i32)> = dampfr_frontend::collections::HashMap::default();
     // Treat `z:dampf_frame+0` as word 0 of group 0 (2-byte group).
     place_at_op.insert("z:dampf_frame+0".into(), (0, 0));
     let by_unit = vec![0, 0];
-    let mut access: dampf_rs::collections::HashMap<usize, Access> = dampf_rs::collections::HashMap::default();
-    let mut live_in: dampf_rs::collections::HashMap<usize, BitSet> = dampf_rs::collections::HashMap::default();
+    let mut access: dampfr_frontend::collections::HashMap<usize, Access> = dampfr_frontend::collections::HashMap::default();
+    let mut live_in: dampfr_frontend::collections::HashMap<usize, BitSet> = dampfr_frontend::collections::HashMap::default();
     let mut flat = 0usize;
     for (bi, b) in lf.blocks.iter().enumerate() {
         live_in.insert(bi, BitSet::new());

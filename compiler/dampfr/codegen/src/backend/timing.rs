@@ -16,11 +16,11 @@
 
 use crate::lir::{block_moves, LFunction, LInstr, LItem, LLabel};
 use crate::target::master_cycles::{self, Code};
-use dampf_rs::ast::Interrupt;
-use rust_mir::analysis::counted_loops::FnOracle;
-use rust_mir::analysis::{CountedLoops, Ranges};
-use rust_mir::mir::{BlockId, Function, Value};
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::ast::Interrupt;
+use dampfr_mir::analysis::counted_loops::FnOracle;
+use dampfr_mir::analysis::{CountedLoops, Ranges};
+use dampfr_mir::mir::{BlockId, Function, Value};
+use dampfr_frontend::collections::HashMap;
 
 /// No bound (worst case: unbounded). Matches Java's `Timing.UNBOUNDED`.
 pub const UNBOUNDED: i64 = i64::MAX / 4;
@@ -181,7 +181,7 @@ pub fn of(
     let loops = CountedLoops::find(f);
     for loop_ in &loops {
         let head = loop_.head();
-        let inside: dampf_rs::collections::HashSet<usize> =
+        let inside: dampfr_frontend::collections::HashSet<usize> =
             loop_.blocks().iter().map(|b| node_of[b]).collect();
         let head_idx = node_of[&head];
         let paths_from_head = paths(head_idx, Some(&inside), &nodes, &node_of, true);
@@ -267,12 +267,12 @@ fn join_map(m: &mut HashMap<Target, Bound>, k: Target, b: Bound) {
 /// `None`), and — in loop mode — back to its head.
 fn paths(
     start: usize,
-    inside: Option<&dampf_rs::collections::HashSet<usize>>,
+    inside: Option<&dampfr_frontend::collections::HashSet<usize>>,
     nodes: &[Node],
     node_of: &HashMap<BlockId, usize>,
     loop_mode: bool,
 ) -> Vec<(Target, Bound)> {
-    let mut seen: dampf_rs::collections::HashSet<usize> = dampf_rs::collections::HashSet::default();
+    let mut seen: dampfr_frontend::collections::HashSet<usize> = dampfr_frontend::collections::HashSet::default();
     let mut topo: Vec<usize> = Vec::new();
     visit(start, start, inside, nodes, node_of, &mut seen, &mut topo);
     topo.reverse();
@@ -310,10 +310,10 @@ fn paths(
 fn visit(
     u: usize,
     start: usize,
-    inside: Option<&dampf_rs::collections::HashSet<usize>>,
+    inside: Option<&dampfr_frontend::collections::HashSet<usize>>,
     nodes: &[Node],
     node_of: &HashMap<BlockId, usize>,
-    seen: &mut dampf_rs::collections::HashSet<usize>,
+    seen: &mut dampfr_frontend::collections::HashSet<usize>,
     post: &mut Vec<usize>,
 ) {
     if !seen.insert(u) { return; }
@@ -332,12 +332,12 @@ fn visit(
 
 /// How often the loop's head runs at most, from the tests that end it and from its counters'
 /// ranges; [`UNBOUNDED`] without a bound.
-pub fn head_runs(loop_: &rust_mir::analysis::counted_loops::Loop, ranges: &Ranges, f: &Function) -> i64 {
+pub fn head_runs(loop_: &dampfr_mir::analysis::counted_loops::Loop, ranges: &Ranges, f: &Function) -> i64 {
     let oracle = FnOracle(|v: &Value, b: BlockId, unsigned: bool| {
         if unsigned { ranges.at_unsigned(f, v, b) } else { ranges.at(f, v, b) }
     });
     let r = loop_.head_runs(&oracle, f);
-    if r == rust_mir::analysis::counted_loops::UNKNOWN { UNBOUNDED } else { r }
+    if r == dampfr_mir::analysis::counted_loops::UNKNOWN { UNBOUNDED } else { r }
 }
 
 fn cost(r: master_cycles::Range) -> Bound {
@@ -518,8 +518,8 @@ fn single_unbounded() -> Vec<(Target, Bound)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::mir::{Instr, MType, Op};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::mir::{Instr, MType, Op};
     use std::rc::Rc;
 
     fn pos() -> SourcePos { SourcePos { file: Rc::new("t.c".to_string()), line: 1, col: 1 } }

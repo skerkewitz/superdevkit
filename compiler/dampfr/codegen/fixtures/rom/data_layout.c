@@ -1,4 +1,4 @@
-/* Every kind of initial contents a global can have, for rustRomDiff: odd sizes next to words (no
+/* Every kind of initial contents a global can have, for dampfrRomDiff: odd sizes next to words (no
  * alignment), a struct with its members unaligned, 32 bits, bytes no initialiser covers, more than
  * one line of data, strings, and addresses with and without an offset, in RAM and in ROM, pointing
  * to RAM, to ROM and at each other. The code is small on purpose: what is compared is the data. */

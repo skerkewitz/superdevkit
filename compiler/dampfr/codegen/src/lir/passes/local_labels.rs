@@ -4,7 +4,7 @@
 //! in the order they are defined, so their names depend only on the code, not on how often or
 //! in which order it was written.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 use crate::lir::{LFunction, LItem};
 

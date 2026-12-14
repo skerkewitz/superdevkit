@@ -1,18 +1,18 @@
-//! `rust-codegen` CLI.
+//! `dampfr` CLI.
 //!
 //! ```text
-//! rust-codegen build <arguments>            what `dampf build` does, see rust_codegen::driver
-//! rust-codegen lir-text <file.s>            parse the file as LIR, print it back
-//! rust-codegen lir-dump <file.c>            compile to LIR as dampf does (optimised MIR), print it
-//! rust-codegen lir-dump --raw-mir <file.c>  the same without the MIR optimizer (tests only)
-//! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM (its assembly and timing beside it)
-//! rust-codegen link <file.s>... -o <out>    assemble and link dampf's assembly to an SNES ROM
-//! rust-codegen weights <file.c>             dump the Weights.of() map per function
+//! dampfr build <arguments>            what `dampf build` does, see dampfr_codegen::driver
+//! dampfr lir-text <file.s>            parse the file as LIR, print it back
+//! dampfr lir-dump <file.c>            compile to LIR as dampf does (optimised MIR), print it
+//! dampfr lir-dump --raw-mir <file.c>  the same without the MIR optimizer (tests only)
+//! dampfr compile <file.c> -o <out>    compile a C file to an SNES ROM (its assembly and timing beside it)
+//! dampfr link <file.s>... -o <out>    assemble and link dampf's assembly to an SNES ROM
+//! dampfr weights <file.c>             dump the Weights.of() map per function
 //! ```
 //!
 //! The commands that read C take `-I dir` and `-D name[=value]` for the preprocessor.
 //!
-//! Exit codes mirror `rust-mir`:
+//! Exit codes mirror `dampfr-mir`:
 //!   0 success
 //!   2 skip (file outside this slice's scope)
 //!   1 hard failure (message on stderr)
@@ -20,22 +20,22 @@
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use dampf_rs::ast::Program;
-use dampf_rs::pp;
-use rust_codegen::program::{self, Lowered, Options};
-use rust_codegen::rom::Interrupt;
-use rust_codegen::target::master_cycles::Code;
-use rust_mir::pass_limit::PassLimit;
+use dampfr_frontend::ast::Program;
+use dampfr_frontend::pp;
+use dampfr_codegen::program::{self, Lowered, Options};
+use dampfr_codegen::rom::Interrupt;
+use dampfr_codegen::target::master_cycles::Code;
+use dampfr_mir::pass_limit::PassLimit;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "build") {
-        return rust_codegen::driver::build(&args[2..]);
+        return dampfr_codegen::driver::build(&args[2..]);
     }
     let (options, args) = match pp::Options::from_args(args) {
         Ok(parsed) => parsed,
         Err(e) => {
-            eprintln!("rust-codegen: {e}");
+            eprintln!("dampfr: {e}");
             return ExitCode::from(1);
         }
     };
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
                 }
             },
             None => {
-                eprintln!("usage: rust-codegen lir-text <file.s>");
+                eprintln!("usage: dampfr lir-text <file.s>");
                 ExitCode::from(1)
             }
         },
@@ -63,11 +63,11 @@ fn main() -> ExitCode {
         Some("frame-layout") => cmd_frame_layout(&args[2..], &options),
         Some("timing") => cmd_timing(&args[2..]),
         Some(other) => {
-            eprintln!("rust-codegen: unknown subcommand '{other}'");
+            eprintln!("dampfr: unknown subcommand '{other}'");
             ExitCode::from(1)
         }
         None => {
-            eprintln!("usage: rust-codegen <subcommand> [args]");
+            eprintln!("usage: dampfr <subcommand> [args]");
             eprintln!("  build <arguments>            compile a program as `dampf build` does");
             eprintln!("  lir-text <file.s>            parse LIR text, print it back");
             eprintln!("  lir-dump [--raw-mir] <file.c>  compile via MirCodeGen, print LIR text");
@@ -89,7 +89,7 @@ fn lowered(path: &str, options: &pp::Options, entry: &str) -> Result<Lowered, Co
 
 /// Preprocessor, lexer, parser and checker of one file, which must define `entry`.
 fn front_end(path: &str, options: &pp::Options, entry: &str) -> Result<Program, CompileError> {
-    use dampf_rs::{check, lex, parse};
+    use dampfr_frontend::{check, lex, parse};
 
     let src = pp::preprocess(path, options).map_err(|e| CompileError::Fail(e.to_string()))?;
     let toks = lex::lex(&src, Rc::new(path.to_string())).map_err(|e| CompileError::Skip(format!("{}: lex: {}", e.pos, e.msg)))?;
@@ -101,8 +101,8 @@ fn front_end(path: &str, options: &pp::Options, entry: &str) -> Result<Program, 
     Ok(prog)
 }
 
-/// `rust-codegen lir-dump [--raw-mir] <file.c>`: print the LIR text of every function via
-/// [`rust_codegen::lir::printer`], byte-identical to `dampf.lir.LPrinter`. The code is selected
+/// `dampfr lir-dump [--raw-mir] <file.c>`: print the LIR text of every function via
+/// [`dampfr_codegen::lir::printer`], byte-identical to `dampf.lir.LPrinter`. The code is selected
 /// from optimised MIR, as dampf does it; with `--raw-mir` from the MIR as it was lowered, which
 /// dampf never does (more shapes for the tests). Mirrors `java-side/LirDump`.
 fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
@@ -110,13 +110,13 @@ fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
         [path] => (false, path),
         [flag, path] if flag == "--raw-mir" => (true, path),
         _ => {
-            eprintln!("usage: rust-codegen lir-dump [--raw-mir] <file.c>");
+            eprintln!("usage: dampfr lir-dump [--raw-mir] <file.c>");
             return ExitCode::from(1);
         }
     };
     let text = lowered(path, options, "test_main").and_then(|mut l| {
         let code = if raw { Code::fast() } else { l.optimise(true, &PassLimit::none())?.0 };
-        rust_codegen::codegen::emit_module_lir_text(&l.module, &code, &l.contexts, &l.asm_bounds())
+        dampfr_codegen::codegen::emit_module_lir_text(&l.module, &code, &l.contexts, &l.asm_bounds())
             .map_err(|e| program::Error::from(e).into())
     });
     match text {
@@ -125,7 +125,7 @@ fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
     }
 }
 
-/// `rust-codegen weights <file.c>`: lower to MIR and print the block weights of every function,
+/// `dampfr weights <file.c>`: lower to MIR and print the block weights of every function,
 /// in the order the function and its blocks appear. Format:
 ///
 /// ```text
@@ -137,12 +137,12 @@ fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
 /// Weights are formatted as `%.6f` (Java and Rust produce the same text at this precision).
 fn cmd_weights(args: &[String], options: &pp::Options) -> ExitCode {
     let Some(path) = args.first() else {
-        eprintln!("usage: rust-codegen weights <file.c>");
+        eprintln!("usage: dampfr weights <file.c>");
         return ExitCode::from(1);
     };
 
-    use dampf_rs::{check, lex, parse};
-    use rust_mir::lower::lower;
+    use dampfr_frontend::{check, lex, parse};
+    use dampfr_mir::lower::lower;
 
     let src = match pp::preprocess(path, options) {
         Ok(text) => text,
@@ -185,7 +185,7 @@ fn cmd_weights(args: &[String], options: &pp::Options) -> ExitCode {
     let mut out = String::new();
     for f in &module.functions {
         out.push_str(&format!("func {}\n", f.name));
-        let weights = rust_codegen::weights::of(f, |_| None);
+        let weights = dampfr_codegen::weights::of(f, |_| None);
         for b in &f.blocks {
             let w = weights.get(&b.name).copied().unwrap_or(0.0);
             out.push_str(&format!("  {} {:.6}\n", b.name, w));
@@ -197,11 +197,11 @@ fn cmd_weights(args: &[String], options: &pp::Options) -> ExitCode {
 
 fn run_lir_text(path: &str) -> Result<String, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let unit = rust_codegen::lir::parser::parse(&text)?;
-    Ok(rust_codegen::lir::printer::print(&unit))
+    let unit = dampfr_codegen::lir::parser::parse(&text)?;
+    Ok(dampfr_codegen::lir::printer::print(&unit))
 }
 
-/// `rust-codegen compile <file.c> -o <out.sfc> [--entry name]`. Entry defaults to `test_main`.
+/// `dampfr compile <file.c> -o <out.sfc> [--entry name]`. Entry defaults to `test_main`.
 fn cmd_compile(args: &[String], options: &pp::Options) -> ExitCode {
     let mut input: Option<String> = None;
     let mut output: Option<String> = None;
@@ -288,7 +288,7 @@ fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Res
         eprintln!("{warning}");
     }
     for (i, text) in assembly.modules.iter().enumerate() {
-        let path = format!("{}.s", rust_codegen::rom::module_name(base, i, assembly.modules.len()));
+        let path = format!("{}.s", dampfr_codegen::rom::module_name(base, i, assembly.modules.len()));
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
     }
     link(&assembly.modules, output, &assembly.interrupts).map_err(CompileError::Fail)?;
@@ -298,20 +298,20 @@ fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Res
 }
 
 fn link(modules: &[String], output: &str, interrupts: &[Interrupt]) -> Result<(), String> {
-    let rom = rust_codegen::rom::build_native(modules, true, interrupts).map_err(|e| format!("rom: {e}"))?;
+    let rom = dampfr_codegen::rom::build_native(modules, true, interrupts).map_err(|e| format!("rom: {e}"))?;
     std::fs::write(output, &rom).map_err(|e| format!("{output}: {e}"))
 }
 
-/// `rust-codegen link <file.s>... -o <out.sfc>`: the assembly modules of one program, as dampf (or
+/// `dampfr link <file.s>... -o <out.sfc>`: the assembly modules of one program, as dampf (or
 /// `compile`) wrote them, to a ROM. The interrupts with a handler are those whose handler a module
 /// exports for the runtime's entry stubs.
 fn cmd_link(args: &[String]) -> ExitCode {
     let [inputs @ .., flag, output] = args else {
-        eprintln!("usage: rust-codegen link <file.s>... -o <out.sfc>");
+        eprintln!("usage: dampfr link <file.s>... -o <out.sfc>");
         return ExitCode::from(1);
     };
     if flag != "-o" || inputs.is_empty() {
-        eprintln!("usage: rust-codegen link <file.s>... -o <out.sfc>");
+        eprintln!("usage: dampfr link <file.s>... -o <out.sfc>");
         return ExitCode::from(1);
     }
     let modules: Result<Vec<String>, String> = inputs.iter()
@@ -334,7 +334,7 @@ fn cmd_link(args: &[String]) -> ExitCode {
     }
 }
 
-/// `rust-codegen frame-layout <file.c>`: lower to MIR and print FrameLayout's decisions per
+/// `dampfr frame-layout <file.c>`: lower to MIR and print FrameLayout's decisions per
 /// function. Format (byte-identical to `java-side/FrameLayoutDump`):
 ///
 /// ```text
@@ -347,15 +347,15 @@ fn cmd_link(args: &[String]) -> ExitCode {
 /// ```
 fn cmd_frame_layout(args: &[String], options: &pp::Options) -> ExitCode {
     let Some(path) = args.first() else {
-        eprintln!("usage: rust-codegen frame-layout <file.c>");
+        eprintln!("usage: dampfr frame-layout <file.c>");
         return ExitCode::from(1);
     };
 
-    use dampf_rs::{check, lex, parse};
-    use rust_codegen::backend::frame_layout::{FrameKey, FrameLayout};
-    use rust_mir::analysis::Ranges;
-    use rust_mir::lower::lower;
-    use rust_mir::mir::{BlockId, InstrId, MType, Op, ParamId, SlotId};
+    use dampfr_frontend::{check, lex, parse};
+    use dampfr_codegen::backend::frame_layout::{FrameKey, FrameLayout};
+    use dampfr_mir::analysis::Ranges;
+    use dampfr_mir::lower::lower;
+    use dampfr_mir::mir::{BlockId, InstrId, MType, Op, ParamId, SlotId};
 
     let src = match pp::preprocess(path, options) {
         Ok(text) => text,
@@ -420,10 +420,10 @@ fn cmd_frame_layout(args: &[String], options: &pp::Options) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `rust-codegen timing <bundle.txt>`: read a Java-produced bundle (MIR + LIR + sidecar) and
+/// `dampfr timing <bundle.txt>`: read a Java-produced bundle (MIR + LIR + sidecar) and
 /// compute Timing.of per function, dumping `func <name>\n  bound <best> <worst>`.
 ///
-/// Bundle format (produced by `rust-codegen/java-side/TimingDump.java`):
+/// Bundle format (produced by `compiler/dampfr/codegen/java-side/TimingDump.java`):
 /// ```text
 /// ===META===
 /// func <name>
@@ -437,7 +437,7 @@ fn cmd_frame_layout(args: &[String], options: &pp::Options) -> ExitCode {
 /// ```
 fn cmd_timing(args: &[String]) -> ExitCode {
     let Some(path) = args.first() else {
-        eprintln!("usage: rust-codegen timing <bundle.txt>");
+        eprintln!("usage: dampfr timing <bundle.txt>");
         return ExitCode::from(1);
     };
     let text = match std::fs::read_to_string(path) {
@@ -450,12 +450,12 @@ fn cmd_timing(args: &[String]) -> ExitCode {
         Err(e) => { eprintln!("bundle: {e}"); return ExitCode::from(1); }
     };
 
-    use rust_codegen::backend::timing::{self, Bound};
-    use rust_mir::analysis::Ranges;
-    use rust_mir::mir::BlockId;
+    use dampfr_codegen::backend::timing::{self, Bound};
+    use dampfr_mir::analysis::Ranges;
+    use dampfr_mir::mir::BlockId;
 
-    let module = rust_mir::parser::parse(mir_text);
-    let unit = match rust_codegen::lir::parser::parse(lir_text) {
+    let module = dampfr_mir::parser::parse(mir_text);
+    let unit = match dampfr_codegen::lir::parser::parse(lir_text) {
         Ok(u) => u,
         Err(e) => { eprintln!("lir parse: {e}"); return ExitCode::from(1); }
     };
@@ -463,8 +463,8 @@ fn cmd_timing(args: &[String]) -> ExitCode {
     let code = Code::fast();
 
     // Find each LFunction in the unit by name.
-    let lfuncs: Vec<&rust_codegen::lir::LFunction> = unit.items.iter().filter_map(|i| {
-        if let rust_codegen::lir::LItem::Function(f) = i { Some(&**f) } else { None }
+    let lfuncs: Vec<&dampfr_codegen::lir::LFunction> = unit.items.iter().filter_map(|i| {
+        if let dampfr_codegen::lir::LItem::Function(f) = i { Some(&**f) } else { None }
     }).collect();
 
     let mut out = String::new();
@@ -486,7 +486,7 @@ fn cmd_timing(args: &[String]) -> ExitCode {
 
 struct FunctionMeta {
     order: Vec<String>,
-    loop_bounds: dampf_rs::collections::HashMap<String, i64>,
+    loop_bounds: dampfr_frontend::collections::HashMap<String, i64>,
 }
 
 fn split_bundle(text: &str) -> Result<(&str, &str, &str), String> {
@@ -497,13 +497,13 @@ fn split_bundle(text: &str) -> Result<(&str, &str, &str), String> {
     Ok((meta, mir, lir))
 }
 
-fn parse_meta(meta: &str) -> dampf_rs::collections::HashMap<String, FunctionMeta> {
-    let mut out = dampf_rs::collections::HashMap::default();
+fn parse_meta(meta: &str) -> dampfr_frontend::collections::HashMap<String, FunctionMeta> {
+    let mut out = dampfr_frontend::collections::HashMap::default();
     let mut cur_name: Option<String> = None;
     let mut cur_order: Vec<String> = Vec::new();
-    let mut cur_loops: dampf_rs::collections::HashMap<String, i64> = dampf_rs::collections::HashMap::default();
-    let flush = |name: &Option<String>, order: &Vec<String>, loops: &dampf_rs::collections::HashMap<String, i64>,
-                 out: &mut dampf_rs::collections::HashMap<String, FunctionMeta>| {
+    let mut cur_loops: dampfr_frontend::collections::HashMap<String, i64> = dampfr_frontend::collections::HashMap::default();
+    let flush = |name: &Option<String>, order: &Vec<String>, loops: &dampfr_frontend::collections::HashMap<String, i64>,
+                 out: &mut dampfr_frontend::collections::HashMap<String, FunctionMeta>| {
         if let Some(n) = name {
             out.insert(n.clone(), FunctionMeta { order: order.clone(), loop_bounds: loops.clone() });
         }
@@ -513,7 +513,7 @@ fn parse_meta(meta: &str) -> dampf_rs::collections::HashMap<String, FunctionMeta
             flush(&cur_name, &cur_order, &cur_loops, &mut out);
             cur_name = Some(name.trim().to_string());
             cur_order = Vec::new();
-            cur_loops = dampf_rs::collections::HashMap::default();
+            cur_loops = dampfr_frontend::collections::HashMap::default();
         } else if let Some(rest) = line.strip_prefix("  order") {
             cur_order = rest.split_whitespace().map(String::from).collect();
         } else if let Some(rest) = line.strip_prefix("  loop ") {

@@ -1,25 +1,18 @@
 [package]
-name = "rust-codegen"
+name = "dampfr-codegen"
 version = "0.0.0"
 edition = "2024"
 publish = false
 description = "Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Track D of the dampf→Rust port)"
 
 [dependencies]
-rust-mir = { path = "../rust-mir" }
-dampf-rs = { path = "../rust" }
-rust-emu = { path = "../rust-emu" }
+dampfr-mir = { path = "../mir" }
+dampfr-frontend = { path = "../frontend" }
+dampfr-emu = { path = "../emu" }
 
 [[bin]]
-name = "rust-codegen"
+name = "dampfr"
 path = "src/main.rs"
 
 [lib]
 path = "src/lib.rs"
-
-[profile.dev]
-opt-level = 0
-
-[profile.release]
-opt-level = 3
-lto = "thin"

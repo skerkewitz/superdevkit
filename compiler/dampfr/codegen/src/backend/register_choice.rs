@@ -20,8 +20,8 @@
 //! cycles, and goes where its group takes a register. Forms of several instructions do not reach
 //! across one.
 
-use rust_mir::pass_limit::PassLimit;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_mir::pass_limit::PassLimit;
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 use crate::backend::place_colouring::{owner_group, Analysis, BitSet, Group};
 use crate::lir::{liveness, reg_contents};

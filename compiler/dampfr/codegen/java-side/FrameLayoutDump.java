@@ -1,8 +1,8 @@
-/* Java-side driver for the rustFrameLayoutDiff harness.
+/* Java-side driver for the dampfrFrameLayoutDiff harness.
  *
  * Reads one .c file, runs it through dampf's frontend + MIR lowering (no optimizer passes), and
  * prints dampf.backend.FrameLayout's decisions for every function. The format matches
- * `rust-codegen frame-layout <file.c>` byte-for-byte:
+ * `dampfr frame-layout <file.c>` byte-for-byte:
  *
  *     func <name>
  *       size <size>

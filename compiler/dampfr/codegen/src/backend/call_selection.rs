@@ -10,7 +10,7 @@
 //! The Rust port takes an explicit `Module` reference; Java accesses the module through
 //! `sel.gen.module` and `MirCodeGen`'s back-pointer.
 
-use rust_mir::mir::{InstrId, MType, Module, Op, Value};
+use dampfr_mir::mir::{InstrId, MType, Module, Op, Value};
 
 use crate::backend::arith_selection;
 use crate::backend::frame_layout::{FrameKey, FrameLayout};
@@ -77,12 +77,12 @@ pub fn call(sel: &mut Selection, module: &Module, iid: InstrId, callee_bases: &C
 /// offset inside that frame. Java computes this through `sel.placeOf(p, w)` because the
 /// Selection sees every function's places in one combined map; our Rust Selection only holds
 /// the current function's places, so we take the callee's frame layout as an argument.
-fn param_place_of(sel: &Selection, callee: &rust_mir::mir::Function, callee_base: i32, k: usize, w: i32) -> Mem {
+fn param_place_of(sel: &Selection, callee: &dampfr_mir::mir::Function, callee_base: i32, k: usize, w: i32) -> Mem {
     // Use the callee's own FrameLayout to find the param's offset within its frame, then add
     // the callee's base.
-    let ranges = rust_mir::analysis::ranges::Ranges::analyze(callee);
+    let ranges = dampfr_mir::analysis::ranges::Ranges::analyze(callee);
     let layout = FrameLayout::new(callee, &ranges);
-    let pid = rust_mir::mir::ParamId(k);
+    let pid = dampfr_mir::mir::ParamId(k);
     let pin = *layout.offset.get(&FrameKey::Param(pid))
         .unwrap_or_else(|| panic!("no param place in callee '{}'", callee.name));
     let off = callee_base + pin + 2 * w;
@@ -101,7 +101,7 @@ fn param_place_of(sel: &Selection, callee: &rust_mir::mir::Function, callee_base
 /// test harness here uses a precomputed map.
 #[derive(Default, Debug, Clone)]
 pub struct CalleeFrames {
-    bases: dampf_rs::collections::HashMap<String, i32>,
+    bases: dampfr_frontend::collections::HashMap<String, i32>,
 }
 
 impl CalleeFrames {
@@ -116,9 +116,9 @@ impl CalleeFrames {
 mod tests {
     use super::*;
     use crate::backend::frame_layout::FrameLayout;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::analysis::ranges::Ranges;
-    use rust_mir::mir::{BlockId, Function, Instr, Op, Value};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::analysis::ranges::Ranges;
+    use dampfr_mir::mir::{BlockId, Function, Instr, Op, Value};
 
     fn pos() -> SourcePos {
         SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)

@@ -4,7 +4,7 @@
 //! files and procedures, and the symbols. Port of `dampf.asm.DbgWriter`, byte for byte, without the
 //! C functions and their static variables, which only Java's naive code generator names.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 

@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use rust_mir::mir::{Function, Module};
+use dampfr_mir::mir::{Function, Module};
 
 use crate::asm::asm_function::{LOCALS, param_bytes};
 use crate::asm_functions::param_symbol;

@@ -1,18 +1,18 @@
 ---
 title: Writing C for dampf
 sources:
-  - compiler/src/main/resources/dampf/include/string.h
+  - compiler/dampf/src/main/resources/dampf/include/string.h
   - docs/ADR.md
   - docs/adr/*.md
   - docs/subset.md
-  - compiler/src/main/resources/dampf/include/stdint.h
-  - compiler/src/main/resources/dampf/include/dampf.h
-  - compiler/src/main/java/dampf/frontend/Preprocessor.java
-  - compiler/src/main/java/dampf/frontend/pp/*.java
-  - compiler/src/main/java/dampf/frontend/SystemHeaders.java
-  - compiler/src/main/java/dampf/check/CallGraph.java
-  - compiler/src/main/java/dampf/Main.java
-  - compiler/src/test/resources/exec/calls.c
+  - compiler/dampf/src/main/resources/dampf/include/stdint.h
+  - compiler/dampf/src/main/resources/dampf/include/dampf.h
+  - compiler/dampf/src/main/java/dampf/frontend/Preprocessor.java
+  - compiler/dampf/src/main/java/dampf/frontend/pp/*.java
+  - compiler/dampf/src/main/java/dampf/frontend/SystemHeaders.java
+  - compiler/dampf/src/main/java/dampf/check/CallGraph.java
+  - compiler/dampf/src/main/java/dampf/Main.java
+  - compiler/dampf/src/test/resources/exec/calls.c
   - lib/C_STYLE.md
 audience: Game programmers who write C and want it to compile with dampf and gcc alike
 ---
@@ -35,7 +35,7 @@ everything outside it is rejected with a message, and that the subset is what a 
    and dampf stores it in the smallest width that holds them, usually a byte.
 2. **Same arithmetic as gcc on the PC** – integer promotions to a 32-bit `int`, wrapping,
    truncation, division towards zero, arithmetic `>>`. One short example where the promotion
-   matters (from `compiler/src/test/resources/exec/calls.c`, `inc8` or `neg8`), with the result. Why: the PC build
+   matters (from `compiler/dampf/src/test/resources/exec/calls.c`, `inc8` or `neg8`), with the result. Why: the PC build
    is the reference. Say that dampf narrows to 8 or 16 bit only where the result is the same.
    The one place where C itself lets the two builds differ: the order in which a call's
    arguments are evaluated (part 2 of `lib/C_STYLE.md`), and what to write instead.

@@ -11,7 +11,7 @@ use crate::loops;
 use crate::mir::{
     BinOp, Block, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, Pred, Value,
 };
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::rc::Rc;
 
 /// Changes of one value before it is widened.

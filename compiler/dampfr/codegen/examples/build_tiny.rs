@@ -2,7 +2,7 @@
 //! it), through the Rust pipeline, and writes it to a path. Used for quick byte-identity
 //! checks against Java's output.
 
-use rust_codegen::rom::build_native;
+use dampfr_codegen::rom::build_native;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

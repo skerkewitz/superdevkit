@@ -1,11 +1,11 @@
 //! The places of the contexts are those Java's `ContextAreas` gives (`InterruptContextsTest`).
 
-use rust_mir::pass_limit::PassLimit;
+use dampfr_mir::pass_limit::PassLimit;
 use super::*;
 use crate::backend::mir_codegen::emit_module_functions;
 use crate::lir::{LFunction, LOperand, Width};
 use crate::target::master_cycles::Code;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use Interrupt::{IRQ, NMI};
 
 #[test]
@@ -27,11 +27,11 @@ fn a_contexts_frames_may_not_reach_the_first_page() {
 }
 
 fn program(src: &str) -> (Module, Contexts) {
-    let tokens = dampf_rs::lex::lex(src, std::rc::Rc::new("t.c".to_string())).unwrap_or_else(|e| panic!("lex: {}", e.msg));
-    let mut program = dampf_rs::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
-    dampf_rs::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
-    let contexts = rust_mir::context_copies::run(&mut program, "test_main").expect("not refused");
-    (rust_mir::lower::lower(&program), contexts)
+    let tokens = dampfr_frontend::lex::lex(src, std::rc::Rc::new("t.c".to_string())).unwrap_or_else(|e| panic!("lex: {}", e.msg));
+    let mut program = dampfr_frontend::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
+    dampfr_frontend::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
+    let contexts = dampfr_mir::context_copies::run(&mut program, "test_main").expect("not refused");
+    (dampfr_mir::lower::lower(&program), contexts)
 }
 
 /// Every place a function's operands name, as the CPU reaches it: what is written with the direct
@@ -73,8 +73,8 @@ fn check_apart(src: &str, optimised: bool) -> Vec<LFunction> {
     let (mut module, contexts) = program(src);
     if optimised {
         let roots: Vec<&str> = std::iter::once("_test_main").chain(contexts.handlers.values().map(String::as_str)).collect();
-        rust_mir::reachable::run(&mut module, &roots);
-        rust_mir::optimizer::run(&mut module);
+        dampfr_mir::reachable::run(&mut module, &roots);
+        dampfr_mir::optimizer::run(&mut module);
     }
     let emitted = emit_module_functions(&module, &Code::fast(), &contexts, &HashMap::default(), &PassLimit::none()).expect("compiles");
     let mut above = snes::STACK;

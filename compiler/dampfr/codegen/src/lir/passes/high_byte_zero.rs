@@ -14,7 +14,7 @@
 //! Dataflow state is keyed by `(block_index, position_within_block_instrs)`, mirroring Java's
 //! `IdentityHashMap<LInstr, Integer>` (same lookups, without instruction identity).
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{block_moves, DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand, Owner};

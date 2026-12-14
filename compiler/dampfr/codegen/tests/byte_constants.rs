@@ -4,11 +4,11 @@
 use std::rc::Rc;
 
 fn lir(src: &str) -> String {
-    let toks = dampf_rs::lex::lex(src, Rc::new("t.c".to_string())).expect("lex");
-    let mut prog = dampf_rs::parse::parse(toks).expect("parse");
-    dampf_rs::check::check(&mut prog).expect("check");
-    let speeds = rust_codegen::target::master_cycles::Code::fast();
-    rust_codegen::codegen::emit_module_lir_text(&rust_mir::lower::lower(&prog), &speeds, &Default::default(), &Default::default()).expect("code")
+    let toks = dampfr_frontend::lex::lex(src, Rc::new("t.c".to_string())).expect("lex");
+    let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
+    dampfr_frontend::check::check(&mut prog).expect("check");
+    let speeds = dampfr_codegen::target::master_cycles::Code::fast();
+    dampfr_codegen::codegen::emit_module_lir_text(&dampfr_mir::lower::lower(&prog), &speeds, &Default::default(), &Default::default()).expect("code")
 }
 
 #[test]

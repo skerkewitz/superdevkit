@@ -19,12 +19,12 @@
 //!   The real driver — `MirCodeGen.layout()` — builds those from `FrameLayout.offset` plus
 //!   the base of each function's frame. Tests populate `place` directly.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use rust_mir::analysis::ranges::Ranges;
-use rust_mir::mir::{BlockId, Function, InstrId, MType, ParamId, Value};
-use rust_mir::range::Range;
+use dampfr_mir::analysis::ranges::Ranges;
+use dampfr_mir::mir::{BlockId, Function, InstrId, MType, ParamId, Value};
+use dampfr_mir::range::Range;
 
 use crate::backend::asm_writer::AsmWriter;
 use crate::backend::frame_layout::{Address, FrameKey, FrameLayout};
@@ -837,8 +837,8 @@ impl SelectionCtx for Selection {
 mod tests {
     use super::*;
     use crate::backend::arith_selection as arith;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::mir::{BlockId, Instr, Op};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::mir::{BlockId, Instr, Op};
 
     fn pos() -> SourcePos { SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1) }
 
@@ -1014,7 +1014,7 @@ mod tests {
     fn mask_result_i1_emits_and_1() {
         let mut f = fresh_fn("t");
         let iid = f.add(BlockId(0), Instr {
-            op: Op::Cast(rust_mir::mir::CastKind::Zext), ty: MType::I1,
+            op: Op::Cast(dampfr_mir::mir::CastKind::Zext), ty: MType::I1,
             ops: vec![Value::constant(MType::I8, 0)],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -1032,7 +1032,7 @@ mod tests {
         // instr: %0 = const i16 42; marked forward.
         let mut f = fresh_fn("t");
         let iid = f.add(BlockId(0), Instr {
-            op: Op::Bin(rust_mir::mir::BinOp::Add), ty: MType::I16,
+            op: Op::Bin(dampfr_mir::mir::BinOp::Add), ty: MType::I16,
             ops: vec![Value::constant(MType::I16, 1), Value::constant(MType::I16, 1)],
             pos: pos(), block: Some(BlockId(0)),
         });
@@ -1055,7 +1055,7 @@ mod tests {
         let x = Value::constant(MType::I16, 3);
         let y = Value::constant(MType::I16, 5);
         let iid = f.add(BlockId(0), Instr {
-            op: Op::Bin(rust_mir::mir::BinOp::Add), ty: MType::I16,
+            op: Op::Bin(dampfr_mir::mir::BinOp::Add), ty: MType::I16,
             ops: vec![x, y], pos: pos(), block: Some(BlockId(0)),
         });
         let mut s = mk(f);
@@ -1101,7 +1101,7 @@ mod tests {
         let mut f = fresh_fn("t");
         let (p, q) = (f.add_param("p".into(), MType::I16), f.add_param("q".into(), MType::I16));
         let shift = f.add(BlockId(0), Instr {
-            op: Op::Bin(rust_mir::mir::BinOp::Shl), ty: MType::I16, ops: vec![Value::Param(p), Value::Param(q)], pos: pos(), block: Some(BlockId(0)),
+            op: Op::Bin(dampfr_mir::mir::BinOp::Shl), ty: MType::I16, ops: vec![Value::Param(p), Value::Param(q)], pos: pos(), block: Some(BlockId(0)),
         });
         let mut s = mk(f);
         crate::backend::arith_selection::shift(&mut s, shift);

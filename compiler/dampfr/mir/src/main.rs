@@ -1,18 +1,18 @@
-//! rust-mir CLI.
+//! dampfr-mir CLI.
 //!
 //! ```text
-//! rust-mir run <file.c>       reads a C file, lowers to MIR, calls `_test_main`, prints the
+//! dampfr-mir run <file.c>       reads a C file, lowers to MIR, calls `_test_main`, prints the
 //!                             final value of every scalar global as `<label> <bytes-in-hex>`
-//! rust-mir mir <file.c>       reads a C file, lowers to MIR, prints the MIR as text (matches
+//! dampfr-mir mir <file.c>       reads a C file, lowers to MIR, prints the MIR as text (matches
 //!                             `dampf.mir.Printer.print` byte-for-byte on the slice subset)
-//! rust-mir mir-opt <file.c>   as `mir` but runs the MIR optimizer first (matches
+//! dampfr-mir mir-opt <file.c>   as `mir` but runs the MIR optimizer first (matches
 //!                             `dampf.tools.Mir -O` byte-for-byte on the opt-subset)
-//! rust-mir ranges <file.c>    lowers, runs Ranges + CountedLoops + Hints, and dumps the
+//! dampfr-mir ranges <file.c>    lowers, runs Ranges + CountedLoops + Hints, and dumps the
 //!                             result as plain text (matches `RangesDump` byte-for-byte on
 //!                             the analysis-subset)
 //! ```
 //!
-//! Each takes `-I dir` and `-D name[=value]` for the preprocessor (`dampf_rs::pp`).
+//! Each takes `-I dir` and `-D name[=value]` for the preprocessor (`dampfr_frontend::pp`).
 //!
 //! Exit codes:
 //!   0  success (globals or MIR text on stdout)
@@ -20,9 +20,9 @@
 //!      handler, missing `_test_main`, pointer/array construct outside slice-2's scope, …)
 //!   1  hard failure (interpreter error on a file that lowered successfully) — a bug
 
-use dampf_rs::ast::Type;
-use dampf_rs::{check, lex, parse, pp};
-use rust_mir::{interpret::Interpreter, lower::lower, optimizer, printer::print as print_mir};
+use dampfr_frontend::ast::Type;
+use dampfr_frontend::{check, lex, parse, pp};
+use dampfr_mir::{interpret::Interpreter, lower::lower, optimizer, printer::print as print_mir};
 use std::env;
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -41,14 +41,14 @@ fn main() -> ExitCode {
         [cmd, path] if cmd == "mir-opt" => cmd_mir(path, &options, true),
         [cmd, path] if cmd == "ranges" => cmd_ranges(path, &options),
         _ => {
-            eprintln!("usage: rust-mir (run|mir|mir-opt|ranges) [-I dir] [-D name[=value]] <file.c>");
+            eprintln!("usage: dampfr-mir (run|mir|mir-opt|ranges) [-I dir] [-D name[=value]] <file.c>");
             ExitCode::from(2)
         }
     }
 }
 
 enum Prepared {
-    Ok(dampf_rs::ast::Program),
+    Ok(dampfr_frontend::ast::Program),
     Skip(String),
 }
 
@@ -71,13 +71,13 @@ fn prepare(path: &str, options: &pp::Options) -> Prepared {
     }
     // ADR-6FQ4NSHE: duplicate helpers that an interrupt handler and the main code both
     // reach, so each context gets its own frames. A no-op when there is no handler.
-    if let Err(e) = rust_mir::context_copies::run(&mut prog, "test_main") {
+    if let Err(e) = dampfr_mir::context_copies::run(&mut prog, "test_main") {
         return Prepared::Skip(format!("{}: {}", e.pos, e.msg));
     }
     Prepared::Ok(prog)
 }
 
-fn lower_or_skip(prog: &dampf_rs::ast::Program) -> Result<rust_mir::mir::Module, String> {
+fn lower_or_skip(prog: &dampfr_frontend::ast::Program) -> Result<dampfr_mir::mir::Module, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lower(prog))).map_err(|e| {
         match e.downcast_ref::<String>() {
             Some(s) => s.clone(),
@@ -152,7 +152,7 @@ fn cmd_run(path: &str, options: &pp::Options) -> ExitCode {
     };
 
     // Require a defined `test_main` in the source — matches MirGlobals.java. Lower translates
-    // dampf-rs' `_f_test_main` to `_test_main`, same as Java's AstBuilder.
+    // dampfr-frontend's `_f_test_main` to `_test_main`, same as Java's AstBuilder.
     if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
         eprintln!("skip: no test_main defined");
         return ExitCode::from(2);
@@ -194,7 +194,7 @@ fn cmd_run(path: &str, options: &pp::Options) -> ExitCode {
         };
         // Use the same label translation Lower uses: Rust frontend labels globals `_g_<n>`,
         // MIR (and so the interpreter's table) stores them as `_<n>`.
-        let mir_name = rust_mir::lower::mir_label(&g.label);
+        let mir_name = dampfr_mir::lower::mir_label(&g.label);
         let addr = interp.address_of(&mir_name);
         let bits = interp.load(addr, size);
         let mut hex = String::new();
@@ -207,8 +207,8 @@ fn cmd_run(path: &str, options: &pp::Options) -> ExitCode {
 }
 
 fn cmd_ranges(path: &str, options: &pp::Options) -> ExitCode {
-    use rust_mir::analysis::{counted_loops::CountedLoops, Hints};
-    use rust_mir::mir::MType;
+    use dampfr_mir::analysis::{counted_loops::CountedLoops, Hints};
+    use dampfr_mir::mir::MType;
 
     let prog = match prepare(path, options) {
         Prepared::Ok(p) => p,
@@ -249,7 +249,7 @@ fn cmd_ranges(path: &str, options: &pp::Options) -> ExitCode {
         let r = &all_ranges[fi];
 
         // Number value-producing instructions %0, %1, … in block order, matching Printer.
-        let mut ids: dampf_rs::collections::HashMap<usize, i32> = dampf_rs::collections::HashMap::default();
+        let mut ids: dampfr_frontend::collections::HashMap<usize, i32> = dampfr_frontend::collections::HashMap::default();
         let mut n = 0i32;
         for b in &f.blocks {
             for iid in &b.instrs {
@@ -264,7 +264,7 @@ fn cmd_ranges(path: &str, options: &pp::Options) -> ExitCode {
             for iid in &b.instrs {
                 let node = &f.nodes[iid.0];
                 if !is_int_mty(node.ty) { continue; }
-                let v = rust_mir::mir::Value::Instr(*iid);
+                let v = dampfr_mir::mir::Value::Instr(*iid);
                 let s = r.of(f, &v);
                 let u = r.of_unsigned(f, &v);
                 let name = ids.get(&iid.0).copied().unwrap_or(-1);
@@ -316,13 +316,13 @@ fn cmd_ranges(path: &str, options: &pp::Options) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn is_int_mty(t: rust_mir::mir::MType) -> bool {
-    use rust_mir::mir::MType;
+fn is_int_mty(t: dampfr_mir::mir::MType) -> bool {
+    use dampfr_mir::mir::MType;
     matches!(t, MType::I1 | MType::I8 | MType::I16 | MType::I32)
 }
 
-fn pred_sym(p: rust_mir::mir::Pred) -> &'static str {
-    use rust_mir::mir::Pred;
+fn pred_sym(p: dampfr_mir::mir::Pred) -> &'static str {
+    use dampfr_mir::mir::Pred;
     match p {
         Pred::Eq => "eq", Pred::Ne => "ne",
         Pred::Ult => "ult", Pred::Ule => "ule", Pred::Ugt => "ugt", Pred::Uge => "uge",

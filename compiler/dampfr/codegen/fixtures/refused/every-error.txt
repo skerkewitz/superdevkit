@@ -1,6 +1,6 @@
 A case for every place in dampf's front end, checks and driver that gives an error or a warning, for
-rustRefusedDiff (the format is in java-side/RefusedDump.java). The names are the Java methods. An
-error in a program is a line in the table of rust/journal/rust-refusals.md.
+dampfrRefusedDiff (the format is in java-side/RefusedDump.java). The names are the Java methods. An
+error in a program is a line in the table of compiler/dampfr/frontend/journal/rust-refusals.md.
 
 //// specs
 #include <stdint.h>

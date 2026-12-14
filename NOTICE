@@ -48,16 +48,16 @@ This product includes software from third parties:
   java/antlr4-runtime-4.13.2.jar, and the code ANTLR generates into dampf's parser.
   Copyright (c) 2012-2022 The ANTLR Project. BSD licence, text below.
 
-- The C grammar compiler/src/main/antlr/dampf/parser/CLexer.g4 and CParser.g4, from
+- The C grammar compiler/dampf/src/main/antlr/dampf/parser/CLexer.g4 and CParser.g4, from
   antlr/grammars-v4 (https://github.com/antlr/grammars-v4), commit
   754339a6bf1e8e622fdce4e26dc846baee603ff4, and the parser dampf's jar contains that is generated
   from it. Copyright (c) 2013 Sam Harwell. BSD licence, text below.
 
-- The parser support classes in compiler/src/main/java/dampf/parser/ (CLexerBase, adapted,
+- The parser support classes in compiler/dampf/src/main/java/dampf/parser/ (CLexerBase, adapted,
   and CParserBase, Symbol, SymbolTable, TypeClassification), from the same commit of
   antlr/grammars-v4 (c/Java/), written by Ken Domino and the other contributors of grammars-v4.
   At that commit these files carry no licence notice of their own. The changes to them are
-  listed in compiler/src/main/antlr/dampf/parser/README.md.
+  listed in compiler/dampf/src/main/antlr/dampf/parser/README.md.
 
 - In the release zips, a Java runtime in jre/: OpenJDK as Eclipse Temurin 25.0.5+8, cut down with
   jlink and unmodified otherwise. GNU General Public License v2 with the Classpath Exception; the
@@ -70,7 +70,7 @@ This product includes software from third parties:
 
 - Rachael's S-DSP, lib/rachael/dsp.c, is a port to C of the S-DSP of ares
   (https://github.com/ares-emulator/ares, ares/sfc/dsp), and the SPC700s of dampf's emulator and
-  of Rachael (compiler/src/main/java/dampf/emu/Spc700.java, lib/rachael/spc700.c) follow ares's
+  of Rachael (compiler/dampf/src/main/java/dampf/emu/Spc700.java, lib/rachael/spc700.c) follow ares's
   cycle sequences. Copyright (c) 2004-2025 ares team, Near et al. ISC licence, text below. The
   kit's tests compare Rachael's S-DSP with blargg's (snes_spc 0.9.0, LGPL 2.1), which they fetch
   and build for themselves; it is not part of the kit.

@@ -12,9 +12,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use dampf_rs::ast::Interrupt;
-use rust_mir::context_copies::Contexts;
-use rust_mir::mir::Module;
+use dampfr_frontend::ast::Interrupt;
+use dampfr_mir::context_copies::Contexts;
+use dampfr_mir::mir::Module;
 
 use crate::backend::module_layout::{ModuleLayout, PlacedFrames};
 use crate::lir::FRAME;

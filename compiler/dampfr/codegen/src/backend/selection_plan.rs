@@ -7,12 +7,12 @@
 //! Selection fields of the same name; reads `Selection.fused`/`folded` (from FrameLayout),
 //! `Selection.place`, `Selection.ranges`, `Selection.layout`, `Selection.branch_biased`.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::collections::VecDeque;
 
-use rust_mir::analysis::counted_loops::CountedLoops;
-use rust_mir::loops;
-use rust_mir::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, Pred, Value};
+use dampfr_mir::analysis::counted_loops::CountedLoops;
+use dampfr_mir::loops;
+use dampfr_mir::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, Pred, Value};
 
 use crate::backend::arith_selection;
 use crate::backend::frame_layout::{self, FrameKey};
@@ -561,7 +561,7 @@ fn after_blocks(loop_: &loops::Loop, s: BlockId, f: &Function) -> Option<HashSet
     if out.contains(&s) { None } else { Some(out) }
 }
 
-fn in_inner_loop(b: BlockId, outer: &rust_mir::analysis::counted_loops::Loop, all: &[rust_mir::analysis::counted_loops::Loop]) -> bool {
+fn in_inner_loop(b: BlockId, outer: &dampfr_mir::analysis::counted_loops::Loop, all: &[dampfr_mir::analysis::counted_loops::Loop]) -> bool {
     for l in all {
         if std::ptr::eq(l, outer) { continue; }
         if outer.inner.contains(l.inner.head) && l.inner.contains(b) {
@@ -814,8 +814,8 @@ mod tests {
     use super::*;
     use crate::backend::frame_layout::FrameLayout;
     use crate::backend::selection::Selection;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::mir::{BlockId, Instr};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::mir::{BlockId, Instr};
 
     fn pos() -> SourcePos { SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1) }
 
@@ -826,7 +826,7 @@ mod tests {
     }
 
     fn mk(function: Function) -> Selection {
-        let ranges = rust_mir::analysis::ranges::Ranges::analyze(&function);
+        let ranges = dampfr_mir::analysis::ranges::Ranges::analyze(&function);
         let layout = FrameLayout::new(&function, &ranges);
         let mut s = Selection::new(function, ranges, layout);
         for (k, v) in s.layout.offset.clone() { s.place.insert(k, v); }

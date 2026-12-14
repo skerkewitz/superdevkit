@@ -1,9 +1,9 @@
-/* Java-side driver for the rustTimingDiff harness.
+/* Java-side driver for the dampfrTimingDiff harness.
  *
  * Reads one .c file, runs it through dampf's full backend (frontend + MIR + MirCodeGen), and
  * emits:
  *   1. stdout:  `func <name>\n  bound <best> <worst>` per function (Java's reference bounds).
- *   2. --bundle <path>:  everything Rust needs to reproduce those bounds, split into sections:
+ *   2. --bundle <path>:  everything dampfr needs to reproduce those bounds, split into sections:
  *        ===META===
  *        func <name>
  *          order <bname> <bname> ...

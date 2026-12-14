@@ -6,7 +6,7 @@
 //! g = 42; }`). As long as the snapshot is an accurate reflection of what Java emits, a ROM
 //! built from it by the Rust side matches Java's ROM byte-for-byte.
 
-use rust_codegen::rom::build_native;
+use dampfr_codegen::rom::build_native;
 
 /// Exact-match snapshot of what Java dampf writes for the tiny C file in slice-2.
 const TINY_MODULE: &str = include_str!("fixtures/tiny_from_java.s");

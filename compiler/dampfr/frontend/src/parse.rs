@@ -2,7 +2,7 @@
 //! `AstBuilder` does: an expression ([`expr`]) gets its type, its conversions ([`value`]) and its
 //! value, if it is constant, as soon as it is read. What dampf refuses, and what it warns about, has
 //! Java's text and place, and comes in Java's order. Where that copies a fault of Java a comment says
-//! `Java fault a` (b, c, e, f, i): rust/journal/rust-refusals.md has them, to be removed with Java's.
+//! `Java fault a` (b, c, e, f, i): compiler/dampfr/frontend/journal/rust-refusals.md has them, to be removed with Java's.
 
 mod expr;
 mod value;

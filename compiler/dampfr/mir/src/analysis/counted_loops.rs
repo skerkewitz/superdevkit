@@ -9,7 +9,7 @@ use crate::analysis::ranges::{self, Range};
 use crate::cfg;
 use crate::loops;
 use crate::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, Pred, Value};
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::collections::VecDeque;
 
 /// No bound on the head runs.

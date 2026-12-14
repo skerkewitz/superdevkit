@@ -6,7 +6,7 @@
 
 use crate::cfg;
 use crate::mir::*;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 /// Returns whether a load was replaced.
 pub fn run(m: &Module, f: &mut Function) -> bool {

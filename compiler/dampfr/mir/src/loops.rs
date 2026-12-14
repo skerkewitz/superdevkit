@@ -7,7 +7,7 @@
 
 use crate::cfg;
 use crate::mir::*;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct Loop {

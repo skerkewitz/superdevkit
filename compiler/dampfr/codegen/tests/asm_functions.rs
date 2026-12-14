@@ -1,12 +1,12 @@
 //! DAMPF_ASM in a program: finding and reading the files, and what is refused. The messages are
 //! those of dampf (`dampf.AsmFunctions`, `dampf.Compiler.checkAsmInInterrupts`).
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use dampf_rs::ast::Program;
-use rust_codegen::asm_functions::{self, AsmFunction};
+use dampfr_frontend::ast::Program;
+use dampfr_codegen::asm_functions::{self, AsmFunction};
 
 const TWICE_PLUS: &str = "
         .p816
@@ -34,7 +34,7 @@ struct Files {
 
 impl Files {
     fn new(test: &str, asm: &str) -> Files {
-        let dir = std::env::temp_dir().join(format!("rust-codegen-asm-{}-{test}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("dampfr-asm-{}-{test}", std::process::id()));
         std::fs::create_dir_all(dir.join("asm")).unwrap();
         std::fs::write(dir.join("asm/f.s"), asm).unwrap();
         Files { dir }
@@ -47,9 +47,9 @@ impl Files {
 
     fn parse(&self, src: &str) -> Program {
         let file = Rc::new(self.dir.join("p.c").display().to_string());
-        let tokens = dampf_rs::lex::lex(src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
-        let mut program = dampf_rs::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
-        dampf_rs::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
+        let tokens = dampfr_frontend::lex::lex(src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
+        let mut program = dampfr_frontend::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
+        dampfr_frontend::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
         program
     }
 
@@ -102,8 +102,8 @@ fn the_file_is_next_to_the_header_that_defines_the_function() {
     let collect = |src: &str| {
         let source = files.dir.join("p.c");
         std::fs::write(&source, src).unwrap();
-        let options = dampf_rs::pp::Options { include_dirs: vec![folder.display().to_string()], ..Default::default() };
-        let text = dampf_rs::pp::preprocess(&source.display().to_string(), &options).unwrap_or_else(|e| panic!("{e}"));
+        let options = dampfr_frontend::pp::Options { include_dirs: vec![folder.display().to_string()], ..Default::default() };
+        let text = dampfr_frontend::pp::preprocess(&source.display().to_string(), &options).unwrap_or_else(|e| panic!("{e}"));
         asm_functions::collect(&files.parse(&text), "test_main", true, &HashMap::default()).map_err(|e| files.without_folder(&e.to_string()))
     };
 
@@ -159,7 +159,7 @@ fn an_interrupt_handler_may_not_reach_an_assembly_function() {
     let check = |src: &str| {
         let mut program = files.program(src);
         let asm = asm_functions::collect(&program, "test_main", true, &HashMap::default()).expect("analysed");
-        let contexts = rust_mir::context_copies::run(&mut program, "test_main").expect("well formed");
+        let contexts = dampfr_mir::context_copies::run(&mut program, "test_main").expect("well formed");
         asm_functions::check_interrupts(&asm, &contexts, &program).map_err(|e| files.without_folder(&e.to_string()))
     };
     let seven = "uint16_t g;\nuint16_t seven(void) [[dampf::asm(\"asm/f.s\")]] { return 7; }\nvoid through(void) { g = seven(); }\n";

@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * The Java side of {@code dev/rust_speed.sh}: {@code gen dir n} writes the first n programs of each random
+ * The Java side of {@code dev/dampfr_speed.sh}: {@code gen dir n} writes the first n programs of each random
  * generator into dir, {@code compile dir n out} compiles them one after another in this one (so warm) process
  * and prints the seconds of each generator.
  */

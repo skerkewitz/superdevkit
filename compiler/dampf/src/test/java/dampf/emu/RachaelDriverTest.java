@@ -30,7 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class RachaelDriverTest {
     private static final Path SONG = Path.of("examples/music/assets/music/sprite_run.zip");
-    private static final Path MESEN = Path.of("compiler/src/test/resources/rachael/sprite_run-mesen.txt");
+    private static final Path MESEN = Path.of("compiler/dampf/src/test/resources/rachael/sprite_run-mesen.txt");
     private static final int TICKS = 3112;
     private static final String[] PARTS = { "driver", "song", "directory", "samples" };
 
@@ -41,7 +41,7 @@ class RachaelDriverTest {
     void playsTheSongAsMesen() throws IOException, InterruptedException {
         Path exe = tmp.resolve("driver_run");
         Processes.check(Path.of("."), Duration.ofMinutes(1), List.of("cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-                "-I", "lib/include", "-I", "lib/rachael", "compiler/src/test/resources/rachael/driver_run.c",
+                "-I", "lib/include", "-I", "lib/rachael", "compiler/dampf/src/test/resources/rachael/driver_run.c",
                 "lib/rachael/sfx.c", "lib/rachael/music.c", "lib/rachael/apu.c", "lib/rachael/spc700.c", "lib/rachael/dsp.c",
                 "-o", exe.toString()));
         Path[] file = new Path[PARTS.length];

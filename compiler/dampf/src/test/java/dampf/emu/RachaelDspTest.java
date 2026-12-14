@@ -40,7 +40,7 @@ import org.junit.jupiter.api.io.TempDir;
  * starts its random writes after 16 samples, when the two have settled.
  */
 class RachaelDspTest {
-    private static final Path HASHES = Path.of("compiler/src/test/resources/rachael/dsp-scenarios.txt");
+    private static final Path HASHES = Path.of("compiler/dampf/src/test/resources/rachael/dsp-scenarios.txt");
     private static final Path CACHE = Path.of(System.getProperty("user.home"), ".cache", "dampf", "snes_spc");
     /** blarggs-audio-libraries/snes_spc, the commit of 0.9.0 as published. */
     private static final String SNES_SPC = "https://raw.githubusercontent.com/blarggs-audio-libraries/snes_spc/"
@@ -100,7 +100,7 @@ class RachaelDspTest {
     private Path rachael() throws IOException {
         Path exe = tmp.resolve("dsp_run");
         Processes.check(Path.of("."), Duration.ofMinutes(1), List.of("cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-                "-I", "lib/include", "-I", "lib/rachael", "compiler/src/test/resources/rachael/dsp_run.c", "lib/rachael/dsp.c",
+                "-I", "lib/include", "-I", "lib/rachael", "compiler/dampf/src/test/resources/rachael/dsp_run.c", "lib/rachael/dsp.c",
                 "-o", exe.toString()));
         return exe;
     }
@@ -188,7 +188,7 @@ class RachaelDspTest {
         }
         Path exe = tmp.resolve("blargg_run");
         Processes.check(Path.of("."), Duration.ofMinutes(2), List.of("c++", "-O2", "-I", CACHE.toString(),
-                "compiler/src/test/resources/rachael/blargg_run.cpp", CACHE.resolve("SPC_DSP.cpp").toString(), "-o", exe.toString()));
+                "compiler/dampf/src/test/resources/rachael/blargg_run.cpp", CACHE.resolve("SPC_DSP.cpp").toString(), "-o", exe.toString()));
         return exe;
     }
 }

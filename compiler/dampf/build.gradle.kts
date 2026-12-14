@@ -59,7 +59,7 @@ tasks.test {
     timeout.set(Duration.ofHours(2))
     // dampf's headers from the sources (SystemHeaders), so that the paths in the output are the
     // same on every run and machine
-    systemProperty("dampf.include", "compiler/src/main/resources/dampf/include")
+    systemProperty("dampf.include", "compiler/dampf/src/main/resources/dampf/include")
     // the installed superdevkit command (the BRR Lab and the desktop tests run it)
     dependsOn(":cli:installDist")
     // Files the tests read that are not on the class path: without them as inputs, a change to

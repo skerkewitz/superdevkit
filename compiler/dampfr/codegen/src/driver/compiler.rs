@@ -1,13 +1,13 @@
 //! From the source files to the program's assembly: the front end over all of them, then
 //! [`program::compile`]. On the way it writes the timing report.
 
-use dampf_rs::front_end::{self, Error, Source};
-use dampf_rs::pp;
-use dampf_rs::source::SourcePos;
+use dampfr_frontend::front_end::{self, Error, Source};
+use dampfr_frontend::pp;
+use dampfr_frontend::source::SourcePos;
 
 use crate::driver::{Failure, arguments::Arguments, output, paths};
 use crate::program::{self, Assembly, Options};
-use rust_mir::pass_limit::PassLimit;
+use dampfr_mir::pass_limit::PassLimit;
 
 pub fn compile(args: &Arguments) -> Result<Assembly, Failure> {
     let defaults = pp::Options::default();

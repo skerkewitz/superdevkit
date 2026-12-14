@@ -4,7 +4,7 @@
 //! Y, A as two bytes: the passes may load only its low byte where its high byte is zero already, or
 //! take a constant from X or Y. Where ways meet, what all of them bring holds.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::collections::VecDeque;
 
 use super::{LFunction, LInstr, LItem, LOperand};

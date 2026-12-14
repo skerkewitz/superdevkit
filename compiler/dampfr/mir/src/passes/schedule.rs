@@ -10,7 +10,7 @@
 
 use crate::mir::*;
 use crate::snes_target;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 /// Returns whether anything moved.
 pub fn run(f: &mut Function) -> bool {

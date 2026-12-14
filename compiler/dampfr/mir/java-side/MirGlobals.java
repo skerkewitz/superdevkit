@@ -1,8 +1,8 @@
-/* Java-side driver for the rustMirDiff harness.
+/* Java-side driver for the dampfrMirDiff harness.
  *
  * Reads one .c file, runs it through dampf's frontend + MIR lowering + MIR interpreter, and
  * prints each scalar global's label and its bytes (little-endian hex) after test_main returns.
- * Format matches rust-mir's CLI exactly, so a plain string diff decides.
+ * Format matches dampfr-mir's CLI exactly, so a plain string diff decides.
  *
  * Exit codes:
  *   0   success, globals printed on stdout
@@ -10,7 +10,7 @@
  *       non-scalar global, pointer global, assembly function, call to a prototype etc.)
  *   1   hard failure (compile error, interpreter error) — a bug
  *
- * Compiled once by the harness against compiler/build/classes/java/main and the antlr4-runtime
+ * Compiled once by the harness against compiler/dampf/build/classes/java/main and the antlr4-runtime
  * jar; invoked once per .c file.
  */
 
@@ -96,10 +96,10 @@ public final class MirGlobals {
             return;
         }
 
-        // Print each scalar global in declaration order, matching rust-mir's `<label> <hex>` format.
+        // Print each scalar global in declaration order, matching dampfr-mir's `<label> <hex>` format.
         StringBuilder out = new StringBuilder();
         for (Variable v : program.globals()) {
-            // Only scalars; mirror what rust-mir prints (its frontend has no arrays/structs).
+            // Only scalars; mirror what dampfr-mir prints (its frontend has no arrays/structs).
             if (!(v.type() instanceof Type.Int)) continue;
             if (v.readOnly()) continue; // dampf's const-in-ROM; Rust side has no such globals yet
             int size = v.type().size();

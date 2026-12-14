@@ -14,7 +14,7 @@
 //! [`written`] runs before the choice of registers, which could turn the read of a place nobody
 //! wrote into a transfer from a register nobody set, where [`check`] would not see it any more.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::collections::VecDeque;
 
 use crate::lir::reg_contents::{self, State};

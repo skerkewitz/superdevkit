@@ -3,10 +3,10 @@
 //! real frontend; they fail loudly if a change breaks a specific MIR semantic (integer
 //! wrap, signed vs unsigned shift, SSA for a local, phi after an if-else).
 
-use dampf_rs::ast::{self as a, I16, I32, U8};
-use dampf_rs::source::SourcePos;
-use rust_mir::interpret::Interpreter;
-use rust_mir::lower::lower;
+use dampfr_frontend::ast::{self as a, I16, I32, U8};
+use dampfr_frontend::source::SourcePos;
+use dampfr_mir::interpret::Interpreter;
+use dampfr_mir::lower::lower;
 use std::rc::Rc;
 
 fn pos() -> SourcePos {

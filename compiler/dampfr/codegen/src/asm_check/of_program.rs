@@ -1,11 +1,11 @@
 //! The check for a whole program: its ROM with the C bodies, and what [`super::run`] must know of the
 //! functions and variables. Port of `dampf.Compiler.checkAsm`.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
-use dampf_rs::ast::{self, Expr, Interrupt, Type};
-use dampf_rs::calls;
-use rust_mir::lower::{CHECK_PREFIX, mir_label};
+use dampfr_frontend::ast::{self, Expr, Interrupt, Type};
+use dampfr_frontend::calls;
+use dampfr_mir::lower::{CHECK_PREFIX, mir_label};
 
 use super::{BANK_7F, Failure, Function, Param, SCRATCH, Variable, WRAM};
 use crate::asm::asm_function::{SourceError, param_bytes};
@@ -164,7 +164,7 @@ pub fn size_of(program: &ast::Program, t: &Type) -> usize {
         Type::Int(i) => i.byte_size() as usize,
         Type::Pointer { .. } => 4,
         Type::Enum { display, .. } => program.enum_sizes.get(display).copied().unwrap_or(4) as usize,
-        // (dampf takes a variable of an incomplete struct: fault i in rust/journal/rust-refusals.md)
+        // (dampf takes a variable of an incomplete struct: fault i in compiler/dampfr/frontend/journal/rust-refusals.md)
         Type::Struct { name } => program.struct_sizes.get(name).copied().unwrap_or(0) as usize,
         Type::Array { element, length } => size_of(program, element) * *length as usize,
     }

@@ -12,7 +12,7 @@
 //! the biased (x ^ $8000) form or by subtraction; `MirCodeGen` picks the cheaper form per
 //! function and sets the flag before calling the selector. Both paths are implemented here.
 
-use rust_mir::mir::{BlockId, Function, InstrId, MType, Op, Pred, Value};
+use dampfr_mir::mir::{BlockId, Function, InstrId, MType, Op, Pred, Value};
 
 use crate::backend::selection::{self as sel_mod, imm, reg as reg_mem, Selection};
 use crate::lir::{LOperand, Label};
@@ -438,9 +438,9 @@ pub fn branch_difference(sel: &mut Selection, x: &Value, y: &Value) {
 mod tests {
     use super::*;
     use crate::backend::frame_layout::FrameLayout;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::analysis::ranges::Ranges;
-    use rust_mir::mir::{BlockId, Instr};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::analysis::ranges::Ranges;
+    use dampfr_mir::mir::{BlockId, Instr};
 
     fn pos() -> SourcePos {
         SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)

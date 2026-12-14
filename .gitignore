@@ -2,8 +2,6 @@
 build/
 *.class
 
-# Cargo build artifacts for the Rust emulator port (rust-emu/).
-rust-emu/target/
 .idea/
 *.iml
 out/
@@ -16,15 +14,8 @@ docs/book/.vitepress/cache/
 docs/book/.vitepress/dist/
 __pycache__/
 
-# rust-mir: cargo build output and compiled driver classes.
-rust-mir/target/
-rust-mir/Cargo.lock
-rust-mir/java-side/*.class
-
-# rust-codegen: cargo build output and compiled driver classes.
-rust-codegen/target/
-rust-codegen/Cargo.lock
-rust-codegen/java-side/*.class
+# dampfr: Cargo's build output (compiled driver classes are *.class).
+compiler/dampfr/target/
 
 # The game's findings for the kit quote its code, which stays out of this repository (ADR-6F60Z819).
 docs/superkit-findings.md

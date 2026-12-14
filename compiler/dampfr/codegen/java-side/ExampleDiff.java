@@ -1,8 +1,8 @@
-/* Java-side driver for the rustExamplesDiff harness: every example (examples/) built by dampf and by
- * `rust-codegen build` from the same argument file, the one `superdevkit build snes` writes, and the
+/* Java-side driver for the dampfrExamplesDiff harness: every example (examples/) built by dampf and by
+ * `dampfr build` from the same argument file, the one `superdevkit build snes` writes, and the
  * two results compared.
  *
- * usage: ExampleDiff <out folder> <rust-codegen> <dampf's header folder> <list of the identical ones> <jobs>
+ * usage: ExampleDiff <out folder> <dampfr> <dampf's header folder> <list of the identical ones> <jobs>
  *
  * - The ROMs are the same: then so must be the files beside them, the timing report, the assembly, the
  *   labels (in any order: dampf's is that of a hash table) and the debug file (but for the time of the
@@ -10,7 +10,7 @@
  * - The ROMs differ: whether only the code of functions does, and the example's check.txt is played
  *   with both in dampf's emulator. The checksum of the game's state after every tick and what the
  *   sound driver got must be the same: a difference is wrong code and fails, listed or not.
- * - rust-codegen refuses the program, because a part of dampf is not ported (exit 3).
+ * - dampfr refuses the program, because a part of dampf is not ported (exit 3).
  *
  * Both compilers run as a process of their own, and the seconds each took are printed; they mean
  * something with one job only (-PexampleJobs=1).
@@ -46,17 +46,17 @@ public final class ExampleDiff {
     private enum Kind { SAME, CODE, NOT_PORTED, WRONG }
 
     /** What came out for an example; {@code detail}: what to know beside the kind. */
-    private record Outcome(String name, Kind kind, String detail, double dampfSeconds, double rustSeconds) {}
+    private record Outcome(String name, Kind kind, String detail, double dampfSeconds, double dampfrSeconds) {}
 
     private record Built(int exit, String output, double seconds) {}
 
     private final Path out;
-    private final String rust;
+    private final String dampfr;
     private final String headers;
 
-    private ExampleDiff(Path out, String rust, String headers) {
+    private ExampleDiff(Path out, String dampfr, String headers) {
         this.out = out;
-        this.rust = rust;
+        this.dampfr = dampfr;
         this.headers = headers;
     }
 
@@ -81,9 +81,9 @@ public final class ExampleDiff {
     private static boolean report(List<Outcome> outcomes, List<String> known) {
         List<String> same = outcomes.stream().filter(o -> o.kind() == Kind.SAME).map(Outcome::name).toList();
         System.out.printf("%nrustExamplesDiff: %d examples, %d with the same ROM byte for byte.%n", outcomes.size(), same.size());
-        System.out.printf(Locale.ROOT, "  %-24s %8s %8s%n", "", "dampf", "rust");
+        System.out.printf(Locale.ROOT, "  %-24s %8s %8s%n", "", "dampf", "dampfr");
         for (Outcome o : outcomes) {
-            System.out.printf(Locale.ROOT, "  %-24s %7.1fs %7.1fs  %s%n", o.name(), o.dampfSeconds(), o.rustSeconds(), switch (o.kind()) {
+            System.out.printf(Locale.ROOT, "  %-24s %7.1fs %7.1fs  %s%n", o.name(), o.dampfSeconds(), o.dampfrSeconds(), switch (o.kind()) {
                 case SAME -> "identical" + (known.contains(o.name()) ? "" : " (add it to examples-known-passing.txt)");
                 case CODE -> "only the code of functions differs; " + o.detail();
                 case NOT_PORTED -> "not compiled: " + o.detail();
@@ -106,7 +106,7 @@ public final class ExampleDiff {
         }
         // (folders of the same depth: the debug information has the way to the sources in it)
         Path dampfDir = Files.createDirectories(out.resolve(name).resolve("dampf"));
-        Path rustDir = Files.createDirectories(out.resolve(name).resolve("rust"));
+        Path dampfrDir = Files.createDirectories(out.resolve(name).resolve("dampfr"));
         String arguments = "@" + arguments(p, out.resolve(name).resolve(name + ".args"));
         String rom = name + ".sfc";
         Built d = run(dampfDir, Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Ddampf.include=" + headers,
@@ -114,7 +114,7 @@ public final class ExampleDiff {
         if (d.exit() != 0) {
             throw new IllegalStateException("dampf does not compile " + name + ": " + d.output());
         }
-        Built r = run(rustDir, rust, "build", arguments, "--headers-dir", headers, "-o", rustDir.resolve(rom).toString());
+        Built r = run(dampfrDir, dampfr, "build", arguments, "--headers-dir", headers, "-o", dampfrDir.resolve(rom).toString());
         Kind kind;
         String detail;
         if (r.exit() != 0) {
@@ -122,10 +122,10 @@ public final class ExampleDiff {
             detail = (kind == Kind.WRONG ? "exit " + r.exit() + ": " : "") + r.output().lines().reduce((a, b) -> b).orElse("");
         } else {
             byte[] dampfRom = Files.readAllBytes(dampfDir.resolve(rom));
-            byte[] rustRom = Files.readAllBytes(rustDir.resolve(rom));
-            boolean same = Arrays.equals(dampfRom, rustRom);
-            String fault = same ? otherFiles(dampfDir, rustDir) : besidesCode(dampfDir, rustDir, dampfRom, rustRom);
-            String played = same || fault != null ? null : play(example.resolve("check.txt"), dampfRom, rustRom);
+            byte[] dampfrRom = Files.readAllBytes(dampfrDir.resolve(rom));
+            boolean same = Arrays.equals(dampfRom, dampfrRom);
+            String fault = same ? otherFiles(dampfDir, dampfrDir) : besidesCode(dampfDir, dampfrDir, dampfRom, dampfrRom);
+            String played = same || fault != null ? null : play(example.resolve("check.txt"), dampfRom, dampfrRom);
             kind = fault != null || played != null && played.startsWith("tick") ? Kind.WRONG : same ? Kind.SAME : Kind.CODE;
             detail = fault != null ? fault : played;
         }
@@ -156,17 +156,17 @@ public final class ExampleDiff {
     // ---------------------------------------------------------------- the files
 
     /** With the same ROM: the first of the files beside it that differs, or null. */
-    private static String otherFiles(Path dampf, Path rust) throws IOException {
+    private static String otherFiles(Path dampf, Path dampfr) throws IOException {
         List<String> names = names(dampf, BESIDE);
-        if (!names.equals(names(rust, BESIDE))) {
-            return "the ROM is the same, the files beside it are " + names(rust, BESIDE) + ", not " + names;
+        if (!names.equals(names(dampfr, BESIDE))) {
+            return "the ROM is the same, the files beside it are " + names(dampfr, BESIDE) + ", not " + names;
         }
         for (String name : names) {
             List<String> d = comparable(dampf.resolve(name));
-            List<String> r = comparable(rust.resolve(name));
+            List<String> r = comparable(dampfr.resolve(name));
             int line = firstDifference(d, r);
             if (line >= 0) {
-                return "the ROM is the same, " + name + " is not: dampf '" + at(d, line) + "', rust '" + at(r, line) + "'";
+                return "the ROM is the same, " + name + " is not: dampf '" + at(d, line) + "', dampfr '" + at(r, line) + "'";
             }
         }
         return null;
@@ -189,15 +189,15 @@ public final class ExampleDiff {
     }
 
     /** The first difference in the header or in the assembly without the functions' code, or null. */
-    private static String besidesCode(Path dampf, Path rust, byte[] dampfRom, byte[] rustRom) throws IOException {
+    private static String besidesCode(Path dampf, Path dampfr, byte[] dampfRom, byte[] dampfrRom) throws IOException {
         // up to the checksum, which depends on the code
-        if (!Arrays.equals(dampfRom, HEADER, HEADER + 0x1C, rustRom, HEADER, HEADER + 0x1C)) {
+        if (!Arrays.equals(dampfRom, HEADER, HEADER + 0x1C, dampfrRom, HEADER, HEADER + 0x1C)) {
             return "the header differs";
         }
         List<String> d = withoutCode(dampf);
-        List<String> r = withoutCode(rust);
+        List<String> r = withoutCode(dampfr);
         int line = firstDifference(d, r);
-        return line < 0 ? null : "besides code: dampf '" + at(d, line) + "', rust '" + at(r, line) + "'";
+        return line < 0 ? null : "besides code: dampf '" + at(d, line) + "', dampfr '" + at(r, line) + "'";
     }
 
     /** The modules' lines without comments, debug information and what is between .proc and .endproc. */
@@ -234,24 +234,24 @@ public final class ExampleDiff {
     // ---------------------------------------------------------------- the check
 
     /** Plays the check with both ROMs; the text starts with "tick" where they compute something else. */
-    private static String play(Path check, byte[] dampfRom, byte[] rustRom) throws IOException {
+    private static String play(Path check, byte[] dampfRom, byte[] dampfrRom) throws IOException {
         ExampleCheck.Input input = ExampleCheck.parse(check);
         ExampleCheck.Result d = ExampleCheck.run(dampfRom, input, 40 * input.ticks() + 2000);
         ExampleCheck.Result r;
         try {
-            r = ExampleCheck.run(rustRom, input, 40 * input.ticks() + 2000);
+            r = ExampleCheck.run(dampfrRom, input, 40 * input.ticks() + 2000);
         } catch (RuntimeException e) {
-            return "tick 0 or later: rust's ROM stops the emulator: " + e;
+            return "tick 0 or later: dampfr's ROM stops the emulator: " + e;
         }
         int tick = firstDifference(d.lines(), r.lines());
         if (tick >= 0) {
-            return "tick " + tick + " of " + input.ticks() + " differs: dampf " + at(d.lines(), tick) + ", rust " + at(r.lines(), tick);
+            return "tick " + tick + " of " + input.ticks() + " differs: dampf " + at(d.lines(), tick) + ", dampfr " + at(r.lines(), tick);
         }
         int sound = firstDifference(d.sound(), r.sound());
         if (sound >= 0) {
-            return "tick ?: the sound differs: dampf '" + at(d.sound(), sound) + "', rust '" + at(r.sound(), sound) + "'";
+            return "tick ?: the sound differs: dampf '" + at(d.sound(), sound) + "', dampfr '" + at(r.sound(), sound) + "'";
         }
-        return String.format(Locale.ROOT, "%d ticks play the same; frames per tick: dampf %.3f, rust %.3f",
+        return String.format(Locale.ROOT, "%d ticks play the same; frames per tick: dampf %.3f, dampfr %.3f",
                 d.hashes().size(), d.framesPerTick(), r.framesPerTick());
     }
 }

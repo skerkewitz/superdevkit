@@ -119,7 +119,7 @@ class RandomProgramTest {
     /** As {@link #check(long, String, RandomReference)}; if {@code outside} returns, the other checks go on. */
     static void check(long seed, String factory, RandomReference reference, OutsideAccess outside) {
         String program = reference.program(seed);
-        String again = "seed " + seed + " (again: ./gradlew :compiler:test --tests 'dampf.exec.RandomProgramTest." + factory
+        String again = "seed " + seed + " (again: ./gradlew :dampf:test --tests 'dampf.exec.RandomProgramTest." + factory
                 + "' -PrandomSeed=" + seed + " -Prandom=1)";
         reference.prepare(seed);
         assertTimeoutPreemptively(java.time.Duration.ofMinutes(2), () -> {

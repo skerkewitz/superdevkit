@@ -1,5 +1,5 @@
-# Examples (examples/) whose ROM from `rust-codegen build` is dampf's byte for byte, and the assembly,
-# label and debug files with it. rustExamplesDiff fails when one of them is not any more.
+# Examples (examples/) whose ROM from `dampfr build` is dampf's byte for byte, and the assembly,
+# label and debug files with it. dampfrExamplesDiff fails when one of them is not any more.
 catchme
 ertuep
 gruft

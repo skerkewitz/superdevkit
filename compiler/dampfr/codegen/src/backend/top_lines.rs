@@ -1,9 +1,9 @@
 //! Port of `dampf.backend.Timing.topLines`: the C lines where there is most to save.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
-use rust_mir::analysis::{CountedLoops, Ranges};
-use rust_mir::mir::Function;
+use dampfr_mir::analysis::{CountedLoops, Ranges};
+use dampfr_mir::mir::Function;
 
 use crate::backend::timing::{UNBOUNDED, add, head_runs, times};
 use crate::lir::{LFunction, LItem};

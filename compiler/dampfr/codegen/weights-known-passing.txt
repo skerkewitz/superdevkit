@@ -1,14 +1,14 @@
-# rust-codegen/weights-known-passing.txt: exec tests whose rust-codegen Weights dump must match
-# Java's dampf.backend.Weights byte-for-byte (via rustWeightsDiff).
+# compiler/dampfr/codegen/weights-known-passing.txt: exec tests whose dampfr Weights dump must match
+# Java's dampf.backend.Weights byte-for-byte (via dampfrWeightsDiff).
 #
-# Each line names an exec test (file in compiler/src/test/resources/exec/<name>.c). A listed test
+# Each line names an exec test (file in compiler/dampf/src/test/resources/exec/<name>.c). A listed test
 # that mismatches or fails is a regression and fails the Gradle build; a test that passes but is
-# not listed is reported informationally. The list grows as the rust-mir slices add more Lower
+# not listed is reported informationally. The list grows as the dampfr-mir slices add more Lower
 # coverage and so more tests reach the Weights dump at all (the rest exit 2 "skip" on both sides
 # and are counted separately).
 #
-# Slice-3a seed: every test in rust-mir/known-passing.txt (22). Weights consumes the pre-pass MIR
-# (no Narrow/Simplify etc. yet), so the structural match tracks rust-mir/known-passing.txt 1:1.
+# Slice-3a seed: every test in compiler/dampfr/mir/known-passing.txt (22). Weights consumes the pre-pass MIR
+# (no Narrow/Simplify etc. yet), so the structural match tracks compiler/dampfr/mir/known-passing.txt 1:1.
 arith32
 bitops
 bit_select

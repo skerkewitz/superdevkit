@@ -1,15 +1,15 @@
 //! What the fixtures `data_layout`, `data_second_bank` and `many_objects` do not cover: they are
-//! compared with dampf's ROMs by `rustRomDiff`. The expected text is what
+//! compared with dampf's ROMs by `dampfrRomDiff`. The expected text is what
 //! `dampf.backend.MirCodeGen.globals` writes.
 
-use rust_mir::pass_limit::PassLimit;
-use dampf_rs::collections::HashMap;
+use dampfr_mir::pass_limit::PassLimit;
+use dampfr_frontend::collections::HashMap;
 
 use super::*;
 use crate::codegen::emit_module;
-use rust_mir::context_copies::Contexts;
+use dampfr_mir::context_copies::Contexts;
 use crate::target::master_cycles::Code;
-use rust_mir::parser::parse;
+use dampfr_mir::parser::parse;
 
 fn global(symbol: &str, size: i32, init: Vec<Datum>, read_only: bool) -> Global {
     Global { symbol: symbol.to_string(), size, init, read_only }

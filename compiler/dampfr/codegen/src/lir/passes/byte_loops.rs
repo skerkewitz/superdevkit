@@ -7,7 +7,7 @@
 //! 8 bits run in the loop in 8 bits; no call, no return, no inner REP/SEP; A's high byte is not
 //! read while the loop runs or after it.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::collections::VecDeque;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};

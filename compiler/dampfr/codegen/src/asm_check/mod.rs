@@ -1,4 +1,4 @@
-//! Runs each function written in assembly (DAMPF_ASM) against its C body, in `rust-emu`: "this
+//! Runs each function written in assembly (DAMPF_ASM) against its C body, in `dampfr-emu`: "this
 //! assembly computes what this C computes" is a fact hint, and a fact hint is checked
 //! (docs/hints.md). Port of `dampf.emu.AsmCheck`, with its inputs in its order.
 //!
@@ -19,8 +19,8 @@ pub mod of_program;
 
 use std::ops::Range;
 
-use rust_emu::bus::Bus;
-use rust_emu::snes::{Snes, Stop};
+use dampfr_emu::bus::Bus;
+use dampfr_emu::snes::{Snes, Stop};
 
 use crate::snes::{DATA_BANK, SECOND_VARIABLE_BANK, VARIABLES_START};
 use java_random::JavaRandom;

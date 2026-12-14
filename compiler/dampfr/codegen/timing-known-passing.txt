@@ -1,11 +1,11 @@
-# rust-codegen/timing-known-passing.txt: exec tests whose rust-codegen Timing bounds (via the
-# `rust-codegen timing` CLI, fed from Java's post-selection LIR bundle) must match Java's
-# `dampf.backend.Timing.of` byte-for-byte (via rustTimingDiff).
+# compiler/dampfr/codegen/timing-known-passing.txt: exec tests whose dampfr Timing bounds (via the
+# `dampfr timing` CLI, fed from Java's post-selection LIR bundle) must match Java's
+# `dampf.backend.Timing.of` byte-for-byte (via dampfrTimingDiff).
 #
-# Each line names an exec test (file in compiler/src/test/resources/exec/<name>.c). A listed
+# Each line names an exec test (file in compiler/dampf/src/test/resources/exec/<name>.c). A listed
 # test that mismatches or fails is a regression and fails the Gradle build; a test that passes
 # but is not listed is reported informationally. All of them are here but those with interrupt
-# handlers, which TimingDump skips; their times are compared in the timing report (rustRomDiff).
+# handlers, which TimingDump skips; their times are compared in the timing report (dampfrRomDiff).
 address_of_locals
 arith32
 array_pointers

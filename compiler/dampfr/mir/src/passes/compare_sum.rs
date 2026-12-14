@@ -7,7 +7,7 @@
 
 use crate::loops;
 use crate::mir::*;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 /// `a P (b + K)` in the comparison, `a` a 16-bit value.
 #[derive(Clone)]
@@ -173,7 +173,7 @@ fn split(
     form: &Form,
     t_blk: BlockId,
     e_blk: BlockId,
-    br_pos: dampf_rs::source::SourcePos,
+    br_pos: dampfr_frontend::source::SourcePos,
 ) {
     let cmp_pos = f.nodes[cmp_iid.0].pos.clone();
     // Create a new block `fits` (name hint matches Java).
@@ -234,7 +234,7 @@ fn split(
     f.add(fits, branch_instr);
 
     // Remove old branch and compare from `b`. Java's b.remove(br); b.remove(c); — the branch
-    // has no successor edges from b in rust-mir's bookkeeping any more either (we repointed
+    // has no successor edges from b in dampfr-mir's bookkeeping any more either (we repointed
     // t and e's preds manually above).
     f.blocks[b.0].instrs.retain(|iid| *iid != br_tid && *iid != cmp_iid);
     f.nodes[br_tid.0].block = None;

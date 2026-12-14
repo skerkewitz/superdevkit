@@ -1,8 +1,8 @@
 //! A function written in assembly (DAMPF_ASM) in MIR: a stand-in no pass looks into, and its C
 //! body as a function of its own.
 
-use rust_mir::mir::{Module, Op, Value};
-use dampf_rs::collections::HashMap;
+use dampfr_mir::mir::{Module, Op, Value};
+use dampfr_frontend::collections::HashMap;
 
 const PROGRAM: &str = "
 int total;
@@ -13,11 +13,11 @@ void test_main(void) { total = 1; g(); f(total, 2); total = total + f(3, 2); }
 ";
 
 fn lowered() -> Module {
-    let toks = dampf_rs::lex::lex(PROGRAM, std::rc::Rc::new("t.c".to_string())).unwrap();
-    let mut prog = dampf_rs::parse::parse(toks).unwrap();
-    dampf_rs::check::check(&mut prog).unwrap();
+    let toks = dampfr_frontend::lex::lex(PROGRAM, std::rc::Rc::new("t.c".to_string())).unwrap();
+    let mut prog = dampfr_frontend::parse::parse(toks).unwrap();
+    dampfr_frontend::check::check(&mut prog).unwrap();
     let locals = HashMap::from_iter([("_f".to_string(), 6), ("_g".to_string(), 0)]);
-    rust_mir::lower::lower_with_assembly(&prog, &locals)
+    dampfr_mir::lower::lower_with_assembly(&prog, &locals)
 }
 
 #[test]
@@ -38,8 +38,8 @@ fn it_has_parameters_and_locals_and_its_body_comes_last() {
 #[test]
 fn the_optimizer_keeps_its_calls_and_what_they_may_write() {
     let mut m = lowered();
-    rust_mir::reachable::run(&mut m, &["_test_main", "_f", "_g", "_dampf_check_f", "_dampf_check_g"]);
-    rust_mir::optimizer::run(&mut m);
+    dampfr_mir::reachable::run(&mut m, &["_test_main", "_f", "_g", "_dampf_check_f", "_dampf_check_g"]);
+    dampfr_mir::optimizer::run(&mut m);
     let main = m.function("_test_main").unwrap();
     let ops: Vec<String> = main.blocks.iter().flat_map(|b| &b.instrs).filter_map(|i| match &main.nodes[i.0].op {
         Op::Call { callee } => Some(callee.clone()),

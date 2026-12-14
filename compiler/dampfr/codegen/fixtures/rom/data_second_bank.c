@@ -1,4 +1,4 @@
-/* More variables than bank $7E holds, for rustRomDiff: the largest, which has initial contents, goes
+/* More variables than bank $7E holds, for dampfrRomDiff: the largest, which has initial contents, goes
  * to bank $7F (DATA7F), the next one is zero and goes there too (BSS7F), and variables and constant
  * data hold addresses of both. The code is small on purpose: what is compared is the data. */
 #include <stdint.h>

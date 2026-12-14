@@ -9,7 +9,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn with(test: &str, files: &[(&str, &str)]) -> Folder {
-        let folder = std::env::temp_dir().join(format!("rust-codegen-driver-{}-{test}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("dampfr-driver-{}-{test}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         for (name, text) in files {
             let path = folder.join(name);
@@ -101,7 +101,7 @@ fn an_option_without_its_code_is_refused_by_name() {
     let f = Folder::with("options", &[("a.c", MAIN)]);
     for option in ["--block-counts x", "--assembler ca65", "--backend mir"] {
         let name = option.split(' ').next().unwrap();
-        assert_eq!(f.refused(&format!("-o ~/x.sfc ~/a.c {option}")), (2, format!("dampf: {name} is not ported to the Rust compiler yet")));
+        assert_eq!(f.refused(&format!("-o ~/x.sfc ~/a.c {option}")), (2, format!("dampf: {name} is not ported to dampfr yet")));
     }
 }
 
@@ -139,7 +139,7 @@ fn a_program_of_two_files_becomes_a_rom_with_its_files() {
 /// the handler has a copy of that one. (Looked at before the optimizer, which inlines them all.)
 #[test]
 fn a_handler_gets_a_copy_of_the_function_of_its_own_file() {
-    use dampf_rs::ast::Interrupt::IRQ;
+    use dampfr_frontend::ast::Interrupt::IRQ;
     let f = Folder::with("handler", &[
         ("a.c", "#include <stdint.h>\nvoid tick(void); int32_t a; static void step(void) { a += 3; } int main(void) { step(); tick(); return 0; }"),
         ("b.c", "#include <dampf.h>\n#include <stdint.h>\nint32_t b; static void step(void) { b += 5; } void tick(void) { step(); }\n\

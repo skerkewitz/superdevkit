@@ -12,13 +12,13 @@
 //! The places of a mark ([`crate::lir::LMark`]) are one group. Java's `LCopy` is a pair of
 //! instructions here (see [`crate::lir::LInstr::from_copy`]).
 
-use rust_mir::pass_limit::PassLimit;
+use dampfr_mir::pass_limit::PassLimit;
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::lir::{LFunction, LInstr, LItem, LMark, LOperand, MarkCopy, Name, Text, FRAME};
 use crate::snes;
-use rust_mir::mir::{Function, InstrId, MType, ParamId, SlotId};
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_mir::mir::{Function, InstrId, MType, ParamId, SlotId};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 // --------------------------------------------------- Place
 
@@ -533,7 +533,7 @@ impl OwnerLookup {
     pub fn with_callee_params(
         mut self,
         func: &Function,
-        module: &rust_mir::mir::Module,
+        module: &dampfr_mir::mir::Module,
         module_layout: &ModuleLayout,
         placed: &PlacedFrames,
     ) -> Self {

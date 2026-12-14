@@ -11,7 +11,7 @@
 use crate::cfg;
 use crate::mir::*;
 use crate::range::Range;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 /// Internal key for the maps: Value is not Hash + Eq so we need an owned key.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]

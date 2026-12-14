@@ -17,8 +17,8 @@
 //!   analogue.
 
 use crate::mir::*;
-use dampf_rs::source::SourcePos;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::source::SourcePos;
+use dampfr_frontend::collections::HashMap;
 use std::rc::Rc;
 
 pub fn parse(text: &str) -> Module {

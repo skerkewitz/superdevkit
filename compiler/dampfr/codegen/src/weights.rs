@@ -15,9 +15,9 @@
 //! but are left out of this slice. They match Java's `Weights.of(LFunction, Map)` and
 //! `Weights.loops(MFunction, LFunction)` and will land alongside selection.
 
-use rust_mir::loops::{self, Loop};
-use rust_mir::mir::{BlockId, Function};
-use dampf_rs::collections::HashMap;
+use dampfr_mir::loops::{self, Loop};
+use dampfr_mir::mir::{BlockId, Function};
+use dampfr_frontend::collections::HashMap;
 use std::collections::VecDeque;
 
 /// How often a loop's head runs per entry, without a profile.
@@ -260,8 +260,8 @@ fn representative(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::mir::{BranchHint, Instr, MType, Op, Value};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::mir::{BranchHint, Instr, MType, Op, Value};
     use std::rc::Rc;
 
     fn mk_fn(name: &str) -> Function {

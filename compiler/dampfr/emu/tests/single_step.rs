@@ -8,8 +8,8 @@
 
 use std::path::PathBuf;
 
-use rust_emu::bus::{Bus, TestBus};
-use rust_emu::cpu::Cpu65816;
+use dampfr_emu::bus::{Bus, TestBus};
+use dampfr_emu::cpu::Cpu65816;
 
 /// What follows `"name":` in `json`, up to the bracket that closes it.
 fn object<'a>(json: &'a str, name: &str) -> &'a str {

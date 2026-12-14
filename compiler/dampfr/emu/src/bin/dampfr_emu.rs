@@ -1,11 +1,11 @@
-//! `rust-emu` CLI: runs ROMs and prints the state each one ends in, for `rustEmuDiff`, which compares
+//! `dampfr-emu` CLI: runs ROMs and prints the state each one ends in, for `dampfrEmuDiff`, which compares
 //! it with the state `java-side/EmuState.java` gives.
 
 use std::env;
 use std::fs;
 use std::process::ExitCode;
 
-use rust_emu::snes::{Snes, Stop};
+use dampfr_emu::snes::{Snes, Stop};
 
 /// Master cycles until a ROM counts as one that does not end.
 const LIMIT: i64 = 2_000_000_000;
@@ -13,20 +13,20 @@ const LIMIT: i64 = 2_000_000_000;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.split_first() {
-        Some((command, [])) if command == "version" => println!("rust-emu {}", env!("CARGO_PKG_VERSION")),
+        Some((command, [])) if command == "version" => println!("dampfr-emu {}", env!("CARGO_PKG_VERSION")),
         Some((command, roms)) if command == "state" && !roms.is_empty() => {
             for path in roms {
                 match fs::read(path) {
                     Ok(rom) => println!("{path}: {}", state(rom)),
                     Err(e) => {
-                        eprintln!("rust-emu: {path}: {e}");
+                        eprintln!("dampfr-emu: {path}: {e}");
                         return ExitCode::from(1);
                     }
                 }
             }
         }
         _ => {
-            eprintln!("usage:\n  rust-emu state <rom.sfc>...   # the state each ROM ends in\n  rust-emu version");
+            eprintln!("usage:\n  dampfr-emu state <rom.sfc>...   # the state each ROM ends in\n  dampfr-emu version");
             return ExitCode::from(2);
         }
     }

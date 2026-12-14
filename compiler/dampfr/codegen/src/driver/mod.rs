@@ -1,4 +1,4 @@
-//! `rust-codegen build`: the command line of `dampf build`, from the arguments to the ROM and the
+//! `dampfr build`: the command line of `dampf build`, from the arguments to the ROM and the
 //! files beside it. Port of the `build` half of `dampf.Main` and of `dampf.Compiler.compile`.
 //!
 //! - [`arguments`] reads the command line and the argument file (`@file`);
@@ -6,7 +6,7 @@
 //! - [`output`] assembles and links it and writes the files.
 //!
 //! Exit codes: 0 written, 1 an error in the program, 2 wrong arguments, all as Java's, and 3 for a
-//! program with something that is not ported to Rust yet, for which Java has no counterpart.
+//! program with something that is not ported to dampfr yet, for which Java has no counterpart.
 
 mod argument_file;
 mod arguments;
@@ -16,7 +16,7 @@ mod paths;
 
 use std::process::ExitCode;
 
-use dampf_rs::front_end;
+use dampfr_frontend::front_end;
 
 /// Why there is no ROM.
 #[derive(Debug)]
@@ -32,8 +32,8 @@ pub enum Failure {
 }
 
 const USAGE: &str = "\
-usage: rust-codegen build @file ...   (or --config file: options from an argument file; a folder means its .c files)
-       rust-codegen build [-I dir] [-D name[=value]] [--entry name] [--replace fn=file.s] [--slowrom] [--sram bytes] [--opt-limit n] [--headers-dir dir] -o out.sfc file.c ... [--lib file.c ...]
+usage: dampfr build @file ...   (or --config file: options from an argument file; a folder means its .c files)
+       dampfr build [-I dir] [-D name[=value]] [--entry name] [--replace fn=file.s] [--slowrom] [--sram bytes] [--opt-limit n] [--headers-dir dir] -o out.sfc file.c ... [--lib file.c ...]
        (--lib: a library's file or folder, compiled without the -D defines;
         --headers-dir dir: where the debug information says that stdint.h, string.h and dampf.h are)";
 
@@ -80,7 +80,7 @@ impl Failure {
                 }
                 lines.join("\n")
             }
-            Failure::NotPorted(what) => format!("dampf: not ported to the Rust compiler yet: {what}"),
+            Failure::NotPorted(what) => format!("dampf: not ported to dampfr yet: {what}"),
             Failure::Other(message) => format!("dampf: {message}"),
         }
     }

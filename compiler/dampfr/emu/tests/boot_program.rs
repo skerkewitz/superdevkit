@@ -4,8 +4,8 @@
 //! The cycle totals in these tests were taken from the Java `Cpu65816` with
 //! the same `TestBus` (every access = SLOW = 8 master cycles, IO = 6).
 
-use rust_emu::bus::{Bus, TestBus, master_cycles};
-use rust_emu::cpu::Cpu65816;
+use dampfr_emu::bus::{Bus, TestBus, master_cycles};
+use dampfr_emu::cpu::Cpu65816;
 
 fn boot_and_run(program: &[u8], budget_cycles: u64) -> (Cpu65816, TestBus) {
     let mut bus = TestBus::new();

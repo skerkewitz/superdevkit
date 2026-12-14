@@ -1,6 +1,6 @@
 //! Rust port of `dampf.backend`: the MIR→LIR selector and the analyses it relies on.
 //!
-//! Slice 3b landed the three allocation-side pieces that depend on `rust_mir::analysis`:
+//! Slice 3b landed the three allocation-side pieces that depend on `dampfr_mir::analysis`:
 //! * [`frame_layout`] — `FrameLayout`: which values live in zero-page vs the direct-page frame,
 //!   and which MIR instructions the selector folds or fuses. Uses `Ranges`.
 //! * [`timing`] — `Timing.of()` whole-function cycle bounds. Uses `Ranges` + `CountedLoops`.

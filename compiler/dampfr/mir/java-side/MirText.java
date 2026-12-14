@@ -1,7 +1,7 @@
-/* Java-side driver for the rustMirTextDiff harness.
+/* Java-side driver for the dampfrMirTextDiff harness.
  *
  * Reads one .c file, runs it through dampf's frontend + MIR lowering, and prints the MIR as
- * text via `dampf.mir.Printer.print`. Format matches `rust-mir mir <file.c>` byte-for-byte, so
+ * text via `dampf.mir.Printer.print`. Format matches `dampfr-mir mir <file.c>` byte-for-byte, so
  * a plain string diff decides.
  *
  * Exit codes:
@@ -10,7 +10,7 @@
  *       … — matches MirGlobals and Rust's main.rs)
  *   1   hard failure (compile error) — a bug
  *
- * Compiled once by the harness against compiler/build/classes/java/main and the antlr4-runtime
+ * Compiled once by the harness against compiler/dampf/build/classes/java/main and the antlr4-runtime
  * jar; invoked once per .c file.
  */
 

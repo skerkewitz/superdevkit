@@ -9,7 +9,7 @@
 //!   first.
 //! - `LDA x / XBA / AND #$00FF` → `LDA x+1 / AND #$00FF` (the high byte of the word at x is at x+1).
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::collections::VecDeque;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};

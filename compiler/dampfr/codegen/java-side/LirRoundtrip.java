@@ -1,14 +1,14 @@
-/* Java-side driver for the rustLirTextDiff harness.
+/* Java-side driver for the dampfrLirTextDiff harness.
  *
  * Reads one .s file of LIR text, parses it with `dampf.lir.LParser`, prints it back with
- * `dampf.lir.LPrinter`, and writes the result to stdout. The Rust side does the same with its
+ * `dampf.lir.LPrinter`, and writes the result to stdout. dampfr does the same with its
  * own parser/printer; a byte-for-byte diff decides.
  *
  * Exit codes:
  *   0   success, LIR text on stdout
  *   1   hard failure (parse error on this sample — a bug or an unsupported directive)
  *
- * Compiled once by the harness against compiler/build/classes/java/main and the antlr4-runtime
+ * Compiled once by the harness against compiler/dampf/build/classes/java/main and the antlr4-runtime
  * jar; invoked once per sample.
  */
 

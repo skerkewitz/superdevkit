@@ -1,6 +1,6 @@
 #!/bin/sh
 # Compile and run the Java-side AstDump: dampf's own frontend produces the same dump text
-# dampf-rs emits, so `diff -u <java> <rust>` catches any divergence.
+# dampfr-frontend emits, so `diff -u <java> <dampfr>` catches any divergence.
 # Depends on the compiler module already being built (processResources + compileJava).
 # Usage: ./run.sh <file.c>
 
@@ -12,13 +12,13 @@ arg=$(readlink -f -- "$1")
 cd "$(dirname "$0")"
 HERE=$(pwd)
 
-REPO=$(cd ../.. && pwd)
-CLASSES="$REPO/compiler/build/classes/java/main"
-RESOURCES="$REPO/compiler/build/resources/main"
+REPO=$(cd ../../../.. && pwd)
+CLASSES="$REPO/compiler/dampf/build/classes/java/main"
+RESOURCES="$REPO/compiler/dampf/build/resources/main"
 ANTLR=$(find "$HOME/.gradle/caches" -name 'antlr4-runtime-*.jar' | head -1)
 
 if [ ! -d "$CLASSES" ] || [ ! -d "$RESOURCES" ]; then
-  echo "compile the compiler module first: ./gradlew :compiler:compileJava :compiler:processResources" >&2
+  echo "compile the compiler module first: ./gradlew :dampf:compileJava :dampf:processResources" >&2
   exit 2
 fi
 if [ -z "$ANTLR" ]; then

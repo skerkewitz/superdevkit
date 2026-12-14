@@ -13,8 +13,8 @@ use crate::cfg;
 use crate::loops::{self, Loop};
 use crate::mir::*;
 use crate::passes::gvn;
-use dampf_rs::collections::HashMap;
-use dampf_rs::collections::HashSet;
+use dampfr_frontend::collections::HashMap;
+use dampfr_frontend::collections::HashSet;
 
 /// Returns whether anything moved. Loads stay in the loop (no alias information).
 pub fn run(f: &mut Function) -> bool {

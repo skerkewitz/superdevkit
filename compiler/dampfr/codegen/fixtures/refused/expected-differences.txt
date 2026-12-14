@@ -1,6 +1,6 @@
-The cases in which Rust does something else than dampf, because dampf is wrong there (faults d, g and j in
-rust/journal/rust-refusals.md): the name of the case, a tab, and the first line Rust writes, or
-"compiles". rustRefusedDiff fails for a difference that is not here, and for a line here without one.
+The cases in which dampfr does something else than dampf, because dampf is wrong there (faults d, g and j in
+compiler/dampfr/frontend/journal/rust-refusals.md): the name of the case, a tab, and the first line dampfr writes, or
+"compiles". dampfrRefusedDiff fails for a difference that is not here, and for a line here without one.
 
 typeName and casts: u = _Alignof u;	a.c:6:28: error: not supported yet: '_Alignof'
 statements: v; return x;	compiles

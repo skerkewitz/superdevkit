@@ -14,11 +14,11 @@
 //! [`ModuleLayout::into_callee_frames`] that packs `(name → base)` into the form
 //! [`crate::backend::call_selection::CalleeFrames`] expects.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::collections::BTreeMap;
 
-use rust_mir::analysis::ranges::Ranges;
-use rust_mir::mir::{InstrId, Module, Op, ParamId, Value};
+use dampfr_mir::analysis::ranges::Ranges;
+use dampfr_mir::mir::{InstrId, Module, Op, ParamId, Value};
 
 use crate::backend::call_selection::CalleeFrames;
 use crate::backend::frame_layout::{FrameKey, FrameLayout};
@@ -216,7 +216,7 @@ fn compute_arguments_in_place(
         }
         // Scan each block for Call instructions in order.
         for (bi, b) in f.blocks.iter().enumerate() {
-            let block_id = rust_mir::mir::BlockId(bi);
+            let block_id = dampfr_mir::mir::BlockId(bi);
             let is_: Vec<InstrId> = b.instrs.clone();
             for (n, &call_iid) in is_.iter().enumerate() {
                 let call_node = &f.nodes[call_iid.0];
@@ -293,8 +293,8 @@ fn base_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::mir::{BlockId, Function, Instr, MType, Op};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::mir::{BlockId, Function, Instr, MType, Op};
 
     fn pos() -> SourcePos {
         SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)

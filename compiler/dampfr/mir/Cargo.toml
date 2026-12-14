@@ -1,23 +1,16 @@
 [package]
-name = "rust-mir"
+name = "dampfr-mir"
 version = "0.0.0"
 edition = "2024"
 publish = false
 description = "Rust port of dampf's MIR interpreter (Track C of the dampf→Rust port)"
 
 [dependencies]
-dampf-rs = { path = "../rust" }
+dampfr-frontend = { path = "../frontend" }
 
 [[bin]]
-name = "rust-mir"
+name = "dampfr-mir"
 path = "src/main.rs"
 
 [lib]
 path = "src/lib.rs"
-
-[profile.dev]
-opt-level = 0
-
-[profile.release]
-opt-level = 3
-lto = "thin"

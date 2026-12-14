@@ -7,11 +7,11 @@
 //! [`crate::backend::variable_banks`] put it into bank $7F. Inside a segment the variables lie in
 //! the order of the module, one after the other: the 65816 needs no alignment.
 
-use dampf_rs::collections::HashSet;
+use dampfr_frontend::collections::HashSet;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use rust_mir::mir::{Datum, Global, Module};
+use dampfr_mir::mir::{Datum, Global, Module};
 
 use crate::snes;
 

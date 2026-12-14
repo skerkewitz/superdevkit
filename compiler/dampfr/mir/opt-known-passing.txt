@@ -1,5 +1,5 @@
 # Tests whose post-optimizer MIR matches Java's `dampf.mir.Optimizer` byte-for-byte via the
-# `rustMirOptDiff` Gradle task.
+# `dampfrMirOptDiff` Gradle task.
 #
 # Lines starting with `#` and blank lines are ignored.
 arith32

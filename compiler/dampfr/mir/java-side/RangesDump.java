@@ -1,8 +1,8 @@
-/* Java-side driver for the rustMirAnalysisDiff harness.
+/* Java-side driver for the dampfrMirAnalysisDiff harness.
  *
  * Reads one .c file, runs dampf's frontend + MIR lowering, then Hints.strip (which runs
  * Ranges before removing hint branches) and CountedLoops.find, and prints the analysis result
- * as text. Format matches `rust-mir ranges <file.c>` byte-for-byte on the
+ * as text. Format matches `dampfr-mir ranges <file.c>` byte-for-byte on the
  * analysis-known-passing subset.
  *
  * Exit codes:
@@ -10,7 +10,7 @@
  *   2   skip (program uses features outside the slice)
  *   1   hard failure
  *
- * Compiled once by the harness against compiler/build/classes/java/main and the antlr4-runtime
+ * Compiled once by the harness against compiler/dampf/build/classes/java/main and the antlr4-runtime
  * jar; invoked once per .c file.
  */
 

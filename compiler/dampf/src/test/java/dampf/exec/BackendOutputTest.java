@@ -41,12 +41,12 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Beside the hashes, the direction (K3 of docs/archive/compiler-flaws.md): the static worst
  * case of every function of every example and of every member of the spelling families
- * ({@code compiler/src/test/resources/cost-baseline.txt}, written by the same update). A hash
+ * ({@code compiler/dampf/src/test/resources/cost-baseline.txt}, written by the same update). A hash
  * says that the code changed; the diff of that file in a commit says which functions got slower.
  */
 class BackendOutputTest {
-    private static final Path HASHES = Path.of("compiler/src/test/resources/backend-output.txt");
-    private static final Path COSTS = Path.of("compiler/src/test/resources/cost-baseline.txt");
+    private static final Path HASHES = Path.of("compiler/dampf/src/test/resources/backend-output.txt");
+    private static final Path COSTS = Path.of("compiler/dampf/src/test/resources/cost-baseline.txt");
     /** The worst cases of the examples' functions, as record() finds them in their MIR builds. */
     private static Map<String, Long> exampleCosts = new TreeMap<>();
     private static final Path OUT = Path.of("build/backend-output");

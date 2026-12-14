@@ -1,7 +1,7 @@
-# rust-codegen/lir-run-known-passing.txt: the gate of rustLirRunDiff.
+# compiler/dampfr/codegen/lir-run-known-passing.txt: the gate of dampfrLirRunDiff.
 #
-# The exec tests (compiler/src/test/resources/exec/<name>.c) whose globals have the PC's values when
-# the functions of dampf's ROM are replaced by Rust's (optimised MIR, as dampf compiles) and the ROM
+# The exec tests (compiler/dampf/src/test/resources/exec/<name>.c) whose globals have the PC's values when
+# the functions of dampf's ROM are replaced by dampfr's (optimised MIR, as dampf compiles) and the ROM
 # runs in dampf's emulator. A listed test that computes a wrong value, does not end, does not link or
 # is skipped fails the build; one that is right and not listed is reported as a candidate.
 #

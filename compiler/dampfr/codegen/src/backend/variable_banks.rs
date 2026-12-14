@@ -6,9 +6,9 @@
 //! what is left of $7F is passed over for the next smaller one. A variable that the assembly of a
 //! function names (DAMPF_ASM) stays in $7E, where its 16-bit addresses reach.
 
-use dampf_rs::collections::HashSet;
+use dampfr_frontend::collections::HashSet;
 
-use rust_mir::mir::Module;
+use dampfr_mir::mir::Module;
 
 use crate::snes;
 
@@ -73,7 +73,7 @@ fn grouped(n: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_mir::mir::Global;
+    use dampfr_mir::mir::Global;
 
     fn module(sizes: &[(&str, i32, bool)]) -> Module {
         let globals = sizes.iter().map(|&(symbol, size, read_only)| Global {

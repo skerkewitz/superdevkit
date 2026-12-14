@@ -3,13 +3,13 @@
 //! `dampf.AsmFunctions` and of what `dampf.Compiler` does with them.
 //! The check of the assembly against its C body is [`crate::asm_check`].
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use dampf_rs::ast::{Function, Kind, Program, Type};
-use dampf_rs::source::SourcePos;
-use rust_mir::context_copies::Contexts;
-use rust_mir::lower::{CHECK_PREFIX, mir_label};
+use dampfr_frontend::ast::{Function, Kind, Program, Type};
+use dampfr_frontend::source::SourcePos;
+use dampfr_mir::context_copies::Contexts;
+use dampfr_mir::lower::{CHECK_PREFIX, mir_label};
 
 use crate::asm::asm_function::{self, Analysis, LOCALS, Param, SourceError, Spec};
 use crate::asm_check::{Param as CheckedParam, of_program};
@@ -134,7 +134,7 @@ pub fn check_interrupts(asm: &[AsmFunction], contexts: &Contexts, program: &Prog
     Ok(())
 }
 
-/// The bytes of locals of each function, by label, for [`rust_mir::lower::lower_with_assembly`].
+/// The bytes of locals of each function, by label, for [`dampfr_mir::lower::lower_with_assembly`].
 pub fn locals(asm: &[AsmFunction]) -> HashMap<String, i32> {
     asm.iter().map(|a| (a.label.clone(), a.analysis.locals_bytes)).collect()
 }

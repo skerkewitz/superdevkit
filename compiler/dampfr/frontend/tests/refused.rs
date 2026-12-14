@@ -1,16 +1,16 @@
 //! What the frontend refuses, with the message. Lower relies on it: each of these used to become
 //! code that guessed a type or a size, or a panic. These are a few that need no Java to run; the gate
-//! `rustRefusedDiff` compares every error with Java's.
+//! `dampfrRefusedDiff` compares every error with Java's.
 
 use std::rc::Rc;
 
 /// The error of a program: `main` is the body of `test_main`, `file` stands in front of it.
 fn refused(file: &str, main: &str) -> String {
     let src = format!("{file}\nvoid test_main(void) {{ {main} }}");
-    let toks = dampf_rs::lex::lex(&src, Rc::new("t.c".to_string())).unwrap();
-    let (pos, msg) = match dampf_rs::parse::parse(toks) {
+    let toks = dampfr_frontend::lex::lex(&src, Rc::new("t.c".to_string())).unwrap();
+    let (pos, msg) = match dampfr_frontend::parse::parse(toks) {
         Err(e) => (e.pos, e.msg),
-        Ok(mut prog) => match dampf_rs::check::check(&mut prog) {
+        Ok(mut prog) => match dampfr_frontend::check::check(&mut prog) {
             Err(e) => (e.pos, e.msg),
             Ok(()) => panic!("not refused: {src}"),
         },

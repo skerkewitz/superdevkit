@@ -8,7 +8,7 @@
 use crate::analysis::ranges::{self, Range, Ranges};
 use crate::cfg;
 use crate::mir::*;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 const S16: Range = Range { lo: -0x8000, hi: 0x7FFF };
 const U16: Range = Range { lo: 0, hi: 0xFFFF };

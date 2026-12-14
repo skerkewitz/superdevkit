@@ -6,21 +6,21 @@ sources:
   - docs/hints.md
   - docs/timing.md
   - docs/subrange-types.md
-  - compiler/src/main/resources/dampf/include/dampf.h
-  - compiler/src/main/java/dampf/frontend/AstBuilder.java
-  - compiler/src/main/java/dampf/Compiler.java
-  - compiler/src/test/resources/exec/hint_range.c
-  - compiler/src/test/java/dampf/BudgetTest.java
-  - compiler/src/test/resources/exec/asm_functions.c
-  - compiler/src/test/resources/exec/asm/asm_functions.s
-  - compiler/src/test/java/dampf/AsmDeclarationTest.java
-  - compiler/src/main/java/dampf/asm/AsmFunction.java
-  - compiler/src/main/java/dampf/emu/AsmCheck.java
-  - compiler/src/main/java/dampf/frontend/pp/Expander.java
+  - compiler/dampf/src/main/resources/dampf/include/dampf.h
+  - compiler/dampf/src/main/java/dampf/frontend/AstBuilder.java
+  - compiler/dampf/src/main/java/dampf/Compiler.java
+  - compiler/dampf/src/test/resources/exec/hint_range.c
+  - compiler/dampf/src/test/java/dampf/BudgetTest.java
+  - compiler/dampf/src/test/resources/exec/asm_functions.c
+  - compiler/dampf/src/test/resources/exec/asm/asm_functions.s
+  - compiler/dampf/src/test/java/dampf/AsmDeclarationTest.java
+  - compiler/dampf/src/main/java/dampf/asm/AsmFunction.java
+  - compiler/dampf/src/main/java/dampf/emu/AsmCheck.java
+  - compiler/dampf/src/main/java/dampf/frontend/pp/Expander.java
   - cli/src/main/java/superdevkit/project/Desktop.java
   - cli/src/main/java/superdevkit/project/Web.java
   - cli/src/main/java/superdevkit/project/Kit.java
-  - compiler/src/main/java/dampf/AsmFunctions.java
+  - compiler/dampf/src/main/java/dampf/AsmFunctions.java
 audience: Users who want to tell dampf what it cannot infer
 ---
 

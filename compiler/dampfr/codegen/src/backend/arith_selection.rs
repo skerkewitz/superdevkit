@@ -9,13 +9,13 @@
 //! lands ArithSelection's own dispatch so the next slice can plug it in without re-porting.
 //!
 //! Unit-tested with a [`MockCtx`] that records emissions and answers `operand`/`dest` from a
-//! lookup table. No exec test green yet — see `rust-codegen/JOURNAL.md`.
+//! lookup table. No exec test green yet — see `compiler/dampfr/codegen/JOURNAL.md`.
 
 use crate::backend::selection::number_mem;
 use crate::lir::{Imm, Index, LOperand, Mem, Owner, Width};
 use crate::target::snes_target;
-use rust_mir::mir::{BinOp, BlockId, CastKind, Function, Instr, InstrId, MType, Op, Value};
-use rust_mir::passes::strength_reduce;
+use dampfr_mir::mir::{BinOp, BlockId, CastKind, Function, Instr, InstrId, MType, Op, Value};
+use dampfr_mir::passes::strength_reduce;
 
 // -------------------------------------------------------------- static helpers (Selection.*)
 
@@ -703,9 +703,9 @@ pub fn cast<C: SelectionCtx>(ctx: &mut C, iid: InstrId) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::mir::{BlockId, Function};
-    use dampf_rs::collections::{HashMap, HashSet};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::mir::{BlockId, Function};
+    use dampfr_frontend::collections::{HashMap, HashSet};
 
     /// A recorder context for unit tests. Answers `operand`/`dest` from a lookup; records every
     /// emitted instruction as (mnemonic, operand text).

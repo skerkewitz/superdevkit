@@ -21,7 +21,7 @@ pub mod reg_contents;
 
 use std::rc::Rc;
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 pub use instr::{LInstr, Text};
 pub use name::Name;

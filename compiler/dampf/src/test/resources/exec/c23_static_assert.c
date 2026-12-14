@@ -5,7 +5,7 @@
  * a function body.
  *
  * To see a failing case by hand: replace one of the conditions below with its negation and
- * run `./gradlew :compiler:test --tests 'dampf.exec.ExecutionTest' -Pexec=c23_static_assert`.
+ * run `./gradlew :dampf:test --tests 'dampf.exec.ExecutionTest' -Pexec=c23_static_assert`.
  * The error message will carry the string literal if one is given. */
 #include <stdint.h>
 

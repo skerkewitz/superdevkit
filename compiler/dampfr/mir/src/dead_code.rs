@@ -4,7 +4,7 @@
 //! everything they transitively use. Phis that only feed each other go too.
 
 use crate::mir::*;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 /// Removes dead instructions from every block. Returns whether anything was removed.
 pub fn run(f: &mut Function) -> bool {

@@ -1,6 +1,6 @@
-/* Runs ROMs in dampf's emulator and prints the state each one ends in, as `rust-emu state` does:
- * rustEmuDiff compares the two. Arguments: the ROMs. A program that starts the SPC700 is "sound":
- * Rust's emulator does not have that processor.
+/* Runs ROMs in dampf's emulator and prints the state each one ends in, as `dampfr-emu state` does:
+ * dampfrEmuDiff compares the two. Arguments: the ROMs. A program that starts the SPC700 is "sound":
+ * dampfr's emulator does not have that processor.
  */
 
 import dampf.emu.Cpu65816;

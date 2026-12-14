@@ -25,7 +25,7 @@ use crate::cfg;
 use crate::loops;
 use crate::mir::*;
 use crate::pass_limit::PassLimit;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 pub const SMALL: usize = 60;
 pub const SINGLE: usize = 150;

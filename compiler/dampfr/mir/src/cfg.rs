@@ -4,7 +4,7 @@
 //! operand lists coherent so the verifier passes after each one.
 
 use crate::mir::*;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 /// Removes one `from → to` edge: the predecessor entry and the phi operands that came along it.
 /// Panics if `from` is not in `to.preds`.

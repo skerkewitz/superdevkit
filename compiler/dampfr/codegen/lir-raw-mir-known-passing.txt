@@ -1,19 +1,19 @@
-# rust-codegen/lir-raw-mir-known-passing.txt: the gate of rustLirRawMirDiff, NOT of rustLirDiff.
+# compiler/dampfr/codegen/lir-raw-mir-known-passing.txt: the gate of dampfrLirRawMirDiff, NOT of dampfrLirDiff.
 #
-# The C tests (exec corpus + rust-codegen/fixtures) whose LIR from RAW MIR, with the MIR
+# The C tests (exec corpus + compiler/dampfr/codegen/fixtures) whose LIR from RAW MIR, with the MIR
 # optimizer off on both sides, must match Java's byte-for-byte. dampf never compiles this way:
 # the count here says nothing about how far the port is. That is lir-known-passing.txt
-# (rustLirDiff, optimised MIR). This list keeps the coverage it had before slice 3s.
+# (dampfrLirDiff, optimised MIR). This list keeps the coverage it had before slice 3s.
 #
-# Up to slice 3r this file was lir-known-passing.txt and rustLirDiff ran on raw MIR, so every
+# Up to slice 3r this file was lir-known-passing.txt and dampfrLirDiff ran on raw MIR, so every
 # count in the notes below is one on raw MIR.
 #
-# Each line names a C test (file in compiler/src/test/resources/exec/<name>.c or in
-# rust-codegen/fixtures/<name>.c). A listed test that mismatches or fails is a regression and
+# Each line names a C test (file in compiler/dampf/src/test/resources/exec/<name>.c or in
+# compiler/dampfr/codegen/fixtures/<name>.c). A listed test that mismatches or fails is a regression and
 # fails the Gradle build; a test that passes but is not listed is reported informationally.
 #
-# Namespace note: this file is separate from rust-codegen/known-passing.txt (which gates
-# rustLirTextDiff on `.s` samples and rustRomDiff on `.c` tests). A `.c` name may appear in
+# Namespace note: this file is separate from compiler/dampfr/codegen/known-passing.txt (which gates
+# dampfrLirTextDiff on `.s` samples and dampfrRomDiff on `.c` tests). A `.c` name may appear in
 # both — `tiny` is in known-passing.txt (ROM byte-identity) and here (LIR text byte-identity).
 #
 # Slice-3c seed (floor option D of the brief): only `tiny`. The real MIR→LIR selector —

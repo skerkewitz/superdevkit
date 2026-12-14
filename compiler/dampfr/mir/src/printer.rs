@@ -8,7 +8,7 @@
 //! before rendering a function.
 
 use crate::mir::*;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::path::Path;
 
 pub fn print(m: &Module) -> String {
@@ -112,7 +112,7 @@ fn print_function(f: &Function, out: &mut String) {
             out.push_str("    ");
             out.push_str(&text);
             let pos = &f.nodes[iid.0].pos;
-            // Matches Java's `i.pos() != null` — we always carry a pos, but dampf-rs can hand
+            // Matches Java's `i.pos() != null` — we always carry a pos, but dampfr-frontend can hand
             // us a synthetic-looking pos; print it the same way.
             if !pos.file.is_empty() {
                 let pad = std::cmp::max(1, 44usize.saturating_sub(text.len()));

@@ -5,12 +5,12 @@
 use crate::asm::assembler::assemble;
 use crate::asm::linker::{self, Image};
 use crate::asm::obj::ObjectFile;
-pub use dampf_rs::ast::Interrupt;
-use dampf_rs::collections::HashMap;
+pub use dampfr_frontend::ast::Interrupt;
+use dampfr_frontend::collections::HashMap;
 
 /// The dampf SNES runtime source, bundled into the binary so the Rust pipeline needs no
 /// resource lookup at runtime.
-pub const RUNTIME_SOURCE: &str = include_str!("../../../compiler/src/main/resources/dampf/snes/runtime.s");
+pub const RUNTIME_SOURCE: &str = include_str!("../../../../dampf/src/main/resources/dampf/snes/runtime.s");
 
 const BANK: usize = 0x8000;
 const MAX_BANKS: usize = 0x80;

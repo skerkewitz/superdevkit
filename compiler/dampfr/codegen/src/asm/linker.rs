@@ -8,7 +8,7 @@
 use crate::asm::expr::Expr;
 use crate::asm::obj::{FixupKind, ObjectFile};
 use crate::snes;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 pub const FIRST_BANK: i32 = 0x80;
 pub const BANK: i32 = 0x8000;

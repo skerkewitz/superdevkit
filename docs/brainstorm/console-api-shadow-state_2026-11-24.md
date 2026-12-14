@@ -99,7 +99,7 @@ low byte then high byte. For that reason `snes.c` already keeps shadows of a few
 
 In dampf, a write to a fixed global array is an absolute store, the cheapest thing it compiles.
 A write through a pointer costs more. dampf inlines small functions (about 60 MIR instructions,
-or 150 when there is only one caller, [Inline.java](../../compiler/src/main/java/dampf/mir/Inline.java)),
+or 150 when there is only one caller, [Inline.java](../../compiler/dampf/src/main/java/dampf/mir/Inline.java)),
 so a tiny helper in the library can cost nothing. `sdevkit_oam_set` is too big to be inlined.
 
 ## Ideas

@@ -3,8 +3,8 @@
 //! the pass twice yields the same text) is also asserted where the pass should reach a fixed
 //! point.
 
-use rust_mir::mir::*;
-use rust_mir::{parser, verifier};
+use dampfr_mir::mir::*;
+use dampfr_mir::{parser, verifier};
 
 fn parse(text: &str) -> Module {
     parser::parse(text)
@@ -46,7 +46,7 @@ no:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::sink_compares::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::sink_compares::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
     // There is still exactly one cmp instruction, now inside `mid`.
@@ -63,7 +63,7 @@ no:
     };
     assert_eq!(f.nodes[cond.0].block, Some(BlockId(mid)));
     // Idempotency.
-    let twice = rust_mir::passes::sink_compares::run(&mut m.functions[0]);
+    let twice = dampfr_mir::passes::sink_compares::run(&mut m.functions[0]);
     assert!(!twice);
 }
 
@@ -81,7 +81,7 @@ no:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::sink_compares::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::sink_compares::run(&mut m.functions[0]);
     assert!(!changed);
     verify(&m);
 }
@@ -105,7 +105,7 @@ d:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::sink_compares::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::sink_compares::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
     // Each branching block should now hold its own compare.
@@ -140,7 +140,7 @@ retblock:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::returns::duplicate(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::returns::duplicate(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
     // `retblock` is gone; each former predecessor returns its constant.
@@ -162,7 +162,7 @@ retblock:
     consts.sort();
     assert_eq!(consts, vec![1, 2]);
     // Idempotent.
-    let again = rust_mir::passes::returns::duplicate(&mut m.functions[0]);
+    let again = dampfr_mir::passes::returns::duplicate(&mut m.functions[0]);
     assert!(!again);
 }
 
@@ -179,7 +179,7 @@ tail:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::returns::duplicate(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::returns::duplicate(&mut m.functions[0]);
     assert!(!changed);
     verify(&m);
 }
@@ -198,9 +198,9 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::strength_reduce::run(&mut m.functions[0]);
     assert!(changed);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     verify(&m);
     // Any udiv has gone.
     let udivs = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Udiv)));
@@ -219,9 +219,9 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::strength_reduce::run(&mut m.functions[0]);
     assert!(changed);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     verify(&m);
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Urem))), 0);
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::And))), 1);
@@ -237,9 +237,9 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::strength_reduce::run(&mut m.functions[0]);
     assert!(changed);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     verify(&m);
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Sdiv))), 0);
     // Expect one ashr + one bias composition (ashr+lshr+add) → ashr count >= 2.
@@ -258,9 +258,9 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::strength_reduce::run(&mut m.functions[0]);
     assert!(changed);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     verify(&m);
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Mul))), 0);
     let shls = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Shl)));
@@ -278,7 +278,7 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::strength_reduce::run(&mut m.functions[0]);
     assert!(!changed);
     verify(&m);
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Mul))), 1);
@@ -295,7 +295,7 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::strength_reduce::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::strength_reduce::run(&mut m.functions[0]);
     assert!(!changed);
     verify(&m);
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Mul))), 1);
@@ -304,12 +304,12 @@ entry:
 #[test]
 fn naf_digit_count_matches_java() {
     // Spot-check a few constants against the hand-counted NAF digit count.
-    assert_eq!(rust_mir::passes::strength_reduce::naf(10, 32).len(), 2);   // 8 + 2
-    assert_eq!(rust_mir::passes::strength_reduce::naf(7, 32).len(), 2);    // 8 - 1
-    assert_eq!(rust_mir::passes::strength_reduce::naf(15, 32).len(), 2);   // 16 - 1
-    assert_eq!(rust_mir::passes::strength_reduce::naf(5, 32).len(), 2);    // 4 + 1
-    assert_eq!(rust_mir::passes::strength_reduce::naf(1, 32).len(), 1);
-    assert_eq!(rust_mir::passes::strength_reduce::naf(0, 32).len(), 0);
+    assert_eq!(dampfr_mir::passes::strength_reduce::naf(10, 32).len(), 2);   // 8 + 2
+    assert_eq!(dampfr_mir::passes::strength_reduce::naf(7, 32).len(), 2);    // 8 - 1
+    assert_eq!(dampfr_mir::passes::strength_reduce::naf(15, 32).len(), 2);   // 16 - 1
+    assert_eq!(dampfr_mir::passes::strength_reduce::naf(5, 32).len(), 2);    // 4 + 1
+    assert_eq!(dampfr_mir::passes::strength_reduce::naf(1, 32).len(), 1);
+    assert_eq!(dampfr_mir::passes::strength_reduce::naf(0, 32).len(), 0);
 }
 
 // =================================================================================
@@ -335,7 +335,7 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::split_words::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::split_words::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
     // No 32-bit load, xor or store remains.
@@ -371,7 +371,7 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::split_words::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::split_words::run(&mut m.functions[0]);
     assert!(!changed);
     verify(&m);
     // All 32-bit ops are intact.
@@ -399,7 +399,7 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::split_words::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::split_words::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
     // No i32 xor or lshr remains.
@@ -425,10 +425,10 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::simplify::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     // No add remains; store writes constant 3.
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Add))), 0);
     let f = &m.functions[0];
@@ -456,10 +456,10 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::simplify::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Add))), 0);
     // ret's operand is now %x (a Param).
     let f = &m.functions[0];
@@ -478,10 +478,10 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::simplify::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     assert_eq!(count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Sub))), 0);
     // There is now an add with %x and a constant.
     let adds = count_instrs(&m, |i| matches!(i.op, Op::Bin(BinOp::Add)));
@@ -499,10 +499,10 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::simplify::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     // The surviving add should have %x on the left and the constant on the right.
     let f = &m.functions[0];
     for b in &f.blocks {
@@ -531,7 +531,7 @@ no:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::simplify::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
     // `no` has become unreachable and been removed; merge folded `entry` + `yes` into one
@@ -554,10 +554,10 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::simplify::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     let f = &m.functions[0];
     let last = *f.blocks[0].instrs.last().unwrap();
     assert!(matches!(&f.nodes[last.0].ops[0], Value::Const { ty: MType::I1, bits: 1, .. }));
@@ -574,10 +574,10 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::simplify::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::simplify::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
-    rust_mir::dead_code::run(&mut m.functions[0]);
+    dampfr_mir::dead_code::run(&mut m.functions[0]);
     // The remaining cmp is sge with 5 on the right.
     let f = &m.functions[0];
     let mut found = false;
@@ -611,7 +611,7 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let _changed = rust_mir::passes::schedule::run(&mut m.functions[0]);
+    let _changed = dampfr_mir::passes::schedule::run(&mut m.functions[0]);
     verify(&m);
     // The ret's operand (%2) must be immediately above it.
     let f = &m.functions[0];
@@ -642,7 +642,7 @@ exit:
 }
 ";
     let mut m = parse(input);
-    let _changed = rust_mir::passes::schedule::run(&mut m.functions[0]);
+    let _changed = dampfr_mir::passes::schedule::run(&mut m.functions[0]);
     verify(&m);
     // The %step add sits right before the cmp (which is right before the br).
     let f = &m.functions[0];
@@ -681,7 +681,7 @@ exit:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::licm::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::licm::run(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
     // `%c + 1` moved to `pre`.
@@ -713,7 +713,7 @@ exit:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::licm::run(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::licm::run(&mut m.functions[0]);
     assert!(!changed);
     verify(&m);
 }
@@ -738,7 +738,7 @@ exit:
 }
 ";
     let mut m = parse(input);
-    let _changed = rust_mir::passes::licm::run(&mut m.functions[0]);
+    let _changed = dampfr_mir::passes::licm::run(&mut m.functions[0]);
     // Whether something moved or not isn't the point; the load must still be in the loop.
     let f = &m.functions[0];
     let head = f.blocks.iter().position(|b| b.name == "head").unwrap();
@@ -762,7 +762,7 @@ retblock:
 }
 ";
     let mut m = parse(input);
-    let changed = rust_mir::passes::returns::duplicate(&mut m.functions[0]);
+    let changed = dampfr_mir::passes::returns::duplicate(&mut m.functions[0]);
     assert!(changed);
     verify(&m);
     let f = &m.functions[0];
@@ -788,8 +788,8 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let writes = rust_mir::passes::gvn::writes_memory(&m);
-    let changed = rust_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
+    let writes = dampfr_mir::passes::gvn::writes_memory(&m);
+    let changed = dampfr_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
     assert!(changed, "two identical adds should be numbered");
     verify(&m);
     // The two adds collapse: operand-replace sends %1's users to %0, so %2 = add %0, %0.
@@ -812,8 +812,8 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let writes = rust_mir::passes::gvn::writes_memory(&m);
-    let changed = rust_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
+    let writes = dampfr_mir::passes::gvn::writes_memory(&m);
+    let changed = dampfr_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
     assert!(changed, "the second load should reuse the first");
     verify(&m);
 }
@@ -832,8 +832,8 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let writes = rust_mir::passes::gvn::writes_memory(&m);
-    let _ = rust_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
+    let writes = dampfr_mir::passes::gvn::writes_memory(&m);
+    let _ = dampfr_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
     verify(&m);
     let f = &m.functions[0];
     // The second load becomes the stored value %x; the returned operand should be %x (Param).
@@ -854,8 +854,8 @@ entry:
 }
 ";
     let mut m = parse(input);
-    let writes = rust_mir::passes::gvn::writes_memory(&m);
-    let changed = rust_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
+    let writes = dampfr_mir::passes::gvn::writes_memory(&m);
+    let changed = dampfr_mir::passes::gvn::run(&m.clone(), &mut m.functions[0], &writes);
     assert!(changed, "add is commutative; the two forms should alias");
     verify(&m);
 }
@@ -881,8 +881,8 @@ exit:
 }
 ";
     let mut m = parse(input);
-    let writes = rust_mir::passes::gvn::writes_memory(&m);
-    let changed = rust_mir::passes::licm::run_with_loads(&m.clone(), &mut m.functions[0], &writes);
+    let writes = dampfr_mir::passes::gvn::writes_memory(&m);
+    let changed = dampfr_mir::passes::licm::run_with_loads(&m.clone(), &mut m.functions[0], &writes);
     assert!(changed, "the invariant load should hoist");
     verify(&m);
     let f = &m.functions[0];
@@ -917,8 +917,8 @@ exit:
 }
 ";
     let mut m = parse(input);
-    let writes = rust_mir::passes::gvn::writes_memory(&m);
-    let _ = rust_mir::passes::licm::run_with_loads(&m.clone(), &mut m.functions[0], &writes);
+    let writes = dampfr_mir::passes::gvn::writes_memory(&m);
+    let _ = dampfr_mir::passes::licm::run_with_loads(&m.clone(), &mut m.functions[0], &writes);
     verify(&m);
     let f = &m.functions[0];
     let head = f.blocks.iter().position(|b| b.name == "head").unwrap();
@@ -949,7 +949,7 @@ b3_end:
 }
 ";
     let mut m = parse(input);
-    assert!(rust_mir::passes::exit_edges::split(&mut m.functions[0]));
+    assert!(dampfr_mir::passes::exit_edges::split(&mut m.functions[0]));
     verify(&m);
     let f = &m.functions[0];
     let at = |name: &str| BlockId(f.blocks.iter().position(|b| b.name == name).unwrap());
@@ -962,7 +962,7 @@ b3_end:
         Op::Phi { from } => assert_eq!(from, &vec![at("b0_entry"), exit]),
         other => panic!("not a phi: {other:?}"),
     }
-    assert!(!rust_mir::passes::exit_edges::split(&mut m.functions[0]), "nothing left to split");
+    assert!(!dampfr_mir::passes::exit_edges::split(&mut m.functions[0]), "nothing left to split");
 }
 
 #[test]
@@ -1004,7 +1004,7 @@ b5_end:
 }
 ";
     let mut m = parse(input);
-    assert!(rust_mir::passes::pointer_remat::run(&mut m.functions[1]));
+    assert!(dampfr_mir::passes::pointer_remat::run(&mut m.functions[1]));
     verify(&m);
     let f = &m.functions[1];
     let rare = f.blocks.iter().position(|b| b.name == "b3_rare").unwrap();

@@ -110,7 +110,7 @@ class LibNamesTest {
             // dampf's <dampf.h> after the system's headers: lib/snes may use its hints
             Processes.check(Path.of("."), Duration.ofMinutes(1), List.of("clang", "-std=c99", "-c", "-w", "-I", "lib/include",
                     "-I", c.getParent().toString(), "-I", "build/raylib/linux/include", "-I", "lib/rachael",
-                    "-idirafter", "compiler/src/main/resources/dampf/include", c.toString(), "-o", o.toString()));
+                    "-idirafter", "compiler/dampf/src/main/resources/dampf/include", c.toString(), "-o", o.toString()));
             String nm = Processes.check(Path.of("."), Duration.ofMinutes(1), List.of("nm", "--defined-only", "-g", o.toString()));
             for (String line : nm.split("\\R")) {
                 String[] parts = line.trim().split("\\s+");

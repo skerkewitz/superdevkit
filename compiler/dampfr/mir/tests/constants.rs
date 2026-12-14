@@ -2,14 +2,14 @@
 //! an i8 -1 is 0xFF. Code generation loads the bits as a word, and a callee takes the high byte
 //! of a byte parameter to be 0.
 
-use rust_mir::mir::*;
-use rust_mir::{lower, optimizer, parser};
+use dampfr_mir::mir::*;
+use dampfr_mir::{lower, optimizer, parser};
 use std::rc::Rc;
 
 fn module(src: &str) -> Module {
-    let toks = dampf_rs::lex::lex(src, Rc::new("t.c".to_string())).expect("lex");
-    let mut prog = dampf_rs::parse::parse(toks).expect("parse");
-    dampf_rs::check::check(&mut prog).expect("check");
+    let toks = dampfr_frontend::lex::lex(src, Rc::new("t.c".to_string())).expect("lex");
+    let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
+    dampfr_frontend::check::check(&mut prog).expect("check");
     lower::lower(&prog)
 }
 

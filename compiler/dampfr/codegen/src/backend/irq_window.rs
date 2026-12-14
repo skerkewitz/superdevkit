@@ -12,9 +12,9 @@
 //! wrote at its end. Writes through a pointer are not seen. A loop between the wait and a write leaves
 //! the window without a bound.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
-use dampf_rs::ast::LineHdma;
+use dampfr_frontend::ast::LineHdma;
 
 use crate::backend::timing::{self, Bound, UNBOUNDED};
 use crate::lir::{block_moves, LFunction, LInstr, LItem};
@@ -131,7 +131,7 @@ impl<'a> IrqWindow<'a> {
     }
 
     /// The wait that `instr` calls, or its copy for the IRQ's context (`__irq` in front,
-    /// [`rust_mir::context_copies`]).
+    /// [`dampfr_mir::context_copies`]).
     fn wait_called<'i>(&self, instr: &'i LInstr) -> Option<&'i str> {
         let label = instr.operand.as_deref().filter(|_| instr.is_call())?;
         (label.strip_prefix("__irq").unwrap_or(label) == self.wait).then_some(label)

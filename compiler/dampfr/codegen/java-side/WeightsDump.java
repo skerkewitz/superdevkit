@@ -1,8 +1,8 @@
-/* Java-side driver for the rustWeightsDiff harness.
+/* Java-side driver for the dampfrWeightsDiff harness.
  *
  * Reads one .c file, runs it through dampf's frontend + MIR lowering (no optimizer passes), and
  * prints the block weights for every function via `dampf.backend.Weights.of` (no profile). The
- * format matches `rust-codegen weights <file.c>` byte-for-byte:
+ * format matches `dampfr weights <file.c>` byte-for-byte:
  *
  *     func <name>
  *       <block-name> <weight>

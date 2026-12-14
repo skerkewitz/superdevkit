@@ -15,7 +15,7 @@
 
 use crate::cfg;
 use crate::mir::*;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
@@ -148,7 +148,7 @@ fn multiply(
     x: Value,
     c: i64,
     t: MType,
-    pos: dampf_rs::source::SourcePos,
+    pos: dampfr_frontend::source::SourcePos,
 ) -> Option<Value> {
     if c == 0 {
         return Some(Value::constant(t, 0));

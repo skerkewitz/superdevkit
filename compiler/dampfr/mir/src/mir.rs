@@ -6,8 +6,8 @@
 //! `Rc<RefCell<..>>` everywhere.
 
 use crate::range::Range;
-use dampf_rs::source::SourcePos;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::source::SourcePos;
+use dampfr_frontend::collections::HashMap;
 
 // ---------------------------------------------------------------------- types
 
@@ -112,16 +112,16 @@ pub enum Value {
 /// through [`Value::constant`]. Patterns name it with `..`.
 ///
 /// ```
-/// use rust_mir::mir::{MType, Value};
+/// use dampfr_mir::mir::{MType, Value};
 /// let Value::Const { bits, .. } = Value::constant(MType::I8, -1) else { unreachable!() };
 /// assert_eq!(bits, 0xFF);
 /// ```
 /// ```compile_fail,E0063
-/// use rust_mir::mir::{MType, Value};
+/// use dampfr_mir::mir::{MType, Value};
 /// let v = Value::Const { ty: MType::I8, bits: -1 };
 /// ```
 /// ```compile_fail,E0423
-/// use rust_mir::mir::{MType, Value, Wrapped};
+/// use dampfr_mir::mir::{MType, Value, Wrapped};
 /// let v = Value::Const { ty: MType::I8, bits: -1, wrapped: Wrapped(()) };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

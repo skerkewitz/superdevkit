@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The same work, written the ways a programmer would write it, should cost the same
- * (docs/archive/compiler-flaws.md, T1). Each file in compiler/src/test/resources/spelling is a
+ * (docs/archive/compiler-flaws.md, T1). Each file in compiler/dampf/src/test/resources/spelling is a
  * family: its functions without parameters (any result type, void too), except {@code setup}
  * and {@code check}, are its members, and all do the same thing. The header says:
  * <pre>
@@ -48,7 +48,7 @@ import org.junit.jupiter.api.io.TempDir;
  *     expected to close it and the cause; when a change to dampf closes a gap, this test fails
  *     until the line is removed, so the list only shrinks and always says what is open.</li>
  * </ol>
- * The costs are written to compiler/build/reports/spelling.txt, for the measurements of the
+ * The costs are written to compiler/dampf/build/reports/spelling.txt, for the measurements of the
  * optimizations log.
  */
 class SpellingTest {
@@ -57,7 +57,7 @@ class SpellingTest {
     private static final Pattern GAP = Pattern.compile("gap: (\\w+) (\\S+) (.+)");
     /** A function definition without parameters at the start of a line: its result type and name. */
     private static final Pattern MEMBER = Pattern.compile("(?m)^((?:const\\s+)?\\w+)\\s+(\\w+)\\s*\\(\\s*void\\s*\\)\\s*(\\{|$)");
-    private static final Path REPORT = Path.of("compiler/build/reports/spelling.txt");
+    private static final Path REPORT = Path.of("compiler/dampf/build/reports/spelling.txt");
 
     @TempDir
     Path tmp;

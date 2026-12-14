@@ -1,11 +1,11 @@
-# rust-codegen/lir-known-passing.txt: the gate of rustLirDiff, the count that matters.
+# compiler/dampfr/codegen/lir-known-passing.txt: the gate of dampfrLirDiff, the count that matters.
 #
-# The C tests (compiler/src/test/resources/exec/<name>.c, rust-codegen/fixtures/<name>.c) whose
+# The C tests (compiler/dampf/src/test/resources/exec/<name>.c, compiler/dampfr/codegen/fixtures/<name>.c) whose
 # LIR must match Java's byte-for-byte on the pipeline dampf compiles with: Reachable, the MIR
 # optimizer, the MIR steps just before selection, selection, the LIR passes. A listed test that
 # differs fails the build; one that matches and is not listed is reported.
 #
-# Not to be confused with lir-raw-mir-known-passing.txt (rustLirRawMirDiff), the same comparison
+# Not to be confused with lir-raw-mir-known-passing.txt (dampfrLirRawMirDiff), the same comparison
 # with the MIR optimizer off. Until slice 3r this file held that list.
 #
 # Slice-3s (pipeline): the first list on optimised MIR, 34 of 93.

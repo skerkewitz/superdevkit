@@ -2,14 +2,14 @@
 //! of what `dampf.backend.MirCodeGen` hands out after `generate`: `timing`, `topLines`, `contextTiming`,
 //! `irqWindows` and `unboundedWhy`.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::collections::BTreeMap;
 
-use dampf_rs::ast::Interrupt;
-use dampf_rs::source::SourcePos;
-use rust_mir::analysis::{CountedLoops, Ranges};
-use rust_mir::context_copies::Contexts;
-use rust_mir::mir::{Function, Module, Op};
+use dampfr_frontend::ast::Interrupt;
+use dampfr_frontend::source::SourcePos;
+use dampfr_mir::analysis::{CountedLoops, Ranges};
+use dampfr_mir::context_copies::Contexts;
+use dampfr_mir::mir::{Function, Module, Op};
 
 use crate::backend::irq_window::{IrqWindow, Window};
 use crate::backend::timing::{self, Bound, UNBOUNDED};

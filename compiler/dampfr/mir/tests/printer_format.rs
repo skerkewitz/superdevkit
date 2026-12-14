@@ -1,10 +1,10 @@
 //! Golden-ish printer test. Builds a small MIR module by hand and checks the text exactly.
-//! The real byte-for-byte proof vs Java runs from the Gradle `rustMirTextDiff` task; this
+//! The real byte-for-byte proof vs Java runs from the Gradle `dampfrMirTextDiff` task; this
 //! file catches regressions in the printer when the Java side is not available.
 
-use rust_mir::mir::*;
-use rust_mir::printer::print;
-use dampf_rs::source::SourcePos;
+use dampfr_mir::mir::*;
+use dampfr_mir::printer::print;
+use dampfr_frontend::source::SourcePos;
 use std::rc::Rc;
 
 fn pos(line: u32) -> SourcePos {

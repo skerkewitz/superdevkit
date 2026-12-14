@@ -1,9 +1,9 @@
 //! Verifier tests. Each builds a small MIR module and either checks that `verifier::check`
 //! returns empty (the module is well-formed) or that it flags the specific rule we broke.
 
-use dampf_rs::source::SourcePos;
-use rust_mir::mir::*;
-use rust_mir::verifier;
+use dampfr_frontend::source::SourcePos;
+use dampfr_mir::mir::*;
+use dampfr_mir::verifier;
 
 fn pos() -> SourcePos {
     SourcePos { file: std::rc::Rc::new("t.c".to_string()), line: 1, col: 1 }
@@ -186,13 +186,13 @@ fn verifier_accepts_lowered_exec_tests() {
         "c23_typeof", "compare", "regress_phi_overlap", "regress_phi_through_cast", "wrap8",
     ];
     for t in &tests {
-        let path = format!("../compiler/src/test/resources/exec/{t}.c");
+        let path = format!("../../dampf/src/test/resources/exec/{t}.c");
         let src = std::fs::read_to_string(&path).expect(&path);
         let file = std::rc::Rc::new(path.clone());
-        let toks = dampf_rs::lex::lex(&src, file).expect("lex");
-        let mut prog = dampf_rs::parse::parse(toks).expect("parse");
-        dampf_rs::check::check(&mut prog).expect("check");
-        let module = rust_mir::lower::lower(&prog);
+        let toks = dampfr_frontend::lex::lex(&src, file).expect("lex");
+        let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
+        dampfr_frontend::check::check(&mut prog).expect("check");
+        let module = dampfr_mir::lower::lower(&prog);
         let errors = verifier::check(&module);
         assert!(errors.is_empty(), "{t} verifier errors: {:#?}", errors);
     }

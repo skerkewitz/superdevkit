@@ -11,12 +11,12 @@
 //!
 //! [`ADR-6FM7MWGX`]: see `docs/adr/`.
 
-use dampf_rs::collections::HashSet;
+use dampfr_frontend::collections::HashSet;
 
-use rust_mir::mir::{BlockId, InstrId, MType, Op, Value};
-use rust_mir::range::Range;
-use rust_mir::analysis::ranges::ufull;
-use dampf_rs::source::SourcePos;
+use dampfr_mir::mir::{BlockId, InstrId, MType, Op, Value};
+use dampfr_mir::range::Range;
+use dampfr_mir::analysis::ranges::ufull;
+use dampfr_frontend::source::SourcePos;
 
 use crate::backend::branch_selection;
 use crate::backend::selection::{self as sel_mod, Selection};
@@ -488,9 +488,9 @@ mod tests {
     #[test]
     fn check_of_a_table_branches_straight_to_default() {
         use crate::lir::passes::branch_relax;
-        let mut f = rust_mir::mir::Function::new("f".to_string(), MType::Void, None);
+        let mut f = dampfr_mir::mir::Function::new("f".to_string(), MType::Void, None);
         f.new_block(Some("entry"));
-        let ranges = rust_mir::analysis::Ranges::analyze(&f);
+        let ranges = dampfr_mir::analysis::Ranges::analyze(&f);
         let mut sel = Selection::analyse(f, ranges);
         sel.out.open_proc("f");
         sel.place("b0");

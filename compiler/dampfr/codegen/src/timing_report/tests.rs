@@ -1,19 +1,19 @@
 use std::cell::RefCell;
 
-use dampf_rs::pp::Options;
+use dampfr_frontend::pp::Options;
 
 use crate::program::{self, Error};
 
 /// The timing report of a program, and its warnings or the messages with their lines.
 fn compile(source: &str) -> (String, Result<Vec<String>, Vec<(u32, String)>>) {
     let name = std::rc::Rc::new("t.c".to_string());
-    let path = std::env::temp_dir().join(format!("rust-codegen-timing-{}-{:?}.c", std::process::id(), std::thread::current().id()));
+    let path = std::env::temp_dir().join(format!("dampfr-timing-{}-{:?}.c", std::process::id(), std::thread::current().id()));
     std::fs::write(&path, source).unwrap();
-    let text = dampf_rs::pp::preprocess(path.to_str().unwrap(), &Options::default());
+    let text = dampfr_frontend::pp::preprocess(path.to_str().unwrap(), &Options::default());
     std::fs::remove_file(&path).unwrap();
-    let tokens = dampf_rs::lex::lex(&text.unwrap_or_else(|e| panic!("{e}")), name).unwrap_or_else(|e| panic!("{}", e.msg));
-    let mut program = dampf_rs::parse::parse(tokens).unwrap_or_else(|e| panic!("{}", e.msg));
-    dampf_rs::check::check(&mut program).unwrap_or_else(|e| panic!("{}", e.msg));
+    let tokens = dampfr_frontend::lex::lex(&text.unwrap_or_else(|e| panic!("{e}")), name).unwrap_or_else(|e| panic!("{}", e.msg));
+    let mut program = dampfr_frontend::parse::parse(tokens).unwrap_or_else(|e| panic!("{}", e.msg));
+    dampfr_frontend::check::check(&mut program).unwrap_or_else(|e| panic!("{}", e.msg));
     let report = RefCell::new(String::new());
     let write = |text: &str| { *report.borrow_mut() = text.to_string(); Ok(()) };
     let checked = match program::compile(program, &program::Options::new("test_main"), &str::to_string, &write) {

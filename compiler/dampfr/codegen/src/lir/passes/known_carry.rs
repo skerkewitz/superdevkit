@@ -6,7 +6,7 @@
 //! shifts, calls and anything not known here make it unknown; everything else keeps it.
 //! The typical case: `CMP #n / BCC body`, and in the body `CLC / ADC`.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::collections::VecDeque;
 
 use crate::lir::{LFunction, LInstr, LItem, LOperand, Name};

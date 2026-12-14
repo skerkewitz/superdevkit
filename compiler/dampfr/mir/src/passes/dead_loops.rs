@@ -12,7 +12,7 @@ use crate::cfg;
 use crate::dead_code;
 use crate::loops;
 use crate::mir::*;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 /// Runs DeadLoops on `f`. Returns whether a loop went.
 pub fn run(f: &mut Function) -> bool {

@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The speed rules of the C style guide (lib/C_STYLE.md) are measurements: each file in
- * compiler/src/test/resources/style is one rule, a pair of functions that compute the same thing two ways,
+ * compiler/dampf/src/test/resources/style is one rule, a pair of functions that compute the same thing two ways,
  * with the relation it claims in its first comment:
  * <pre>
  *   rule: slow-divide-variable
@@ -71,7 +71,7 @@ class StyleGuideTest {
                 }
             }
             assertTrue(broken.isEmpty(), "rules of the style guide that no longer hold (change the rule in "
-                    + GUIDE + " and its file in compiler/src/test/resources/style): " + broken);
+                    + GUIDE + " and its file in compiler/dampf/src/test/resources/style): " + broken);
             String guide = Files.readString(GUIDE);
             for (Row r : rows) {
                 assertTrue(guide.contains("**`" + r.rule() + "`**"), GUIDE + " has no rule **`" + r.rule() + "`**");

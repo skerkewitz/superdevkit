@@ -2,16 +2,16 @@
 //! end and the ROM. Every command that compiles C goes through here, so none of them can leave out a
 //! step on which the interrupt handlers or the functions in assembly depend.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use dampf_rs::ast::{Function, I32, Interrupt, Program, Type};
-use dampf_rs::source::SourcePos;
-use rust_mir::context_copies::{self, Contexts};
-use rust_mir::lower::{lower_with_assembly, mir_label};
-use rust_mir::mir::Module;
-use rust_mir::pass_limit::PassLimit;
-use rust_mir::{optimizer, reachable};
+use dampfr_frontend::ast::{Function, I32, Interrupt, Program, Type};
+use dampfr_frontend::source::SourcePos;
+use dampfr_mir::context_copies::{self, Contexts};
+use dampfr_mir::lower::{lower_with_assembly, mir_label};
+use dampfr_mir::mir::Module;
+use dampfr_mir::pass_limit::PassLimit;
+use dampfr_mir::{optimizer, reachable};
 
 use crate::asm::asm_function::SourceError;
 use crate::asm_check::of_program::{Check, Globals};

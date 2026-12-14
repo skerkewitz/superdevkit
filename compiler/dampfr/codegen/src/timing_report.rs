@@ -2,13 +2,13 @@
 //! refuse a program for its time: DAMPF_BUDGET and the IRQ's window. Port of `writeTiming`,
 //! `writeFrameBudget`, `checkBudgets` and `checkIrqWindow` of `dampf.Compiler`.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
-use dampf_rs::ast::{LineHdma, Program};
-use dampf_rs::source::SourcePos;
-use rust_mir::context_copies::Contexts;
-use rust_mir::lower::mir_label;
+use dampfr_frontend::ast::{LineHdma, Program};
+use dampfr_frontend::source::SourcePos;
+use dampfr_mir::context_copies::Contexts;
+use dampfr_mir::lower::mir_label;
 
 use crate::asm_functions::AsmFunction;
 use crate::backend::irq_window::{self, WINDOW};

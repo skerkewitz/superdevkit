@@ -1,25 +1,25 @@
-/* Java-side driver for the rustLirDiff harness.
+/* Java-side driver for the dampfrLirDiff harness.
  *
  * Reads one .c file, runs it through dampf's frontend + MIR + MirCodeGen, and prints the LIR of
  * every function (its post-selection LFunction) through `dampf.lir.LPrinter.print(unit, code)`
- * — the same bytes a Rust `rust-codegen lir-dump <file>` is expected to produce.
+ * — the same bytes `dampfr lir-dump <file>` is expected to produce.
  *
  * A program with interrupt handlers (DAMPF_INTERRUPT) goes through ContextCopies before Lower, as in
  * dampf.Compiler. Its text begins with the equates of each context's frames and direct page.
  *
  * Between Lower and MirCodeGen it does what dampf.Compiler does: Reachable, Optimizer and
  * VariableBanks. With --raw-mir it does none of them: more shapes of MIR for the tests, but code
- * dampf never generates (the rustLirRawMirDiff harness).
+ * dampf never generates (the dampfrLirRawMirDiff harness).
  *
  * A function written in assembly (DAMPF_ASM) has no LIR. Its C body has: dampf compiles it for its
  * check of the assembly, as _dampf_check_<name>, and so it is printed, after the other functions.
  *
- * The rustLirRunDiff harness (LirRun) calls of() for the same text and the modules of the ROM it
+ * The dampfrLirRunDiff harness (LirRun) calls of() for the same text and the modules of the ROM it
  * belongs to.
  *
  * Mirrors the shape of TimingDump: lives in `dampf.backend` so it can read `MirCodeGen.written`
  * (package-private) and so Gradle can compile it against the compiled Java classes without
- * touching any file under compiler/src/main/java.
+ * touching any file under compiler/dampf/src/main/java.
  *
  * Exit codes:
  *   0   success, LIR text on stdout

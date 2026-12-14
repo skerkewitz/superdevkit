@@ -5,7 +5,7 @@
 //! value already in A, unless the carry it changes is also read. `LDX` and `LDY` go only where
 //! their flags are not read.
 
-use dampf_rs::collections::HashSet;
+use dampfr_frontend::collections::HashSet;
 use std::collections::VecDeque;
 
 use crate::lir::liveness;

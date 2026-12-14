@@ -21,10 +21,10 @@
 //! reaches each function).
 
 use crate::lower::mir_label;
-use dampf_rs::ast::{Expr, Function, Init, InitItem, Interrupt, Kind, Program, Stmt, Variable};
-use dampf_rs::calls::{self, Edge};
-use dampf_rs::source::SourcePos;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::ast::{Expr, Function, Init, InitItem, Interrupt, Kind, Program, Stmt, Variable};
+use dampfr_frontend::calls::{self, Edge};
+use dampfr_frontend::source::SourcePos;
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -248,7 +248,7 @@ fn unique(base: String, labels: &mut HashSet<String>) -> String {
     }
 }
 
-/// `_f_foo` → `foo`, `_l_f__x` → `f__x`, matching `rust_mir::lower::mir_label`'s
+/// `_f_foo` → `foo`, `_l_f__x` → `f__x`, matching `dampfr_mir::lower::mir_label`'s
 /// prefix strip. Used only for building a copy's label: Java puts the context prefix
 /// in front of the original label (`"__irq_" + orig_mir_label`), so we must apply the
 /// same prefix strip before adding our own. Falls back to stripping a leading `_`.

@@ -1,11 +1,11 @@
 //! The command line of `build`. Port of the option loop in `dampf.Main`, with its messages.
 
-use rust_mir::pass_limit;
+use dampfr_mir::pass_limit;
 
 use crate::driver::{Failure, argument_file, paths};
 
 const MAX_SRAM: i32 = 32768;
-/// Options of `dampf build` that the Rust compiler has no code for.
+/// Options of `dampf build` that dampfr has no code for.
 const NOT_PORTED: &[&str] = &["--block-counts", "--assembler", "--backend"];
 
 #[derive(Debug, PartialEq)]
@@ -38,7 +38,7 @@ fn usage(message: Option<String>) -> Failure {
 }
 
 fn not_ported(option: &str) -> Failure {
-    wrong(format!("dampf: {option} is not ported to the Rust compiler yet"))
+    wrong(format!("dampf: {option} is not ported to dampfr yet"))
 }
 
 /// The arguments after `build`.

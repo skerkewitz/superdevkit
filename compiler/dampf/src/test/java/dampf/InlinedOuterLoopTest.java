@@ -21,7 +21,7 @@ class InlinedOuterLoopTest {
     @TempDir
     Path tmp;
 
-    private static final Path PROGRAM = Path.of("compiler/src/test/resources/exec/inlined_outer_loop.c");
+    private static final Path PROGRAM = Path.of("compiler/dampf/src/test/resources/exec/inlined_outer_loop.c");
 
     @Test
     void theOuterLoopKeepsIndexInRegister() throws Exception {

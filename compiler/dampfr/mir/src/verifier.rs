@@ -9,7 +9,7 @@
 
 use crate::mir::*;
 use crate::printer::instr_text_bare;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 /// All violations in `module`, empty if the module is fine.
 pub fn check(module: &Module) -> Vec<String> {

@@ -10,7 +10,7 @@
 use crate::dead_code;
 use crate::mir::*;
 use crate::range::Range;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 struct Plan {
     param_idx: usize,

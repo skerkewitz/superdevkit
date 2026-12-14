@@ -1,4 +1,4 @@
-//! Rust port of dampf's SNES emulator (`compiler/src/main/java/dampf/emu`).
+//! Rust port of dampf's SNES emulator (`compiler/dampf/src/main/java/dampf/emu`).
 //!
 //! The CPU with every instruction, and the console around it without the sound processor. What is
 //! checked and what is missing is in the crate README.

@@ -9,7 +9,7 @@ use crate::asm::expr::{self, Expr};
 use crate::asm::obj::{AsmLine, CLine, DbgFile, Fixup, FixupKind, ObjectFile, Proc, Section, Symbol};
 use crate::asm::opcodes;
 use crate::lir::{self, DirectiveKind, LDirective, LInstr, LItem};
-use dampf_rs::collections::HashSet;
+use dampfr_frontend::collections::HashSet;
 
 const INDEX_IMMEDIATE: &[&str] = &["ldx", "ldy", "cpx", "cpy"];
 const BYTE_IMMEDIATE: &[&str] = &["rep", "sep", "brk", "cop", "wdm"];

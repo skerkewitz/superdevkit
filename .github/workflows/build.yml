@@ -36,6 +36,6 @@ jobs:
         with:
           name: test-reports
           path: |
-            compiler/build/reports/tests/
+            compiler/dampf/build/reports/tests/
             cli/build/reports/tests/
           retention-days: 7

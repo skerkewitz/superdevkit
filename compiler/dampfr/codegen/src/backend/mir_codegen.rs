@@ -18,14 +18,14 @@
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
 //! * `SwitchSelection`, `VariableBanks`.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use dampf_rs::source::SourcePos;
-use rust_mir::analysis::Ranges;
-use rust_mir::context_copies::Contexts;
-use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, ParamId, SlotId};
-use rust_mir::pass_limit::PassLimit;
+use dampfr_frontend::source::SourcePos;
+use dampfr_mir::analysis::Ranges;
+use dampfr_mir::context_copies::Contexts;
+use dampfr_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, ParamId, SlotId};
+use dampfr_mir::pass_limit::PassLimit;
 
 use crate::backend::contexts::{self, Pages};
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
@@ -540,7 +540,7 @@ fn lir_loops_for(f: &Function, lf: &LFunction) -> Vec<HashSet<usize>> {
         }
     }
     let mut out: Vec<HashSet<usize>> = Vec::new();
-    for lp in rust_mir::loops::find(f) {
+    for lp in dampfr_mir::loops::find(f) {
         let mut set: HashSet<usize> = HashSet::default();
         for bid in &lp.blocks {
             let name = &f.blocks[bid.0].name;

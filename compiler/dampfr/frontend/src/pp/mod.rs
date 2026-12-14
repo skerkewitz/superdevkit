@@ -2,11 +2,11 @@
 //!
 //! [`preprocess`] is all a driver needs: a source file, the include folders and the definitions in,
 //! the text for [`crate::lex::lex`] or an error out. The text, its line markers and the errors are
-//! Java's, byte for byte (the Gradle task `rustPreprocessDiff`).
+//! Java's, byte for byte (the Gradle task `dampfrPreprocessDiff`).
 //!
 //! ```no_run
-//! let options = dampf_rs::pp::Options { include_dirs: vec!["lib/include".into()], ..Default::default() };
-//! match dampf_rs::pp::preprocess("src/main.c", &options) {
+//! let options = dampfr_frontend::pp::Options { include_dirs: vec!["lib/include".into()], ..Default::default() };
+//! match dampfr_frontend::pp::preprocess("src/main.c", &options) {
 //!     Ok(text) => print!("{text}"),
 //!     Err(e) => eprintln!("{e}"), // src/main.c:3:2: error: ...
 //! }
@@ -26,9 +26,9 @@ use token::Token;
 /// dampf's own headers, built into the binary: the files Java takes from its resources. The host's
 /// headers are never searched.
 const HEADERS: [(&str, &str); 3] = [
-    ("stdint.h", include_str!("../../../compiler/src/main/resources/dampf/include/stdint.h")),
-    ("dampf.h", include_str!("../../../compiler/src/main/resources/dampf/include/dampf.h")),
-    ("string.h", include_str!("../../../compiler/src/main/resources/dampf/include/string.h")),
+    ("stdint.h", include_str!("../../../../dampf/src/main/resources/dampf/include/stdint.h")),
+    ("dampf.h", include_str!("../../../../dampf/src/main/resources/dampf/include/dampf.h")),
+    ("string.h", include_str!("../../../../dampf/src/main/resources/dampf/include/string.h")),
 ];
 
 /// What [`Options::headers_dir`] is by default.

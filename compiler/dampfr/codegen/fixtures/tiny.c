@@ -1,8 +1,8 @@
 /* The slice-2 byte-identical .sfc fixture (ADR not needed: not a user-facing feature).
  *
  * Covers the minimum the tiny MirCodeGen handles: one BSS global, one function that writes
- * a constant to it, and `ret`. rust-codegen/known-passing.txt names this file; the Gradle
- * rustRomDiff task builds it with both Java dampf and rust-codegen and checks the .sfc bytes
+ * a constant to it, and `ret`. compiler/dampfr/codegen/known-passing.txt names this file; the Gradle
+ * dampfrRomDiff task builds it with both Java dampf and dampfr and checks the .sfc bytes
  * match. Everything else (arithmetic, calls, branches, 32-bit types) waits for slice-3's
  * real selector. */
 #include <stdint.h>

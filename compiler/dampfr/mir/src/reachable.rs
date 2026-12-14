@@ -8,7 +8,7 @@
 //! all stays: a test or a debugger may read it by its name.
 
 use crate::mir::*;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 /// Removes from `m` what `roots` do not reach; returns how many functions and globals went.
 pub fn run(m: &mut Module, roots: &[&str]) -> usize {

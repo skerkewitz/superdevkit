@@ -6,7 +6,7 @@
  * runs with the starts and bounds of starts[] and bounds[], which the compiler does not know:
  * 0, 1, 2, 12 and 255 rounds. The loops on recs130 to recs300 have elements for which 255 times
  * the size passes 32,767 or 65,535; wraps_up and wraps_down want the index to wrap in its byte.
- * past_127 and down_signed have byte counters on both sides of 127, compared as int (rust-mir
+ * past_127 and down_signed have byte counters on both sides of 127, compared as int (dampfr-mir
  * took their values for signed bytes).
  */
 #include <stdint.h>

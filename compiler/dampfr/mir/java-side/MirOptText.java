@@ -1,8 +1,8 @@
-/* Java-side driver for the rustMirOptDiff harness.
+/* Java-side driver for the dampfrMirOptDiff harness.
  *
  * Reads one .c file, runs it through dampf's frontend + MIR lowering + MIR Optimizer, and
  * prints the optimised MIR as text via `dampf.mir.Printer.print`. Format matches
- * `rust-mir mir-opt <file.c>` byte-for-byte on the opt-known-passing subset.
+ * `dampfr-mir mir-opt <file.c>` byte-for-byte on the opt-known-passing subset.
  *
  * Exit codes:
  *   0   success, MIR text on stdout
@@ -10,7 +10,7 @@
  *       … — matches MirText, MirGlobals and Rust's main.rs)
  *   1   hard failure (compile or optimizer error) — a bug
  *
- * Compiled once by the harness against compiler/build/classes/java/main and the antlr4-runtime
+ * Compiled once by the harness against compiler/dampf/build/classes/java/main and the antlr4-runtime
  * jar; invoked once per .c file.
  */
 

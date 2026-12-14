@@ -1,11 +1,11 @@
-/* Java-side AST dump for the rust-spike measurement.
+/* Java-side AST dump for the gate dampfrFrontendDiff.
  *
  * Runs dampf's frontend (preprocessor + parser + AstBuilder) on one .c file and prints the
- * typed AST in the same format dampf-rs/src/dump.rs produces, so a byte-level diff shows
- * where the Rust port of the frontend diverges from Java dampf.
+ * typed AST in the same format compiler/dampfr/frontend/src/dump.rs produces, so a byte-level diff shows
+ * where dampfr's frontend diverges from Java dampf.
  *
- * Spike-only. Not part of the dampf product. Compiled against compiler/build/classes/java/main
- * and the antlr4-runtime jar; see rust-spike/java-side/run.sh.
+ * Not part of the dampf product. Compiled against compiler/dampf/build/classes/java/main
+ * and the antlr4-runtime jar; see run.sh beside it.
  */
 
 import dampf.ast.Expr;

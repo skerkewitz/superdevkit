@@ -5,7 +5,7 @@
 //! printer now computes its cycles column from the table, matching Java's `LPrinter` byte-for-byte.
 //! The selector-side pieces (MirCodeGen + Selection + RegisterChoice + FrameLayout +
 //! PlaceColouring + BranchSelection + ArithSelection + MemorySelection + Timing.of()) wait for
-//! the rust-mir optimizer-pipeline slice that lands Ranges + Narrow; see JOURNAL.md.
+//! the dampfr-mir optimizer-pipeline slice that lands Ranges + Narrow; see JOURNAL.md.
 
 pub mod asm;
 pub mod asm_check;

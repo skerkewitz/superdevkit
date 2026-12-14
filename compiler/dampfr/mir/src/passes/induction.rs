@@ -19,8 +19,8 @@ use crate::analysis::counted_loops::{self, CountedLoops};
 use crate::analysis::ranges::{self, Range, Ranges};
 use crate::cfg;
 use crate::mir::*;
-use dampf_rs::source::SourcePos;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::source::SourcePos;
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 /// Runs Induction on `f`. Returns whether anything was rewritten.
 pub fn run(f: &mut Function) -> bool {

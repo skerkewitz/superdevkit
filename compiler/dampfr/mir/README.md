@@ -1,37 +1,37 @@
-# rust-mir
+# dampfr-mir
 
 Rust port of dampf's MIR text printer and interpreter (Track C of the Java→Rust port).
 
 The dampf compiler has three independent trackable layers:
 
-- **Track A** — the frontend (preprocessor, parser, type check); crate at `rust/`.
-- **Track B** — the SNES emulator; crate at `rust-emu/`.
+- **Track A** — the frontend (preprocessor, parser, type check); crate at `compiler/dampfr/frontend/`.
+- **Track B** — the SNES emulator; crate at `compiler/dampfr/emu/`.
 - **Track C — this crate** — the MIR, its lowering from the typed AST, its text printer, and
   the interpreter that runs it on the host as a cross-check against gcc.
 
 ## What it does
 
-Reads a C file through `dampf-rs` (the Track A frontend crate, pulled in via a path
+Reads a C file through `dampfr-frontend` (the Track A frontend crate, pulled in via a path
 dependency), lowers the typed AST to MIR, and either prints the MIR as text (same format as
 `dampf mir`) or runs it in the interpreter and reports every scalar global's final bytes.
 
 ```text
-rust-mir mir <file.c>    print the MIR text
-rust-mir run <file.c>    run the MIR interpreter and print the final globals
+dampfr-mir mir <file.c>    print the MIR text
+dampfr-mir run <file.c>    run the MIR interpreter and print the final globals
                          (each takes -I dir and -D name[=value], as dampf does)
 ```
 
 Exit codes: `0` success (output on stdout); `2` skip (frontend/lowering can't handle this file
 yet or the program has no `test_main`); `1` hard failure.
 
-## Cross-check: `./gradlew rustMirTextDiff` and `rustMirRunDiff`
+## Cross-check: `./gradlew dampfrMirTextDiff` and `dampfrMirRunDiff`
 
 The project's root `build.gradle.kts` registers two Gradle tasks:
 
-- `rustMirTextDiff` — for every `.c` file in `compiler/src/test/resources/exec/`, runs
-  `rust-mir mir` and the Java-side driver `java-side/MirText.java` (which calls
+- `dampfrMirTextDiff` — for every `.c` file in `compiler/dampf/src/test/resources/exec/`, runs
+  `dampfr-mir mir` and the Java-side driver `java-side/MirText.java` (which calls
   `dampf.mir.Lower` + `dampf.mir.Printer`), and diffs the MIR text byte-for-byte.
-- `rustMirRunDiff` — for every `.c` file, runs `rust-mir run` and `java-side/MirGlobals.java`
+- `dampfrMirRunDiff` — for every `.c` file, runs `dampfr-mir run` and `java-side/MirGlobals.java`
   (which calls `dampf.mir.Lower` + `dampf.mir.Interpreter`), and diffs the final globals
   byte-for-byte.
 
@@ -42,7 +42,7 @@ failed. Both tasks are wired into `check`, so `./gradlew build` catches drift.
 
 ## Scope that is ported
 
-From `compiler/src/main/java/dampf/mir/`:
+From `compiler/dampf/src/main/java/dampf/mir/`:
 
 - `MType`, `Value`, `Instr`, `Block`, `MFunction`, `MModule` → `src/mir.rs`
 - `Lower` → `src/lower.rs` (slice-2 shape: integer globals, scalar locals, control flow)

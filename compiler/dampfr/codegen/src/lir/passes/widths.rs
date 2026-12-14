@@ -12,7 +12,7 @@
 //!
 //! See the Java docstring on `dampf.lir.Widths` for the full rules.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand};

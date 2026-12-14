@@ -2,16 +2,16 @@
 //! `print → parse → print`, producing byte-for-byte identical MIR text the second time. If
 //! the printer and parser disagree on any format detail, this test flags it.
 
-use rust_mir::{parser, printer, verifier};
+use dampfr_mir::{parser, printer, verifier};
 use std::rc::Rc;
 
-fn lower_from_c(path: &str) -> rust_mir::mir::Module {
-    let src = dampf_rs::pp::preprocess(path, &dampf_rs::pp::Options::default()).unwrap_or_else(|e| panic!("{e}"));
+fn lower_from_c(path: &str) -> dampfr_mir::mir::Module {
+    let src = dampfr_frontend::pp::preprocess(path, &dampfr_frontend::pp::Options::default()).unwrap_or_else(|e| panic!("{e}"));
     let file = Rc::new(path.to_string());
-    let toks = dampf_rs::lex::lex(&src, file).expect("lex");
-    let mut prog = dampf_rs::parse::parse(toks).expect("parse");
-    dampf_rs::check::check(&mut prog).expect("check");
-    rust_mir::lower::lower(&prog)
+    let toks = dampfr_frontend::lex::lex(&src, file).expect("lex");
+    let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
+    dampfr_frontend::check::check(&mut prog).expect("check");
+    dampfr_mir::lower::lower(&prog)
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn round_trip_known_passing() {
         "wrap8",
     ];
     for t in &tests {
-        let path = format!("../compiler/src/test/resources/exec/{t}.c");
+        let path = format!("../../dampf/src/test/resources/exec/{t}.c");
         let module = lower_from_c(&path);
         let text1 = printer::print(&module);
         let parsed = parser::parse(&text1);
@@ -88,7 +88,7 @@ b_join:                                       ; from b_one, b_two, b_default
     // Switch dispatch keeps its cases in order.
     let entry = &caller.blocks[0];
     let last = entry.instrs.last().unwrap();
-    if let rust_mir::mir::Op::Switch { cases, targets, otherwise } = &caller.nodes[last.0].op {
+    if let dampfr_mir::mir::Op::Switch { cases, targets, otherwise } = &caller.nodes[last.0].op {
         assert_eq!(cases, &vec![1i64, 2]);
         assert_eq!(targets.len(), 2);
         let _ = otherwise;

@@ -1,4 +1,4 @@
-/* More than 200 constant objects, for rustRomDiff: dampf writes at most 200 segments into one
+/* More than 200 constant objects, for dampfrRomDiff: dampf writes at most 200 segments into one
  * assembly module, so this program has two, and the second one's symbols are imported. The objects
  * do not fit into bank $80 together, and their sizes repeat, so their order in the banks is by name.
  * The code is small on purpose: what is compared is the data. */

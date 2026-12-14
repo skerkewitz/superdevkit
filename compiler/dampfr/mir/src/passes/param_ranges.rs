@@ -12,7 +12,7 @@
 
 use crate::analysis::ranges::{self, Range, Ranges};
 use crate::mir::{InstrId, Module, Op, ParamId};
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 /// Runs ParamRanges on `m`. Returns whether any parameter got a narrower range.
 pub fn run(m: &mut Module) -> bool {

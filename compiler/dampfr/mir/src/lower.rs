@@ -10,9 +10,9 @@
 //! is stable) as the identity key.
 
 use crate::mir::*;
-use dampf_rs::ast::{self as a, Expr, Stmt, Type};
-use dampf_rs::source::SourcePos;
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::ast::{self as a, Expr, Stmt, Type};
+use dampfr_frontend::source::SourcePos;
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 type VarKey = *const a::Variable;
@@ -109,9 +109,9 @@ fn asm_function(f: &a::Function, label: String, locals: i32, sizes: &TypeSizes) 
 /// lowering consults these maps (populated by the parser at the end of `program()`) to
 /// reproduce Java's `Type.size()` and `StructDef.field(..).offset()`.
 struct TypeSizes<'a> {
-    structs: &'a dampf_rs::collections::HashMap<String, i32>,
-    struct_fields: &'a dampf_rs::collections::HashMap<String, Vec<(String, Type, i32)>>,
-    enums: &'a dampf_rs::collections::HashMap<String, i32>,
+    structs: &'a dampfr_frontend::collections::HashMap<String, i32>,
+    struct_fields: &'a dampfr_frontend::collections::HashMap<String, Vec<(String, Type, i32)>>,
+    enums: &'a dampfr_frontend::collections::HashMap<String, i32>,
 }
 
 impl<'a> TypeSizes<'a> {
@@ -137,9 +137,9 @@ impl<'a> TypeSizes<'a> {
     }
 }
 
-/// Translates a dampf-rs AST label (`_g_name`, `_f_name`, …) to the label Java dampf prints in
+/// Translates a dampfr-frontend AST label (`_g_name`, `_f_name`, …) to the label Java dampf prints in
 /// MIR (`_name`). Java's AstBuilder does `uniqueLabel("_" + name)` for every kind of definition;
-/// dampf-rs uses different prefixes per kind because its AST dump keys off kind, not label.
+/// dampfr-frontend uses different prefixes per kind because its AST dump keys off kind, not label.
 /// Slice-2 only encounters `_g_` and `_f_`; other prefixes stay as-is until later slices port
 /// the AST shapes that produce them.
 pub fn mir_label(l: &str) -> String {
@@ -210,7 +210,7 @@ struct Lowerer<'a> {
     sizes: &'a TypeSizes<'a>,
     /// Struct field layouts (populated by the parser into `Program.struct_fields`). Used to
     /// compute `Expr::Member` offsets when lowering lvalues.
-    struct_fields: &'a dampf_rs::collections::HashMap<String, Vec<(String, Type, i32)>>,
+    struct_fields: &'a dampfr_frontend::collections::HashMap<String, Vec<(String, Type, i32)>>,
 }
 
 fn lower_function<'a>(f: &a::Function, label: String, sizes: &'a TypeSizes<'a>) -> Function {

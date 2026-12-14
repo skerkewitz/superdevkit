@@ -11,7 +11,7 @@
 //! pointer kept in a place (`[place],y`) reads its three bytes; an indexed access with a value
 //! place as base reads all of them.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::collections::VecDeque;
 
 use crate::backend::place_colouring::BitSet;

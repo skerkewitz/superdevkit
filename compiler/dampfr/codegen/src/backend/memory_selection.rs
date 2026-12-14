@@ -10,9 +10,9 @@
 //! slice-3c floor remain for the stripped [`crate::backend::mir_codegen`] that still only
 //! handles the `tiny.c` shape; they share no code with the new path.
 
-use dampf_rs::collections::HashSet;
+use dampfr_frontend::collections::HashSet;
 
-use rust_mir::mir::{InstrId, Op, Value};
+use dampfr_mir::mir::{InstrId, Op, Value};
 
 use crate::backend::asm_writer::AsmWriter;
 use crate::backend::frame_layout::{self as fl, Address};
@@ -411,9 +411,9 @@ mod tests {
     use super::*;
     use crate::backend::selection::ValueKey;
     use crate::lir::{FRAME, LItem};
-    use dampf_rs::source::SourcePos;
-    use rust_mir::analysis::ranges::Ranges;
-    use rust_mir::mir::{BlockId, Function, Instr, MType, Op};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::analysis::ranges::Ranges;
+    use dampfr_mir::mir::{BlockId, Function, Instr, MType, Op};
     use crate::backend::frame_layout::FrameLayout;
 
     fn pos() -> SourcePos {
@@ -494,7 +494,7 @@ mod tests {
         let mut f = fresh_fn("t");
         // Make an index instr so `a.index` is not None.
         let iid = f.add(BlockId(0), Instr {
-            op: Op::Cast(rust_mir::mir::CastKind::Zext), ty: MType::I16,
+            op: Op::Cast(dampfr_mir::mir::CastKind::Zext), ty: MType::I16,
             ops: vec![Value::constant(MType::I8, 0)],
             pos: pos(), block: Some(BlockId(0)),
         });

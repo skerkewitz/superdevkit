@@ -1,8 +1,8 @@
 package dampf.exec;
 
-/* Java-side driver for the rustRefusedDiff harness: gives every case to dampf in this one process and
+/* Java-side driver for the dampfrRefusedDiff harness: gives every case to dampf in this one process and
  * leaves what `dampf build` would write to standard error in files, for the comparison with
- * `rust-codegen build`.
+ * `dampfr build`.
  *
  * usage: RefusedDump <out folder> <folder of lib/include> <seeds> <cases.txt or file.c>...
  *

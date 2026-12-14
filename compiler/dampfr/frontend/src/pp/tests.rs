@@ -1,5 +1,5 @@
 //! What the interface promises, without the disk or with the crate's own files. That the text is
-//! Java's is the Gradle task `rustPreprocessDiff`.
+//! Java's is the Gradle task `dampfrPreprocessDiff`.
 
 use super::*;
 
@@ -7,7 +7,7 @@ const FILES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/preprocess/fi
 
 #[test]
 fn the_built_in_headers_are_all_that_java_has() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../compiler/src/main/resources/dampf/include");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dampf/src/main/resources/dampf/include");
     let mut on_disk: Vec<String> = std::fs::read_dir(dir).unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     on_disk.sort();

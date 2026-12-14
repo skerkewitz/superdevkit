@@ -1,12 +1,12 @@
-# rust-codegen/known-passing.txt: names of entries that must match byte-for-byte on every CI run.
+# compiler/dampfr/codegen/known-passing.txt: names of entries that must match byte-for-byte on every CI run.
 #
 # This file is shared by two Gradle tasks with disjoint name spaces:
 #
-#   rustLirTextDiff — matches entries against `.s` files in rust-codegen/samples/. Round-trip
+#   dampfrLirTextDiff — matches entries against `.s` files in compiler/dampfr/codegen/samples/. Round-trip
 #     parse+print of hand-crafted LIR text, byte-identical to dampf.lir.LParser/LPrinter.
 #
-#   rustRomDiff — matches entries against `.c` files in compiler/src/test/resources/exec/,
-#     rust-codegen/fixtures/ and rust-codegen/fixtures/rom/. Builds the file with rust-codegen
+#   dampfrRomDiff — matches entries against `.c` files in compiler/dampf/src/test/resources/exec/,
+#     compiler/dampfr/codegen/fixtures/ and compiler/dampfr/codegen/fixtures/rom/. Builds the file with dampfr
 #     and with Java dampf, as dampf ships it, and diffs the `.sfc` bytes. A test not listed here
 #     may differ in the code of its functions only, or be skipped.
 #

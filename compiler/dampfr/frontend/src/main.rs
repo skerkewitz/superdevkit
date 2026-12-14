@@ -1,10 +1,10 @@
-//! Thin CLI: `dampf-rs <subcommand> [-I dir] [-D name[=value]] [--headers-dir dir] <file.c>`.
+//! Thin CLI: `dampfr-frontend <subcommand> [-I dir] [-D name[=value]] [--headers-dir dir] <file.c>`.
 //!
-//! `preprocess` prints the preprocessed text ([`dampf_rs::pp`]).
+//! `preprocess` prints the preprocessed text ([`dampfr_frontend::pp`]).
 //! `tokens` prints the token stream (debug).
 //! `ast-dump` prints the typed AST in the dump format for diffing against Java.
 
-use dampf_rs::pp::{self, Options};
+use dampfr_frontend::pp::{self, Options};
 use std::env;
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -37,25 +37,25 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: dampf-rs <preprocess|tokens|ast-dump> [-I dir] [-D name[=value]] [--headers-dir dir] <file.c>");
+    eprintln!("usage: dampfr-frontend <preprocess|tokens|ast-dump> [-I dir] [-D name[=value]] [--headers-dir dir] <file.c>");
     ExitCode::from(2)
 }
 
 fn tokens(text: String, path: &str) -> Result<String, String> {
-    let toks = dampf_rs::lex::lex(&text, Rc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
+    let toks = dampfr_frontend::lex::lex(&text, Rc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
     Ok(toks.iter().map(|t| format!("{} {:?}\n", t.pos, t.kind)).collect())
 }
 
 fn ast_dump(text: String, path: &str) -> Result<String, String> {
-    let toks = dampf_rs::lex::lex(&text, Rc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
-    let mut prog = dampf_rs::parse::parse(toks).map_err(|e| format!("{}: parse error: {}", e.pos, e.msg))?;
-    dampf_rs::check::check(&mut prog).map_err(|e| format!("{}: check error: {}", e.pos, e.msg))?;
-    Ok(dampf_rs::dump::dump(&prog))
+    let toks = dampfr_frontend::lex::lex(&text, Rc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
+    let mut prog = dampfr_frontend::parse::parse(toks).map_err(|e| format!("{}: parse error: {}", e.pos, e.msg))?;
+    dampfr_frontend::check::check(&mut prog).map_err(|e| format!("{}: check error: {}", e.pos, e.msg))?;
+    Ok(dampfr_frontend::dump::dump(&prog))
 }
 
 #[allow(dead_code)]
-fn map_base_to_type(base: &str) -> Option<dampf_rs::ast::Type> {
-    use dampf_rs::ast::{Type, I8, U8, I16, U16, I32, U32};
+fn map_base_to_type(base: &str) -> Option<dampfr_frontend::ast::Type> {
+    use dampfr_frontend::ast::{Type, I8, U8, I16, U16, I32, U32};
     let it = match base {
         "uint8_t" => U8, "int8_t" => I8,
         "uint16_t" => U16, "int16_t" => I16,

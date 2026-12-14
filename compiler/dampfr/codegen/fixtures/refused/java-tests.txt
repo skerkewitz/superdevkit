@@ -1,5 +1,5 @@
-The programs of Java dampf's own tests of its errors and warnings, for rustRefusedDiff (the format is in
-java-side/RefusedDump.java). Those the tests accept are here as well: Rust must not refuse them.
+The programs of Java dampf's own tests of its errors and warnings, for dampfrRefusedDiff (the format is in
+java-side/RefusedDump.java). Those the tests accept are here as well: dampfr must not refuse them.
 
 //// AllErrorsTest
 #include <stdint.h>

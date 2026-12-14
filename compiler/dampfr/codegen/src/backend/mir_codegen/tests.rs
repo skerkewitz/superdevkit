@@ -7,10 +7,10 @@ use crate::lir::LOperand;
 /// The module of `src` as code is made from it (the MIR optimizer left out), and its ranges.
 fn lower(src: &str) -> (Module, Vec<Ranges>) {
     let file = std::rc::Rc::new("t.c".to_string());
-    let tokens = dampf_rs::lex::lex(src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
-    let mut program = dampf_rs::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
-    dampf_rs::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
-    let mut module = rust_mir::lower::lower(&program);
+    let tokens = dampfr_frontend::lex::lex(src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
+    let mut program = dampfr_frontend::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
+    dampfr_frontend::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
+    let mut module = dampfr_mir::lower::lower(&program);
     let ranges = mir_prelude::run(&mut module);
     (module, ranges)
 }
@@ -244,8 +244,8 @@ fn code_without_a_worst_case_is_never_better() {
 /// keeps every variable in its slot).
 fn optimised_code(src: &str, function: &str) -> Vec<String> {
     let (mut module, _) = lower(src);
-    rust_mir::reachable::run(&mut module, &["_test_main"]);
-    rust_mir::optimizer::run(&mut module);
+    dampfr_mir::reachable::run(&mut module, &["_test_main"]);
+    dampfr_mir::optimizer::run(&mut module);
     let ranges: Vec<Ranges> = module.functions.iter().map(Ranges::analyze).collect();
     let code = Code::with_ram_long(true, crate::backend::variable_banks::second_bank(&module, &HashSet::default()).unwrap());
     let (code, _) = emit_placed(&module, &ranges, &code, &Contexts::default(), &HashMap::default(), &PassLimit::none()).expect("compiles");

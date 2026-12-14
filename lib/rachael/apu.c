@@ -1,6 +1,6 @@
 /*
  * Rachael's APU (ADR-6G3QXFJ0): the SPC700 (spc700.c) on her audio RAM, with the I/O registers, the
- * timers and the ports, as dampf's emulator has them (compiler/src/main/java/dampf/emu/Apu.java),
+ * timers and the ports, as dampf's emulator has them (compiler/dampf/src/main/java/dampf/emu/Apu.java),
  * except the boot ROM, whose protocol the kit does not need here: the library puts the bytes into
  * the audio RAM and jumps (sdevkit__apu_jump).
  *

@@ -1,4 +1,4 @@
-# Command lines for rustArgumentsDiff: both compilers run each one here, with `build`, the kit's
+# Command lines for dampfrArgumentsDiff: both compilers run each one here, with `build`, the kit's
 # headers, --entry test_main and -o; what they print, their exit code and the ROM must be the same.
 # NAME=value in front of the arguments sets an environment variable.
 #
@@ -46,11 +46,11 @@ DAMPF_OPT_LIMIT=-1 program.c
 --opt-limit -1 program.c
 --opt-limit many program.c
 # an index and a value that only stay apart while the pointer's load counts as a read of its index
---opt-limit 2 ../../../compiler/src/test/resources/exec/indexed_pointer.c
---opt-limit 3 ../../../compiler/src/test/resources/exec/indexed_pointer.c
---opt-limit 90 ../../../compiler/src/test/resources/exec/indexed_pointer.c
+--opt-limit 2 ../../../../dampf/src/test/resources/exec/indexed_pointer.c
+--opt-limit 3 ../../../../dampf/src/test/resources/exec/indexed_pointer.c
+--opt-limit 90 ../../../../dampf/src/test/resources/exec/indexed_pointer.c
 # an index that is a constant
---opt-limit 8 ../../../compiler/src/test/resources/exec/regress_store_at_blank_line.c
+--opt-limit 8 ../../../../dampf/src/test/resources/exec/regress_store_at_blank_line.c
 # with a limit a missed budget and a late register write are warnings
 --opt-limit 12 ../refused/budget_exceeded.c
 --opt-limit 12 ../refused/budget_without_bound.c

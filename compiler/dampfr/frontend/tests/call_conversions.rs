@@ -1,13 +1,13 @@
 //! A call converts its arguments to the parameter types and has the function's return type,
 //! also where only a prototype has been seen.
 
-use dampf_rs::ast::*;
+use dampfr_frontend::ast::*;
 use std::rc::Rc;
 
 fn parse(src: &str) -> Result<Program, String> {
-    let toks = dampf_rs::lex::lex(src, Rc::new("<test>".to_string())).unwrap();
-    let mut prog = dampf_rs::parse::parse(toks).map_err(|e| e.msg)?;
-    dampf_rs::check::check(&mut prog).map_err(|e| e.msg)?;
+    let toks = dampfr_frontend::lex::lex(src, Rc::new("<test>".to_string())).unwrap();
+    let mut prog = dampfr_frontend::parse::parse(toks).map_err(|e| e.msg)?;
+    dampfr_frontend::check::check(&mut prog).map_err(|e| e.msg)?;
     Ok(prog)
 }
 

@@ -9,7 +9,7 @@
 //! AsmWriter — `insOp`, `copy`, `loopBound`, `unknownInstructions`, `append` — land in
 //! slice-3d when ArithSelection + BranchSelection + the LIR peephole passes they feed need them.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 use crate::lir::{DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LMark, LSourceLine, LUnit, MarkCopy};
 

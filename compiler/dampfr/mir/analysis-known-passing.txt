@@ -1,4 +1,4 @@
-# rustMirAnalysisDiff: exec tests where rust-mir ranges and RangesDump match byte-for-byte.
+# dampfrMirAnalysisDiff: exec tests where dampfr-mir ranges and RangesDump match byte-for-byte.
 # Grows as follow-up slices refine the analyses. Keep sorted alphabetically.
 arith32
 asm_functions

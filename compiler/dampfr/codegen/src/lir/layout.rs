@@ -1,7 +1,7 @@
 //! Byte offsets inside a function's code and the reach of short branches. Port of
 //! `dampf.lir.LLayout`.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 use crate::lir::{LBlock, LFunction, LInstr, LItem};
 

@@ -1,4 +1,4 @@
-/* Java-side half of the rustLirRunDiff harness: does the code Rust selects compute the right values?
+/* Java-side half of the dampfrLirRunDiff harness: does the code dampfr selects compute the right values?
  *
  * The LIR harnesses compare text, which shows that code differs, not that it is wrong. This one
  * runs it. For every exec test:
@@ -7,27 +7,27 @@
  *      (PcReference: clang on x86-64, the test's own undefined behaviour checked first).
  *   2. The control: every .proc of dampf's modules is replaced by the one LirDump prints, the ROM is
  *      linked again and runs in dampf's emulator (EmulatorRunner). It must give the PC's values. If
- *      it does not, the harness is broken, whatever Rust's code does, and the run fails.
- *   3. The same exchange with the LIR of `rust-codegen lir-dump`.
+ *      it does not, the harness is broken, whatever dampfr's code does, and the run fails.
+ *   3. The same exchange with the LIR of `dampfr lir-dump`.
  *
  * The runtime, the data and the linker are dampf's in both, so only the functions' code is judged,
  * and where the frames of its interrupt contexts lie: their equates are exchanged with the code.
  * The files of functions written in assembly (DAMPF_ASM) are linked as they are; the LIR of their
  * C bodies is not in the ROM and not run.
  *
- * A program with interrupt handlers also runs under InterruptCheck, control and Rust's code: an
+ * A program with interrupt handlers also runs under InterruptCheck, control and dampfr's code: an
  * interrupt may not touch what the main code holds. The programs of the fixtures' folder are there
  * for this: an interrupt comes before every instruction of their main code, and the values must
  * still be the PC's.
  *
- * Both sides must have the same functions: one that Rust lacks would leave Java's code in the ROM.
+ * Both sides must have the same functions: one that dampfr lacks would leave Java's code in the ROM.
  *
- * Usage: LirRun <rust-codegen binary> <exec dir> <interrupt fixtures dir> <output dir> <known-passing list>
- *        LirRun --raw-mir <rust-codegen binary> <exec dir> <interrupt fixtures dir> <output dir>
+ * Usage: LirRun <dampfr binary> <exec dir> <interrupt fixtures dir> <output dir> <known-passing list>
+ *        LirRun --raw-mir <dampfr binary> <exec dir> <interrupt fixtures dir> <output dir>
  *        (working directory: the repository's top folder)
  *
- * With --raw-mir (the rustLirRawMirRunDiff task) the MIR optimizer is off on both sides, code dampf
- * never generates. There is no list: Rust's results are only reported.
+ * With --raw-mir (the dampfrLirRawMirRunDiff task) the MIR optimizer is off on both sides, code dampf
+ * never generates. There is no list: dampfr's results are only reported.
  *
  * Exit codes: 0 all listed tests are right; 1 a listed test is not, or the control failed.
  */
@@ -70,14 +70,14 @@ public final class LirRun {
     /** {@code why}: the reason, for every verdict but RIGHT. */
     private record Outcome(Verdict verdict, String why) {}
 
-    private final Path rust;
+    private final Path dampfr;
     private final Path fixtures;
     private final Path out;
     private final boolean raw;
     private final EmulatorRunner emulator = new EmulatorRunner();
 
-    private LirRun(Path rust, Path fixtures, Path out, boolean raw) {
-        this.rust = rust;
+    private LirRun(Path dampfr, Path fixtures, Path out, boolean raw) {
+        this.dampfr = dampfr;
         this.fixtures = fixtures;
         this.out = out;
         this.raw = raw;
@@ -153,22 +153,22 @@ public final class LirRun {
             return new Outcome(Verdict.BROKEN, control);
         }
 
-        List<String> command = new ArrayList<>(List.of(rust.toString(), "lir-dump", "-I", PcReference.KIT_INCLUDE.toString()));
+        List<String> command = new ArrayList<>(List.of(dampfr.toString(), "lir-dump", "-I", PcReference.KIT_INCLUDE.toString()));
         if (raw) {
             command.add("--raw-mir");
         }
         command.add(source.toString());
-        Path lir = work.resolve("rust.txt");
-        Path errors = work.resolve("rust.err.txt");
+        Path lir = work.resolve("dampfr.txt");
+        Path errors = work.resolve("dampfr.err.txt");
         int exit = new ProcessBuilder(command).redirectOutput(lir.toFile()).redirectError(errors.toFile()).start().waitFor();
         String message = Files.readString(errors).lines().filter(l -> !l.isBlank()).findFirst().orElse("no message");
         if (exit == 2) {
-            return new Outcome(Verdict.SKIPPED, "rust-codegen: " + message);
+            return new Outcome(Verdict.SKIPPED, "dampfr: " + message);
         }
         if (exit != 0) {
-            return new Outcome(Verdict.WRONG, "no code: rust-codegen exit " + exit + ": " + message);
+            return new Outcome(Verdict.WRONG, "no code: dampfr exit " + exit + ": " + message);
         }
-        String wrong = run(java, Files.readString(lir), work.resolve("rust"), globals, expected, anywhere);
+        String wrong = run(java, Files.readString(lir), work.resolve("dampfr"), globals, expected, anywhere);
         return wrong == null ? new Outcome(Verdict.RIGHT, "") : new Outcome(Verdict.WRONG, wrong);
     }
 
@@ -290,8 +290,8 @@ public final class LirRun {
         Map<String, String> broken = by.get(Verdict.BROKEN);
         int ran = right.size() + by.get(Verdict.WRONG).size();
         System.out.println();
-        System.out.println((raw ? "rustLirRawMirRunDiff (RAW MIR, the optimizer off: not what dampf compiles; reported only): "
-                : "rustLirRunDiff (optimised MIR, as dampf compiles): ") + outcomes.size() + " exec tests, " + ran + " run, "
+        System.out.println((raw ? "dampfrLirRawMirRunDiff (RAW MIR, the optimizer off: not what dampf compiles; reported only): "
+                : "dampfrLirRunDiff (optimised MIR, as dampf compiles): ") + outcomes.size() + " exec tests, " + ran + " run, "
                 + right.size() + " right, " + by.get(Verdict.WRONG).size() + " wrong, " + by.get(Verdict.SKIPPED).size() + " skipped.");
         System.out.println("  control, Java's LIR in the same exchange: " + ran + " of " + (ran + broken.size()) + " right");
         print("skipped, not run", "-", by.get(Verdict.SKIPPED));
@@ -318,9 +318,9 @@ public final class LirRun {
                 }
             }
         }
-        print("Rust's code is WRONG", "-", wrong);
-        print("REGRESSED, Rust's code was right before", "*", failed);
-        print("CONTROL FAILED: the harness is broken, not Rust's code", "!", broken);
+        print("dampfr's code is WRONG", "-", wrong);
+        print("REGRESSED, dampfr's code was right before", "*", failed);
+        print("CONTROL FAILED: the harness is broken, not dampfr's code", "!", broken);
         return failed.isEmpty() && broken.isEmpty();
     }
 

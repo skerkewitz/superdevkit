@@ -1,12 +1,12 @@
 //! The parser records the file of `[[dampf::asm("file.s")]]` (DAMPF_ASM) and refuses the attribute
 //! where it does not belong.
 
-use dampf_rs::ast::Program;
-use dampf_rs::parse::ParseError;
+use dampfr_frontend::ast::Program;
+use dampfr_frontend::parse::ParseError;
 
 fn parse(src: &str) -> Result<Program, ParseError> {
-    let toks = dampf_rs::lex::lex(src, std::rc::Rc::new("t.c".to_string())).unwrap();
-    dampf_rs::parse::parse(toks)
+    let toks = dampfr_frontend::lex::lex(src, std::rc::Rc::new("t.c".to_string())).unwrap();
+    dampfr_frontend::parse::parse(toks)
 }
 
 #[track_caller]

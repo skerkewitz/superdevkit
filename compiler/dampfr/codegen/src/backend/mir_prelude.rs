@@ -1,8 +1,8 @@
 //! What Java's `Selection.layout()` does to the MIR before anything is laid out.
 
-use rust_mir::analysis::{Hints, Ranges};
-use rust_mir::mir::Module;
-use rust_mir::passes::{exit_edges, pointer_remat, returns};
+use dampfr_mir::analysis::{Hints, Ranges};
+use dampfr_mir::mir::Module;
+use dampfr_mir::passes::{exit_edges, pointer_remat, returns};
 
 /// Loop exits with φ values get blocks of their own, shared returns are copied into the blocks
 /// before them, pointers are computed where a rare use needs them, and the checks of the hints go.

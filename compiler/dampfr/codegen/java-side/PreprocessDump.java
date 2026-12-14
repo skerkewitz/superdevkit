@@ -1,6 +1,6 @@
-/* Java-side driver for the rustPreprocessDiff harness: runs dampf's preprocessor over every case in
+/* Java-side driver for the dampfrPreprocessDiff harness: runs dampf's preprocessor over every case in
  * this one process and leaves what it gave in files, for the comparison with
- * `dampf-rs preprocess`.
+ * `dampfr-frontend preprocess`.
  *
  * usage: PreprocessDump <out folder> <cases.txt> <folder of the cases' files> <seeds>
  *
@@ -15,7 +15,7 @@
  *
  * For case n the out folder gets n.java.txt (the text, or the error as dampf prints it) and
  * n.exit (0, 1 for an error at a place, 3 where dampf's preprocessor itself crashes), and index.txt
- * a line per case: n, a name, and the arguments for `dampf-rs preprocess`, separated by tabs.
+ * a line per case: n, a name, and the arguments for `dampfr-frontend preprocess`, separated by tabs.
  *
  * In package dampf.frontend.pp for RandomMacros, which the harness compiles with it from the tests.
  */
@@ -121,7 +121,7 @@ public final class PreprocessDump {
     /** The C files of OracleTest, named as it names them, and its include folders. */
     private void oracle() throws IOException {
         List<Path> dirs = new ArrayList<>(Stream.of("exec", "spelling", "style")
-                .map(d -> Path.of("compiler/src/test/resources", d)).toList());
+                .map(d -> Path.of("compiler/dampf/src/test/resources", d)).toList());
         dirs.add(Path.of("lib/snes"));
         for (Path example : files(Path.of("examples"))) {
             dirs.add(example.resolve("src"));

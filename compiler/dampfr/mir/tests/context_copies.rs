@@ -1,13 +1,13 @@
 //! ContextCopies pass (ADR-6FQ4NSHE): a function reached by main AND an interrupt gets
 //! a copy per interrupt context; a function only reached by one context stays as is.
 
-use dampf_rs::ast::{Function, Init, InitItem, Interrupt, Program, Type, I32, U8};
+use dampfr_frontend::ast::{Function, Init, InitItem, Interrupt, Program, Type, I32, U8};
 
 fn parse(src: &str) -> Program {
     use std::rc::Rc;
-    let toks = dampf_rs::lex::lex(src, Rc::new("<test>".to_string())).unwrap();
-    let mut prog = dampf_rs::parse::parse(toks).unwrap();
-    dampf_rs::check::check(&mut prog).unwrap();
+    let toks = dampfr_frontend::lex::lex(src, Rc::new("<test>".to_string())).unwrap();
+    let mut prog = dampfr_frontend::parse::parse(toks).unwrap();
+    dampfr_frontend::check::check(&mut prog).unwrap();
     prog
 }
 
@@ -19,7 +19,7 @@ fn no_handler_no_copies() {
         void test_main(void) { g = helper(2); }
     "#);
     let before: Vec<String> = prog.functions.iter().map(|f| f.label.clone()).collect();
-    rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
+    dampfr_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let after: Vec<String> = prog.functions.iter().map(|f| f.label.clone()).collect();
     assert_eq!(before, after, "no handler → nothing changes");
 }
@@ -34,7 +34,7 @@ fn handler_only_reaches_private_helper_no_copies() {
         [[dampf::interrupt(irq)]] void on_irq(void) { g = irq_only(1); }
         void test_main(void) { g = main_only(2); }
     "#);
-    rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
+    dampfr_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let labels: Vec<String> = prog.functions.iter().map(|f| f.label.clone()).collect();
     assert!(!labels.iter().any(|l| l.starts_with("__irq")),
             "no shared helper → no copy: {labels:?}");
@@ -50,7 +50,7 @@ fn shared_helper_copied_per_context() {
         [[dampf::interrupt(nmi)]] void on_nmi(void) { g = helper(2); }
         void test_main(void) { g = helper(3); }
     "#);
-    rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
+    dampfr_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let labels: Vec<String> = prog.functions.iter().map(|f| f.label.clone()).collect();
     assert!(labels.contains(&"__irq_helper".to_string()), "irq copy missing: {labels:?}");
     assert!(labels.contains(&"__nmi_helper".to_string()), "nmi copy missing: {labels:?}");
@@ -75,13 +75,13 @@ fn copy_names_carry_context_key() {
         [[dampf::interrupt(irq)]] void on_irq(void) { g = helper(1); }
         void test_main(void) { g = helper(2); }
     "#);
-    rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
+    dampfr_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let copy = prog.functions.iter().find(|f| f.name == "helper@irq").unwrap();
     assert_eq!(copy.label, "__irq_helper");
 }
 
 fn call_labels(f: &Function) -> Vec<String> {
-    use dampf_rs::ast::{Expr, Stmt};
+    use dampfr_frontend::ast::{Expr, Stmt};
     fn in_stmt(s: &Stmt, out: &mut Vec<String>) {
         match s {
             Stmt::Block { statements, .. } => for s in statements { in_stmt(s, out); },
@@ -151,7 +151,7 @@ fn copies_come_in_the_order_java_finds_the_calls() {
         [[dampf::interrupt(irq)]] void on_irq(void) { g = work(); }
         void test_main(void) { g = work(); }
     "#);
-    let contexts = rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
+    let contexts = dampfr_mir::context_copies::run(&mut prog, "test_main").unwrap();
     let labels: Vec<&str> = prog.functions.iter().map(|f| f.label.as_str()).filter(|l| l.starts_with("__irq")).collect();
     assert_eq!(labels, ["__irq_work", "__irq_c", "__irq_b", "__irq_a", "__irq_e", "__irq_d"]);
     assert_eq!(contexts.handlers, std::collections::BTreeMap::from([(Interrupt::IRQ, "_on_irq".to_string())]));
@@ -169,7 +169,7 @@ fn a_copy_does_not_take_the_label_of_a_function_of_the_program() {
         [[dampf::interrupt(irq)]] void on_irq(void) { g = helper(1); }
         void test_main(void) { g = helper(_irq_helper()); }
     "#);
-    let contexts = rust_mir::context_copies::run(&mut prog, "test_main").unwrap();
+    let contexts = dampfr_mir::context_copies::run(&mut prog, "test_main").unwrap();
     assert!(contexts.of.contains_key("__irq_helper_2"), "{contexts:?}");
     assert!(!contexts.of.contains_key("__irq_helper"), "{contexts:?}");
 }

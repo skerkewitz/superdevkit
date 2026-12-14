@@ -1,20 +1,20 @@
 //! MIR → ca65 asm text driver.
 //!
 //! The per-function LIR is built by [`crate::backend::mir_codegen`] (compared with Java's by
-//! `rustLirDiff`). This module puts it, as [`crate::lir::printer`] text, into the assembly modules
-//! that asm::assembler, asm::linker and rom make a ROM of (compared by `rustRomDiff`); the
+//! `dampfrLirDiff`). This module puts it, as [`crate::lir::printer`] text, into the assembly modules
+//! that asm::assembler, asm::linker and rom make a ROM of (compared by `dampfrRomDiff`); the
 //! variables and constant data come from [`globals`].
 
 pub mod asm_frames;
 pub mod debug_info;
 pub mod globals;
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
-use rust_mir::context_copies::Contexts;
-use rust_mir::mir::Module;
-use rust_mir::pass_limit::PassLimit;
+use dampfr_mir::context_copies::Contexts;
+use dampfr_mir::mir::Module;
+use dampfr_mir::pass_limit::PassLimit;
 
 use crate::backend::contexts::{self, Pages};
 use crate::backend::mir_codegen::{self, CodegenError};
@@ -47,7 +47,7 @@ pub struct Modules {
 ///
 ///
 /// The functions in `without_code` are compiled but left out: inlined at every call, nothing
-/// needs them in the ROM ([`rust_mir::reachable::need_code`]). `contexts`: which functions
+/// needs them in the ROM ([`dampfr_mir::reachable::need_code`]). `contexts`: which functions
 /// interrupt handlers reach. `asm`: the best and worst case of each function written in assembly.
 /// `debug_name` makes the name of a C file in the debug information from its path. `limit`: how many
 /// applications of the passes may run.
@@ -173,7 +173,7 @@ fn prelude(module: &Module, without_code: &HashSet<String>, modules: usize, file
     out
 }
 
-/// Emit the LIR text of every function in `module` (for the `rustLirDiff` harness). The output
+/// Emit the LIR text of every function in `module` (for the `dampfrLirDiff` harness). The output
 /// is byte-identical to Java's `dampf.lir.LPrinter.print(unit, code)` on the same MIR, where
 /// `unit` contains one `LFunction` per function in order, without those written in assembly but
 /// with their C bodies — matches `java-side/LirDump`. A program with interrupt handlers begins with

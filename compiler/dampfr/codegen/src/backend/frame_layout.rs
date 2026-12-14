@@ -7,9 +7,9 @@
 //! or store at `ptradd p, c` with a small nonneg `c` is "folded" (not computed on its own);
 //! transparent casts (zero-extension, i16 truncation, i32↔ptr) have no place either.
 
-use rust_mir::analysis::Ranges;
-use rust_mir::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, SlotId, Value};
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_mir::analysis::Ranges;
+use dampfr_mir::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, SlotId, Value};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 // --------------------------------------------------------------------- bit set
 
@@ -809,8 +809,8 @@ fn fits(g: &[BitSet], at: &[i32], values: &[InstrId], v: usize, o: i32, len: i32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dampf_rs::source::SourcePos;
-    use rust_mir::mir::{BranchHint, Instr, MType, Op, Value};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::mir::{BranchHint, Instr, MType, Op, Value};
     use std::rc::Rc;
 
     fn pos() -> SourcePos {
@@ -892,7 +892,7 @@ mod tests {
         let a = Value::constant(MType::I16, 1);
         let b = Value::constant(MType::I16, 2);
         let cmp = f.add(b0, Instr {
-            op: Op::Cmp(rust_mir::mir::Pred::Eq), ty: MType::I1,
+            op: Op::Cmp(dampfr_mir::mir::Pred::Eq), ty: MType::I1,
             ops: vec![a, b], pos: pos(), block: None,
         });
         f.add(b0, Instr {

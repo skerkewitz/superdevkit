@@ -21,7 +21,7 @@ class InlinedWithoutCodeTest {
     @TempDir
     Path tmp;
 
-    private static final Path PROGRAM = Path.of("compiler/src/test/resources/exec/inlined_everywhere.c");
+    private static final Path PROGRAM = Path.of("compiler/dampf/src/test/resources/exec/inlined_everywhere.c");
 
     private Compiler.Result build(Path source, String name) throws Exception {
         return Compiler.compile(new Compiler.Options(List.of(source), List.of(), List.of(), "test_main", tmp.resolve(name + ".sfc"),

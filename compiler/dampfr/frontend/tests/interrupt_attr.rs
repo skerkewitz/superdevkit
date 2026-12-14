@@ -1,12 +1,12 @@
 //! The parser records `[[dampf::interrupt(kind)]]` per-function (ADR-6FQ4NSHE).
 
-use dampf_rs::ast::Interrupt;
+use dampfr_frontend::ast::Interrupt;
 
-fn parse(src: &str) -> dampf_rs::ast::Program {
+fn parse(src: &str) -> dampfr_frontend::ast::Program {
     use std::rc::Rc;
-    let toks = dampf_rs::lex::lex(src, Rc::new("<test>".to_string())).unwrap();
-    let mut prog = dampf_rs::parse::parse(toks).unwrap();
-    dampf_rs::check::check(&mut prog).unwrap();
+    let toks = dampfr_frontend::lex::lex(src, Rc::new("<test>".to_string())).unwrap();
+    let mut prog = dampfr_frontend::parse::parse(toks).unwrap();
+    dampfr_frontend::check::check(&mut prog).unwrap();
     prog
 }
 

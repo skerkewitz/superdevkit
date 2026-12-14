@@ -5,7 +5,7 @@
 //! are plain 32-bit addresses.
 
 use crate::mir::*;
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 const GLOBALS: i64 = 0x10000;
 const FRAMES: i64 = 0x400000;

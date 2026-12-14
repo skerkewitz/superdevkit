@@ -15,7 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
  * reports what she cannot show (register writes she does not draw, sdevkit__undrawn) and what the
  * SNES would show otherwise (writes while the picture is drawn), lays the register shadow out as
  * dampf does, starts an HDMA table on the first row, and draws what the SNES draws (the C tests in
- * compiler/src/test/c, which also test the core's ports and the optional layers' rules).
+ * compiler/dampf/src/test/c, which also test the core's ports and the optional layers' rules).
  */
 class RachaelTest {
     @TempDir
@@ -342,7 +342,7 @@ class RachaelTest {
     }
 
     /**
-     * The renderer's tests (compiler/src/test/c/rachael_test.c, from the game's tests of its pseudo
+     * The renderer's tests (compiler/dampf/src/test/c/rachael_test.c, from the game's tests of its pseudo
      * SNES): tiles, palettes and flips, scrolling and 32 x 64 maps, layer order, sprites and the
      * per-line limits, colour math in windows, HDMA tables, brightness; the core's writes and ports;
      * and the optional layers' rules: the sprite list, the queue, the marks, the commit in game_init.
@@ -351,7 +351,7 @@ class RachaelTest {
     void theRenderersTestsPass() throws Exception {
         Path exe = tmp.resolve("rachael_test");
         Processes.check(Path.of("."), Duration.ofMinutes(1), List.of("cc", "-std=c99", "-Wall", "-Wextra",
-                "-Wno-unused-parameter", "-I", "lib/include", "-I", "lib/rachael", "compiler/src/test/c/rachael_test.c",
+                "-Wno-unused-parameter", "-I", "lib/include", "-I", "lib/rachael", "compiler/dampf/src/test/c/rachael_test.c",
                 "lib/rachael/ppu.c", "lib/rachael/render.c", "lib/rachael/dsp.c", "lib/rachael/apu.c", "lib/rachael/spc700.c", "lib/rachael/layers.c", "lib/rachael/irq.c", "-o", exe.toString()));
         String out = Processes.check(tmp, Duration.ofMinutes(1), List.of(exe.toString()));
         assertEquals("all tests passed", out.strip());

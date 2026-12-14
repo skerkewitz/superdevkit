@@ -13,7 +13,7 @@
 //! - `Bc @s / ... / @s: JMP T`, where nothing falls into `@s`, → `Bc T / ...`, and the jump
 //!   after `@s` goes.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 
 use crate::lir::layout;
 use crate::lir::{LFunction, LInstr, LItem};

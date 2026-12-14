@@ -3,7 +3,7 @@
 
 use std::sync::{LazyLock, Mutex};
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 
 /// A text that is kept once for the whole run. Copying one is free; the number is the order in
 /// which the texts were first used and only says which texts are equal.

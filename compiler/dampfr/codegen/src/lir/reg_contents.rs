@@ -4,7 +4,7 @@
 //! Only places of the frame and immediates are followed; X and Y only at 16 bits. Where ways
 //! meet, what all of them bring holds.
 
-use dampf_rs::collections::HashMap;
+use dampfr_frontend::collections::HashMap;
 use std::collections::VecDeque;
 
 use crate::lir::{LFunction, LInstr, LOperand};

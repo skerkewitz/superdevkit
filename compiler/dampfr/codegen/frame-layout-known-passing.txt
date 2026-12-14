@@ -1,16 +1,16 @@
-# rust-codegen/frame-layout-known-passing.txt: exec tests whose rust-codegen FrameLayout dump
-# must match Java's dampf.backend.FrameLayout byte-for-byte (via rustFrameLayoutDiff).
+# compiler/dampfr/codegen/frame-layout-known-passing.txt: exec tests whose dampfr FrameLayout dump
+# must match Java's dampf.backend.FrameLayout byte-for-byte (via dampfrFrameLayoutDiff).
 #
-# Each line names an exec test (file in compiler/src/test/resources/exec/<name>.c). A listed
+# Each line names an exec test (file in compiler/dampf/src/test/resources/exec/<name>.c). A listed
 # test that mismatches or fails is a regression and fails the Gradle build; a test that passes
-# but is not listed is reported informationally. The list grows as the rust-mir slices add more
+# but is not listed is reported informationally. The list grows as the dampfr-mir slices add more
 # Lower coverage and so more tests reach FrameLayout at all (the rest exit 2 "skip" on both
 # sides and are counted separately).
 #
-# Slice-3b seed: every test in rust-codegen/weights-known-passing.txt (22). FrameLayout's input
+# Slice-3b seed: every test in compiler/dampfr/codegen/weights-known-passing.txt (22). FrameLayout's input
 # is pre-pass MIR (no Narrow/Simplify etc. yet), the same shape Weights consumes, so the match
 # tracks weights-known-passing.txt 1:1 for the baseline. More tests pass on the current snapshot
-# (~87 of 92) but are left out of the gate to avoid locking in coverage the rust-mir Lower side
+# (~87 of 92) but are left out of the gate to avoid locking in coverage the dampfr-mir Lower side
 # cannot promise without its own matching MIR.
 arith32
 bitops

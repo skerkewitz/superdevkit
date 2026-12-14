@@ -39,7 +39,7 @@ class RachaelSpc700Test {
     private Path runner() throws IOException {
         Path exe = tmp.resolve("spc700_run");
         Processes.check(Path.of("."), Duration.ofMinutes(1), List.of("cc", "-std=c99", "-O1", "-Wall", "-Wextra", "-Werror",
-                "-I", "lib/include", "-I", "lib/rachael", "compiler/src/test/resources/rachael/spc700_run.c",
+                "-I", "lib/include", "-I", "lib/rachael", "compiler/dampf/src/test/resources/rachael/spc700_run.c",
                 "lib/rachael/spc700.c", "-o", exe.toString()));
         return exe;
     }

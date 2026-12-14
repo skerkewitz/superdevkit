@@ -13,12 +13,12 @@
 //! [`branch_selection`], [`call_selection`]). [`SwitchSelection`] is still unported;
 //! [`Op::Switch`] fails loud with `unimplemented!`.
 
-use dampf_rs::collections::{HashMap, HashSet};
+use dampfr_frontend::collections::{HashMap, HashSet};
 use std::cell::RefCell;
 
-use rust_mir::loops as mir_loops;
-use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, Value};
-use rust_mir::printer::instr_text_bare;
+use dampfr_mir::loops as mir_loops;
+use dampfr_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, Value};
+use dampfr_mir::printer::instr_text_bare;
 
 use crate::backend::arith_selection;
 use crate::backend::branch_selection;
@@ -397,7 +397,7 @@ impl SourceLines {
 
     /// The lines of a header of the kit or of a file; none if it cannot be read.
     fn read(file: &str) -> Vec<String> {
-        if let Some(text) = dampf_rs::pp::own_header(file) {
+        if let Some(text) = dampfr_frontend::pp::own_header(file) {
             return text.lines().map(|l| l.trim().to_string()).collect();
         }
         let bytes = std::fs::read(file).unwrap_or_default();
@@ -611,9 +611,9 @@ mod tests {
     use super::*;
     use crate::backend::call_selection::CalleeFrames;
     use crate::backend::frame_layout::{FrameKey, FrameLayout};
-    use dampf_rs::source::SourcePos;
-    use rust_mir::analysis::ranges::Ranges;
-    use rust_mir::mir::{BinOp, BranchHint, CastKind, Instr, Pred};
+    use dampfr_frontend::source::SourcePos;
+    use dampfr_mir::analysis::ranges::Ranges;
+    use dampfr_mir::mir::{BinOp, BranchHint, CastKind, Instr, Pred};
 
     fn pos() -> SourcePos {
         SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)
