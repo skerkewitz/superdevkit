@@ -68,10 +68,10 @@ applies them there. Integer constants and the integer promotions use a 32-bit `i
 type wraps, a conversion to a narrower type truncates, signed division rounds towards zero, and
 `>>` of a negative value is an arithmetic shift.
 
-Two functions of the execution test `compiler/src/test/resources/exec/calls.c` show the
+Two functions of the execution test `compiler/dampf/src/test/resources/exec/calls.c` show the
 promotion; the block leaves out the rest of the file:
 
-```c [compiler/src/test/resources/exec/calls.c]
+```c [compiler/dampf/src/test/resources/exec/calls.c]
 static uint8_t inc8(int8_t x)
 {
     return x + 1;               /* int arithmetic, then truncated to uint8_t */

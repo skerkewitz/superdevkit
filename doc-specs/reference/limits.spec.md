@@ -5,6 +5,7 @@ sources:
   - docs/ADR.md
   - docs/adr/*.md
   - README.md
+  - DAMPF.md
   - docs/roadmap.md
   - docs/subset.md
   - docs/hints.md
@@ -33,7 +34,7 @@ repeating plans: what is not built yet, and what will never be.
    (macOS, the ROM on a real console), other planned items of the roadmap that a user would
    notice.
    For each, a sentence on what it will do and what to do meanwhile, if the sources say.
-2. **Never planned** – the README's non-goals that limit a user: full C, other targets, an own
+2. **Never planned** – the non-goals of `DAMPF.md` that limit a user: full C, other targets, an own
    debugger, floating point.
 3. **Known differences from gcc** – anything where dampf's result can differ from the PC build,
    if the sources name any; otherwise one sentence that none is known and that the tests compare

@@ -552,6 +552,13 @@ lvalue are accepted anywhere.
 Struct assignment is accepted: `bubbles[1] = bubbles[0];` copies the whole struct. A local array
 or struct with an initializer is accepted too; it is copied from a constant copy in ROM.
 
+In a string, dampf accepts the escapes `\n`, `\t`, `\r`, `\\`, `\'` and `\"`, and a character by
+its number, in octal with up to three digits (`"\0"`, `"\012"`) or in hexadecimal (`"\x41"`).
+Others are an error: `escape \a is not supported`, and for a number above 255 `escape \400 does
+not fit in a byte`. A character outside ASCII is its bytes in UTF-8, as with gcc: `"ä"` is two
+bytes. The escape `"\xe4"` is always one, for a font that has a letter at that place. In a file
+that is not saved as UTF-8, a string with such a character is an error.
+
 A cast from a pointer to an integer is accepted, but its value differs from the PC's; it belongs
 to [Hardware access](#hardware-access).
 

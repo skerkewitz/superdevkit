@@ -50,10 +50,10 @@ values are addresses that differ between PC and SNES, and so are constant object
 
 ## The layers
 
-**Execution tests** are small C programs in `compiler/src/test/resources/exec/`, each written to
-exercise one area: 8-bit wrap-around, calls, pointers, banks, 32-bit arithmetic, tables in ROM.
-`ExecutionTest` runs each one on the PC with clang, in the MIR interpreter before and after the
-passes, and as two ROMs in dampf's emulator, one per code generator. When
+**Execution tests** are small C programs in `compiler/dampf/src/test/resources/exec/`, each
+written to exercise one area: 8-bit wrap-around, calls, pointers, banks, 32-bit arithmetic,
+tables in ROM. `ExecutionTest` runs each one on the PC with clang, in the MIR interpreter before
+and after the passes, and as two ROMs in dampf's emulator, one per code generator. When
 [Mesen](/glossary#mesen) is available, the ROM of the naive code generator also runs there.
 Every run must give the PC's globals.
 
@@ -79,8 +79,8 @@ third of the blocks "never ran", as [`--block-counts`](/reference/command-line#b
 would take them from a profile); it must give the same globals and keep the timing too, since
 a profile may change only the order of the blocks.
 
-**Random programs** come from two generators that write programs within the
-subset. The programs are free of undefined behaviour by construction:
+**Random programs** come from four generators that write programs within the subset. The
+programs are free of undefined behaviour. The first two generators reach that by construction:
 divisors are made odd, shift counts are masked, wide arithmetic is done in `uint32_t`, where
 overflow wraps. Values at the edges of the types, such as `-32768`, `255` and `65536`, are
 chosen often, because that is where sign and overflow handling go wrong.
@@ -99,13 +99,28 @@ chosen often, because that is where sign and overflow handling go wrong.
   taken modulo its length; calls are whole statements, so no result depends on the order in
   which C evaluates operands. Every build runs 50 seeds starting at
   `LocalDate.now().toEpochDay() * 1000`, so every day tries new programs.
+- **`RandomCountingProgram`** (version 3) writes 24 small counting loops, each a function called
+  with several starts and bounds. Counter, start, step, test and the place of the step are drawn
+  freely: steps that pass the bound, counters that wrap, loops that run no round, indexes such
+  as `i - 1` and `(uint8_t)(i - 1)`. The generator runs every call itself and keeps those that
+  end and stay inside their arrays. Every build runs seeds 1 to 50.
+- **`RandomCopyProgram`** (version 4) writes struct copies of 3 to 300 bytes between constant
+  data, variables and locals, among byte and word code in branches and loops. Every build runs
+  20 seeds, always the same.
 
-`RandomProgramTest` runs both with the same steps as the execution tests, the timing check
+On the PC, clang builds 25 programs at once, as one C file. If anything goes wrong in such a
+batch, its programs are built and run one by one, with the messages of clang's sanitizer: a
+batch saves time and never decides. `PcReferenceTest` checks that with programs that do have
+undefined behaviour.
+
+`RandomProgramTest` runs all four with the same steps as the execution tests, the timing check
 included, but without the ROM laid out by block counts and in dampf's emulator only. A failure
 names its seed and the command that runs that program alone (`-PrandomSeed=S -Prandom=1`), and
 prints the program. `dev/bisect_passes.sh` with that command names the pass that broke it.
 Before a release, `dev/random_soak.sh` runs 5,000 programs of each generator, in shares that run
-at once.
+at once. It knows one flaw of dampf and counts it apart, as `KNOWN`: `Licm` may hoist a load out
+of a loop body that does not run, from an index outside the array. Nothing uses the value, but
+on the SNES such a read can reach a hardware register.
 
 **The preprocessor** of dampf is checked against clang's. `PreprocessTest` has the examples of
 the C standard (C99 6.10.3.5), the arithmetic of `#if`, includes, line markers and the features
@@ -264,39 +279,38 @@ interpreter, which checks the number of head runs and every counter's value agai
 analysis claims.
 
 `BackendOutputTest` freezes the output of the back end. It keeps a hash of the assembly and of
-the static timing for every execution test, 20 random programs and every example, with both
-code generators, and once more for Er-Tüp with its reference functions linked in. A
-change that only moves code must keep every hash; one that changes the code on purpose records
-new hashes with `-PbackendOutput=update`, which also keeps a copy of the assembly in
-`build/backend-output-ref/` to compare against. Beside the hashes the same update writes the
-static worst case of every function of every example to
-`compiler/src/test/resources/cost-baseline.txt`: a hash says that the code changed, the diff of
-that file says which functions got slower. The same test reads every assembly file back as
-LIR, dampf's low-level representation (65816 code in basic blocks, written as ca65 source):
-printed again, it must give the same text, and the LIR verifier must pass. And it builds every
-ROM twice, with ca65 and ld65, the assembler and linker of the cc65 suite, and with dampf's own
-assembler and linker. The two images must match byte for byte, the label files must name the
-same addresses, and the debug files must say the same, whatever ids and order each file uses:
-the bytes of every line, the symbols, segments, scopes and C symbols (`DbgMeaning`). This is why
-you need ca65 and ld65 to develop dampf, but not to use it. `LirTest` checks the blocks, printer,
-parser and verifier of LIR on small hand-written pieces.
+the static timing for every execution test, 20 random programs and every example, with both code
+generators, and once more for Er-Tüp with its reference functions linked in. A change that only
+moves code must keep every hash; one that changes the code on purpose records new hashes with
+`-PbackendOutput=update`, which also keeps a copy of the assembly in `build/backend-output-ref/`
+to compare against. Beside the hashes the same update writes the static worst case of every
+function of every example to `compiler/dampf/src/test/resources/cost-baseline.txt`: a hash says
+that the code changed, the diff of that file says which functions got slower. The same test
+reads every assembly file back as LIR, dampf's low-level representation (65816 code in basic
+blocks, written as ca65 source): printed again, it must give the same text, and the LIR verifier
+must pass. And it builds every ROM twice, with ca65 and ld65, the assembler and linker of the
+cc65 suite, and with dampf's own assembler and linker. The two images must match byte for byte,
+the label files must name the same addresses, and the debug files must say the same, whatever
+ids and order each file uses: the bytes of every line, the symbols, segments, scopes and C
+symbols (`DbgMeaning`). This is why you need ca65 and ld65 to develop dampf, but not to use it.
+`LirTest` checks the blocks, printer, parser and verifier of LIR on small hand-written pieces.
 
 `PlaceCheckTest` checks the frame places (no read of a byte not written, no write over another
 value's live byte) that run in every compile.
 
 `StyleGuideTest` measures the speed rules of the C style guide, `lib/C_STYLE.md`. Each rule is a
-C file in `compiler/src/test/resources/style/`, named after the rule, with a pair of functions
-that compute the same thing two ways and a first comment that states the claim, such as
-`claim: sum_u8_counter slower sum_u16_counter`. The relation is `slower`, `faster` or `same`,
+C file in `compiler/dampf/src/test/resources/style/`, named after the rule, with a pair of
+functions that compute the same thing two ways and a first comment that states the claim, such
+as `claim: sum_u8_counter slower sum_u16_counter`. The relation is `slower`, `faster` or `same`,
 where `same` means within 5 %. The test builds each file with the code generator from MIR and
 compares the worst cases of the two functions in the [timing report](/glossary#timing-report).
-The program must also give the PC's globals in dampf's emulator, so a fast form that changes
-the meaning cannot get in, and the measured cycles must lie within the static timing. A claim
-that no longer holds fails the build: the rule changes or goes in the same commit as the change
-to dampf that broke it. The table of measurements in the guide must be what the test measures.
+The program must also give the PC's globals in dampf's emulator, so a fast form that changes the
+meaning cannot get in, and the measured cycles must lie within the static timing. A claim that
+no longer holds fails the build: the rule changes or goes in the same commit as the change to
+dampf that broke it. The table of measurements in the guide must be what the test measures.
 
 `SpellingTest` checks that the same work, written the ways a programmer would write it, costs
-the same. Each file in `compiler/src/test/resources/spelling/` is a family: its functions
+the same. Each file in `compiler/dampf/src/test/resources/spelling/` is a family: its functions
 without parameters are its members, with an optional `setup` and `check`. A generated
 `test_main` runs every member on the PC and on the SNES, and every member must give the same
 result. Then the test measures the CPU cycles of one call of each member in dampf's emulator: a
@@ -406,8 +420,8 @@ takes the Mesen that `MESEN` names, else `.mesen/Mesen`, else `.mesen/Mesen.exe`
 ## Running the tests
 
 `./gradlew build` compiles dampf and runs every test that needs no property: the unit tests, the
-execution tests (in Mesen too, when `.mesen/` exists), 50 random programs of each generator, the
-preprocessor's tests with 300 random macro programs, the examples, the static timing on the
+execution tests (in Mesen too, when `.mesen/` exists), the random programs of every generator,
+the preprocessor's tests with 300 random macro programs, the examples, the static timing on the
 examples, the reference functions, the check of the back end's output and the tests of the
 guides. The rest is switched on with Gradle properties:
 
@@ -418,8 +432,8 @@ guides. The rest is switched on with Gradle properties:
 | `./gradlew test --tests dampf.exec.ExecutionTest` | one test class |
 | `./gradlew test --tests dampf.exec.ExecutionTest -Pexec=<name>` | only the execution test of `<name>.c` |
 | `./gradlew test -Pmesen=<path to Mesen>` | execution tests, the pictures of `IrqCheckTest` and `ModesPictureTest` and the sound of `MusicCheckTest` also in this Mesen instead of the one in `.mesen/` |
-| `./gradlew test -Prandom=<N>` | N random programs of each generator instead of 50 |
-| `./gradlew test -PrandomSeed=<S>` | random programs of both generators from seed S on (default 1, and today's for `RandomLoopProgram`) |
+| `./gradlew test -Prandom=<N>` | N random programs of each generator instead of 50 (`RandomCopyProgram`: 20) |
+| `./gradlew test -PrandomSeed=<S>` | random programs from seed S on (default 1, and today's for `RandomLoopProgram`) |
 | `./gradlew test -PppRandom=<N>` | N random macro programs instead of 300 |
 | `./gradlew test -PppSeed=<S>` | random macro programs from seed S on (default 1) |
 | `./gradlew test -PoptLimit=<n>` | at most n pass applications (`dampf.util.PassLimit`); the variable `DAMPF_OPT_LIMIT` does the same |
@@ -430,11 +444,13 @@ guides. The rest is switched on with Gradle properties:
 | `./gradlew test -PcpuTests` | also the emulator's 65816 and SPC700 and Rachael's SPC700 against SingleStepTests, 300 tests per opcode |
 | `./gradlew test -PcpuTests=<N>` | the same with N tests per opcode |
 | `./gradlew test -PdspTests` | also Rachael's DSP against blargg's SPC_DSP, 200 scenarios |
-| `./gradlew test -PdspTests=update` | the same, and writes the hashes of the first 20 scenarios that every build checks to `compiler/src/test/resources/rachael/dsp-scenarios.txt` |
+| `./gradlew test -PdspTests=update` | the same, and writes the hashes of the first 20 scenarios that every build checks to `compiler/dampf/src/test/resources/rachael/dsp-scenarios.txt` |
 | `./gradlew test -Pcoverage` | also measures code coverage with JaCoCo; the report is in `build/reports/jacoco/test/html/index.html` (and as XML), without the parser ANTLR generates |
 | `./gradlew pmdMain pmdTest` | PMD's checks with the rules in `config/pmd/ruleset.xml`; reports in `build/reports/pmd/`; findings do not fail the build |
-| `./gradlew cpd` | copied code in `compiler/src/main/java` (PMD's CPD), from 100 tokens on; report in `build/reports/cpd/main.txt` |
+| `./gradlew cpd` | copied code in `compiler/dampf/src/main/java` (PMD's CPD), from 100 tokens on; report in `build/reports/cpd/main.txt` |
 | `./gradlew cpd -PcpdTokens=<N>` | the same from N tokens on |
+| `./gradlew dampfrCoverage` | which lines of dampfr, dampf's rewrite in Rust, its tests run; needs Cargo, `llvm-profdata` and `llvm-cov` |
+| `./gradlew dampfrCpd` | copied code in dampfr |
 | `dev/random_soak.sh [count] [first seed]` | a long run of random programs, 5,000 of each generator by default, in shares at once (`JOBS=n`: at most n) |
 | `dev/bisect_passes.sh <command>` | runs a check command with smaller and smaller pass limits and names the pass application that breaks it |
 | `dev/bench_examples.sh [options]` | the examples' benchmark: the work per tick of every example, built with these options for `dampf build` |
@@ -447,13 +463,17 @@ The first run with `-PcpuTests` downloads the start of each opcode's file of the
 about 50 MB, into `~/.cache/dampf/65816-tests`, and the first 200 KB of each opcode's file of
 the SPC700 suite into `~/.cache/dampf/spc700-tests`; later runs use the copies. The first run
 with `-PdspTests` fetches blargg's DSP into `~/.cache/dampf/snes_spc`, and every run builds it
-with the PC's C++ compiler; it is never part of the kit. Without a property, the tests
-that need one are skipped, not failed. A random program that failed runs alone with the command
-its message names, such as
-`./gradlew :compiler:test --tests 'dampf.exec.RandomProgramTest.loopProgramsMatchGcc' -PrandomSeed=<S> -Prandom=1`.
-With a pass limit, the tests' emulator allows 6,000 frames, since code without the passes is up
-to ten times slower, and the execution tests pass with any limit. `PassLimitTest` checks the
-counting.
+with the PC's C++ compiler; it is never part of the kit. Without a property, the tests that need
+one are skipped, not failed. A random program that failed runs alone with the command its
+message names, such as `./gradlew :dampf:test --tests
+'dampf.exec.RandomProgramTest.loopProgramsMatchGcc' -PrandomSeed=<S> -Prandom=1`. With a pass
+limit, the tests' emulator allows 6,000 frames, since code without the passes is up to ten times
+slower, and the execution tests pass with any limit. `PassLimitTest` checks the counting.
+
+The repository also holds dampfr, dampf written in Rust, which no release brings yet. Where
+Cargo is installed, `./gradlew build` compares it with dampf (the tasks `dampfr...Diff`), runs
+its unit tests (`dampfrTest`) and lets no warning of Rust's checker clippy through
+(`dampfrClippy`). Without Cargo these tasks are skipped; on GitHub Actions that is an error.
 
 Coverage, PMD and CPD are not part of `./gradlew build`. JaCoCo is off by default because it
 slows down the tests that run the emulator, and PMD's findings are there to be read, not to stop
@@ -471,16 +491,17 @@ written.
 Every pull request is built on GitHub Actions (`.github/workflows/build.yml`), and it is merged
 only when that build passes. The build runs `./gradlew build` on Ubuntu with JDK 25, the
 runner's C compiler, clang, Python 3 and Node.js, and ca65 and ld65 from Ubuntu's cc65 for
-`BackendOutputTest`. Mesen, raylib, Emscripten and Playwright are not there, so the execution
-tests run in dampf's emulator only, `ExamplesTest` plays the SNES side only, and the tests that
-need the desktop's or the web's build skip, such as `DesktopIsolationTest`.
+`BackendOutputTest`, and the Rust that dampfr names. Mesen, raylib, Emscripten and Playwright
+are not there, so the execution tests run in dampf's emulator only, `ExamplesTest` plays the
+SNES side only, and the tests that need the desktop's or the web's build skip, such as
+`DesktopIsolationTest`.
 
 ## Adding an execution test
 
-An execution test is a C file in `compiler/src/test/resources/exec/` with globals and a function
-`test_main`, which is the entry function on both sides. It needs no output and no assertions:
-the globals it leaves behind are the result. A comment at the top says what it tests. A test
-of 8-bit wrap-around could look like this:
+An execution test is a C file in `compiler/dampf/src/test/resources/exec/` with globals and a
+function `test_main`, which is the entry function on both sides. It needs no output and no
+assertions: the globals it leaves behind are the result. A comment at the top says what it
+tests. A test of 8-bit wrap-around could look like this:
 
 ```c
 /* An 8-bit counter wraps at 256; the sum keeps counting in 16 bits. */
