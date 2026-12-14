@@ -379,12 +379,8 @@ public final class MirCodeGen {
 
     /** f's worst case on this code with the bounds of its callees (written already); Long.MAX_VALUE without one. */
     private long worstWithCalls(MFunction f, LFunction code, Map<String, Integer> loopBounds, List<Block> order, Ranges r) {
-        try {
-            Timing.Bound b = Timing.of(f, code, loopBounds, order, r, code(), callee -> bound(callee, new HashSet<>()));
-            return b.bounded() ? b.worst() : Long.MAX_VALUE;
-        } catch (RuntimeException e) {
-            return Long.MAX_VALUE;
-        }
+        Timing.Bound b = Timing.of(f, code, loopBounds, order, r, code(), callee -> bound(callee, new HashSet<>()));
+        return b.bounded() ? b.worst() : Long.MAX_VALUE;
     }
 
     /** The functions with code from MIR, every one after all it calls. */
@@ -569,12 +565,8 @@ public final class MirCodeGen {
      * comparing two forms of its code; Long.MAX_VALUE where it has none.
      */
     long worstOf(MFunction f, LFunction code, Map<String, Integer> loopBounds) {
-        try {
-            Timing.Bound b = Timing.of(f, code, loopBounds, blockOrders.get(f), functionRanges.get(f), code(), callee -> new Timing.Bound(0, 0));
-            return b.bounded() ? b.worst() : Long.MAX_VALUE;
-        } catch (RuntimeException e) {
-            return Long.MAX_VALUE;
-        }
+        Timing.Bound b = Timing.of(f, code, loopBounds, blockOrders.get(f), functionRanges.get(f), code(), callee -> new Timing.Bound(0, 0));
+        return b.bounded() ? b.worst() : Long.MAX_VALUE;
     }
 
     /**
@@ -629,8 +621,6 @@ public final class MirCodeGen {
                 worst = Math.min(worst, worstOf(f, code, loopBounds));
             }
             return worst;
-        } catch (RuntimeException e) {
-            return Long.MAX_VALUE;
         } finally {
             placeAt.clear();
             placeAt.putAll(saved);
