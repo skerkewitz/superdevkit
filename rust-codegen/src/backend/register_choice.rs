@@ -465,7 +465,7 @@ fn free_loads(lf: &LFunction) -> HashSet<usize> {
         let mut st_opt = entries.get(&bi).cloned();
         for it in &b.items {
             if let (LItem::Instr(i), false) = (it, is_copy(it)) {
-                if let Some(st) = &st_opt {
+                if let Some(st) = &mut st_opt {
                     if i.mnemonic == "lda" && i.m16 {
                         if let Some(op) = i.op() {
                             if st.a.contains(&op) {
@@ -473,7 +473,7 @@ fn free_loads(lf: &LFunction) -> HashSet<usize> {
                             }
                         }
                     }
-                    st_opt = Some(reg_contents::after(i, st));
+                    reg_contents::step(i, st);
                 }
             }
             flat += 1;

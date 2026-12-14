@@ -20,6 +20,7 @@
 //!   the base of each function's frame. Tests populate `place` directly.
 
 use dampf_rs::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use rust_mir::analysis::ranges::Ranges;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, ParamId, Value};
@@ -27,6 +28,7 @@ use rust_mir::range::Range;
 
 use crate::backend::asm_writer::AsmWriter;
 use crate::backend::frame_layout::{Address, FrameKey, FrameLayout};
+use crate::backend::visitor_driver::SourceLines;
 use crate::lir::{Imm, Index, LFunction, LOperand, MarkCopy, Mem, Owner, Raw, Width, FRAME};
 use crate::snes;
 
@@ -217,6 +219,8 @@ pub struct Selection {
     /// `y ^ $8000`, instead of by subtraction. `mir_codegen` selects a function that has one both
     /// ways and keeps the form with the smaller worst case.
     pub branch_biased: bool,
+    /// The C lines, shared by the functions of a module.
+    pub sources: Rc<SourceLines>,
 }
 
 impl Selection {
@@ -259,6 +263,7 @@ impl Selection {
             fused,
             folded,
             branch_biased: false,
+            sources: Rc::default(),
         }
     }
 

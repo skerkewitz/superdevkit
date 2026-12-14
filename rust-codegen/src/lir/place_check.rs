@@ -196,7 +196,7 @@ impl Places {
                 LItem::Mark(_) => true,
                 LItem::Instr(i) => {
                     let copy = i.mnemonic == "sta" && i.op().is_some_and(|op| state.a.contains(&op));
-                    state = reg_contents::after(i, &state);
+                    reg_contents::step(i, &mut state);
                     copy
                 }
                 _ => false,

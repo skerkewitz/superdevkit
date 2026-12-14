@@ -19,6 +19,7 @@
 //! * `SwitchSelection`, `VariableBanks`.
 
 use dampf_rs::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use dampf_rs::source::SourcePos;
 use rust_mir::analysis::Ranges;
@@ -152,6 +153,7 @@ fn emit_placed(
     check_frame_total(module_layout.proposed_total())?;
     contexts::check_calls(module, &module_layout, contexts).map_err(CodegenError::Fail)?;
     let empty = HashMap::default();
+    let sources = Rc::new(visitor_driver::SourceLines::default());
 
     // A function with signed comparisons of 16-bit values in both forms; each selection starts
     // from nothing, so neither sees what the other left.
@@ -161,7 +163,7 @@ fn emit_placed(
         .zip(ranges)
         .map(|(f, ranges)| {
             let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
-            let form = |biased| select(f, ranges, module, &module_layout, arg_in_place, &rom, code, contexts, biased);
+            let form = |biased| select(f, ranges, module, &module_layout, arg_in_place, &rom, code, contexts, biased, &sources);
             (!f.is_asm).then(|| (form(false), branch_selection::has_signed_compare(f).then(|| form(true))))
         })
         .collect();
@@ -232,6 +234,7 @@ fn select(
     code: &Code,
     contexts: &Contexts,
     biased: bool,
+    sources: &Rc<visitor_driver::SourceLines>,
 ) -> Selected {
     // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
     // function's frame base so operands print with their absolute frame offset.
@@ -252,6 +255,7 @@ fn select(
     sel.interrupt = context.is_some();
     sel.second_bank = code.ram_long.iter().cloned().collect();
     sel.branch_biased = biased;
+    sel.sources = sources.clone();
 
     // Drive MIR → LIR (visitor driver). No profile counts for now.
     let order = visitor_driver::drive_function(&mut sel, module, &module_layout.into_callee_frames(), None);

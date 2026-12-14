@@ -94,7 +94,7 @@ impl RedundantLoads {
                     let cmp = LInstr::new_full("cmp", Some("#$0000".into()), comment.clone(), true, match &out[k] { LItem::Instr(in_) => in_.x16, _ => true }, false);
                     out[k] = LItem::Instr(cmp.clone());
                     changed += 1;
-                    s = reg_contents::after(&cmp, &s);
+                    reg_contents::step(&cmp, &mut s);
                     k += 1;
                     continue;
                 }
@@ -105,7 +105,7 @@ impl RedundantLoads {
                 if let Some(t) = maybe_transfer {
                     out[k] = LItem::Instr(t.clone());
                     changed += 1;
-                    s = reg_contents::after(&t, &s);
+                    reg_contents::step(&t, &mut s);
                     k += 1;
                     continue;
                 }
@@ -137,7 +137,7 @@ impl RedundantLoads {
                     }
                 }
                 if let LItem::Instr(in_) = &out[k] {
-                    s = reg_contents::after(in_, &s);
+                    reg_contents::step(in_, &mut s);
                 }
                 k += 1;
             }
@@ -185,7 +185,7 @@ impl RedundantLoads {
                 let Some(st0) = entries.get(&p).cloned() else { ok = false; break };
                 let mut st = st0;
                 for i in f.blocks[p].instrs() {
-                    st = reg_contents::after(i, &st);
+                    reg_contents::step(i, &mut st);
                 }
                 let held = match load.mnemonic.as_str() {
                     "lda" => st.a.contains(&op),
@@ -289,13 +289,13 @@ impl RedundantLoads {
                 let Some(st0) = entries.get(&p).cloned() else { ok = false; break };
                 let mut st = st0.clone();
                 for i in f.blocks[p].instrs() {
-                    st = reg_contents::after(i, &st);
+                    reg_contents::step(i, &mut st);
                 }
                 let loaded_in = LInstr::new_full("lda", Some(op.text().into()), None, true, load.x16, false);
                 let mut loaded = reg_contents::after(&loaded_in, &st);
                 for i in f.blocks[h].instrs() {
-                    st = reg_contents::after(i, &st);
-                    loaded = reg_contents::after(i, &loaded);
+                    reg_contents::step(i, &mut st);
+                    reg_contents::step(i, &mut loaded);
                 }
                 if st.a.contains(&op) { some_hold = true; continue; }
                 if !loaded.a.contains(&op) { ok = false; break; }

@@ -14,6 +14,7 @@
 //! [`Op::Switch`] fails loud with `unimplemented!`.
 
 use dampf_rs::collections::{HashMap, HashSet};
+use std::cell::RefCell;
 
 use rust_mir::loops as mir_loops;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, Value};
@@ -371,7 +372,7 @@ pub fn drive_function(
 /// directives. Java: `MirCodeGen.sourceLine`.
 fn source_line(sel: &mut Selection, file: &str, line: u32) {
     sel.out.blank();
-    let text = line_text(sel, file, line);
+    let text = sel.sources.text(file, line);
     let header = format!("; {}:{}   {}", basename(file), line, text);
     sel.out.source_header(&header);
     sel.out.dbg_line(file, line);
@@ -381,28 +382,27 @@ fn basename(path: &str) -> &str {
     std::path::Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path)
 }
 
-fn line_text(sel: &mut Selection, file: &str, line: u32) -> String {
-    use std::io::{BufRead, BufReader};
-    // Cache the file's lines on Selection via a side map? Java keeps `sourceLines` on
-    // MirCodeGen. The standalone driver re-reads on each miss — matches Java's correctness
-    // (the slice-3c floor already does this), slower but simple.
-    if let Some(text) = dampf_rs::pp::own_header(file) {
-        return text.lines().nth(line as usize - 1).unwrap_or_default().trim().to_string();
-    }
-    let path = std::path::Path::new(file);
-    let Ok(f) = std::fs::File::open(path) else {
-        return String::new();
-    };
-    let r = BufReader::new(f);
-    let mut i = 0u32;
-    for l in r.lines().flatten() {
-        i += 1;
-        if i == line {
-            let _ = sel; // suppress unused if cache lands later
-            return l.trim().to_string();
+/// The text of the C lines, for the comments: each file is read once for a module.
+#[derive(Default)]
+pub struct SourceLines(RefCell<HashMap<String, Vec<String>>>);
+
+impl SourceLines {
+    fn text(&self, file: &str, line: u32) -> String {
+        let mut files = self.0.borrow_mut();
+        if !files.contains_key(file) {
+            files.insert(file.to_string(), Self::read(file));
         }
+        files[file].get(line as usize - 1).cloned().unwrap_or_default()
     }
-    String::new()
+
+    /// The lines of a header of the kit or of a file; none if it cannot be read.
+    fn read(file: &str) -> Vec<String> {
+        if let Some(text) = dampf_rs::pp::own_header(file) {
+            return text.lines().map(|l| l.trim().to_string()).collect();
+        }
+        let bytes = std::fs::read(file).unwrap_or_default();
+        bytes.split(|&b| b == b'\n').filter_map(|l| std::str::from_utf8(l).ok()).map(|l| l.trim().to_string()).collect()
+    }
 }
 
 /// Per-instruction dispatcher. Delegates to the per-kind selector modules; mirrors Java's
