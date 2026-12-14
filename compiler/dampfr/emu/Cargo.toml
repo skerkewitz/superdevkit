@@ -13,3 +13,6 @@ path = "src/lib.rs"
 [[bin]]
 name = "dampfr-emu"
 path = "src/bin/dampfr_emu.rs"
+
+[lints]
+workspace = true

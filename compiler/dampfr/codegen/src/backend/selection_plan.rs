@@ -168,21 +168,21 @@ fn first_phi_copy_reads(sel: &Selection, b: BlockId, v: InstrId) -> bool {
     let mut unique_s: Vec<BlockId> = Vec::new();
     for s in successors { if seen_s.insert(s) { unique_s.push(s); } }
     for s in unique_s {
-        for iid in &f.blocks[s.0].instrs {
-            let node = &f.nodes[iid.0];
-            let Op::Phi { from } = &node.op else { break };
-            if sel.x_resident.contains_key(iid) {
-                return false;
-            }
-            let pos = from.iter().position(|bb| *bb == b);
-            let Some(k) = pos else { return false };
-            let op = &node.ops[k];
-            let is_v = matches!(op, Value::Instr(iid2) if *iid2 == v);
-            let v_ty = node.ty;
-            let phi_place = sel.place.get(&FrameKey::Instr(*iid));
-            let v_place = sel.place.get(&FrameKey::Instr(v));
-            return is_v && words(v_ty) == 1 && phi_place != v_place;
+        // only the first φ of a successor: its copy is the first one that loads
+        let Some(iid) = f.blocks[s.0].instrs.first() else { continue };
+        let node = &f.nodes[iid.0];
+        let Op::Phi { from } = &node.op else { continue };
+        if sel.x_resident.contains_key(iid) {
+            return false;
         }
+        let pos = from.iter().position(|bb| *bb == b);
+        let Some(k) = pos else { return false };
+        let op = &node.ops[k];
+        let is_v = matches!(op, Value::Instr(iid2) if *iid2 == v);
+        let v_ty = node.ty;
+        let phi_place = sel.place.get(&FrameKey::Instr(*iid));
+        let v_place = sel.place.get(&FrameKey::Instr(v));
+        return is_v && words(v_ty) == 1 && phi_place != v_place;
     }
     false
 }
@@ -548,7 +548,7 @@ fn same_value(a: &Value, b: &Value) -> bool {
 
 fn after_blocks(loop_: &loops::Loop, s: BlockId, f: &Function) -> Option<HashSet<BlockId>> {
     let mut out: HashSet<BlockId> = HashSet::default();
-    let term_id = match f.terminator(s) { Some(t) => t, None => return None };
+    let term_id = f.terminator(s)?;
     let mut work: Vec<BlockId> = f.successors_of(term_id);
     while let Some(b) = work.pop() {
         if b == loop_.head || !loop_.contains(b) || !out.insert(b) { continue; }

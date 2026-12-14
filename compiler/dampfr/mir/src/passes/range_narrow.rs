@@ -44,7 +44,7 @@ fn cheap(f: &Function, v: &Value) -> bool {
     match v {
         Value::Const { .. } => true,
         Value::Instr(i) => match &f.nodes[i.0].op {
-            Op::Cast(k) if matches!(k, CastKind::Zext | CastKind::Sext) => {
+            Op::Cast(CastKind::Zext | CastKind::Sext) => {
                 f.nodes[i.0].ops[0].ty(f).bits() <= 16
             }
             _ => false,

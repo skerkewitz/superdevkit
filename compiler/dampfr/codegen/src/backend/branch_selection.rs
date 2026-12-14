@@ -237,7 +237,7 @@ pub fn eq_flags(sel: &mut Selection, iid: InstrId, differ: Option<&str>) {
         let y_const_zero_word = match &instr.ops[1] {
             Value::Const { bits, .. } => {
                 let shift = (16 * w).min(63);
-                let word = (*bits as i64) >> shift & 0xFFFF;
+                let word = *bits >> shift & 0xFFFF;
                 word == 0
             }
             _ => false,
@@ -294,7 +294,7 @@ pub fn carry_flags(sel: &mut Selection, iid: InstrId) -> &'static str {
     if bias != 0 {
         if let Value::Const { bits, .. } = &y {
             let shift = (16 * top).min(63);
-            let word = ((*bits as i64) >> shift & 0xFFFF) ^ bias as i64;
+            let word = (*bits >> shift & 0xFFFF) ^ bias as i64;
             y_top = LOperand::Imm(imm(word));
         } else {
             let yt = sel.operand_of(&y, top);

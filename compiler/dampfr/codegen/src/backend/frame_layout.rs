@@ -23,7 +23,7 @@ struct BitSet {
 
 impl BitSet {
     fn with_len(n: usize) -> Self {
-        BitSet { bits: vec![0; (n + 63) / 64], len: n }
+        BitSet { bits: vec![0; n.div_ceil(64)], len: n }
     }
     fn set(&mut self, i: usize) {
         self.bits[i / 64] |= 1u64 << (i % 64);

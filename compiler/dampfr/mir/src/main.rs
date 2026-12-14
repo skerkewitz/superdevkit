@@ -291,13 +291,13 @@ fn cmd_ranges(path: &str, options: &pp::Options) -> ExitCode {
                 out.push_str(&f.blocks[l.head().0].name);
                 out.push_str(" counters=[");
                 for (i, c) in l.counters.iter().enumerate() {
-                    if i != 0 { out.push_str(","); }
+                    if i != 0 { out.push(','); }
                     let n = ids.get(&c.phi.0).copied().unwrap_or(-1);
                     out.push_str(&format!("%{}:{}", n, c.c));
                 }
                 out.push_str("] exits=[");
                 for (i, e) in l.exits.iter().enumerate() {
-                    if i != 0 { out.push_str(","); }
+                    if i != 0 { out.push(','); }
                     let c = &l.counters[e.counter_idx];
                     let cn = ids.get(&c.phi.0).copied().unwrap_or(-1);
                     out.push_str(&format!(

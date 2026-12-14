@@ -731,12 +731,6 @@ mod tests {
                 ranges: HashMap::default(),
             }
         }
-        fn set_operand(&mut self, key: usize, word: usize, op: LOperand) {
-            self.operands.insert((key, word), op);
-        }
-        fn set_dest(&mut self, i: InstrId, word: usize, op: LOperand) {
-            self.dests.insert((i, word), op);
-        }
     }
 
     impl SelectionCtx for MockCtx {

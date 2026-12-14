@@ -318,7 +318,7 @@ mod tests {
         m.push_function(f);
         let ml = build(&m);
         assert_eq!(ml.bases.get("leaf"), Some(&0));
-        assert!(ml.callees.get("leaf").is_none());
+        assert!(!ml.callees.contains_key("leaf"));
     }
 
     #[test]
@@ -424,6 +424,6 @@ mod tests {
         m.push_function(f);
         let ml = build(&m);
         assert_eq!(ml.bases.get("f"), Some(&0));
-        assert!(ml.callees.get("f").is_none());
+        assert!(!ml.callees.contains_key("f"));
     }
 }

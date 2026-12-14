@@ -199,7 +199,7 @@ impl BitSet {
     }
 
     pub fn get(&self, i: usize) -> bool {
-        self.0.get(i / 64).map_or(false, |w| (w >> (i % 64)) & 1 != 0)
+        self.0.get(i / 64).is_some_and(|w| (w >> (i % 64)) & 1 != 0)
     }
 
     pub fn or(&mut self, other: &BitSet) {
@@ -313,7 +313,7 @@ pub fn partner(g: &Group, groups: &[Group]) -> Option<i32> {
 ///
 /// Every two places coalesced are one application of `limit` in the code of `function`. Returns the
 /// number of coalescings applied. Mutates the group slice in place.
-pub fn coalesce(copies: &[(usize, usize)], groups: &mut Vec<Group>, limit: &PassLimit, function: &str) -> usize {
+pub fn coalesce(copies: &[(usize, usize)], groups: &mut [Group], limit: &PassLimit, function: &str) -> usize {
     let mut applied = 0usize;
     for &(ai, bi) in copies {
         let mut a = rep(groups, ai);

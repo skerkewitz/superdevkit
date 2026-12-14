@@ -7,3 +7,6 @@ publish = false
 [[bin]]
 name = "dampfr-frontend"
 path = "src/main.rs"
+
+[lints]
+workspace = true

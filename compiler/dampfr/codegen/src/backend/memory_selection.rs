@@ -88,7 +88,7 @@ pub fn fixed_at(sel: &mut Selection, a: &Address, k: i32, mnemonic: &str) -> Opt
 
     // In Java this is `sel.xHolds != null && !(sel.xHolds instanceof LOperand.Imm)` — a
     // non-immediate value is "committed" to X.
-    let x_holds_non_imm = sel.x_holds.as_ref().map_or(false, |o| !matches!(o, LOperand::Imm(_)));
+    let x_holds_non_imm = sel.x_holds.as_ref().is_some_and(|o| !matches!(o, LOperand::Imm(_)));
 
     if y_form
         && !sel_mod::same(Some(&index_op), sel.x_holds.as_ref())
@@ -317,7 +317,7 @@ pub fn store(sel: &mut Selection, iid: InstrId) {
 pub fn moves(sel: &Selection, dst: &Value, src: &Value, size: i32) -> bool {
     size >= MVN_THRESHOLD
         && bank_operand(sel, src).is_some()
-        && bank_operand(sel, dst) == Some(bank(snes::FRAME_BANK as i32))
+        && bank_operand(sel, dst) == Some(bank(snes::FRAME_BANK))
 }
 
 /// Select the LIR for a `copy` MIR instruction. Mirrors `MemorySelection.copy(Instr.Copy c)`.
@@ -395,7 +395,7 @@ fn bank_operand(sel: &Selection, v: &Value) -> Option<String> {
     match &base {
         Value::GlobalAddr(sym) if sel.rom.contains(sym) => Some(format!("#^{sym}")),
         Value::GlobalAddr(sym) => Some(bank(sel.bank_of(sym))),
-        Value::SlotAddr(_) => Some(bank(snes::FRAME_BANK as i32)),
+        Value::SlotAddr(_) => Some(bank(snes::FRAME_BANK)),
         _ => None,
     }
 }

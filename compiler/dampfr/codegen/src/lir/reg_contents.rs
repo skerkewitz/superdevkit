@@ -109,7 +109,7 @@ pub fn step(i: &LInstr, s: &mut State) {
     let State { a, x, y } = s;
 
     let writes_memory = matches!(m, "sta" | "stx" | "sty" | "stz" | "inc" | "dec" | "asl" | "lsr" | "rol" | "ror" | "tsb" | "trb")
-        && op.map_or(false, |o| !matches!(o, LOperand::Acc(_)));
+        && op.is_some_and(|o| !matches!(o, LOperand::Acc(_)));
     if writes_memory {
         if let Some(o) = op {
             forget_place(a, o);

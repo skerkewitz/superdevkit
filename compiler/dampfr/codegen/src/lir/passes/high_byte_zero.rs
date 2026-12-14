@@ -436,7 +436,7 @@ fn as8(i: &LInstr) -> LInstr {
         if let Some(v) = imm.value() {
             if !any_width(&i.mnemonic) {
                 return LInstr::new_full(
-                    i.mnemonic.clone(),
+                    i.mnemonic,
                     Some(format!("#${:02X}", v & 0xFF).into()),
                     i.comment.clone(),
                     false,
@@ -652,7 +652,7 @@ mod tests {
             i.mnemonic == "lda" && !i.m16 && i.operand.as_deref() == Some("#$05")
         );
         assert!(has_narrowed, "expected lda #$05 (narrowed): got {:?}",
-            f.instrs().iter().map(|i| (i.mnemonic.clone(), i.operand.clone(), i.m16)).collect::<Vec<_>>());
+            f.instrs().iter().map(|i| (i.mnemonic, i.operand.clone(), i.m16)).collect::<Vec<_>>());
         // The first REP+SEP pair stays (enclosing the unreducible lda #$0001);
         // the second pair goes.
         let rep_count = f.instrs().iter().filter(|i| i.mnemonic == "rep").count();

@@ -190,11 +190,10 @@ fn plan_of(f: &Function, pi: usize) -> Option<Plan> {
                 let further = uses_of(f, &z);
                 for u in &further {
                     let un = &f.nodes[u.0];
-                    let c_opt = match un.op {
-                        Op::Bin(BinOp::Mul) => factor_of(un, *use_iid),
-                        _ => None,
+                    let c = match un.op {
+                        Op::Bin(BinOp::Mul) => factor_of(un, *use_iid)?,
+                        _ => return None,
                     };
-                    let Some(c) = c_opt else { return None };
                     if c < 1 || 255 * c > 0xFFFF || (scale != 0 && scale != c) {
                         return None;
                     }

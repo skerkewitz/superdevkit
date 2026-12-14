@@ -133,7 +133,7 @@ impl Value {
         Value::Const { ty, bits: ty.wrap(v), wrapped: Wrapped(()) }
     }
 
-    pub fn ty<'a>(&self, f: &'a Function) -> MType {
+    pub fn ty(&self, f: &Function) -> MType {
         match self {
             Value::Const { ty, .. } => *ty,
             Value::Param(p) => f.params[p.0].ty,

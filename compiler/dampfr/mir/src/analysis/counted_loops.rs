@@ -306,7 +306,7 @@ impl Loop {
         if dist <= 0 || dist >= 1_i64 << t.bits() { return None; }
         let runs = (dist + c - 1) / c + 1;
         let unsigned = match e.stay {
-            Pred::Ne => return Some(Fact { runs: dist + 1, phi: None, unsigned: false, exact: false }).filter(|_| c == 1),
+            Pred::Ne => return (c == 1).then_some(Fact { runs: dist + 1, phi: None, unsigned: false, exact: false }),
             Pred::Ult | Pred::Ugt => true,
             Pred::Slt | Pred::Sgt => false,
             _ => return None,

@@ -153,7 +153,7 @@ fn multiply(
     if c == 0 {
         return Some(Value::constant(t, 0));
     }
-    let digits = naf(c, t.bits() as u32);
+    let digits = naf(c, t.bits());
     if digits.len() > MAX_DIGITS {
         return None;
     }

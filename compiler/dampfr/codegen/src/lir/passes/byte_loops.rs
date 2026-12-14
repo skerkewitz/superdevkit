@@ -47,7 +47,7 @@ fn once(f: &mut LFunction, a: &RedundantLoads) -> bool {
     let succ = f.successors();
     let preds = LFunction::predecessors(&succ);
     let mut loops = loops_of(&succ, &preds);
-    loops.sort_by(|x, y| y.len().cmp(&x.len())); // outermost (largest) first
+    loops.sort_by_key(|l| std::cmp::Reverse(l.len())); // outermost (largest) first
     if loops.is_empty() {
         return false;
     }
@@ -251,7 +251,7 @@ fn convert(
                         if let Some(LOperand::Imm(imm)) = in_.op() {
                             let lo = imm.value().unwrap_or(0) & 0xFF;
                             let narrowed = LInstr::new_full(
-                                in_.mnemonic.clone(),
+                                in_.mnemonic,
                                 Some(format!("#${:02X}", lo).into()),
                                 in_.comment.clone(),
                                 false,
@@ -356,7 +356,7 @@ fn drop_pairs(b: &mut LBlock) {
     let mut k = 0usize;
     while k < b.items.len() {
         let w_info = match &b.items[k] {
-            LItem::Instr(w) if is_width(w) => Some((w.mnemonic.clone(), w.m16)),
+            LItem::Instr(w) if is_width(w) => Some((w.mnemonic, w.m16)),
             _ => None,
         };
         let Some((w_mn, w_m16_before)) = w_info else {
@@ -377,9 +377,7 @@ fn drop_pairs(b: &mut LBlock) {
                         }
                         b.items.remove(j);
                         b.items.remove(k);
-                        if k > 0 {
-                            k -= 1;
-                        }
+                        k = k.saturating_sub(1);
                         broke = true;
                     }
                     break;
@@ -684,7 +682,7 @@ mod tests {
         let mnems: Vec<_> = f.blocks[0]
             .instrs()
             .iter()
-            .map(|i| i.mnemonic.clone())
+            .map(|i| i.mnemonic)
             .collect();
         assert_eq!(mnems, vec!["ldx", "rtl"]);
     }
@@ -712,14 +710,14 @@ mod tests {
         assert_eq!(n, 1, "the loop should convert");
         // Entry block now ends with SEP ; BRA head
         let entry = &f.blocks[0];
-        let entry_mnems: Vec<_> = entry.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let entry_mnems: Vec<_> = entry.instrs().iter().map(|i| i.mnemonic).collect();
         assert_eq!(entry_mnems, vec!["ldx", "sep", "bra"]);
         // Loop head: no inner REP/SEP left (switches dropped)
         let head_idx = f.block_index("head").unwrap();
         let head_mnems: Vec<_> = f.blocks[head_idx]
             .instrs()
             .iter()
-            .map(|i| i.mnemonic.clone())
+            .map(|i| i.mnemonic)
             .collect();
         assert_eq!(head_mnems, vec!["stz", "inx", "cpx", "bne"]);
         // Exit (rtl's block) now starts with REP #$20
@@ -728,7 +726,7 @@ mod tests {
             .iter()
             .find(|b| b.instrs().iter().any(|i| i.mnemonic == "rtl"))
             .unwrap();
-        let exit_mnems: Vec<_> = exit_block.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let exit_mnems: Vec<_> = exit_block.instrs().iter().map(|i| i.mnemonic).collect();
         assert_eq!(exit_mnems, vec!["rep", "rtl"]);
     }
 

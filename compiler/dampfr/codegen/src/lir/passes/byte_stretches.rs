@@ -204,7 +204,7 @@ fn narrow(ins: &LInstr) -> LInstr {
         }
     }
     LInstr::new_full(
-        ins.mnemonic.clone(),
+        ins.mnemonic,
         operand_text,
         ins.comment.clone(),
         false,

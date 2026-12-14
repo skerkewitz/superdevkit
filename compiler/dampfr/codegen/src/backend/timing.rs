@@ -292,7 +292,7 @@ fn paths(
             if v_idx == Some(start) && loop_mode {
                 join_vec(&mut result, Target::Block(nodes[start].entry), c);
             } else if let Some(vi) = v_idx {
-                if vi != u && inside.map_or(true, |s| s.contains(&vi)) {
+                if vi != u && inside.is_none_or(|s| s.contains(&vi)) {
                     arrive.entry(vi).and_modify(|x| *x = union(*x, c)).or_insert(c);
                 } else if vi == u {
                     continue;
@@ -320,7 +320,7 @@ fn visit(
     for (target, _) in &nodes[u].out {
         if let Target::Block(bid) = target {
             let v = node_of[bid];
-            if v != start && v != u && inside.map_or(true, |s| s.contains(&v)) {
+            if v != start && v != u && inside.is_none_or(|s| s.contains(&v)) {
                 visit(v, start, inside, nodes, node_of, seen, post);
             }
         }
