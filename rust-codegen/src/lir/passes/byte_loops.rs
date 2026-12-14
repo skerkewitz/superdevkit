@@ -44,24 +44,16 @@ fn once(f: &mut LFunction, a: &RedundantLoads) -> bool {
     if f.blocks.is_empty() {
         return false;
     }
-    let preds = redundant_loads::predecessors(f);
-    let mut loops = loops_of(f, &preds);
+    let succ = f.successors();
+    let preds = LFunction::predecessors(&succ);
+    let mut loops = loops_of(&succ, &preds);
     loops.sort_by(|x, y| y.len().cmp(&x.len())); // outermost (largest) first
-    let mut flags_out: Option<HashMap<usize, u32>> = None;
-    let mut a_live: Option<HashMap<usize, bool>> = None;
+    if loops.is_empty() {
+        return false;
+    }
+    let (flags_out, a_live) = (a.flags_live_out(f), a.a_live_out(f));
     for loop_ in loops {
-        if flags_out.is_none() {
-            flags_out = Some(a.flags_live_out(f));
-            a_live = Some(a.a_live_out(f));
-        }
-        if convert(
-            f,
-            &loop_,
-            &preds,
-            flags_out.as_ref().unwrap(),
-            a_live.as_ref().unwrap(),
-            a,
-        ) {
+        if convert(f, &loop_, &succ, &preds, &flags_out, &a_live, a) {
             let flat = f.items();
             f.rebuild(flat);
             return true;
@@ -72,8 +64,7 @@ fn once(f: &mut LFunction, a: &RedundantLoads) -> bool {
 
 /// The natural loops of f, one per header. Each is the set of block indices that reach a back
 /// edge to the header without passing it. Iterative DFS, matching Java's algorithm.
-fn loops_of(f: &LFunction, preds: &HashMap<usize, Vec<usize>>) -> Vec<HashSet<usize>> {
-    let succ_all = f.successors();
+fn loops_of(succ_all: &[Vec<usize>], preds: &[Vec<usize>]) -> Vec<HashSet<usize>> {
     let mut by_header: HashMap<usize, HashSet<usize>> = HashMap::default();
     let mut done: HashSet<usize> = HashSet::default();
     let mut on_stack: HashSet<usize> = HashSet::default();
@@ -103,11 +94,9 @@ fn loops_of(f: &LFunction, preds: &HashMap<usize, Vec<usize>>) -> Vec<HashSet<us
                 work.push_back(b);
             }
             while let Some(x) = work.pop_front() {
-                if let Some(ps) = preds.get(&x) {
-                    for &p in ps {
-                        if body.insert(p) {
-                            work.push_back(p);
-                        }
+                for &p in &preds[x] {
+                    if body.insert(p) {
+                        work.push_back(p);
                     }
                 }
             }
@@ -122,17 +111,17 @@ fn loops_of(f: &LFunction, preds: &HashMap<usize, Vec<usize>>) -> Vec<HashSet<us
 fn convert(
     f: &mut LFunction,
     loop_: &HashSet<usize>,
-    preds: &HashMap<usize, Vec<usize>>,
-    flags_out: &HashMap<usize, u32>,
-    a_live: &HashMap<usize, bool>,
+    succ_all: &[Vec<usize>],
+    preds: &[Vec<usize>],
+    flags_out: &[u32],
+    a_live: &[bool],
     a: &RedundantLoads,
 ) -> bool {
     // Header: the single loop block entered from outside.
     let mut header: Option<usize> = None;
     let mut entries: Vec<usize> = Vec::new();
     for &b in loop_ {
-        let empty: Vec<usize> = Vec::new();
-        for &p in preds.get(&b).unwrap_or(&empty) {
+        for &p in &preds[b] {
             if !loop_.contains(&p) {
                 if let Some(h) = header {
                     if h != b {
@@ -186,7 +175,6 @@ fn convert(
         return false;
     }
     // Entries: single successor (the header), falls-through or jump, end in 16-bit code.
-    let succ_all = f.successors();
     for &p in &entries {
         let last = f.blocks[p].last().cloned();
         let one_succ = succ_all[p].len() == 1;
@@ -202,8 +190,7 @@ fn convert(
     for &bi in loop_ {
         for &t in &succ_all[bi] {
             if !loop_.contains(&t) && !exits.contains(&t) {
-                let empty: Vec<usize> = Vec::new();
-                for &p in preds.get(&t).unwrap_or(&empty) {
+                for &p in &preds[t] {
                     if !loop_.contains(&p) {
                         return false;
                     }
@@ -226,10 +213,7 @@ fn convert(
             }
         }
         for &bi in loop_ {
-            let live_out = *flags_out.get(&bi).unwrap_or(
-                &(redundant_loads::N | redundant_loads::Z | redundant_loads::C | redundant_loads::V),
-            );
-            let mut live = live_out;
+            let mut live = flags_out[bi];
             let code = f.blocks[bi].instrs();
             for k in (0..code.len()).rev() {
                 let in_ = code[k];
@@ -274,9 +258,9 @@ fn convert(
                                 in_.x16,
                                 in_.relaxable,
                             );
-                            new_items.push(LItem::Directive(directive(DirectiveKind::A8, ".a8")));
+                            new_items.push(LItem::directive(directive(DirectiveKind::A8, ".a8")));
                             new_items.push(LItem::Instr(narrowed));
-                            new_items.push(LItem::Directive(directive(DirectiveKind::A16, ".a16")));
+                            new_items.push(LItem::directive(directive(DirectiveKind::A16, ".a16")));
                         } else {
                             // non-Imm narrow instruction: just flip m16
                             new_items.push(LItem::Instr(in_.with_m16(false)));
@@ -526,10 +510,10 @@ impl RedundantLoads {
     pub fn a_live_at_start_bi(
         &self,
         b: &LBlock,
-        a_live_out: &HashMap<usize, bool>,
+        a_live_out: &[bool],
         bi: usize,
     ) -> bool {
-        let mut live = *a_live_out.get(&bi).unwrap_or(&true);
+        let mut live = a_live_out[bi];
         for i in b.instrs().into_iter().rev() {
             if writes_a(i) {
                 live = false;
@@ -595,7 +579,7 @@ mod tests {
     fn function_from(items: Vec<LItem>) -> LFunction {
         let mut builder = Builder::new();
         builder
-            .add(LItem::Directive(LDirective {
+            .add(LItem::directive(LDirective {
                 kind: DirectiveKind::Proc,
                 label: None,
                 args: vec!["f".to_string()],
@@ -607,7 +591,7 @@ mod tests {
             builder.add(i).unwrap();
         }
         builder
-            .add(LItem::Directive(LDirective {
+            .add(LItem::directive(LDirective {
                 kind: DirectiveKind::EndProc,
                 label: None,
                 args: vec![],
@@ -628,14 +612,14 @@ mod tests {
         let mut f = function_from(vec![
             LItem::Instr(ins("ldx", Some("#$0005"), true)),
             LItem::Instr(ins("bra", Some("head"), true)),
-            LItem::Label(label("head")),
+            LItem::label(label("head")),
             LItem::Instr(ins("dex", None, true)),
             LItem::Instr(ins("cpx", Some("#$0000"), true)),
             LItem::Instr(ins("bne", Some("head"), true)),
             LItem::Instr(ins("rtl", None, true)),
         ]);
-        let preds = redundant_loads::predecessors(&f);
-        let loops = loops_of(&f, &preds);
+        let succ = f.successors();
+        let loops = loops_of(&succ, &LFunction::predecessors(&succ));
         assert_eq!(loops.len(), 1);
         assert!(loops[0].contains(&f.block_index("head").unwrap()));
         // run touches nothing in this shape: no REP/SEP inside the loop, switches == 0.
@@ -647,7 +631,7 @@ mod tests {
     #[test]
     fn ends_in_16_tracks_width_switches() {
         let f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("rtl", None, true)),
@@ -655,7 +639,7 @@ mod tests {
         assert!(ends_in_16(&f.blocks[0]));
 
         let f2 = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("rtl", None, false)),
         ]);
@@ -666,7 +650,7 @@ mod tests {
     #[test]
     fn narrows_adc_needs_clc_before() {
         let f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("clc", None, true)),
             LItem::Instr(ins("adc", Some("#$0001"), true)),
             LItem::Instr(ins("rtl", None, true)),
@@ -676,7 +660,7 @@ mod tests {
         assert!(narrows(&code, 1));
 
         let f2 = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("adc", Some("#$0001"), true)),
             LItem::Instr(ins("rtl", None, true)),
         ]);
@@ -690,7 +674,7 @@ mod tests {
         // Before: REP ; NOP ; SEP (LDX between would be ANY_WIDTH too). The REP and SEP are
         // opposite, with a width-indifferent nop between: both go.
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("ldx", Some("#$0000"), true)),
             LItem::Instr(ins("sep", Some("#$20"), true)),
@@ -715,7 +699,7 @@ mod tests {
         let mut f = function_from(vec![
             LItem::Instr(ins("ldx", Some("#$0000"), true)),
             LItem::Instr(ins("bra", Some("head"), true)),
-            LItem::Label(label("head")),
+            LItem::label(label("head")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("stz", Some("a:_t,x"), false)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
@@ -755,7 +739,7 @@ mod tests {
         let mut f = function_from(vec![
             LItem::Instr(ins("ldx", Some("#$0005"), true)),
             LItem::Instr(ins("bra", Some("head"), true)),
-            LItem::Label(label("head")),
+            LItem::label(label("head")),
             LItem::Instr(ins("dex", None, true)),
             LItem::Instr(ins("cpx", Some("#$0000"), true)),
             LItem::Instr(ins("bne", Some("head"), true)),

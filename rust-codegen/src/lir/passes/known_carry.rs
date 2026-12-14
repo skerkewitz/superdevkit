@@ -165,14 +165,14 @@ mod tests {
 
     fn mk_fn(blocks: Vec<Vec<LItem>>) -> LFunction {
         LFunction {
-            proc: LDirective::blank_line(),
+            proc: LDirective::blank_line().into(),
             endproc: None,
             blocks: blocks.into_iter().map(|items| LBlock { items }).collect(),
         }
     }
 
     fn label(name: &str) -> LItem {
-        LItem::Label(LLabel { name: name.into(), text: format!("{name}:") })
+        LItem::label(LLabel { name: name.into(), text: format!("{name}:") })
     }
 
     fn instr(mn: &str, op: Option<&str>, m16: bool) -> LItem {

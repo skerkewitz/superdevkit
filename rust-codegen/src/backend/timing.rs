@@ -535,11 +535,11 @@ mod tests {
             proc: crate::lir::LDirective {
                 kind: crate::lir::DirectiveKind::Proc,
                 label: None, args: vec!["f".to_string()], comment: None, text: ".proc f".to_string(),
-            },
+            }.into(),
             endproc: None,
             blocks: vec![crate::lir::LBlock {
                 items: vec![
-                    LItem::Label(LLabel { name: bname.clone(), text: format!("{bname}:") }),
+                    LItem::label(LLabel { name: bname.clone(), text: format!("{bname}:") }),
                     LItem::Instr(LInstr::new("rts", None, None, true)),
                 ],
             }],
@@ -562,11 +562,11 @@ mod tests {
             proc: crate::lir::LDirective {
                 kind: crate::lir::DirectiveKind::Proc, label: None,
                 args: vec!["f".to_string()], comment: None, text: ".proc f".to_string(),
-            },
+            }.into(),
             endproc: None,
             blocks: vec![crate::lir::LBlock {
                 items: vec![
-                    LItem::Label(LLabel { name: bname.clone(), text: format!("{bname}:") }),
+                    LItem::label(LLabel { name: bname.clone(), text: format!("{bname}:") }),
                     LItem::Instr(LInstr::new("jmp", Some(bname.as_str().into()), None, true)),
                 ],
             }],

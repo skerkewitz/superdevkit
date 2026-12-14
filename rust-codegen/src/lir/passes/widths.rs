@@ -23,9 +23,6 @@ use crate::target::master_cycles::Code;
 /// never beats a true cycle gain.
 const SCALE: i64 = 64;
 
-/// Flag bits used by the pass's live-flag dataflow.
-const ALL_FLAGS: u32 = redundant_loads::N | redundant_loads::Z | redundant_loads::C | redundant_loads::V;
-
 /// Instructions whose effect and cycles do not depend on the accumulator's width.
 const ANY_WIDTH: &[&str] = &[
     "bcc", "bcs", "beq", "bne", "bmi", "bpl", "bvc", "bvs", "bra", "brl", "jmp", "jml",
@@ -89,7 +86,7 @@ pub fn run(
         let mut m16 = start.map(|w| w == 16).unwrap_or(true);
         let code_block: Vec<LInstr> = f.blocks[bi].instrs().into_iter().cloned().collect();
         let mut live_after = vec![0u32; code_block.len()];
-        let mut live = *flags_out.get(&bi).unwrap_or(&ALL_FLAGS);
+        let mut live = flags_out[bi];
         for k in (0..code_block.len()).rev() {
             live_after[k] = live;
             live = (live & !redundant_loads::writes(&code_block[k]))
@@ -499,7 +496,7 @@ fn rewrite_block(
             out.push(LItem::Instr(i.clone()));
         } else if let Some(LOperand::Imm(imm)) = i.op() {
             if let Some(v) = imm.value() {
-                out.push(LItem::Directive(directive(DirectiveKind::A8, ".a8")));
+                out.push(LItem::directive(directive(DirectiveKind::A8, ".a8")));
                 out.push(LItem::Instr(LInstr::new_full(
                     i.mnemonic.clone(),
                     Some(format!("#${:02X}", v & 0xFF).into()),
@@ -508,7 +505,7 @@ fn rewrite_block(
                     i.x16,
                     i.relaxable,
                 )));
-                out.push(LItem::Directive(directive(DirectiveKind::A16, ".a16")));
+                out.push(LItem::directive(directive(DirectiveKind::A16, ".a16")));
             } else {
                 out.push(LItem::Instr(i.with_m16(false)));
             }
@@ -749,12 +746,12 @@ mod tests {
 
     fn function_from(items: Vec<LItem>) -> LFunction {
         let mut builder = Builder::new();
-        builder.add(LItem::Directive(LDirective {
+        builder.add(LItem::directive(LDirective {
             kind: DirectiveKind::Proc, label: None, args: vec!["f".to_string()], comment: None,
             text: ".proc f".to_string(),
         })).unwrap();
         for i in items { builder.add(i).unwrap(); }
-        builder.add(LItem::Directive(LDirective {
+        builder.add(LItem::directive(LDirective {
             kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None, text: ".endproc".to_string(),
         })).unwrap();
         let unit = builder.finish().unwrap();
@@ -801,7 +798,7 @@ mod tests {
     #[test]
     fn entry_widths_follows_rep_sep() {
         let f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("#$0001"), true)),
             LItem::Instr(ins("sep", Some("#$20"), true)),
@@ -816,7 +813,7 @@ mod tests {
     fn consistent_catches_wrong_width() {
         // Written in 8 bits where the flow would be 16.
         let f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("adc", Some("#$12"), false)),   // written 8-bit but flow is 16-bit
             LItem::Instr(ins("rtl", None, false)),
@@ -863,7 +860,7 @@ mod tests {
         // A function that already has correct widths: pass should either narrow something or
         // return 0 without breaking anything.
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("_foo"), true)),
             LItem::Instr(ins("sta", Some("_bar"), true)),

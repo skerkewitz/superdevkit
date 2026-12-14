@@ -191,7 +191,7 @@ impl Analysis {
 pub struct BitSet(Vec<u64>);
 
 impl BitSet {
-    pub fn new() -> Self { BitSet(Vec::new()) }
+    pub const fn new() -> Self { BitSet(Vec::new()) }
 
     pub fn set(&mut self, i: usize) {
         while self.0.len() <= i / 64 { self.0.push(0); }
@@ -1055,7 +1055,7 @@ fn mark_coalesced_copies(lf: &mut LFunction) {
                     (Some(from), Some(to)) => vec![MarkCopy { to, from, bytes: 2 }],
                     _ => Vec::new(),
                 };
-                items[j] = LItem::Mark(LMark { copies });
+                items[j] = LItem::mark(LMark { copies });
                 items.remove(l);
                 k = l;
             } else {
@@ -1234,11 +1234,11 @@ mod tests {
     }
 
     fn mark(to: &str, from: &str, word: i32) -> LItem {
-        LItem::Mark(LMark { copies: vec![MarkCopy { to: owner(to, word), from: owner(from, word), bytes: 2 }] })
+        LItem::mark(LMark { copies: vec![MarkCopy { to: owner(to, word), from: owner(from, word), bytes: 2 }] })
     }
 
     fn code(items: Vec<LItem>) -> LFunction {
-        let mut lf = LFunction { proc: LDirective::blank_line(), endproc: None, blocks: vec![LBlock { items: vec![] }] };
+        let mut lf = LFunction { proc: LDirective::blank_line().into(), endproc: None, blocks: vec![LBlock { items: vec![] }] };
         lf.rebuild(items);
         lf
     }
@@ -1322,7 +1322,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "between different bytes")]
     fn mark_between_different_words_is_refused() {
-        let m = LItem::Mark(LMark { copies: vec![MarkCopy { to: owner("b", 2), from: owner("a", 0), bytes: 2 }] });
+        let m = LItem::mark(LMark { copies: vec![MarkCopy { to: owner("b", 2), from: owner("a", 0), bytes: 2 }] });
         analyse(&code(vec![ins("sta", "a", 0), m]), &|_, _| true, &lookup(&[("a", 4), ("b", 4)]));
     }
 

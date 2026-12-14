@@ -85,7 +85,7 @@ pub fn emit_module(
             writeln!(text, "; ---- {}    ({pos})", f.name).unwrap();
         }
         writeln!(text, "        .segment \"C{}\"", f.name).unwrap();
-        let unit = LUnit { items: vec![LItem::Function(lf)] };
+        let unit = LUnit { items: vec![LItem::function(lf)] };
         text.push_str(&printer::print_with(&unit, code));
         // (the C body of an assembly function is only for dampf's check of the assembly)
         if f.check_of.is_some() { check_code += &text } else { segments.push(text) }
@@ -190,7 +190,7 @@ pub fn emit_module_lir_text(
         writeln!(text, "dampf_{}_dp = ${page:04X}", c.key()).unwrap();
     }
     let unit = LUnit {
-        items: emitted.functions.into_iter().flatten().map(LItem::Function).collect(),
+        items: emitted.functions.into_iter().flatten().map(LItem::function).collect(),
     };
     text.push_str(&printer::print_with(&unit, code));
     Ok(text)

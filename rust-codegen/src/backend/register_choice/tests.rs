@@ -11,21 +11,21 @@ use crate::lir::{
 // ---------------------------------------------------------------- helpers
 
 fn dir_proc(name: &str) -> LItem {
-    LItem::Directive(LDirective {
+    LItem::directive(LDirective {
         kind: DirectiveKind::Proc, label: None, args: vec![name.to_string()], comment: None,
         text: format!(".proc {name}"),
     })
 }
 
 fn dir_endproc() -> LItem {
-    LItem::Directive(LDirective {
+    LItem::directive(LDirective {
         kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None,
         text: ".endproc".to_string(),
     })
 }
 
 fn label(name: &str) -> LItem {
-    LItem::Label(LLabel { name: name.to_string(), text: format!("{name}:") })
+    LItem::label(LLabel { name: name.to_string(), text: format!("{name}:") })
 }
 
 fn ins(mn: &str, op: Option<&str>) -> LInstr {
@@ -788,7 +788,7 @@ fn loads_on_the_way_into_a_loop_name_their_place() {
 
 fn mark(to: &str, from: &str) -> LItem {
     let o = |key: &str| Owner { key: key.into(), incoming: false, word: 0 };
-    LItem::Mark(LMark { copies: vec![crate::lir::MarkCopy { to: o(to), from: o(from), bytes: 2 }] })
+    LItem::mark(LMark { copies: vec![crate::lir::MarkCopy { to: o(to), from: o(from), bytes: 2 }] })
 }
 
 #[test]
@@ -824,7 +824,7 @@ fn a_mark_names_its_places() {
     let named = named_groups(&lf, &an);
     let gi = place_at(&an, &ins_own("lda", "i1", false, 0)).unwrap().0;
     let next = lf.blocks.iter().position(|b| b.label().is_some_and(|l| l.name == "next")).unwrap();
-    assert!(named[&next].contains(&gi));
+    assert!(named[next].contains(&gi));
     assert!(touches(&an, gi, &mark("i2", "i1")));
     assert!(!touches(&an, gi + 1, &mark("i2", "i1")));
 }
@@ -844,7 +844,7 @@ fn forms_do_not_reach_across_a_mark() {
 // ================================================================ blank lines
 
 fn blank() -> LItem {
-    LItem::Directive(LDirective::blank_line())
+    LItem::directive(LDirective::blank_line())
 }
 
 // Java's blank lines were one object until 2026-12-13, and its maps by item took all of them for

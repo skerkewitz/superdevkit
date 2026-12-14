@@ -402,14 +402,14 @@ mod tests {
 
     fn mk_fn(blocks: Vec<Vec<LItem>>) -> LFunction {
         LFunction {
-            proc: LDirective::blank_line(),
+            proc: LDirective::blank_line().into(),
             endproc: None,
             blocks: blocks.into_iter().map(|items| LBlock { items }).collect(),
         }
     }
 
     fn label(name: &str) -> LItem {
-        LItem::Label(LLabel { name: name.into(), text: format!("{name}:") })
+        LItem::label(LLabel { name: name.into(), text: format!("{name}:") })
     }
 
     fn instr(mn: &str, op: Option<&str>, m16: bool) -> LItem {
@@ -513,7 +513,7 @@ mod tests {
     #[test]
     fn nothing_moves_across_a_mark() {
         let o = |key: &str| crate::lir::Owner { key: key.into(), incoming: false, word: 0 };
-        let mark = LItem::Mark(crate::lir::LMark { copies: vec![crate::lir::MarkCopy { to: o("i2"), from: o("i1"), bytes: 2 }] });
+        let mark = LItem::mark(crate::lir::LMark { copies: vec![crate::lir::MarkCopy { to: o("i2"), from: o("i1"), bytes: 2 }] });
         let st = LInstr::new("sta", Some("z:dampf_frame+0".into()), None, true);
         let ds = DeadStores::new(own_range(0, 8));
         let after = |m: Vec<LItem>| [vec![LItem::Instr(st.clone())], m, vec![instr("bra", Some("a"), true)]].concat();

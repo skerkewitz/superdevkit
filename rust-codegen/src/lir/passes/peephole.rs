@@ -228,9 +228,7 @@ fn compare_with_zero(f: &mut LFunction) -> usize {
         // Walk backwards.
         let items = f.blocks[bi].items.clone();
         let mut live_after: Vec<u32> = vec![0; items.len()];
-        let mut live = *out.get(&bi).unwrap_or(
-            &(redundant_loads::N | redundant_loads::Z | redundant_loads::C | redundant_loads::V),
-        );
+        let mut live = out[bi];
         for k in (0..items.len()).rev() {
             if let LItem::Instr(ins) = &items[k] {
                 live_after[k] = live;
@@ -588,7 +586,7 @@ mod tests {
     fn function_from(items: Vec<LItem>) -> LFunction {
         let mut builder = Builder::new();
         builder
-            .add(LItem::Directive(LDirective {
+            .add(LItem::directive(LDirective {
                 kind: DirectiveKind::Proc,
                 label: None,
                 args: vec!["f".to_string()],
@@ -600,7 +598,7 @@ mod tests {
             builder.add(i).unwrap();
         }
         builder
-            .add(LItem::Directive(LDirective {
+            .add(LItem::directive(LDirective {
                 kind: DirectiveKind::EndProc,
                 label: None,
                 args: vec![],
@@ -616,7 +614,7 @@ mod tests {
     #[test]
     fn sta_ldx_becomes_sta_tax() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("_a"))),
             LItem::Instr(ins("sta", Some("_p"))),
             LItem::Instr(ins("ldx", Some("_p"))),
@@ -632,7 +630,7 @@ mod tests {
     #[test]
     fn rep_sep_both_go_when_already_8bit() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins8("rep", Some("#$20"))), // m16=false (A is 8-bit before REP)
             LItem::Instr(ins("sep", Some("#$20"))),  // m16=true (A is 16-bit before SEP)
             LItem::Instr(ins8("sta", Some("_p"))),
@@ -648,7 +646,7 @@ mod tests {
     #[test]
     fn lsr_asl_folds_to_and_mask() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lsr", Some("a"))),
             LItem::Instr(ins("lsr", Some("a"))),
             LItem::Instr(ins("asl", Some("a"))),
@@ -669,7 +667,7 @@ mod tests {
     #[test]
     fn lda_xba_and_folds_to_lda_plus_one() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("_p"))),
             LItem::Instr(ins("xba", None)),
             LItem::Instr(ins("and", Some("#$00FF"))),
@@ -689,12 +687,12 @@ mod tests {
     #[test]
     fn cmp_zero_after_lda_dropped() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("_p"))),
             LItem::Instr(ins("cmp", Some("#$0000"))), // redundant: LDA sets N/Z for A already
             LItem::Instr(ins("bne", Some("L"))),
             LItem::Instr(ins("rtl", None)),
-            LItem::Label(label("L")),
+            LItem::label(label("L")),
             LItem::Instr(ins("rtl", None)),
         ]);
         Peephole::new().run(&mut f);
@@ -706,13 +704,13 @@ mod tests {
     #[test]
     fn index_load_moves_above_lda_for_cmp_zero() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("_p"))),
             LItem::Instr(ins("ldx", Some("#$0005"))),
             LItem::Instr(ins("cmp", Some("#$0000"))),
             LItem::Instr(ins("bne", Some("L"))),
             LItem::Instr(ins("rtl", None)),
-            LItem::Label(label("L")),
+            LItem::label(label("L")),
             LItem::Instr(ins("rtl", None)),
         ]);
         Peephole::new().run(&mut f);

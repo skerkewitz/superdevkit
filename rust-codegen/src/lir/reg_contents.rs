@@ -40,6 +40,11 @@ impl State {
 ///
 /// The successor map from [`LFunction::successors`] is used to walk the CFG.
 pub fn entries(f: &LFunction) -> HashMap<usize, State> {
+    entries_without(f, |_| false)
+}
+
+/// The same for the code without the instructions `skip` says.
+pub fn entries_without(f: &LFunction, skip: impl Fn(&LInstr) -> bool) -> HashMap<usize, State> {
     let mut in_: HashMap<usize, State> = HashMap::default();
     if f.blocks.is_empty() {
         return in_;
@@ -50,8 +55,8 @@ pub fn entries(f: &LFunction) -> HashMap<usize, State> {
     work.push_back(0);
     while let Some(k) = work.pop_front() {
         let mut s = in_[&k].clone();
-        for in_item in f.blocks[k].instrs() {
-            s = after(in_item, &s);
+        for i in f.blocks[k].code().filter(|i| !skip(i)) {
+            s = after(i, &s);
         }
         for &t in &succ[k] {
             let was = in_.get(&t).cloned();

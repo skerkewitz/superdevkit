@@ -24,7 +24,7 @@ use rust_mir::pass_limit::PassLimit;
 use dampf_rs::collections::{HashMap, HashSet};
 
 use crate::backend::place_colouring::{owner_group, Analysis, BitSet, Group};
-use crate::lir::reg_contents;
+use crate::lir::{liveness, reg_contents};
 use crate::lir::{LBlock, LFunction, LInstr, LItem, LMark, LOperand, Mem, Name, Owner, Text};
 use crate::lir::passes::redundant_loads::{self, reads as flag_reads, writes as flag_writes};
 use crate::target::cycles65816;
@@ -99,16 +99,69 @@ struct Replacement {
     writes_reg: bool,
 }
 
+/// What is known of the code as one round finds it. Every candidate of the round asks for it, so
+/// nothing here is worked out again for one of them. The vecs go by block or by group.
 struct Round {
-    flags_out: HashMap<usize, u32>,
-    r_live_out: HashMap<usize, bool>,
+    flow: Flow,
+    /// The flags read at the end of each block before they are written.
+    flags_out: Vec<u32>,
+    r_live_out: Vec<bool>,
+    a_live_out: Vec<bool>,
+    other_live_out: Vec<bool>,
     read: BitSet,
+    /// The bytes of each group and of those coalesced into it.
+    units: Vec<BitSet>,
+    /// The bytes live at the end of each block.
+    live_out: Vec<BitSet>,
     /// Groups each block's items name (by rep index).
-    named: HashMap<usize, HashSet<usize>>,
+    named: Vec<HashSet<usize>>,
     /// Loads of A that RedundantLoads will take anyway (flat item indexes).
     free: HashSet<usize>,
-    a_live_out: HashMap<usize, bool>,
-    other_live_out: HashMap<usize, bool>,
+}
+
+impl Round {
+    fn of(lf: &LFunction, an: &Analysis, r: Reg, shape: ReturnShape) -> Self {
+        const A: u32 = 1 << 16;
+        const R: u32 = 1 << 17;
+        const OTHER: u32 = 1 << 18;
+        const FLAGS: u32 = N | Z | CARRY | OVERFLOW;
+        const _: () = assert!(FLAGS < A);
+        let bit = |is: bool, b: u32| if is { b } else { 0 };
+        let flow = Flow::of(lf);
+        let out = liveness::of(lf, &flow.successors, |i| {
+            // (a φ copy says nothing about the flags)
+            let (w, rd) = if i.from_copy && i.m16 { (0, 0) } else { (flag_writes(i), flag_reads(i, shape.returns_a)) };
+            (w | bit(writes_a(i), A) | bit(writes(i, r, shape), R) | bit(writes(i, r.other(), shape), OTHER),
+             rd | bit(reads_a(i, shape), A) | bit(reads(i, r, shape), R) | bit(reads(i, r.other(), shape), OTHER))
+        }).at_end;
+        let has = |b: u32| out.iter().map(|l| l & b != 0).collect();
+        Round {
+            flags_out: out.iter().map(|l| l & FLAGS).collect(),
+            r_live_out: has(R),
+            a_live_out: has(A),
+            other_live_out: has(OTHER),
+            read: read_units(an),
+            units: units_of_groups(an),
+            live_out: flow.successors.iter().map(|s| an.live_out(s)).collect(),
+            named: named_groups(lf, an),
+            free: free_loads(lf),
+            flow,
+        }
+    }
+}
+
+/// The ways between the blocks, and the flat index of each block's first item.
+struct Flow {
+    successors: Vec<Vec<usize>>,
+    predecessors: Vec<Vec<usize>>,
+    starts: Vec<usize>,
+}
+
+impl Flow {
+    fn of(lf: &LFunction) -> Self {
+        let successors = lf.successors();
+        Flow { predecessors: LFunction::predecessors(&successors), successors, starts: block_flat_starts(lf) }
+    }
 }
 
 // ---------------------------------------------------------------- run
@@ -200,16 +253,7 @@ fn rounds(
     let mut in_part: HashSet<Vec<(Name, bool)>> = HashSet::default();
     loop {
         let an = &analyse(lf);
-        let code = without_copies(lf);
-        let round = Round {
-            flags_out: flags_live_out(&code, shape),
-            r_live_out: register_live_out(lf, r, shape),
-            read: read_units(an),
-            named: named_groups(lf, an),
-            free: free_loads(lf, &code),
-            a_live_out: a_live_out(lf, shape),
-            other_live_out: register_live_out(lf, r.other(), shape),
-        };
+        let round = Round::of(lf, an, r, shape);
 
         let mut plans: Vec<Plan> = Vec::new();
         for gi in 0..an.groups.len() {
@@ -324,15 +368,6 @@ fn is_copy(it: &LItem) -> bool {
     matches!(it, LItem::Instr(i) if i.from_copy && i.m16)
 }
 
-/// The code without its φ copies, the blocks as they are (Java's `LBlock.instrs()`).
-fn without_copies(lf: &LFunction) -> LFunction {
-    let mut out = lf.clone();
-    for b in &mut out.blocks {
-        b.items.retain(|it| !is_copy(it));
-    }
-    out
-}
-
 /// Gives the blocks of the code as it is now the weights and loops of the blocks they came from.
 /// `origin`: the former block of every item of `lf`, by its flat index now.
 fn follow(
@@ -369,9 +404,9 @@ fn follow(
 }
 
 /// The groups each block's items name (by rep index). Matches Java's `named`.
-fn named_groups(lf: &LFunction, an: &Analysis) -> HashMap<usize, HashSet<usize>> {
-    let mut out: HashMap<usize, HashSet<usize>> = HashMap::default();
-    for (bi, b) in lf.blocks.iter().enumerate() {
+fn named_groups(lf: &LFunction, an: &Analysis) -> Vec<HashSet<usize>> {
+    let mut out = Vec::with_capacity(lf.blocks.len());
+    for b in &lf.blocks {
         let mut s: HashSet<usize> = HashSet::default();
         for it in &b.items {
             match it {
@@ -384,7 +419,7 @@ fn named_groups(lf: &LFunction, an: &Analysis) -> HashMap<usize, HashSet<usize>>
                 _ => {}
             }
         }
-        out.insert(bi, s);
+        out.push(s);
     }
     out
 }
@@ -420,11 +455,11 @@ fn read_units(an: &Analysis) -> BitSet {
 }
 
 /// Loads of A that `RedundantLoads` will take anyway (A holds what they load on every way in).
-/// Matches Java's `freeLoads`, which passes over the φ copies: `code` is `lf` without them.
+/// Matches Java's `freeLoads`, which passes over the φ copies.
 /// Returns a set of flat item indices of `lf`.
-fn free_loads(lf: &LFunction, code: &LFunction) -> HashSet<usize> {
+fn free_loads(lf: &LFunction) -> HashSet<usize> {
     let mut out: HashSet<usize> = HashSet::default();
-    let entries = reg_contents::entries(code);
+    let entries = reg_contents::entries_without(lf, |i| i.from_copy && i.m16);
     let mut flat = 0usize;
     for (bi, b) in lf.blocks.iter().enumerate() {
         let mut st_opt = entries.get(&bi).cloned();
@@ -447,72 +482,11 @@ fn free_loads(lf: &LFunction, code: &LFunction) -> HashSet<usize> {
     out
 }
 
-/// Flag state at the end of each block (bit mask, `N | Z | C | V`).
-fn flags_live_out(lf: &LFunction, shape: ReturnShape) -> HashMap<usize, u32> {
-    redundant_loads::RedundantLoads::new(shape.returns_a).flags_live_out(lf)
-}
-
-/// Whether A is read at the end of each block before it is written.
-fn a_live_out(lf: &LFunction, shape: ReturnShape) -> HashMap<usize, bool> {
-    // Mirrors Java's `aLiveOut`: a standalone backward dataflow on A, honouring the function's
-    // result-in-A convention (so `RTL`/`RTS` "reads A" exactly when the function returns a value
-    // in A). The Java version is the same as `RedundantLoads.aLiveOut`, kept local for clarity.
-    use std::collections::VecDeque;
-    let succ = lf.successors();
-    let preds = redundant_loads::predecessors(lf);
-    let mut in_: HashMap<usize, bool> = HashMap::default();
-    let mut out: HashMap<usize, bool> = HashMap::default();
-    let mut work: VecDeque<usize> = (0..lf.blocks.len()).rev().collect();
-    while let Some(bi) = work.pop_front() {
-        let mut live = false;
-        for &s in &succ[bi] {
-            live |= *in_.get(&s).unwrap_or(&false);
-        }
-        out.insert(bi, live);
-        for i in lf.blocks[bi].instrs().into_iter().rev() {
-            if writes_a(i) { live = false; }
-            if reads_a(i, shape) { live = true; }
-        }
-        if in_.get(&bi).copied() != Some(live) {
-            in_.insert(bi, live);
-            for &p in preds.get(&bi).unwrap_or(&vec![]) {
-                if !work.contains(&p) {
-                    work.push_back(p);
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Whether register `r` is read at the end of each block before it is written.
-fn register_live_out(lf: &LFunction, r: Reg, shape: ReturnShape) -> HashMap<usize, bool> {
-    use std::collections::VecDeque;
-    let succ = lf.successors();
-    let preds = redundant_loads::predecessors(lf);
-    let mut in_: HashMap<usize, bool> = HashMap::default();
-    let mut out: HashMap<usize, bool> = HashMap::default();
-    let mut work: VecDeque<usize> = (0..lf.blocks.len()).rev().collect();
-    while let Some(bi) = work.pop_front() {
-        let mut live = false;
-        for &s in &succ[bi] {
-            live |= *in_.get(&s).unwrap_or(&false);
-        }
-        out.insert(bi, live);
-        for i in lf.blocks[bi].instrs().into_iter().rev() {
-            if writes(i, r, shape) { live = false; }
-            if reads(i, r, shape) { live = true; }
-        }
-        if in_.get(&bi).copied() != Some(live) {
-            in_.insert(bi, live);
-            for &p in preds.get(&bi).unwrap_or(&vec![]) {
-                if !work.contains(&p) {
-                    work.push_back(p);
-                }
-            }
-        }
-    }
-    out
+/// Whether A is read at the end of each block before it is written, where the function's `RTL`
+/// reads it if it returns a value there (Java's `aLiveOut`).
+fn a_live_out(lf: &LFunction, successors: &[Vec<usize>], shape: ReturnShape) -> Vec<bool> {
+    let live = liveness::of(lf, successors, |i| (writes_a(i).into(), reads_a(i, shape).into()));
+    live.at_end.into_iter().map(|l| l != 0).collect()
 }
 
 /// Whether register `r` is read at the start of `b` before it is written.
@@ -603,13 +577,14 @@ fn last_instr(out: &[LItem]) -> Option<&LItem> {
 /// register on every way in already, A not read afterwards and the carry untouched by both.
 /// Returns whether any went. Matches Java's `dropFlagTransfers`.
 pub fn drop_flag_transfers(lf: &mut LFunction, shape: ReturnShape) -> bool {
-    let preds = redundant_loads::predecessors(lf);
+    let successors = lf.successors();
+    let preds = LFunction::predecessors(&successors);
     let mut out: HashMap<usize, i32> = HashMap::default();
     let mut changed = true;
     while changed {
         changed = false;
         for bi in 0..lf.blocks.len() {
-            let mut st = entry(bi, lf, &preds, &out);
+            let mut st = entry(bi, &preds, &out);
             for it in &lf.blocks[bi].items {
                 if let LItem::Instr(i) = it {
                     // (a φ copy: what it leaves in N and Z is not known here)
@@ -623,13 +598,13 @@ pub fn drop_flag_transfers(lf: &mut LFunction, shape: ReturnShape) -> bool {
         }
     }
 
-    let a_live = a_live_out(lf, shape);
+    let a_live = a_live_out(lf, &successors, shape);
     let mut any = false;
     for bi in 0..lf.blocks.len() {
         let items = lf.blocks[bi].items.clone();
         // A read after each instruction, backwards.
         let mut a_after: Vec<bool> = vec![false; items.len()];
-        let mut live = *a_live.get(&bi).unwrap_or(&true);
+        let mut live = a_live[bi];
         for k in (0..items.len()).rev() {
             a_after[k] = live;
             if is_copy(&items[k]) { continue; }
@@ -638,7 +613,7 @@ pub fn drop_flag_transfers(lf: &mut LFunction, shape: ReturnShape) -> bool {
                 if reads_a(i, shape) { live = true; }
             }
         }
-        let mut st = entry(bi, lf, &preds, &out);
+        let mut st = entry(bi, &preds, &out);
         let mut keep: Vec<bool> = vec![true; items.len()];
         let mut k = 0usize;
         while k < items.len() {
@@ -706,24 +681,12 @@ fn nz_after(i: &LInstr, before: i32) -> i32 {
 }
 
 /// What N and Z describe where `b` starts: on every way in (nothing for the first block).
-fn entry(
-    bi: usize,
-    _lf: &LFunction,
-    preds: &HashMap<usize, Vec<usize>>,
-    out: &HashMap<usize, i32>,
-) -> i32 {
-    if bi == 0 {
+fn entry(bi: usize, preds: &[Vec<usize>], out: &HashMap<usize, i32>) -> i32 {
+    const ALL: i32 = NZ_A | NZ_X | NZ_Y;
+    if bi == 0 || preds[bi].is_empty() {
         return 0;
     }
-    let mut st = NZ_A | NZ_X | NZ_Y;
-    let in_ = preds.get(&bi).cloned().unwrap_or_default();
-    if in_.is_empty() {
-        return 0;
-    }
-    for p in in_ {
-        st &= out.get(&p).copied().unwrap_or(NZ_A | NZ_X | NZ_Y);
-    }
-    st
+    preds[bi].iter().fold(ALL, |st, p| st & out.get(p).copied().unwrap_or(ALL))
 }
 
 // ---------------------------------------------------------------- parts (per loop)
@@ -751,7 +714,7 @@ fn parts(
         if w > most { most = w; }
         let mut other = live_at_start(
             &lf.blocks[bi],
-            round.r_live_out.get(&bi).copied().unwrap_or(false),
+            round.r_live_out[bi],
             r,
             shape,
         );
@@ -798,47 +761,33 @@ fn plan(
     part: bool,
     shape: ReturnShape,
 ) -> Option<Plan> {
-    // The byte units that are g (and the coalesced groups whose rep is g).
-    let mut units = BitSet::new();
-    for u in 0..an.by_unit.len() {
-        if an.by_unit[u] == 0 && !has_group(an, 0, u) { continue; }
-        let gu = crate::backend::place_colouring::rep(&an.groups, an.by_unit[u]);
-        if gu == gi {
-            units.set(u);
-        }
-    }
+    let units = &round.units[gi];
     if !units.intersects(&round.read) {
         return None;
     }
 
-    let successors_all = lf.successors();
     let mut replace: HashMap<usize, Vec<LItem>> = HashMap::default();
     let mut region = BitSet::new();
     let mut benefit: f64 = 0.0;
     let mut reads_count = 0usize;
 
-    let mut flat_base = 0usize;
     for (bi, b) in lf.blocks.iter().enumerate() {
-        let block_items_count = b.items.len();
-        let block_flat_start = flat_base;
-        flat_base += block_items_count;
-
+        let block_flat_start = round.flow.starts[bi];
         if only.map(|s| !s.contains(&bi)).unwrap_or(false) {
             continue; // in the place outside the loop
         }
 
-        let mut live = an.live_out(&successors_all[bi]);
-        let has_named = round.named.get(&bi).map(|s| s.contains(&gi)).unwrap_or(false);
-        if !live.intersects(&units) && !has_named {
+        if !round.live_out[bi].intersects(units) && !round.named[bi].contains(&gi) {
             continue;
         }
+        let mut live = round.live_out[bi].clone();
 
-        let mut flags = round.flags_out.get(&bi).copied().unwrap_or(0);
-        let mut r_live = round.r_live_out.get(&bi).copied().unwrap_or(false);
-        let mut a_live = round.a_live_out.get(&bi).copied().unwrap_or(true);
+        let mut flags = round.flags_out[bi];
+        let mut r_live = round.r_live_out[bi];
+        let mut a_live = round.a_live_out[bi];
         let w = weights.get(&bi).copied().unwrap_or(1.0);
-        let items = b.items.clone();
-        let mut a_live_after: HashMap<usize, bool> = HashMap::default();
+        let items = &b.items;
+        let mut a_live_after: Vec<bool> = vec![true; items.len()]; // (of what is not walked yet: true)
         let mut done: HashSet<usize> = HashSet::default();
 
         for k in (0..items.len()).rev() {
@@ -847,7 +796,7 @@ fn plan(
             if is_copy(it) && k > 0 && matches!(it, LItem::Instr(i) if i.mnemonic == "sta") {
                 // a φ copy, `lda from` at k - 1 and `sta to` here, as one item (Java's LCopy)
                 let (to, from) = (touches(an, gi, it), touches(an, gi, &items[k - 1]));
-                if live.intersects(&units) || to || from {
+                if live.intersects(units) || to || from {
                     region.set(flat_k);
                     region.set(flat_k - 1);
                 }
@@ -881,8 +830,8 @@ fn plan(
             if is_copy(it) {
                 continue; // the copy's load: done with its store
             }
-            a_live_after.insert(k, a_live);
-            let g_live_after = live.intersects(&units);
+            a_live_after[k] = a_live;
+            let g_live_after = live.intersects(units);
             let named = touches(an, gi, it);
             if g_live_after || named {
                 region.set(flat_k);
@@ -890,16 +839,16 @@ fn plan(
 
             // Compute "fused" opportunity (step / compare / load-form).
             let fused_opt = if named && !done.contains(&k) {
-                fused(an, gi, r, &items, k, &a_live_after, flags, &round.free, block_flat_start)
+                fused(an, gi, r, items, k, &a_live_after, flags, &round.free, block_flat_start)
             } else {
                 None
             };
 
             if let Some(fused_cycles) = fused_opt {
-                if r_live && is_step(&items, k) {
+                if r_live && is_step(items, k) {
                     return None;
                 }
-                let affected = fused_replace(an, gi, r, &items, k, &mut replace, &mut done, block_flat_start);
+                let affected = fused_replace(an, gi, r, items, k, &mut replace, &mut done, block_flat_start);
                 for x in &affected {
                     region.set(block_flat_start + *x);
                 }
@@ -907,7 +856,7 @@ fn plan(
                 // the "load" that counts as a read: LDA (of the CPX form) or the LDA of step
                 let load_idx = match it {
                     LItem::Instr(i) if i.mnemonic == "lda" => Some(k),
-                    _ => step_form(an, gi, &items, k).map(|f| f[0]),
+                    _ => step_form(an, gi, items, k).map(|f| f[0]),
                 };
                 if let Some(li) = load_idx {
                     if !round.free.contains(&(block_flat_start + li)) {
@@ -920,9 +869,9 @@ fn plan(
                 && r == Reg::Y
                 && matches!(it, LItem::Instr(_))
                 && if let LItem::Instr(ld) = it { plain_of(an, gi, ld, "ldx") } else { false }
-                && y_indexed(an, &units, &replace, &items, k, round.other_live_out.get(&bi).copied().unwrap_or(true), block_flat_start).is_some()
+                && y_indexed(an, units, &replace, items, k, round.other_live_out[bi], block_flat_start).is_some()
             {
-                let uses = y_indexed(an, &units, &replace, &items, k, round.other_live_out.get(&bi).copied().unwrap_or(true), block_flat_start).unwrap();
+                let uses = y_indexed(an, units, &replace, items, k, round.other_live_out[bi], block_flat_start).unwrap();
                 for &u in &uses {
                     if let LItem::Instr(use_i) = &items[u] {
                         if let Some(LOperand::Mem(m)) = use_i.op() {
@@ -949,7 +898,7 @@ fn plan(
             } else if named {
                 let nz = (flags & (N | Z)) != 0;
                 let rp = if let LItem::Instr(i) = it {
-                    if i.mnemonic == "lda" && i.m16 && !nz && a_holds(an, gi, &items, k, false) {
+                    if i.mnemonic == "lda" && i.m16 && !nz && a_holds(an, gi, items, k, false) {
                         Some(Replacement { items: vec![], before: 0, flags_changed: false, writes_reg: false })
                     } else {
                         replacement(an, gi, r, it, shape)
@@ -958,7 +907,7 @@ fn plan(
                     replacement(an, gi, r, it, shape)
                 };
                 let mut rp = rp;
-                let load_idx = if rp.is_none() { swappable(an, gi, &items, k) } else { -1i32 };
+                let load_idx = if rp.is_none() { swappable(an, gi, items, k) } else { -1i32 };
                 if load_idx >= 0 {
                     if let (LItem::Instr(op_i), LItem::Instr(q_i)) = (&items[k], &items[load_idx as usize]) {
                         let transfer = LInstr::new_full(r.to_a(), None, q_i.comment.clone(), true, true, false);
@@ -975,7 +924,7 @@ fn plan(
                 }
                 let Some(mut rp) = rp else { return None; };
                 if rp.flags_changed && (flags & (N | Z)) != 0 {
-                    match keep_flags(rp.clone(), r, &items, k, flags) {
+                    match keep_flags(rp.clone(), r, items, k, flags) {
                         Some(r2) => rp = r2,
                         None => return None,
                     }
@@ -1024,9 +973,9 @@ fn plan(
     }
     if only.is_some() {
         let edges = if part {
-            part_edges(lf, an, round, gi, r, weights, only.unwrap(), &units, &mut replace, &mut region, shape)
+            part_edges(lf, an, round, gi, r, weights, only.unwrap(), units, &mut replace, &mut region, shape)
         } else {
-            loop_edges(lf, an, round, gi, r, weights, only.unwrap(), &units, &mut replace, &mut region, shape)
+            loop_edges(lf, an, round, gi, r, weights, only.unwrap(), units, &mut replace, &mut region, shape)
         };
         let Some(edges) = edges else { return None; };
         benefit -= edges;
@@ -1034,17 +983,16 @@ fn plan(
     Some(Plan { group: gi, reg: r, replace, benefit, region })
 }
 
-// Workaround: Analysis.by_unit uses 0 as a sentinel; distinguish between "byte 0 of group 0" and
-// "no group". For simplicity we treat `by_unit[u] == 0 && u >= groups[0].first + groups[0].bytes`
-// as "no group". This matches Java's `byUnit` list where null means empty.
-fn has_group(an: &Analysis, _gi: usize, u: usize) -> bool {
-    for g in &an.groups {
-        let f = g.first;
-        if u >= f && u < f + g.bytes as usize {
-            return true;
+/// The bytes of each group and of those whose rep it is. `by_unit` is 0 for a byte of group 0 and
+/// for one of no group (Java's null): the groups' own bytes tell them apart.
+fn units_of_groups(an: &Analysis) -> Vec<BitSet> {
+    let mut out = vec![BitSet::new(); an.groups.len()];
+    for (u, &g) in an.by_unit.iter().enumerate() {
+        if g != 0 || an.groups.iter().any(|g| (g.first..g.first + g.bytes as usize).contains(&u)) {
+            out[crate::backend::place_colouring::rep(&an.groups, g)].set(u);
         }
     }
-    false
+    out
 }
 
 // ---------------------------------------------------------------- touches / owner
@@ -1415,11 +1363,11 @@ fn nz_from_a(items: &[LItem], k: usize) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn fused(
     an: &Analysis, gi: usize, r: Reg, items: &[LItem], k: usize,
-    a_live_after: &HashMap<usize, bool>, flags_after: u32, free: &HashSet<usize>, block_flat_start: usize,
+    a_live_after: &[bool], flags_after: u32, free: &HashSet<usize>, block_flat_start: usize,
 ) -> Option<f64> {
     let LItem::Instr(i) = &items[k] else { return None; };
     // step shape: LDA p / CLC / ADC #c / STA p
-    if plain_of(an, gi, i, "sta") && !a_live_after.get(&k).copied().unwrap_or(true)
+    if plain_of(an, gi, i, "sta") && !a_live_after[k]
         && (flags_after & (CARRY | OVERFLOW)) == 0
     {
         if let Some(form) = step_form(an, gi, items, k) {
@@ -1432,7 +1380,7 @@ fn fused(
         }
     }
     // load_form: LDA q / STA p (A dead after)
-    if plain_of(an, gi, i, "sta") && !a_live_after.get(&k).copied().unwrap_or(true) {
+    if plain_of(an, gi, i, "sta") && !a_live_after[k] {
         if let Some(form) = load_form(an, gi, items, k) {
             let before: u32 = form.iter().filter_map(|&x| if let LItem::Instr(in_) = &items[x] { Some(cycles_of(in_)) } else { None }).sum();
             if let LItem::Instr(q) = &items[form[0]] {
@@ -1449,7 +1397,7 @@ fn fused(
                 if cmp.mnemonic == "cmp" && cmp.m16 {
                     let cop = cmp.op();
                     if comparable(cop) && !touches(an, gi, &items[n as usize])
-                        && !a_live_after.get(&(n as usize)).copied().unwrap_or(true)
+                        && !a_live_after[n as usize]
                     {
                         let cp = if r == Reg::X { "cpx" } else { "cpy" };
                         let cpx = with_op_of(cp, cmp, None);
@@ -1576,6 +1524,12 @@ fn y_indexed(
 
 // ---------------------------------------------------------------- loop_edges / part_edges / at_end
 
+/// The bytes live where block `b` starts.
+fn live_in(an: &Analysis, b: usize) -> &BitSet {
+    static NONE: BitSet = BitSet::new();
+    an.live_in.get(&b).unwrap_or(&NONE)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn loop_edges(
     lf: &LFunction, an: &Analysis, round: &Round, gi: usize, r: Reg,
@@ -1583,12 +1537,12 @@ fn loop_edges(
     replace: &mut HashMap<usize, Vec<LItem>>, region: &mut BitSet, shape: ReturnShape,
 ) -> Option<f64> {
     let any_place = place_of(lf, an, gi)?;
-    let preds = redundant_loads::predecessors(lf);
+    let Flow { successors, predecessors: preds, starts: flat_start } = &round.flow;
     // Find the (unique) loop head: a block in `loop_set` that has at least one predecessor
     // outside `loop_set`.
     let mut head: Option<usize> = None;
     for &b in loop_set {
-        for p in preds.get(&b).cloned().unwrap_or_default() {
+        for p in preds[b].iter().copied() {
             if !loop_set.contains(&p) {
                 if head.is_some() && head != Some(b) {
                     return None;
@@ -1600,7 +1554,6 @@ fn loop_edges(
     let head = head?;
 
     let mut writes_g = false;
-    let flat_start = block_flat_starts(lf);
     for &bi in loop_set {
         for k in 0..lf.blocks[bi].items.len() {
             let flat = flat_start[bi] + k;
@@ -1613,18 +1566,17 @@ fn loop_edges(
     }
 
     let mut cost = 0.0;
-    let successors_all = lf.successors();
-    let live_in_head = an.live_in.get(&head).cloned().unwrap_or_default();
+    let live_in_head = live_in(an, head);
     if live_in_head.intersects(units) {
-        let place = live_owner(an, &live_in_head, units, &any_place)?;
-        if live_at_start(&lf.blocks[head], round.r_live_out.get(&head).copied().unwrap_or(false), r, shape)
-            || (flags_at_start(&lf.blocks[head], round.flags_out.get(&head).copied().unwrap_or(0), shape) & (N | Z)) != 0
+        let place = live_owner(an, live_in_head, units, &any_place)?;
+        if live_at_start(&lf.blocks[head], round.r_live_out[head], r, shape)
+            || (flags_at_start(&lf.blocks[head], round.flags_out[head], shape) & (N | Z)) != 0
         {
             return None;
         }
-        for p in preds.get(&head).cloned().unwrap_or_default() {
+        for p in preds[head].iter().copied() {
             if loop_set.contains(&p) { continue; }
-            if successors_all[p].len() != 1 || lf.blocks[p].items.is_empty() {
+            if successors[p].len() != 1 || lf.blocks[p].items.is_empty() {
                 return None;
             }
             let anchor_k = lf.blocks[p].items.len() - 1;
@@ -1650,12 +1602,12 @@ fn loop_edges(
     if writes_g {
         let mut stored: HashSet<usize> = HashSet::default();
         for &bi in loop_set {
-            for &t in &successors_all[bi] {
+            for &t in &successors[bi] {
                 if loop_set.contains(&t) { continue; }
-                let live_in_t = an.live_in.get(&t).cloned().unwrap_or_default();
+                let live_in_t = live_in(an, t);
                 if !live_in_t.intersects(units) { continue; }
                 if !stored.insert(t) { continue; }
-                for p in preds.get(&t).cloned().unwrap_or_default() {
+                for p in preds[t].iter().copied() {
                     if !loop_set.contains(&p) {
                         return None;
                     }
@@ -1668,7 +1620,7 @@ fn loop_edges(
                     0
                 };
                 let anchor_flat = flat_start[t] + anchor_k;
-                let place = live_owner(an, &live_in_t, units, &any_place);
+                let place = live_owner(an, live_in_t, units, &any_place);
                 let Some(place) = place else { return None; };
                 if replace.contains_key(&anchor_flat) { return None; }
                 let store_instr = on_place(r.store(), &place);
@@ -1694,9 +1646,7 @@ fn part_edges(
     replace: &mut HashMap<usize, Vec<LItem>>, region: &mut BitSet, shape: ReturnShape,
 ) -> Option<f64> {
     let any_place = place_of(lf, an, gi)?;
-    let preds = redundant_loads::predecessors(lf);
-    let successors_all = lf.successors();
-    let flat_start = block_flat_starts(lf);
+    let Flow { successors, predecessors: preds, starts: flat_start } = &round.flow;
 
     let mut writes_g = false;
     for &bi in part {
@@ -1715,33 +1665,33 @@ fn part_edges(
     let mut stored: HashSet<usize> = HashSet::default();
     for bi in 0..lf.blocks.len() {
         if !part.contains(&bi) { continue; }
-        let live_in_b = an.live_in.get(&bi).cloned().unwrap_or_default();
+        let live_in_b = live_in(an, bi);
         if live_in_b.intersects(units) {
-            for p in preds.get(&bi).cloned().unwrap_or_default() {
+            for p in preds[bi].iter().copied() {
                 if part.contains(&p) || !loaded.insert(p) { continue; }
-                let place = match live_owner(an, &live_in_b, units, &any_place) {
+                let place = match live_owner(an, live_in_b, units, &any_place) {
                     Some(m) => m,
                     None => return None,
                 };
                 if p == 0 && lf.blocks[p].items.is_empty()
-                    || live_at_start(&lf.blocks[bi], round.r_live_out.get(&bi).copied().unwrap_or(false), r, shape)
-                    || (flags_at_start(&lf.blocks[bi], round.flags_out.get(&bi).copied().unwrap_or(0), shape) & (N | Z)) != 0
+                    || live_at_start(&lf.blocks[bi], round.r_live_out[bi], r, shape)
+                    || (flags_at_start(&lf.blocks[bi], round.flags_out[bi], shape) & (N | Z)) != 0
                 {
                     return None;
                 }
-                let c = at_end(lf, &successors_all, p, on_place(r.load(), &place),
-                    replace, region, weights, &flat_start)?;
+                let c = at_end(lf, successors, p, on_place(r.load(), &place),
+                    replace, region, weights, flat_start)?;
                 cost += c;
             }
         }
         if !writes_g { continue; }
-        for &t in &successors_all[bi] {
+        for &t in &successors[bi] {
             if part.contains(&t) { continue; }
-            let live_in_t = an.live_in.get(&t).cloned().unwrap_or_default();
+            let live_in_t = live_in(an, t);
             if !live_in_t.intersects(units) || stored.contains(&t) { continue; }
-            let place = live_owner(an, &live_in_t, units, &any_place)?;
+            let place = live_owner(an, live_in_t, units, &any_place)?;
             let store_instr = on_place(r.store(), &place);
-            let all_in = preds.get(&t).cloned().unwrap_or_default().iter().all(|p| part.contains(p));
+            let all_in = preds[t].iter().all(|p| part.contains(p));
             if all_in {
                 stored.insert(t);
                 let anchor_k = if lf.blocks[t].items.iter().any(|it| matches!(it, LItem::Label(_))) {
@@ -1763,7 +1713,7 @@ fn part_edges(
                 region.set(anchor_flat);
                 cost += weights.get(&t).copied().unwrap_or(1.0) * cycles_of(&store_instr) as f64;
             } else {
-                let c = at_end(lf, &successors_all, bi, store_instr, replace, region, weights, &flat_start)?;
+                let c = at_end(lf, successors, bi, store_instr, replace, region, weights, flat_start)?;
                 cost += c;
             }
         }

@@ -650,7 +650,7 @@ fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection, la
             .unwrap_or_else(|| panic!("no place for parameter {} of {}", p.name, f.name));
         let text = sel.at(off).text();
         let line = format!("{:36}; parameter {} %{} at {}", "", p.ty, p.name, text);
-        notes.push(LItem::Directive(LDirective {
+        notes.push(LItem::directive(LDirective {
             kind: DirectiveKind::Note,
             label: None,
             args: Vec::new(),

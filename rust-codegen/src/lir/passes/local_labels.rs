@@ -30,7 +30,7 @@ pub fn renumber(f: &mut LFunction, prefix: &str) -> HashMap<String, String> {
                         panic!("a local label with more on its line: {}", l.text);
                     }
                     let new_name = to[&l.name].clone();
-                    Some(LItem::Label(crate::lir::LLabel {
+                    Some(LItem::label(crate::lir::LLabel {
                         name: new_name.clone(),
                         text: format!("{new_name}:"),
                     }))
@@ -70,7 +70,7 @@ mod tests {
     fn function_from(items: Vec<LItem>) -> LFunction {
         let mut builder = Builder::new();
         builder
-            .add(LItem::Directive(LDirective {
+            .add(LItem::directive(LDirective {
                 kind: DirectiveKind::Proc,
                 label: None,
                 args: vec!["f".to_string()],
@@ -82,7 +82,7 @@ mod tests {
             builder.add(i).unwrap();
         }
         builder
-            .add(LItem::Directive(LDirective {
+            .add(LItem::directive(LDirective {
                 kind: DirectiveKind::EndProc,
                 label: None,
                 args: vec![],
@@ -97,14 +97,14 @@ mod tests {
     #[test]
     fn renumbers_in_definition_order() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("#$00"))),
             LItem::Instr(ins("bne", Some("@L5"))),
             LItem::Instr(ins("bra", Some("@L9"))),
-            LItem::Label(label("@L5")),
+            LItem::label(label("@L5")),
             LItem::Instr(ins("nop", None)),
             LItem::Instr(ins("bne", Some("@L5"))),
-            LItem::Label(label("@L9")),
+            LItem::label(label("@L9")),
             LItem::Instr(ins("rts", None)),
         ]);
         let map = renumber(&mut f, "@L");
@@ -129,9 +129,9 @@ mod tests {
     #[test]
     fn leaves_other_labels_alone() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("bne", Some("@L5"))),
-            LItem::Label(label("@L5")),
+            LItem::label(label("@L5")),
             LItem::Instr(ins("rts", None)),
         ]);
         let map = renumber(&mut f, "@L");
@@ -154,9 +154,9 @@ mod tests {
     #[test]
     fn prefix_does_not_match_anything() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("bne", Some("@M1"))),
-            LItem::Label(label("@M1")),
+            LItem::label(label("@M1")),
             LItem::Instr(ins("rts", None)),
         ]);
         let map = renumber(&mut f, "@L");
@@ -173,7 +173,7 @@ mod tests {
     #[should_panic(expected = "local label with more on its line")]
     fn panics_when_label_text_is_not_plain() {
         let mut f = function_from(vec![
-            LItem::Label(LLabel {
+            LItem::label(LLabel {
                 name: "@L0".to_string(),
                 text: "@L0: ; with comment".to_string(),
             }),

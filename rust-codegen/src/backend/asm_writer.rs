@@ -67,7 +67,7 @@ impl AsmWriter {
     /// A C source line header (`"; file.c:14   text"`); its `[ n mc ]` cycles come from
     /// [`crate::backend::line_costs`] after the whole function is written.
     pub fn source_header(&mut self, text: &str) {
-        self.unit.items.push(LItem::SourceLine(LSourceLine {
+        self.unit.items.push(LItem::source_line(LSourceLine {
             text: text.to_string(),
             cycles: None,
         }));
@@ -75,7 +75,7 @@ impl AsmWriter {
 
     /// A block-leading label.
     pub fn label(&mut self, name: &str) {
-        self.unit.items.push(LItem::Label(LLabel {
+        self.unit.items.push(LItem::label(LLabel {
             name: name.to_string(),
             text: format!("{name}:"),
         }));
@@ -83,7 +83,7 @@ impl AsmWriter {
 
     /// A `.proc <name>` directive. Call once at the start of a function.
     pub fn open_proc(&mut self, name: &str) {
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::Proc,
             label: None,
             args: vec![name.to_string()],
@@ -94,7 +94,7 @@ impl AsmWriter {
 
     /// A `.endproc` directive. Call once at the end of a function.
     pub fn close_proc(&mut self) {
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::EndProc,
             label: None,
             args: Vec::new(),
@@ -107,7 +107,7 @@ impl AsmWriter {
     /// change this writer's `m16` (which tracks what the CPU runs with, driven by SEP/REP only);
     /// Java's `Widths` pass sets a later instruction's `m16` back to the assembler's belief.
     pub fn a8(&mut self) {
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::A8,
             label: None,
             args: Vec::new(),
@@ -117,7 +117,7 @@ impl AsmWriter {
     }
 
     pub fn a16(&mut self) {
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::A16,
             label: None,
             args: Vec::new(),
@@ -129,7 +129,7 @@ impl AsmWriter {
     /// A `.dbg line, "<file>", <line>` directive.
     pub fn dbg_line(&mut self, file: &str, line: u32) {
         let text = format!("        .dbg    line, \"{file}\", {line}");
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::Dbg,
             label: None,
             args: vec!["line".to_string(), format!("\"{file}\""), line.to_string()],
@@ -141,7 +141,7 @@ impl AsmWriter {
     /// Copies without code between places that share their address (see [`LMark`]).
     pub fn mark(&mut self, copies: Vec<MarkCopy>) {
         if !copies.is_empty() {
-            self.unit.items.push(LItem::Mark(LMark { copies }));
+            self.unit.items.push(LItem::mark(LMark { copies }));
         }
     }
 
@@ -150,7 +150,7 @@ impl AsmWriter {
     pub fn note(&mut self, text: &str) {
         let clean = text.strip_prefix("; ").unwrap_or(text);
         let line = format!("{:36}; {}", "", clean);
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::Note,
             label: None,
             args: Vec::new(),
@@ -161,13 +161,13 @@ impl AsmWriter {
 
     /// A blank line.
     pub fn blank(&mut self) {
-        self.unit.items.push(LItem::Directive(LDirective::blank_line()));
+        self.unit.items.push(LItem::directive(LDirective::blank_line()));
     }
 
     /// Emit a raw line of ca65 source (parsed into an [`LItem`] by [`crate::lir::parser::line`]).
     pub fn raw(&mut self, text: &str) {
         let parsed = crate::lir::parser::line(text, self.m16)
-            .unwrap_or_else(|_| LItem::Directive(LDirective {
+            .unwrap_or_else(|_| LItem::directive(LDirective {
                 kind: DirectiveKind::Comment,
                 label: None,
                 args: Vec::new(),

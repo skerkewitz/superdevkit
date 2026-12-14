@@ -10,6 +10,7 @@
 pub mod block_moves;
 mod instr;
 pub mod layout;
+pub mod liveness;
 mod name;
 pub mod operand;
 pub mod parser;
@@ -17,6 +18,10 @@ pub mod passes;
 pub mod place_check;
 pub mod printer;
 pub mod reg_contents;
+
+use std::rc::Rc;
+
+use dampf_rs::collections::HashMap;
 
 pub use instr::{LInstr, Text};
 pub use name::Name;
@@ -28,11 +33,36 @@ pub use operand::{Acc, Imm, Index, Label, LOperand, Mem, Owner, Raw, Width, FRAM
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LItem {
     Instr(LInstr),
-    Label(LLabel),
-    Directive(LDirective),
-    SourceLine(LSourceLine),
-    Function(LFunction),
-    Mark(LMark),
+    Label(Rc<LLabel>),
+    Directive(Rc<LDirective>),
+    SourceLine(Rc<LSourceLine>),
+    Function(Box<LFunction>),
+    Mark(Rc<LMark>),
+}
+
+// The passes copy blocks and functions all the time: a line is two words, and a copy of it shares what it says.
+const _: () = assert!(size_of::<LItem>() == 16);
+
+impl LItem {
+    pub fn label(l: LLabel) -> Self {
+        LItem::Label(Rc::new(l))
+    }
+
+    pub fn directive(d: LDirective) -> Self {
+        LItem::Directive(Rc::new(d))
+    }
+
+    pub fn source_line(l: LSourceLine) -> Self {
+        LItem::SourceLine(Rc::new(l))
+    }
+
+    pub fn mark(m: LMark) -> Self {
+        LItem::Mark(Rc::new(m))
+    }
+
+    pub fn function(f: LFunction) -> Self {
+        LItem::Function(Box::new(f))
+    }
 }
 
 /// A copy between two frame places that share their address, so it has no code: a value stepped in
@@ -224,8 +254,8 @@ pub struct Cycles {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LFunction {
-    pub proc: LDirective,
-    pub endproc: Option<LDirective>,
+    pub proc: Rc<LDirective>,
+    pub endproc: Option<Rc<LDirective>>,
     pub blocks: Vec<LBlock>,
 }
 
@@ -300,37 +330,39 @@ impl LFunction {
     /// Returns, for each block in `blocks`, the vec of successor block indices. A block falls
     /// through to the next one if its last instruction does (or it has no code and is not a
     /// data block). A branch/jump target maps to the index of the named block, if present.
+    ///
+    /// It is computed at every call: who asks more than once for the same code keeps it.
     pub fn successors(&self) -> Vec<Vec<usize>> {
-        let mut named: dampf_rs::collections::HashMap<String, usize> = dampf_rs::collections::HashMap::default();
+        let mut named: HashMap<&str, usize> = HashMap::default();
         for (k, b) in self.blocks.iter().enumerate() {
-            if let Some(l) = b.label() {
-                if !l.unnamed() {
-                    named.insert(l.name.clone(), k);
-                }
+            if let Some(l) = b.label().filter(|l| !l.unnamed()) {
+                named.insert(&l.name, k);
             }
         }
-        let mut out = Vec::with_capacity(self.blocks.len());
-        for k in 0..self.blocks.len() {
-            let b = &self.blocks[k];
+        self.blocks.iter().enumerate().map(|(k, b)| {
             let last = b.last();
-            let next = if k + 1 < self.blocks.len() { Some(k + 1) } else { None };
-            let fall = if (last.is_none() || last.unwrap().falls_through()) && !b.is_data() { next } else { None };
-            let tgt = last.and_then(|l| l.target()).and_then(|t| resolve_target(self, k, t, &named));
-            let mut s = Vec::new();
-            if let Some(t) = tgt { if !s.contains(&t) { s.push(t); } }
+            let mut s = Vec::with_capacity(2);
+            let mut add = |t: usize| if !s.contains(&t) { s.push(t) };
             if let Some(l) = last {
-                if l.is_table_jump() {
-                    if let Some(tl) = l.table_label() {
-                        for entry in self.table_targets(&tl) {
-                            if let Some(&e) = named.get(&entry) {
-                                if !s.contains(&e) { s.push(e); }
-                            }
-                        }
-                    }
+                if let Some(t) = l.target().and_then(|t| resolve_target(self, k, t, &named)) {
+                    add(t);
+                }
+                if let Some(table) = l.table_label() {
+                    self.table_targets(&table).iter().filter_map(|t| named.get(t.as_str())).for_each(|&t| add(t));
                 }
             }
-            if let Some(f) = fall { if !s.contains(&f) { s.push(f); } }
-            out.push(s);
+            if k + 1 < self.blocks.len() && last.is_none_or(LInstr::falls_through) && !b.is_data() {
+                add(k + 1);
+            }
+            s
+        }).collect()
+    }
+
+    /// Predecessor block indices for every block, the reverse of `successors`.
+    pub fn predecessors(successors: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let mut out = vec![Vec::new(); successors.len()];
+        for (b, to) in successors.iter().enumerate() {
+            to.iter().for_each(|&t| out[t].push(b));
         }
         out
     }
@@ -339,12 +371,7 @@ impl LFunction {
 /// Resolve the block a branch target names. `target` is the operand text of the branch
 /// instruction at block `from`. Unnamed-label references (`:+`, `:-`) are not currently produced
 /// by the Rust codegen, but we handle them to match Java's `target(k, target, named)`.
-fn resolve_target(
-    f: &LFunction,
-    from: usize,
-    target: &str,
-    named: &dampf_rs::collections::HashMap<String, usize>,
-) -> Option<usize> {
+fn resolve_target(f: &LFunction, from: usize, target: &str, named: &HashMap<&str, usize>) -> Option<usize> {
     if target.len() > 1 && target.starts_with(':') && target[1..].chars().all(|c| c == '+' || c == '-') {
         let n = target.len() - 1;
         let step: i32 = if target.chars().nth(1) == Some('+') { 1 } else { -1 };
@@ -455,9 +482,14 @@ impl LBlock {
         None
     }
 
+    /// The instructions of the block, in order.
+    pub fn code(&self) -> impl DoubleEndedIterator<Item = &LInstr> {
+        self.items.iter().filter_map(|i| if let LItem::Instr(in_) = i { Some(in_) } else { None })
+    }
+
     /// All instructions in the block, in order.
     pub fn instrs(&self) -> Vec<&LInstr> {
-        self.items.iter().filter_map(|i| if let LItem::Instr(in_) = i { Some(in_) } else { None }).collect()
+        self.code().collect()
     }
 
     /// A block of data without code (a jump table of a `switch`): control never enters it.
@@ -532,7 +564,7 @@ impl Builder {
                     let f = LFunction { proc: d, endproc: None, blocks: Vec::new() };
                     self.open_function = Some(self.items.len());
                     self.open_block = false;
-                    self.items.push(LItem::Function(f));
+                    self.items.push(LItem::function(f));
                     Ok(())
                 }
                 LItem::Instr(ref ins) => Err(format!("an instruction outside .proc: {}", ins.mnemonic)),
@@ -593,7 +625,7 @@ pub struct LUnit {
 impl LUnit {
     /// All functions in the unit, in order.
     pub fn functions(&self) -> impl Iterator<Item = &LFunction> {
-        self.items.iter().filter_map(|i| if let LItem::Function(f) = i { Some(f) } else { None })
+        self.items.iter().filter_map(|i| if let LItem::Function(f) = i { Some(&**f) } else { None })
     }
 }
 

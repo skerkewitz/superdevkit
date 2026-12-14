@@ -464,7 +464,7 @@ fn cmd_timing(args: &[String]) -> ExitCode {
 
     // Find each LFunction in the unit by name.
     let lfuncs: Vec<&rust_codegen::lir::LFunction> = unit.items.iter().filter_map(|i| {
-        if let rust_codegen::lir::LItem::Function(f) = i { Some(f) } else { None }
+        if let rust_codegen::lir::LItem::Function(f) = i { Some(&**f) } else { None }
     }).collect();
 
     let mut out = String::new();

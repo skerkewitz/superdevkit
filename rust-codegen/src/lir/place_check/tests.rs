@@ -19,12 +19,12 @@ fn ins(mnemonic: &str, operand: Option<&str>) -> LItem {
 }
 
 fn mark(to: &str, from: &str) -> LItem {
-    LItem::Mark(LMark { copies: vec![MarkCopy { to: owner(to), from: owner(from), bytes: 2 }] })
+    LItem::mark(LMark { copies: vec![MarkCopy { to: owner(to), from: owner(from), bytes: 2 }] })
 }
 
 fn function(items: Vec<LItem>) -> LFunction {
     let proc = LDirective { kind: DirectiveKind::Proc, label: None, args: vec!["f".into()], comment: None, text: ".proc f".into() };
-    let mut f = LFunction { proc, endproc: None, blocks: Vec::new() };
+    let mut f = LFunction { proc: proc.into(), endproc: None, blocks: Vec::new() };
     f.rebuild(items.into_iter().chain([ins("rtl", None)]).collect());
     f
 }
@@ -65,7 +65,7 @@ fn read_of_a_place_never_written_is_found() {
 
 #[test]
 fn read_written_on_one_way_only_is_found() {
-    let label = LItem::Label(LLabel { name: "skip".into(), text: "skip:".into() });
+    let label = LItem::label(LLabel { name: "skip".into(), text: "skip:".into() });
     let code = |before: LItem| vec![on("lda", 0, "p"), before, ins("beq", Some("skip")), on("sta", 2, "v"), label.clone(), on("ldx", 2, "v")];
     assert_eq!(checked(code(on("sta", 4, "w"))).len(), 2);
     assert_eq!(checked(code(on("sta", 2, "v"))), NONE);
@@ -99,7 +99,7 @@ fn write_over_a_live_value_is_found() {
 #[test]
 fn write_over_a_value_live_on_the_next_round_is_found() {
     // v is read at the loop's start: the write at its end goes over it
-    let label = LItem::Label(LLabel { name: "loop".into(), text: "loop:".into() });
+    let label = LItem::label(LLabel { name: "loop".into(), text: "loop:".into() });
     assert_eq!(checked(vec![
         on("lda", 0, "p"), on("sta", 2, "v"), label, on("ldx", 2, "v"), ins("lda", Some("#$0001")), on("sta", 2, "w"), ins("bne", Some("loop")),
     ]).len(), 2);
