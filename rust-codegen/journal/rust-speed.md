@@ -11,7 +11,7 @@ made of copied strings. Java answers them once, or holds references. In order of
 |---|---|
 | An instruction parsed its operand and looked up its opcode at every question, and a copy copied its strings | `lir/instr.rs`: both are found when it is made; a copy shares them. Names are interned (`lir/name.rs`) |
 | The ways between the blocks (`LFunction::successors`) were built, with a map of all labels, for each candidate of the register choice and twice in each dataflow | `Round` and `Flow` in `register_choice.rs` hold what a round knows; `LFunction::predecessors` takes the successors |
-| Five copies of the same backward dataflow | `lir/liveness.rs`, once for the flags, A, X and Y together |
+| Four copies of the same backward dataflow | `lir/liveness.rs`, once for the flags, A, X and Y together |
 | `Widths` built the same ways for every instruction that may run in 8 bits | once, and its tables go by the instruction's number |
 | The place of a value was searched in a list | `place_colouring::Places`, a map |
 | A block of `Ranges` copied its dominator's maps, and the edges into φs were judged in every round | shared until a block learns something; the edges once |
