@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import dampf.Compiler;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
@@ -46,15 +45,17 @@ class RandomProgramTest {
     @TestFactory
     Stream<DynamicTest> randomProgramsMatchGcc() {
         long first = Long.getLong("dampf.random.seed", firstSeed(RANDOM));
+        RandomReference programs = reference(RANDOM, first, count(50), tmp);
         return LongStream.range(first, first + count(50)).mapToObj(seed -> DynamicTest.dynamicTest("seed " + seed,
-                () -> check(seed, RANDOM, tmp)));
+                () -> check(seed, RANDOM, programs)));
     }
 
     @TestFactory
     Stream<DynamicTest> countingProgramsMatchGcc() {
         long first = Long.getLong("dampf.random.seed", firstSeed(COUNTING));
+        RandomReference programs = reference(COUNTING, first, count(50), tmp);
         return LongStream.range(first, first + count(50)).mapToObj(seed -> DynamicTest.dynamicTest("seed " + seed,
-                () -> check(seed, COUNTING, tmp, (e, known) -> {
+                () -> check(seed, COUNTING, programs, (e, known) -> {
                     String pass = known.get();
                     if (pass == null) {
                         throw e;
@@ -66,18 +67,25 @@ class RandomProgramTest {
     @TestFactory
     Stream<DynamicTest> loopProgramsMatchGcc() {
         long first = Long.getLong("dampf.random.seed", firstSeed(LOOP));
+        RandomReference programs = reference(LOOP, first, count(50), tmp);
         return LongStream.range(first, first + count(50)).mapToObj(seed -> DynamicTest.dynamicTest("seed " + seed,
-                () -> check(seed, LOOP, tmp)));
+                () -> check(seed, LOOP, programs)));
     }
 
     @TestFactory
     Stream<DynamicTest> copyProgramsMatchGcc() {
         long first = Long.getLong("dampf.random.seed", firstSeed(COPY));
+        RandomReference programs = reference(COPY, first, count(20), tmp);
         return LongStream.range(first, first + count(20)).mapToObj(seed -> DynamicTest.dynamicTest("seed " + seed,
-                () -> check(seed, COPY, tmp)));
+                () -> check(seed, COPY, programs)));
     }
 
-    private static String program(long seed, String factory) {
+    /** The programs of a generator with these seeds, for {@link #check}; each has a folder of its own under tmp. */
+    static RandomReference reference(String factory, long first, long count, Path tmp) {
+        return new RandomReference(seed -> program(seed, factory), first, count, tmp);
+    }
+
+    static String program(long seed, String factory) {
         return switch (factory) {
             case LOOP -> new RandomLoopProgram(seed).generate();
             case COUNTING -> new RandomCountingProgram(seed).generate();
@@ -93,10 +101,11 @@ class RandomProgramTest {
 
     /**
      * Runs the program of a generator ({@link #RANDOM}, {@link #LOOP}, {@link #COUNTING} or
-     * {@link #COPY}) with this seed on the PC and on the SNES, in a folder of its own under tmp; throws (an AssertionError) if they differ.
+     * {@link #COPY}) with this seed on the PC ({@code reference}, for this generator) and on the
+     * SNES; throws (an AssertionError) if they differ.
      */
-    static void check(long seed, String factory, Path tmp) {
-        check(seed, factory, tmp, (e, known) -> {
+    static void check(long seed, String factory, RandomReference reference) {
+        check(seed, factory, reference, (e, known) -> {
             throw e;
         });
     }
@@ -107,24 +116,22 @@ class RandomProgramTest {
         void found(IllegalStateException e, java.util.function.Supplier<String> known);
     }
 
-    /** As {@link #check(long, String, Path)}; if {@code outside} returns, the other checks go on. */
-    static void check(long seed, String factory, Path tmp, OutsideAccess outside) {
-        String program = program(seed, factory);
+    /** As {@link #check(long, String, RandomReference)}; if {@code outside} returns, the other checks go on. */
+    static void check(long seed, String factory, RandomReference reference, OutsideAccess outside) {
+        String program = reference.program(seed);
         String again = "seed " + seed + " (again: ./gradlew :compiler:test --tests 'dampf.exec.RandomProgramTest." + factory
                 + "' -PrandomSeed=" + seed + " -Prandom=1)";
+        reference.prepare(seed);
         assertTimeoutPreemptively(java.time.Duration.ofMinutes(2), () -> {
             // a random program is short by construction (RandomLoopProgram counts the rounds of its
             // loops), but its bodies may call helpers and divide 32-bit values: the naive code of
             // one in a few hundred needs more than the usual 600 frames (seed 16842). A program that
             // hangs still fails, after 2,000 frames (6,000 with a pass limit).
             EmulatorRunner runner = new EmulatorRunner((dampf.util.PassLimit.configured() >= 0 ? 6_000L : 2_000L) * 357_366);
-            Path work = Files.createDirectories(tmp.resolve("seed" + seed));
-            Path src = work.resolve("random" + seed + ".c");
-            Files.writeString(src, program);
-            Compiler.Result r = Compiler.compile(new Compiler.Options(List.of(src), List.of(), List.of(), "test_main",
-                    work.resolve("random.sfc")));
-            List<Observed> globals = Observed.of(r.program());
-            Map<String, Long> pc = PcReference.wrap(PcReference.run(src, "test_main", globals, work), globals);
+            RandomReference.Reference ref = reference.get(seed);
+            Compiler.Result r = ref.naive();
+            List<Observed> globals = ref.globals();
+            Map<String, Long> pc = ref.pc();
             assertEquals(pc, MirRunner.run(r.program(), "test_main", globals), () -> again + " differs (PC vs MIR); the program:\n" + program);
             Map<String, Long> optimized = pc;
             try {
@@ -135,8 +142,8 @@ class RandomProgramTest {
             assertEquals(pc, optimized, () -> again + " differs (PC vs optimized MIR); the program:\n" + program);
             Map<String, Long> snes = runner.run(r.rom(), globals).values();
             assertEquals(pc, snes, () -> again + " differs (PC vs SNES); the program:\n" + program);
-            Compiler.Result m = Compiler.compile(new Compiler.Options(List.of(src), List.of(), List.of(), "test_main",
-                    work.resolve("random_mir.sfc")).withBackend(Compiler.Backend.MIR));
+            Compiler.Result m = Compiler.compile(new Compiler.Options(List.of(reference.source(seed)), List.of(), List.of(), "test_main",
+                    reference.folder(seed).resolve("random_mir.sfc")).withBackend(Compiler.Backend.MIR));
             assertEquals(pc, runner.run(m.rom(), globals).values(), () -> again + " differs (PC vs SNES from MIR); the program:\n" + program);
             Timing.check(m, runner, again);
         }, () -> again + " took too long: hangs? The program:\n" + program);

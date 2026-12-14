@@ -36,13 +36,14 @@ public final class RandomSoak {
         long first = Long.parseLong(args[1]);
         long count = Long.parseLong(args[2]);
         Path work = Files.createDirectories(Path.of(args[3]));
+        RandomReference reference = RandomProgramTest.reference(factory, first, count, work);
         int failed = 0;
         int known = 0;
         for (long seed = first; seed < first + count; seed++) {
             try {
                 // set before the checks end: a program that also fails another one is a failure
                 String[] hoisted = new String[1];
-                RandomProgramTest.check(seed, factory, work, (e, explain) -> {
+                RandomProgramTest.check(seed, factory, reference, (e, explain) -> {
                     String pass = explain.get();
                     if (pass == null) {
                         throw e;
