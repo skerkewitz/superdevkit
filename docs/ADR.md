@@ -49,7 +49,7 @@ document of its subject.
 | ADR-6F3CJT1P | [Milestone N is version 0.N.0, and the first public version is an alpha](adr/6F3CJT1P-milestone-n-is-version-0n0-and-the-first-public.md) | Accepted; amended by ADR-6F3CJX8T, ADR-6F60ZDMF | 2026-11-18 |
 | ADR-6F3CJVHC | [`goto` and labels stay rejected, and a forward and outward form is the most dampf will allow](adr/6F3CJVHC-goto-and-labels-stay-rejected-and-a-forward-and.md) | Accepted | 2026-11-18 |
 | ADR-6F3CJW9N | [Options can be kept in an argument file, given by `--config` or `@file`](adr/6F3CJW9N-options-can-be-kept-in-an-argument-file-given-by.md) | Accepted | 2026-11-18 |
-| ADR-6F3CJX8T | [superdevkit is the project, and dampf is its compiler](adr/6F3CJX8T-superdevkit-is-the-project-and-dampf-is-its.md) | Accepted; amended by ADR-6F3CK03Z, ADR-6F3CK2AR, ADR-6F60Z819, ADR-6F60Z9QJ, ADR-6FNPPCSX | 2026-11-18 |
+| ADR-6F3CJX8T | [superdevkit is the project, and dampf is its compiler](adr/6F3CJX8T-superdevkit-is-the-project-and-dampf-is-its.md) | Accepted; amended by ADR-6F3CK03Z, ADR-6F3CK2AR, ADR-6F60Z819, ADR-6F60Z9QJ, ADR-6FNPPCSX, ADR-6H7WYDFK | 2026-11-18 |
 | ADR-6F3CJYGP | [One book for superdevkit, with dampf as a part of its own](adr/6F3CJYGP-one-book-for-superdevkit-with-dampf-as-a-part-of.md) | Accepted; amended by ADR-6F60ZB4N | 2026-11-18 |
 | ADR-6F3CJZBY | [The superdevkit command builds a project from its TOML file and calls the compilers itself](adr/6F3CJZBY-the-superdevkit-command-builds-a-project-from-its.md) | Accepted; amended by ADR-6F60Z709, ADR-6F60Z9QJ | 2026-11-18 |
 | ADR-6F3CK03Z | [Desktop and web are for prototyping, with sound, save RAM and a debug view the game registers into](adr/6F3CK03Z-desktop-and-web-are-for-prototyping-with-sound.md) | Accepted; amended by ADR-6F3CK2AR, ADR-6F60ZC7C | 2026-11-18 |
@@ -61,7 +61,7 @@ document of its subject.
 | ADR-6F60Z67N | [The examples compare a checksum per tick on the SNES and the desktop, and the game names its state](adr/6F60Z67N-the-examples-compare-a-checksum-per-tick-on-the.md) | Accepted | 2026-11-19 |
 | ADR-6F60Z709 | [win64 is built with MSVC, for now from WSL](adr/6F60Z709-win64-is-built-with-msvc-for-now-from-wsl.md) | Accepted | 2026-11-19 |
 | ADR-6F60Z819 | [The examples replace Blubber Blasen's snapshot as test case and benchmark](adr/6F60Z819-the-examples-replace-blubber-blasen-s-snapshot-as.md) | Accepted | 2026-11-19 |
-| ADR-6F60Z9QJ | [The release is a zip per system with a Java runtime and raylib, and the repository looks like it](adr/6F60Z9QJ-the-release-is-a-zip-per-system-with-a-java.md) | Accepted | 2026-11-19 |
+| ADR-6F60Z9QJ | [The release is a zip per system with a Java runtime and raylib, and the repository looks like it](adr/6F60Z9QJ-the-release-is-a-zip-per-system-with-a-java.md) | Accepted; amended by ADR-6H7WYDFK | 2026-11-19 |
 | ADR-6F60ZA6T | [The splash screen is the new design in parts on BG1, and its stars are sprites](adr/6F60ZA6T-the-splash-screen-is-the-new-design-in-parts.md) | Accepted | 2026-11-19 |
 | ADR-6F60ZB4N | [The book is brought in step before a release, not with every change](adr/6F60ZB4N-the-book-is-brought-in-step-before-a-release-not.md) | Accepted | 2026-11-19 |
 | ADR-6F60ZC7C | [Sound effects come from sfx.json, and Rachael plays the SNES's BRR](adr/6F60ZC7C-sound-effects-come-from-sfx-json-and-rachael-plays.md) | Accepted; amended by ADR-6FYT4Z4T, ADR-6G3E49C5, ADR-6G3HKN6P | 2026-11-19 |
@@ -137,6 +137,7 @@ document of its subject.
 | ADR-6H5QC81Y | [A level is a JSON file that the Map Lab edits, a grid of kinds of cell with the rule how each is drawn](adr/6H5QC81Y-a-level-is-a-json-file-that-the-map-lab-edits-a.md) | Accepted | 2026-12-13 |
 | ADR-6H6C4G77 | [superdevkit build makes a header of macros from a level file, and the game its tables from them](adr/6H6C4G77-superdevkit-build-makes-a-header-of-macros-from-a.md) | Accepted | 2026-12-13 |
 | ADR-6H6H47N1 | [A level file has palettes of its own, and a level can show the same tiles in other colours](adr/6H6H47N1-a-level-file-has-palettes-of-its-own-and-a-level.md) | Accepted | 2026-12-13 |
+| ADR-6H7WYDFK | [The Rust compiler is dampfr, and both compilers live in compiler/](adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md) | Accepted; amends ADR-6F3CJX8T, ADR-6F60Z9QJ | 2026-12-14 |
 
 ## Former numbers
 

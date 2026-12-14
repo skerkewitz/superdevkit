@@ -36,7 +36,7 @@ scalar elements (`a[2]`, `s.x`), must have the same values on both sides. Pointe
 | Layer | What it compares | Runs in | Time |
 | --- | --- | --- | --- |
 | Unit tests | One pass or component against expected output | JVM | Milliseconds |
-| Execution tests | `compiler/src/test/resources/exec/*.c` against clang | dampf's emulator, and Mesen when there is one | Seconds |
+| Execution tests | `compiler/dampf/src/test/resources/exec/*.c` against clang | dampf's emulator, and Mesen when there is one | Seconds |
 | Random programs | Generated programs against clang | dampf's emulator | Minutes for many |
 | The preprocessor | dampf's preprocessor against `clang -E`: every C file dampf compiles in the repository, and random macro programs | JVM and clang | Seconds |
 | Examples | Each example's `check.txt` played on the SNES, on the desktop and on the web, a checksum per tick, and the same DSP writes sent in the same ticks ([docs/sound.md](sound.md#the-checks)) | dampf's emulator, Rachael, and Rachael in headless Chromium (Playwright) when installed; Mesen in `dev/compare_example.sh` | Five minutes, two of them the web |
@@ -77,7 +77,7 @@ order of the blocks. The ROMs from MIR also check the static timing against the 
 ([timing.md](timing.md), "Checked against the emulator").
 
 **The guides' tests.** `StyleGuideTest` checks the speed rules of the C style guide
-(`lib/C_STYLE.md`): one file per rule in `compiler/src/test/resources/style/`, two functions that compute
+(`lib/C_STYLE.md`): one file per rule in `compiler/dampf/src/test/resources/style/`, two functions that compute
 the same thing and a `claim:` line (`slower`, `faster`, `same` within 5 %); it checks the claim on
 the timing report's worst cases, runs the program like an execution test, and compares the guide's
 table of measurements (`STYLE_GUIDE=update` writes it). `LibCostTest` builds a program that calls
@@ -85,12 +85,12 @@ every function of the console API and writes their best and worst cases into the
 `lib/README.md` (`LIB_COSTS=update`). `SnesHardwareGuideTest` checks the feature table of
 `lib/SNES_HARDWARE.md` against `lib/snes` and `lib/rachael`, and `RachaelTest` that Rachael counts
 the register writes she does not draw. Each fails when its document is no longer true.
-`RachaelTest` also runs her renderer's tests in C (`compiler/src/test/c/rachael_test.c`, from the
+`RachaelTest` also runs her renderer's tests in C (`compiler/dampf/src/test/c/rachael_test.c`, from the
 game's tests of its pseudo SNES): small scenes rendered and checked pixel by pixel.
 
 **The spelling test** (`SpellingTest`) checks that the same work, written the ways a programmer
 would write it, costs the same ([archive/compiler-flaws.md](archive/compiler-flaws.md), T1).
-Each file in `compiler/src/test/resources/spelling/` is a family: its functions without
+Each file in `compiler/dampf/src/test/resources/spelling/` is a family: its functions without
 parameters are its members, with an optional `setup` and `check`. The test generates a
 `test_main` that runs every member (after `setup`) on the PC and on the SNES, and requires the
 same globals on both and the same result and `check` from every member. Then it builds one ROM
@@ -98,7 +98,7 @@ per member, with an entry that calls it, and measures its CPU cycles in dampf's 
 member costs at most the family's `tolerance` (percent) more than its cheapest member, unless a
 `gap:` line names it with the step of the plan that should close it and the cause. A gap that a
 change closes fails the test until its line is removed. The costs are written to
-`compiler/build/reports/spelling.txt`.
+`compiler/dampf/build/reports/spelling.txt`.
 
 **Random programs** (`RandomProgramTest`) run like the execution tests, without the block counts
 and without Mesen. Four generators make programs free of undefined behaviour (the first two by
@@ -127,6 +127,14 @@ boundary values like −32768, where sign and overflow handling go wrong:
 - `RandomCopyProgram` (version 4): struct copies of 3 to 300 bytes between constant data,
   variables and locals, among byte and word code in branches and loops: what a block move
   (`MVN`) overwrites, and the width of A around it. 20 seeds in every build, always the same.
+
+The PC's side of 25 programs is built at once (`RandomReference`, `PcReference.runAll`): one C
+file with all of them, each with its number after every name, so clang starts and links twice for
+25 programs and not for each. The sanitized build of a batch traps without a message. If anything
+goes wrong in a batch (undefined behaviour, a program that hangs, an error of clang), its programs
+are built and run one by one, with the sanitizer's messages, and the test's output says "each
+alone": a batch saves time and never decides. `PcReferenceTest` holds programs with undefined
+behaviour against both, and checks that every generator's programs do run in a batch.
 
 A failure names its seed and the command that runs that program alone (`-PrandomSeed=S
 -Prandom=1`); `dev/bisect_passes.sh` with that command names the pass that broke it.
@@ -274,13 +282,13 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
     (snes_spc 0.9.0, fetched and built by the test, `RachaelDspTest` with `-PdspTests`): 200
     random scenarios of 3,000 samples, random audio RAM and every register, writes at random
     steps of a sample, every sample the same; every build checks the hashes of 20 of them
-    (`compiler/src/test/resources/rachael/dsp-scenarios.txt`, written by `-PdspTests=update`);
+    (`compiler/dampf/src/test/resources/rachael/dsp-scenarios.txt`, written by `-PdspTests=update`);
   - Krautrecker's driver on Rachael against Mesen (`RachaelDriverTest`, every build): the song
     of `examples/music`, started through `lib/rachael/sfx.c` as a game starts it (the driver
     uploaded, the song loaded with its LOAD and played with PLAY, all through the ports), makes
     the same 15,189 DSP writes in 3,112 ticks of the driver as Mesen did, each in the same tick,
     the loop back included; a write changed on purpose fails it, named. Mesen's writes are a
-    recording (`compiler/src/test/resources/rachael/sprite_run-mesen.txt`), which
+    recording (`compiler/dampf/src/test/resources/rachael/sprite_run-mesen.txt`), which
     `dev/record_mesen_dsp.sh` makes from the song's export with its `.spc` (`dev/mesen_dsp.lua`:
     Mesen calls the script on the SPC700's writes only when it plays a `.spc`, not in a ROM);
   - against Mesen on Blubber Blasen's benchmark, while it was here: the same checksums on all
@@ -313,7 +321,7 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   passes after n applications that changed something (one pass on one function; inlining one
   call; one place put in a register; two places coalesced; the passes on the whole module once). `dev/bisect_passes.sh <command>` runs a check
   command with smaller and smaller limits and names the application that breaks a program, for
-  example `dev/bisect_passes.sh ./gradlew -q :compiler:test --tests dampf.exec.ExecutionTest
+  example `dev/bisect_passes.sh ./gradlew -q :dampf:test --tests dampf.exec.ExecutionTest
   -Pexec=loops` (`-Pexec` runs one execution program). Selection and its decisions are not
   counted. With a limit, the tests' emulator allows 6,000 frames (code without the passes is up to
   ten times slower) and a budget the timing cannot guarantee is a warning. `PassLimitTest` checks
@@ -335,7 +343,7 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   files must name the same addresses, and the debug files must say the same (`DbgMeaning`: the
   bytes of every line, symbols, segments, scopes, C symbols). Beside the hashes it keeps the
   static worst case of every function of every example and of every spelling member
-  (`compiler/src/test/resources/cost-baseline.txt`, written by the same update): a hash says the
+  (`compiler/dampf/src/test/resources/cost-baseline.txt`, written by the same update): a hash says the
   code changed, the diff of that file says which functions got slower.
 - **`LirTest`**: blocks, printer, parser and verifier of LIR on small hand-written pieces;
   **`PlaceCheckTest`** the check of the frame places (no read of a byte not written, no write

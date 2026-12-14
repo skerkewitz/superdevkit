@@ -175,7 +175,7 @@ stack; `Cycles65816` is the cycle table. Both code generators, the optimizer, th
 checks of assembly functions ask it for these instead of knowing them. It answers in numbers
 and booleans and knows none of the compiler's types. Outside it, on the SNES side, are
 `dampf.snes.RomBuilder` and `dampf.asm.Linker` (the ROM's layout: banks, header, vectors) and the
-runtime `compiler/src/main/resources/dampf/snes/runtime.s` (start-up, arithmetic routines,
+runtime `compiler/dampf/src/main/resources/dampf/snes/runtime.s` (start-up, arithmetic routines,
 header, vectors, and the entry stubs of interrupt handlers in C), whose data bank, stack and
 multiplier registers `SnesTargetTest` checks against `SnesTarget`. Of the list above, the cost
 model counts master cycles by the memory each access reaches (`dampf.target.MasterCycles`,
@@ -224,5 +224,5 @@ MIR only). The cycles are master cycles, by the memory each access touches
 ## Implementation
 
 Java 25, ANTLR 4 with the vendored C grammar from grammars-v4
-(`compiler/src/main/antlr/dampf/parser/README.md`), and Gradle with the wrapper; the reasons are in ADR
+(`compiler/dampf/src/main/antlr/dampf/parser/README.md`), and Gradle with the wrapper; the reasons are in ADR
 [ADR-6F0R624X](adr/6F0R624X-java-25-antlr-with-the-grammars-v4-c-grammar-and.md).

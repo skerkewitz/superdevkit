@@ -1,0 +1,16 @@
+[package]
+name = "dampfr-mir"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Rust port of dampf's MIR interpreter (Track C of the dampf→Rust port)"
+
+[dependencies]
+dampfr-frontend = { path = "../frontend" }
+
+[[bin]]
+name = "dampfr-mir"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"

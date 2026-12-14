@@ -181,7 +181,7 @@ dampf compiles a [subset of C](docs/subset.md); a build that uses something outs
 points here.
 
 ```bash
-dampf build --entry test_main -o build/calls.sfc compiler/src/test/resources/exec/calls.c   # one file, without the kit
+dampf build --entry test_main -o build/calls.sfc compiler/dampf/src/test/resources/exec/calls.c   # one file, without the kit
 superdevkit build snes examples/ertuep            # writes the argument file used below
 dampf check @examples/ertuep/build/snes/ertuep.args
 dampf build @examples/ertuep/build/snes/ertuep.args -o build/ertuep.sfc
@@ -236,7 +236,8 @@ for `./gradlew installDist` again, instead of compiling today's library and exam
 older dampf.
 
 ```
-compiler/      dampf, the compiler, with its emulator and the tests of the whole kit (Gradle subproject)
+compiler/      the two compilers: dampf/, the one the kit uses, with its emulator and the tests of the
+               whole kit (Gradle subproject), and dampfr/, the same compiler in Rust (see below)
 cli/           the superdevkit command: init, build, run, and the converters png and sfx (Gradle subproject)
 lib/           the dev kit's library: the console API (include/), the SNES (snes/), Rachael, the
                desktop; see its README.md
@@ -250,7 +251,7 @@ docs/          the working documents (see Documents); docs/book the user book (V
 doc-specs/     what each page of the book covers, and its sources
 ```
 
-Inside `compiler/src`:
+Inside `compiler/dampf/src`:
 
 ```
 main/antlr/dampf/parser/       C grammar from grammars-v4 (see its README.md)
@@ -273,6 +274,11 @@ main/resources/dampf/snes/     SNES runtime (start-up, header, vectors)
 test/java/dampf/               unit, execution, random, example and emulator tests; book source checks
 test/resources/exec/           execution test programs
 ```
+
+`compiler/dampfr` is dampf written in Rust ([ADR-6H7WYDFK](docs/adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md)),
+which no release brings yet: a Cargo workspace with the crates `frontend/`, `mir/`, `codegen/` (the
+command, `dampfr build ...`) and `emu/`, each with its README.md. `./gradlew build` compares it with
+dampf when Cargo is installed (the tasks `dampfr...Diff`).
 
 ## Trademarks
 

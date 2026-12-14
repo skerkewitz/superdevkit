@@ -1,0 +1,58 @@
+# Command lines for dampfrArgumentsDiff: both compilers run each one here, with `build`, the kit's
+# headers, --entry test_main and -o; what they print, their exit code and the ROM must be the same.
+# NAME=value in front of the arguments sets an environment variable.
+#
+# not here: `--replace` without its `=` (Java: an exception), and two static functions of one name in
+# assembly (Java loses one; journal/rust-asm-check.md)
+
+# assembly that computes what its C body computes
+program.c
+--replace add_wide=asm/add_wide.s --replace twice=asm/twice.s --replace note=asm/note.s program.c
+--slowrom --replace add_wide=asm/add_wide.s program.c
+# the last --replace of a function counts
+--replace note=asm/note_wide.s --replace note=asm/note.s program.c
+
+# a wrong high word of the result, a byte too much written, a pointer not read, a variable not written
+--replace add_wide=asm/add_wide_low.s program.c
+--replace note=asm/note_wide.s program.c
+--replace first_word=asm/first_word_zero.s program.c
+--replace first_word=asm/first_word_uncounted.s program.c
+../refused/assembly_wrong_value.c
+../refused/assembly_too_slow.c
+../refused/assembly_writes_elsewhere.c
+../refused/assembly_never_ends.c
+../refused/assembly_without_parameters.c
+
+# --replace refused
+--replace none=asm/note.s program.c
+--replace total=asm/note.s program.c
+--replace zzz=asm/note.s --replace aaa=asm/note.s program.c
+--replace test_main=asm/note.s program.c
+--replace add_wide=asm/none.s program.c
+--replace add_wide=asm/note.s program.c
+program.c --replace
+
+# --opt-limit: its message says which application was the last, the ROM what ran before it
+--opt-limit 0 program.c
+--opt-limit 1 program.c
+--opt-limit 5 --replace add_wide=asm/add_wide_low.s program.c
+--opt-limit 30 program.c
+--opt-limit 60 program.c
+--opt-limit 100 program.c
+--opt-limit 1000000 program.c
+DAMPF_OPT_LIMIT=20 program.c
+DAMPF_OPT_LIMIT=20 --opt-limit 40 program.c
+DAMPF_OPT_LIMIT=-1 program.c
+--opt-limit -1 program.c
+--opt-limit many program.c
+# an index and a value that only stay apart while the pointer's load counts as a read of its index
+--opt-limit 2 ../../../../dampf/src/test/resources/exec/indexed_pointer.c
+--opt-limit 3 ../../../../dampf/src/test/resources/exec/indexed_pointer.c
+--opt-limit 90 ../../../../dampf/src/test/resources/exec/indexed_pointer.c
+# an index that is a constant
+--opt-limit 8 ../../../../dampf/src/test/resources/exec/regress_store_at_blank_line.c
+# with a limit a missed budget and a late register write are warnings
+--opt-limit 12 ../refused/budget_exceeded.c
+--opt-limit 12 ../refused/budget_without_bound.c
+--opt-limit 12 ../refused/irq_writes_too_late.c
+--opt-limit 12 ../refused/irq_loop_before_write.c

@@ -1,0 +1,127 @@
+# compiler/dampfr/codegen/lir-known-passing.txt: the gate of dampfrLirDiff, the count that matters.
+#
+# The C tests (compiler/dampf/src/test/resources/exec/<name>.c, compiler/dampfr/codegen/fixtures/<name>.c) whose
+# LIR must match Java's byte-for-byte on the pipeline dampf compiles with: Reachable, the MIR
+# optimizer, the MIR steps just before selection, selection, the LIR passes. A listed test that
+# differs fails the build; one that matches and is not listed is reported.
+#
+# Not to be confused with lir-raw-mir-known-passing.txt (dampfrLirRawMirDiff), the same comparison
+# with the MIR optimizer off. Until slice 3r this file held that list.
+#
+# Slice-3s (pipeline): the first list on optimised MIR, 34 of 93.
+# Wrapped constants, converted arguments: the new test prototypes, 35 of 94.
+tiny
+arith32
+banks
+c23_anon_struct
+c23_binary_literals
+c23_bool
+c23_digit_separators
+c23_embed
+c23_empty_parens
+c23_enum_underlying
+c23_fallthrough
+c23_generic
+c23_generic_dispatch
+c23_maybe_unused
+c23_nodiscard
+c23_nullptr
+c23_static_assert
+c23_typeof
+calls
+compare_sum
+constexpr_objects
+divide_known_sign
+fixed_point
+locals
+pointer_to_int
+prototypes
+regress_byte_high_byte
+regress_local_array_index
+regress_phi_overlap
+regress_phi_through_cast
+regress_pointer_index_sum
+shift_constant
+sizeof_types
+typedef_struct_tag
+wrap8
+x_counters
+#
+# Slice-3t-marks: 65 of 94. A value stepped in place keeps its place (LMark).
+asm_functions
+bank_7f
+bank_7f_pointers
+bit_select
+byte_loops
+compound_side_effects
+const_elements
+control
+dead_loops
+flags_after
+hint_range
+indexed_pointer
+induction_tests_moved
+inlined_everywhere
+loop_test_moved
+pointer_offsets
+pointers
+pointer_to_array
+regress_branch_phis
+regress_branch_reads_phi
+regress_byte_dec
+regress_x_step_address
+returns
+signed_compare
+split_words
+string_h
+strings
+switch_narrow
+tables
+unstored
+x_stepped
+#
+# Slice-3t-small: 80 of 94. Hardware registers addressed long, HighByteZero, Widths, jump tables.
+c23_unreachable
+compare
+bitops
+enums
+eight_bit_stretches
+enum_objects
+global_index_offset
+inlined_outer_loop
+loop_bounds
+loop_collapse
+multiply_runtime
+regress_signed_compare_value
+regress_x_two_entries
+romdata
+switch_table
+#
+# Slice-3u-regchoice: 96 of 101. Every blank line is an item of its own in Java, too.
+# Slice-3v-interrupts: 82 of 94. Interrupt handlers.
+address_of_locals
+array_pointers
+array_sizes
+compare_zero
+constant_expressions
+context_copies
+expression_types
+interrupts
+licm_likely
+mul_by_256
+names_in_scope
+pair_loops
+pointer_index
+published
+register_part_of_loop
+regress_do_conditional
+regress_phi_copy_flags
+regress_store_at_blank_line
+regress_y_index_range
+copy_before_phi
+copy_loops
+copy_then_index
+ram_copy
+rom_copy
+rom_copy_7f
+step_before_use

@@ -1,0 +1,612 @@
+The cases of dampfrPreprocessDiff (java-side/PreprocessDump.java): first those of
+dampf.frontend.pp.PreprocessTest, then what they leave out. A line of four slashes and a name starts
+a case, " | " and a definition after the name gives -D. The files they include are in files/.
+
+//// standard_example_3
+#define x 3
+#define f(a) f(x * (a))
+#undef x
+#define x 2
+#define g f
+#define z z[0]
+#define h g(~
+#define m(a) a(w)
+#define w 0,1
+#define t(a) a
+#define p() int
+#define q(x) x
+#define r(x,y) x ## y
+#define str(x) # x
+f(y+1) + f(f(z)) % t(t(g)(0) + t)(1);
+g(x+(3,4)-w) | h 5) & m
+(f)^m(m);
+p() i[q()] = { q(1), r(2,3), r(4,), r(,5), r(,) };
+char c[2][6] = { str(hello), str() };
+//// standard_example_4
+#define str(s) # s
+#define xstr(s) str(s)
+#define debug(s, t) printf("x" # s "= %d, x" # t "= %s", \
+ x ## s, x ## t)
+#define glue(a, b) a ## b
+#define xglue(a, b) glue(a, b)
+#define HIGHLOW "hello"
+#define LOW LOW ", world"
+debug(1, 2);
+fputs(str(strncmp("abc\0d", "abc", '\4') // this goes away
+ == 0) str(: @\n), s);
+glue(HIGH, LOW);
+xglue(HIGH, LOW)
+//// standard_example_5
+#define t(x,y,z) x ## y ## z
+int j[] = { t(1,2,3), t(,4,5), t(6,,7), t(8,9,),
+ t(10,,), t(,11,), t(,,12), t(,,) };
+//// standard_example_7
+#define debug(...) fprintf(stderr, __VA_ARGS__)
+#define showlist(...) puts(#__VA_ARGS__)
+#define report(test, ...) ((test)?puts(#test): printf(__VA_ARGS__))
+debug("Flag");
+debug("X = %d\n", x);
+showlist(The first, second, and third items.);
+report(x>y, "x is %d but y is %d", x, y);
+//// no_self_expansion
+#define x x + 1
+#define a b a
+#define b a b
+#define f(n) f(n)
+x; a; f(2)
+//// empty_argument_space
+#define S(x) #x
+#define T(x) S(x)
+#define f13(p0) p0 ## p0 p0
+#define h(p0) a p0
+#define k(p0)  p0
+T((f13(), a)) T((h(), a)) T((k(), a)) T([h()b]) T([f13()b])
+#if f13() 1
+1
+#endif
+//// conditions
+#define A 3
+#if A * 2 == 6 && defined A && !defined(B)
+yes1
+#endif
+#if -1 < 0u
+no
+#else
+yes2
+#endif
+#if 0 && (1 / 0)
+no
+#elif 1 ? 2 : (1 / 0)
+yes3
+#endif
+#if UNDEFINED_NAME == 0 && 0x10 == 16 && 010 == 8 && 'a' == 97 && '\xff' < 0
+yes4
+#endif
+#ifdef A
+# ifndef A
+no
+# elif 1
+yes5
+# endif
+#endif
+#if (1 << 62) > 0 && (-8 >> 1) == -4 && 18446744073709551615 == -1
+yes6
+#endif
+#if 0
+#if 1
+no
+#else
+no
+#endif
+#elif 2 > 1
+yes7
+#endif
+//// defines | N=7 | F(x)=1 | BARE | EMPTY= | TWO=1 = 2
+__DAMPF__ N __STDC_VERSION__ F(3) BARE [EMPTY] TWO __STDC__ __STDC_HOSTED__
+//// positions
+#include <h.h>
+#include "include/h.h"
+#define TWO 2
+  int a = TWO;  /* a comment
+over two lines */ int b;
+int c = \
+  3;
+
+
+
+
+
+int d;
+//// line
+#line 3
+//// include_next
+#include_next <x.h>
+//// warning
+#warning x
+//// include_of_a_macro
+#define M <x.h>
+#include M
+//// va_opt
+#define v(...) __VA_OPT__(,)
+//// counter
+__COUNTER__
+//// has_include
+#if __has_include(<x.h>)
+#endif
+//// named_variadic
+#define n(a...) a
+//// embed
+const uint8_t d[] = {
+#embed "data.bin"
+};
+//// embed_empty
+const uint8_t d[] = { 0,
+#embed "empty.bin"
+};
+//// embed_missing
+#embed "no-such-file.bin"
+//// embed_limit
+const uint8_t d[] = {
+#embed "data.bin" limit(3)
+};
+//// embed_limit_larger
+const uint8_t d[] = {
+#embed "data.bin" limit(10)
+};
+//// embed_prefix_suffix
+const uint8_t d[] = {
+#embed "data.bin" prefix(0xAA,) suffix(, 0xBB)
+};
+//// embed_if_empty
+const uint8_t d[] = {
+#embed "empty.bin" if_empty(0)
+};
+//// embed_if_empty_with_bytes
+const uint8_t d[] = {
+#embed "data.bin" if_empty(0xFF)
+};
+//// embed_unknown_parameter
+#embed "x.bin" wigwam(4)
+//// embed_limit_no_constant
+#embed "x.bin" limit(x)
+//// embed_limit_hexadecimal
+#embed "data.bin" limit(0x2)
+//// embed_limit_zero
+int a[] = {
+#embed "data.bin" limit(0) if_empty(1, 2) prefix(3)
+};
+//// embed_system_and_absent_parameters
+int a[] = {
+#embed <h.h> limit( 4 ) prefix( (1), ) suffix()
+, 1 };
+//// embed_at_the_start
+#embed "data.bin"
+, 1
+//// embed_nothing
+#embed
+//// embed_name
+#embed data
+//// embed_open
+#embed <data.bin
+//// embed_no_parameter_name
+#embed "data.bin" 3
+//// embed_no_parenthesis
+#embed "data.bin" limit 3
+//// embed_parenthesis_open
+#embed "data.bin" prefix((1)
+//// unterminated_if
+int x;
+#if 1
+//// too_few_arguments
+#define f(a, b) a
+f(1)
+//// error
+
+#error stop here
+//// division_by_zero
+#if 1 / 0
+#endif
+//// too_many_arguments
+#define f(a, b) a
+  f(1, 2,
+  3)
+//// arguments_for_none
+#define f() a
+f() f( ) f(1)
+//// unterminated_arguments
+#define f(a) a
+int x; f(1, (2)
+int y;
+//// unterminated_comment
+int x;
+  /* never closed
+//// comment_made_by_paste
+#define p(a, b) a ## b
+p(/, *)
+//// bad_paste
+#define p(a, b) a ## b
+ p(+, x)
+//// error_spelling
+
+  # /* a */ error  a   "b"/**/c @
+//// invalid_directive
+#foo bar
+//// invalid_directive_number
+# 12 "file.c"
+//// directives_not_supported
+#ident "x"
+//// define_no_name
+#define
+//// define_number
+  #define 12 x
+//// define_defined
+#define defined 1
+//// define_va_args_body
+#define a __VA_ARGS__
+//// define_paste_at_the_start
+#define a(x) ## x
+//// define_paste_at_the_end
+#define a x ##
+//// define_string_of_no_parameter
+#define a(x) # y
+//// define_string_at_the_end
+#define a(x) x #
+//// define_parameters_open
+#define a(x
+//// define_parameters_end
+#define a(x,
+//// define_parameters_no_comma
+#define a(x y) x
+//// define_parameter_number
+#define a(x, 1) x
+//// define_parameter_twice
+#define a(x, x) x
+//// define_parameter_va_args
+#define a(__VA_ARGS__) x
+//// define_after_dots
+#define a(..., x) x
+//// undef_nothing
+#undef
+//// ifdef_nothing
+#ifdef
+#endif
+//// ifndef_number
+#ifndef 3
+#endif
+//// elif_without_if
+#elif 1
+//// elif_after_else
+#if 1
+#else
+#elif 1
+#endif
+//// else_without_if
+int a;
+#else
+//// else_after_else
+#ifdef X
+#else
+#else
+#endif
+//// endif_without_if
+#endif
+//// unterminated_ifdef
+#ifndef X
+#ifdef Y
+#endif
+//// if_nothing
+#define E
+#if E
+#endif
+//// if_bare
+#if
+#endif
+//// if_two_values
+#if 1 2
+#endif
+//// if_ends_early
+#if 1 +
+#endif
+//// if_no_closing
+#if (1
+#endif
+//// if_no_colon
+#if 1 ? 2
+#endif
+//// if_string
+#if "a"
+#endif
+//// if_assignment
+#if A = 1
+#endif
+//// if_stray
+#if 1 + @
+#endif
+//// if_bad_number
+#if 12abc
+#endif
+//// if_bad_octal
+#if 089
+#endif
+//// if_too_large
+#if 18446744073709551616
+#endif
+//// if_empty_hex
+#if 0x
+#endif
+//// if_float
+#if 1.5
+#endif
+//// if_wide_character
+#if L'a'
+#endif
+//// if_two_characters
+#if 'ab'
+#endif
+//// if_no_character
+#if ''
+#endif
+//// if_bad_hex_character
+#if '\xg'
+#endif
+//// if_bad_octal_character
+#if '\18'
+#endif
+//// if_defined_nothing
+#if defined
+#endif
+//// if_defined_open
+#if defined(A
+#endif
+//// if_defined_number
+#if defined(1)
+#endif
+//// if_remainder_by_zero
+#if 1 || 1 % 0
+int a;
+#endif
+#if 1 % 0
+#endif
+//// arithmetic
+#define V(n, ...) #n __VA_ARGS__
+#if (-9223372036854775807 - 1) / -1 < 0 && (-9223372036854775807 - 1) % -1 == 0
+a1
+#endif
+#if -1 / 2u == 9223372036854775807 && -1 % 10u == 5
+a2
+#endif
+#if (1 << 64) == 0 && (1 << -1) == 0 && (-1 >> 64) == -1 && (-1 >> 200) == -1 && (1 >> 64) == 0
+a3
+#endif
+#if (-1u >> 64) == 0 && (-1u >> 63) == 1 && ((-1 >> 1) < 0) && 1u - 2 > 0
+a4
+#endif
+#if '\n' == 10 && '\t' == 9 && '\r' == 13 && '\a' == 7 && '\b' == 8 && '\f' == 12 && '\v' == 11
+a5
+#endif
+#if '\\' == 92 && '\'' == 39 && '\0' == 0 && '\101' == 65 && '\377' == -1 && '\x41' == 65 && '"' == 34
+a6
+#endif
+#if 0xFFFFFFFFFFFFFFFF == -1 && 0xffLLU > 0 && 0L == 0 && ~0u > 0 && !5 == 0 && +3 == - -3
+a7
+#endif
+#if (1 ? -1 : 0u) > 0 && (0 ? 1 / 0 : 1) && (1 | 6) == 7 && (5 ^ 1) == 4 && (6 & 3) == 2
+a8
+#endif
+#if 3 >= 3 && 3 <= 3 && !(3 > 3) && !(3 < 3) && -1 >= 1u && 1u <= -1 && 7 % 4 * 2 - 1 == 5
+a9
+#endif
+#if 9223372036854775807 * 2 == -2 && 9223372036854775807 + 1 < 0 && 1 != 2
+a10
+#endif
+//// defined_out_of_a_macro
+#define HAS defined(HAS) && defined X
+#define X
+#if HAS
+yes
+#endif
+//// include_nothing
+#include
+//// include_number
+#include 3
+//// include_wide
+#include L"h.h"
+//// include_open
+#include <h.h
+//// include_missing
+int a;
+  #include "no/such.h"
+//// include_missing_system
+#include <no such  .h>
+//// include_the_hosts
+#include <stdio.h>
+//// include_itself_forever
+#include "self.h"
+//// error_in_a_header
+#include "outer.h"
+//// own_headers
+#include <stdint.h>
+#include <dampf.h>
+#include <string.h>
+#include "string.h"
+DAMPF_RANGE(a, 1, 2); if (DAMPF_LIKELY(x)) unreachable();
+DAMPF_BUDGET(100) DAMPF_INTERRUPT(nmi) void f(void) DAMPF_ASM("x.s") { }
+//// guards
+#include "inc/g.h"
+#include <g.h>
+#include "inc/../inc/g.h"
+int a; /*
+*/ int b;
+//// include_over_several_lines
+#include \
+  <h.h> /* and
+  more */
+int line_4;
+//// include_in_the_middle
+int a[] = { 1,
+#include <h.h>
+  2 }; int b;
+//// skipped_group
+#if 0
+#error no
+#foo
+#include "no/such.h"
+#ifdef
+#endif
+#define X( 1
+f(
+' "
+#endif
+int a;
+//// pragmas
+int a;
+#pragma  omp   parallel for(x)
+  int b; # pragma no
+    #pragma
+int c;
+
+
+
+
+
+
+
+
+
+
+#pragma far away
+int d;
+//// line_and_file
+#define L __LINE__
+#define F() __FILE__ L
+__LINE__ L F(
+) __FILE__ \
+L __LINE__
+#define __LINE__ 5
+__LINE__ L
+//// unsupported_names_defined
+#define __DATE__ "today"
+__DATE__
+#define _Pragma(x)
+_Pragma("y") _Pragma
+//// unsupported_name_in_an_argument
+#define f(x) 1
+#define g(x) x
+f(__TIME__)
+  g(__TIME__)
+//// arguments_from_after_the_macro
+#define f(a) a*g
+#define g(a) f(a)
+f(2)(9) f(2)(9)(1)
+#define r(a) r
+#define s r
+r(1)(2) s(1)(2)
+//// spacing
+#define E
+#define P(x) x
+#define N 1
+#define M -
+#define D .
+#define H #
+#define W a
+-M -E- +P(+)+ N.5 N+1 0xE P(+)1 1e P(-)1 D D.. D5 W W N W"s" W'c' /P(/) /P(*) <P(<)= >P(=) &P(&) #P(#) H H P(0x1p)P(-) P(0X1P)P(+) P(1E)P(-)
+x=P(-)1; a P(b)c; P( a  b )P(c); P()P()x;
+P(L)"s" P(u8)'c' P(a).P(5) P(1).5 P(...).
+%P(:) P($)a P(@)@
+//// long_gaps
+int a;
+
+
+
+
+
+
+
+
+int b;
+
+
+
+
+
+
+
+
+
+int c; int
+e;
+//// multiline_invocation
+#define f(a, b) a + b
+int x = f(1,
+
+  2); int y = f
+
+(3, f(4,
+5)) ; z
+#define EMPTY
+  EMPTY int w;
+//// directive_in_an_invocation
+#define f(a) a
+f(1
+#define g 2
++ g)
+//// splices
+#def\
+ine A 1 \
+ + 2
+in\
+t a\
+b = A; "a\
+b" 'c' /\
+* no */ x /\
+/ no \
+ no
+int y;
+//// characters
+"a\"b" '\'' "open
+'open
+L"w" u8"w" u'w' U"w" u8'w' L"open
+@ ` \ $a a$ .5 1.e+5 0x1p-3 1e+ 1..2 .. ... .... <:
+"äöü €" 'ä' /* ä */ x "𝄞" y
+#define S(x) #x
+S("ä\n" 'a' '\\' "\"")  S( a	b  c ) S(@ \ ) S(L"x")
+//// not_ascii_outside_of_a_string
+#define P(x) x
+aä P(ä)b P(ä)ä P(1)² 𝄞x P(𝄞)y é
+//// paste_and_stringify
+#define cat(a, b) a ## b
+#define str(a) #a
+#define both(a, b) #a ## b
+#define three(a) x ## a ## y a
+#define str2(a) L ## #a
+#define obj a ## b #c
+#define self cat(se, lf)
+cat(a, b c) cat(a b, c) cat(, ) [cat(,x)] cat(1, .5e) cat(<, <=) cat(L, "s") both(a, )
+three() three(1 2) str2(a b) obj self cat(cat, 3) str( a  + "b" ) cat(.,5) cat(#, #)
+//// variadic
+#define v(a, ...) [a|__VA_ARGS__]
+#define w(...) {__VA_ARGS__} #__VA_ARGS__
+v(1) v(1,) v(1, 2, (3, 4)) v() w() w(,) w(a, b)
+#define u(a, ...) a ## __VA_ARGS__
+u(1, 2, 3) u(1)
+//// names_without_arguments
+#define f(x) x
+#define g f
+f; g; g(1); f g (2); (f)(3); f
+//// redefined
+#define A 1
+A
+#undef A
+A
+#define A(x) x
+A A(2)
+#define A (x)
+A A(2)
+#undef NONE
+//// null_directives
+#
+ # /* x */
+a # b
+ int c;
+//// no_newline_at_the_end | D
+int a; D

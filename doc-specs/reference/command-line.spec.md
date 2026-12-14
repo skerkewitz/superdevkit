@@ -1,19 +1,19 @@
 ---
 title: Command line
 sources:
-  - compiler/src/main/java/dampf/ConfigFile.java
+  - compiler/dampf/src/main/java/dampf/ConfigFile.java
   - docs/adr/6F3CJW9N-options-can-be-kept-in-an-argument-file-given-by.md
   - docs/adr/6FKYXP8C-dampf-compiles-a-library-s-files-without-the.md
-  - compiler/src/main/java/dampf/Main.java
-  - compiler/src/main/java/dampf/Compiler.java
-  - compiler/src/main/java/dampf/tools/*.java
-  - compiler/src/main/java/dampf/frontend/Diagnostic.java
-  - compiler/src/main/java/dampf/frontend/Preprocessor.java
-  - compiler/src/main/java/dampf/frontend/pp/Preprocess.java
-  - compiler/src/main/java/dampf/util/PassLimit.java
+  - compiler/dampf/src/main/java/dampf/Main.java
+  - compiler/dampf/src/main/java/dampf/Compiler.java
+  - compiler/dampf/src/main/java/dampf/tools/*.java
+  - compiler/dampf/src/main/java/dampf/frontend/Diagnostic.java
+  - compiler/dampf/src/main/java/dampf/frontend/Preprocessor.java
+  - compiler/dampf/src/main/java/dampf/frontend/pp/Preprocess.java
+  - compiler/dampf/src/main/java/dampf/util/PassLimit.java
   - README.md
-  - compiler/src/main/java/dampf/AsmFunctions.java
-  - compiler/src/main/java/dampf/check/CallGraph.java
+  - compiler/dampf/src/main/java/dampf/AsmFunctions.java
+  - compiler/dampf/src/main/java/dampf/check/CallGraph.java
 audience: Users looking up a command or an option
 ---
 

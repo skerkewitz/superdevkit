@@ -28,11 +28,11 @@ public final class SourceStamp {
 
     /** The files and folders of a repository whose sources the stamp covers. */
     static final List<String> SOURCES = List.of("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts",
-            "compiler/build.gradle.kts", "cli/src/main", "compiler/src/main");
+            "compiler/dampf/build.gradle.kts", "cli/src/main", "compiler/dampf/src/main");
 
     /** Whether {@code home} is a repository of the kit, whose sources an installation is built from. */
     public static boolean isRepository(Path home) {
-        return Files.isDirectory(home.resolve("compiler/src/main")) && Files.isDirectory(home.resolve("cli/src/main"));
+        return Files.isDirectory(home.resolve("compiler/dampf/src/main")) && Files.isDirectory(home.resolve("cli/src/main"));
     }
 
     /** The stamp of the repository at {@code home}. */
