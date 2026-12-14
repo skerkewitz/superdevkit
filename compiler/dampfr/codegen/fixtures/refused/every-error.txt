@@ -235,6 +235,8 @@ void f(void) DAMPF_ASM(x) { }
 void f(void) DAMPF_ASM("") { }
 void f(void) DAMPF_ASM(" ") { }
 void f(void) DAMPF_ASM("a\q") { }
+void f(void) DAMPF_ASM("a\400") { }
+void f(void) DAMPF_ASM("a�") { }
 void f(void) DAMPF_ASM(L"a") { }
 void f(void) DAMPF_ASM("a.s") DAMPF_ASM("b.s") { }
 DAMPF_ASM("a.s") void f(void) { }
@@ -462,6 +464,9 @@ uint8_t x[][2] = { "ab", "c" };
 uint8_t x[2] = "a\q";
 uint8_t x[2] = "a\a";
 uint8_t x[2] = "\400";
+uint8_t x[2] = "ä";
+uint8_t x[2] = "€";
+uint8_t x[2] = "�";
 uint8_t x[2] = L"a";
 uint8_t x[1][2] = { "\400" };
 struct s x = 1;
@@ -505,6 +510,8 @@ s = "\101";
 s = "\0012";
 s = "\012\18\377";
 s = "\400";
+s = "aä€😀\xe4";
+s = "�";
 s = "\x4g";
 s = "\x00ff";
 s = "\x141";
@@ -1071,6 +1078,7 @@ static_assert(0, "a" "b");
 static_assert(0, "\q");
 static_assert(0, "\a");
 static_assert(1, "\400");
+static_assert(0, "Grüße");
 static_assert(u, L"a");
 static_assert(0, "\101");
 static_assert(u);

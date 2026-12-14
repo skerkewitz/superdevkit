@@ -9,7 +9,7 @@ mod value;
 
 use crate::ast::*;
 use crate::check::{fold, promote_int};
-use crate::lex::{IntSuffix, Keyword, Tok, TokKind};
+use crate::lex::{IntSuffix, Keyword, Text, Tok, TokKind};
 use crate::source::SourcePos;
 use crate::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -559,7 +559,7 @@ impl Parser {
             if let TokKind::Refused { message, subset } = self.peek().clone() {
                 return Err(refused(&pos, message, subset));
             }
-            self.string_literal()?
+            self.string_literal()?.shown
         } else {
             String::new()
         };
@@ -574,7 +574,7 @@ impl Parser {
     }
 
     /// The string literals at the cursor, joined.
-    fn string_literal(&mut self) -> Result<String, ParseError> {
+    fn string_literal(&mut self) -> Result<Text, ParseError> {
         let mut content = match self.peek().clone() {
             TokKind::StringLit(s) => s,
             TokKind::Refused { message, subset } => return Err(refused(self.peek_pos(), message, subset)),
@@ -583,7 +583,7 @@ impl Parser {
         self.bump();
         while let TokKind::StringLit(s) = self.peek().clone() {
             self.bump();
-            content.push_str(&s);
+            content.push(&s);
         }
         Ok(content)
     }
@@ -874,8 +874,8 @@ impl Parser {
             }
             Some("asm") => {
                 let file = match argument {
-                    Some(TokKind::StringLit(file)) => file,
-                    Some(TokKind::Refused { message, .. }) if message.starts_with("escape") =>
+                    Some(TokKind::StringLit(file)) => &file.shown,
+                    Some(TokKind::Refused { message, .. }) if is_about_a_string(message) && !message.starts_with("wide") =>
                         return Err(error(&pos, format!("DAMPF_ASM: {message}"))),
                     _ => return Err(error(&pos, "DAMPF_ASM needs one string, the assembly file: DAMPF_ASM(\"asm/f.s\")")),
                 };
@@ -1019,7 +1019,7 @@ impl Parser {
             TokKind::RParen => ")".to_string(),
             TokKind::Star => "*".to_string(),
             TokKind::Comma => ",".to_string(),
-            TokKind::StringLit(s) => format!("\"{s}\""),
+            TokKind::StringLit(s) => format!("\"{}\"", s.shown),
             other => format!("{other:?}"),
         }).collect()
     }
@@ -1436,7 +1436,7 @@ impl Parser {
             return Ok(n);
         }
         if let (Type::Array { element, length }, true) = (ty, self.at_string_initializer()) {
-            let bytes = literal_bytes(&self.string_literal()?);
+            let bytes = self.string_literal()?.bytes;
             let n = if *length < 0 { bytes.len() as i32 + 1 } else { *length };
             if self.storage(element).is_none_or(|t| t.bits != 8) || bytes.len() as i32 > n {
                 return Err(error(&pos, "string literal does not fit"));
@@ -1448,7 +1448,7 @@ impl Parser {
         }
         if !is_scalar_type(ty) {
             if let (Type::Array { .. }, TokKind::Refused { message, subset: false }) = (ty, self.peek())
-                && ["escape ", "wide and unicode string"].iter().any(|s| message.starts_with(s)) {
+                && is_about_a_string(message) {
                 return Err(error(&pos, message.clone()));
             }
             return Err(error(&pos, "an array or struct needs a brace initializer"));
@@ -2260,9 +2260,9 @@ fn is_type_keyword(name: &str) -> bool {
 
 fn is_typeof(name: &str) -> bool { matches!(name, "typeof" | "__typeof__" | "__typeof" | "typeof_unqual" | "__typeof_unqual__") }
 
-/// The bytes of a string literal's characters. The lexer keeps each byte as one `char`.
-fn literal_bytes(content: &str) -> Vec<u8> {
-    content.chars().map(|c| c as u32 as u8).collect()
+/// Whether the message of a refused constant is about a string literal.
+fn is_about_a_string(message: &str) -> bool {
+    ["escape ", "a character of the string ", "wide and unicode string "].iter().any(|s| message.starts_with(s))
 }
 
 /// The integer types that are known without `<stdint.h>`, and C23's `bool`.
@@ -2311,15 +2311,15 @@ impl Parser {
 
     /// Creates the hidden global of a string literal. The name is the literal with its quotes
     /// (`"VERSION 1.4.0"`), matching AstBuilder.
-    fn string_object(&mut self, content: &str, pos: &SourcePos) -> Rc<Variable> {
-        let bytes = literal_bytes(content);
+    fn string_object(&mut self, content: &Text, pos: &SourcePos) -> Rc<Variable> {
+        let bytes = &content.bytes;
         let ty = Type::Array { element: Box::new(Type::Int(I8)), length: bytes.len() as i32 + 1 };
         let n = self.anonymous;
         self.anonymous += 1;
         // `mir_label` strips `_g_` and prepends one `_`: `__str<n>` on the MIR side.
         let label = self.unique_label("_g_", &format!("_str{n}"));
         let var = Rc::new(Variable {
-            name: format!("\"{}\"", content.replace('\n', "\\n")), label, ty, kind: Kind::Global,
+            name: format!("\"{}\"", content.shown.replace('\n', "\\n")), label, ty, kind: Kind::Global,
             pos: pos.clone(), read_only: true, const_value: None,
         });
         // The NUL at the end is a byte no item covers, which is 0.
