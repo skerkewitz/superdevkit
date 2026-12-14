@@ -2039,7 +2039,7 @@ tasks.register("dampfrCoverage") {
 
         val data = work.resolve("all.profdata").path
         output(profdata, "merge", "-sparse", "-o", data, *counts.listFiles()!!.map { it.path }.toTypedArray())
-        val objects = (testPrograms + listOf(mir, frontend, emulator)).distinct().filter { it != dampfr }.flatMap { listOf("-object", it) }
+        val objects = (testPrograms + listOf(dump, mir, frontend, emulator)).distinct().filter { it != dampfr }.flatMap { listOf("-object", it) }
         val arguments = arrayOf(dampfr, *objects.toTypedArray(), "-instr-profile=$data",
             "-ignore-filename-regex=/tests/|/tests\\.rs$|/rustc/|/\\.cargo/")
         val summary = report.resolve("summary.txt")
