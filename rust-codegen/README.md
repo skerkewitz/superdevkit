@@ -136,7 +136,8 @@ fails the build; one not yet listed is reported informationally. All of them exc
 Slice-1:
 
 - `dampf.lir.LItem` / `LInstr` / `LLabel` / `LDirective` / `LSourceLine` / `LFunction` /
-  `LBlock` / `LUnit` → `src/lir/mod.rs`
+  `LBlock` / `LUnit` → `src/lir/mod.rs`, `LInstr` in `src/lir/instr.rs` (read once when it is made and
+  shared by its copies) with the interned names of `src/lir/name.rs`
 - `dampf.lir.LPrinter` → `src/lir/printer.rs`
 - `dampf.lir.LParser` → `src/lir/parser.rs`
 

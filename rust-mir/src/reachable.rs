@@ -8,7 +8,7 @@
 //! all stays: a test or a debugger may read it by its name.
 
 use crate::mir::*;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// Removes from `m` what `roots` do not reach; returns how many functions and globals went.
 pub fn run(m: &mut Module, roots: &[&str]) -> usize {
@@ -39,7 +39,7 @@ pub fn need_code(m: &Module, roots: &[&str]) -> HashSet<String> {
 /// Every symbol `work` reaches through calls, taken addresses and the globals' initial contents.
 fn reached(m: &Module, mut work: Vec<String>) -> HashSet<String> {
     let globals: HashMap<&str, &Global> = m.globals.iter().map(|g| (g.symbol.as_str(), g)).collect();
-    let mut reached: HashSet<String> = HashSet::new();
+    let mut reached: HashSet<String> = HashSet::default();
     while let Some(s) = work.pop() {
         if reached.contains(&s) {
             continue;

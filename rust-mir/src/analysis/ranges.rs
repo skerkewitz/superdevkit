@@ -9,9 +9,10 @@ use crate::analysis::counted_loops::{self, CountedLoops, Oracle};
 use crate::cfg;
 use crate::loops;
 use crate::mir::{
-    BinOp, Block, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, Pred, SlotId, Value,
+    BinOp, Block, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, Pred, Value,
 };
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
+use std::rc::Rc;
 
 /// Changes of one value before it is widened.
 pub const WIDEN_AFTER: u32 = 24;
@@ -121,34 +122,42 @@ pub fn swap(p: Pred) -> Pred {
 
 // ---------------------------------------------------------------- Value key
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// A value a condition can say something about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Key {
     Const(MType, i64),
     Param(ParamId),
-    Global(String),
-    Slot(SlotId),
     Undef(MType),
     Instr(InstrId),
+    /// Of a global or a slot: no integer, so nothing is ever known of it.
+    Address,
 }
 
 fn key_of(v: &Value) -> Key {
     match v {
         Value::Const { ty, bits, .. } => Key::Const(*ty, *bits),
         Value::Param(p) => Key::Param(*p),
-        Value::GlobalAddr(s) => Key::Global(s.clone()),
-        Value::SlotAddr(s) => Key::Slot(*s),
+        Value::GlobalAddr(_) | Value::SlotAddr(_) => Key::Address,
         Value::Undef(t) => Key::Undef(*t),
         Value::Instr(i) => Key::Instr(*i),
     }
+}
+
+/// What conditions say of values: the interval a value is in, and a constant it is not.
+#[derive(Clone, Default, Debug)]
+struct Facts {
+    refine: HashMap<Key, Both>,
+    not_equal: HashMap<Key, i64>,
 }
 
 // ---------------------------------------------------------------- Ranges
 
 #[derive(Clone)]
 pub struct Ranges {
-    range: HashMap<Key, Both>,
-    refine: HashMap<BlockId, HashMap<Key, Both>>,
-    not_equal: HashMap<BlockId, HashMap<Key, i64>>,
+    /// By the instruction's id.
+    range: Vec<Option<Both>>,
+    /// What holds in each block, by its id. A block that learns nothing shares its dominator's.
+    facts: Vec<Option<Rc<Facts>>>,
     /// Loop counters: Phi instr id → index into `loops_`.
     counters: HashMap<InstrId, usize>,
     /// What each counter's loop said in the last evaluation of the counter.
@@ -156,7 +165,7 @@ pub struct Ranges {
     /// Counted loops (immutable after construction).
     loops_: Vec<counted_loops::Loop>,
     /// Ranges of a first pass, for conditions between two values (`None` in the first pass).
-    prior: Option<HashMap<Key, Both>>,
+    prior: Option<Vec<Option<Both>>>,
     variable_conditions: bool,
     rounds: u32,
 }
@@ -167,18 +176,17 @@ impl Ranges {
         let idom = cfg::idoms(f);
         let rpo = cfg::reverse_postorder(f);
         let loops_ = CountedLoops::find_with(f, &idom);
-        let mut counters: HashMap<InstrId, usize> = HashMap::new();
+        let mut counters: HashMap<InstrId, usize> = HashMap::default();
         for (li, l) in loops_.iter().enumerate() {
             for c in &l.counters {
                 counters.insert(c.phi, li);
             }
         }
         let mut this = Ranges {
-            range: HashMap::new(),
-            refine: HashMap::new(),
-            not_equal: HashMap::new(),
+            range: Vec::new(),
+            facts: Vec::new(),
             counters,
-            counted: HashMap::new(),
+            counted: HashMap::default(),
             loops_,
             prior: None,
             variable_conditions: false,
@@ -189,8 +197,6 @@ impl Ranges {
             // a second pass: a condition between two values (r < n) bounds each by the other's
             // range from the first pass, which holds for every execution
             this.prior = Some(std::mem::take(&mut this.range));
-            this.refine.clear();
-            this.not_equal.clear();
             this.counted.clear();
             this.rounds = 0;
             this.solve(f, &idom, &rpo);
@@ -224,11 +230,13 @@ impl Ranges {
     /// goes): `new_ids` is the result of [`cfg::remove_unreachable_renumbering`]. Java's maps
     /// are keyed by the block objects, which keep their identity.
     pub fn renumber_blocks(&mut self, new_ids: &HashMap<BlockId, BlockId>) {
-        fn renumber<T>(m: &mut HashMap<BlockId, T>, new_ids: &HashMap<BlockId, BlockId>) {
-            *m = std::mem::take(m).into_iter().filter_map(|(b, t)| Some((*new_ids.get(&b)?, t))).collect();
+        for (old, facts) in std::mem::take(&mut self.facts).into_iter().enumerate() {
+            let Some(new) = new_ids.get(&BlockId(old)) else { continue };
+            if self.facts.len() <= new.0 {
+                self.facts.resize(new.0 + 1, None);
+            }
+            self.facts[new.0] = facts;
         }
-        renumber(&mut self.refine, new_ids);
-        renumber(&mut self.not_equal, new_ids);
         // only the solver reads the loops, and their blocks have the old ids
         self.loops_.clear();
         self.counters.clear();
@@ -239,7 +247,7 @@ impl Ranges {
     fn both(&self, f: &Function, v: &Value) -> Option<Both> {
         match v {
             Value::Const { ty, bits, .. } => if is_int(*ty) { Some(point_of_const(*ty, *bits)) } else { None },
-            Value::Instr(i) => self.range.get(&Key::Instr(*i)).copied(),
+            Value::Instr(i) => self.range.get(i.0).copied().flatten(),
             Value::Param(p) => {
                 let t = v.ty(f);
                 if is_int(t) {
@@ -258,18 +266,16 @@ impl Ranges {
     fn both_at(&self, f: &Function, v: &Value, b: BlockId) -> Option<Both> {
         let mut r = self.both(f, v)?;
         let t = v.ty(f);
-        let k = key_of(v);
-        if let Some(m) = self.refine.get(&b) {
-            if let Some(c) = m.get(&k).copied() {
-                r = match r.meet(&c) {
+        if let Some(Some(facts)) = self.facts.get(b.0) {
+            let k = key_of(v);
+            if let Some(c) = facts.refine.get(&k) {
+                r = match r.meet(c) {
                     Some(x) => reduce(x.s, x.u, t),
                     None => r, // empty: b cannot be reached; any answer will do
                 };
             }
-        }
-        if let Some(ne) = self.not_equal.get(&b) {
-            if let Some(kk) = ne.get(&k).copied() {
-                r = cut(r, kk, t);
+            if let Some(&ne) = facts.not_equal.get(&k) {
+                r = cut(r, ne, t);
             }
         }
         // a cast defined before a condition on its operand: in b it is the cast of what b
@@ -295,7 +301,7 @@ impl Ranges {
     fn prior_of(&self, f: &Function, v: &Value) -> Option<Both> {
         match v {
             Value::Const { ty, bits, .. } => if is_int(*ty) { Some(point_of_const(*ty, *bits)) } else { None },
-            Value::Instr(i) => self.prior.as_ref().and_then(|p| p.get(&Key::Instr(*i)).copied()),
+            Value::Instr(i) => self.prior.as_ref().and_then(|p| p.get(i.0).copied().flatten()),
             Value::Param(p) => {
                 if let Some(k) = f.param_known.get(p).copied() {
                     let t = v.ty(f);
@@ -310,48 +316,51 @@ impl Ranges {
     // ------------------------------------------------- solver
 
     fn solve(&mut self, f: &Function, idom: &HashMap<BlockId, BlockId>, rpo: &[BlockId]) {
-        // first: populate refine/not_equal per block from the branch at the one entry predecessor.
+        self.range = vec![None; f.nodes.len()];
+        self.facts = vec![None; f.blocks.len()];
+        // first: what each block knows from the branch at the one entry predecessor
         for &b in rpo {
-            let (mut m, mut ne) = if b == f.entry() {
-                (HashMap::new(), HashMap::new())
-            } else {
-                let dom = idom[&b];
-                (self.refine.get(&dom).cloned().unwrap_or_default(),
-                 self.not_equal.get(&dom).cloned().unwrap_or_default())
-            };
+            let mut facts = if b == f.entry() { Rc::default() } else { self.facts[idom[&b].0].clone().unwrap_or_default() };
             // the edge from the one predecessor that is not a back edge: its condition holds in b
-            let mut entry: Option<BlockId> = None;
-            let mut entries = 0usize;
-            for &p in &f.blocks[b.0].preds {
-                if p == b || !loops::dominates(b, p, idom) {
-                    entry = Some(p);
-                    entries += 1;
-                }
-            }
-            if entries == 1 {
-                let p = entry.unwrap();
+            let mut entries = f.blocks[b.0].preds.iter().filter(|&&p| p == b || !loops::dominates(b, p, idom));
+            if let (Some(&p), None) = (entries.next(), entries.next()) {
                 if p != b {
-                    self.conditions(f, p, b, &mut m, &mut ne);
+                    if let Some(c) = condition(f, p, b) {
+                        self.variable_conditions |= c.between_values(f);
+                        self.learn(f, &c, Rc::make_mut(&mut facts));
+                    }
                 }
             }
-            self.refine.insert(b, m);
-            self.not_equal.insert(b, ne);
+            self.facts[b.0] = Some(facts);
+        }
+        // and what each edge into a block with φs adds: that stays the same from round to round
+        let mut edges: HashMap<(BlockId, BlockId), Facts> = HashMap::default();
+        for &b in rpo {
+            for iid in &f.blocks[b.0].instrs {
+                let Op::Phi { from } = &f.nodes[iid.0].op else { continue };
+                for &p in from {
+                    if let (false, Some(c)) = (edges.contains_key(&(p, b)), condition(f, p, b)) {
+                        let mut facts = Facts::default();
+                        self.learn(f, &c, &mut facts);
+                        edges.insert((p, b), facts);
+                    }
+                }
+            }
         }
 
-        let mut changes: HashMap<InstrId, u32> = HashMap::new();
+        let mut changes: HashMap<InstrId, u32> = HashMap::default();
         let mut changed = true;
         while changed {
             changed = false;
             self.rounds += 1;
             for &b in rpo {
-                let iids = f.blocks[b.0].instrs.clone();
-                for iid in iids {
+                for &iid in &f.blocks[b.0].instrs {
                     let t = f.nodes[iid.0].ty;
                     if !is_int(t) { continue; }
-                    let (r, counted_upd) = self.eval(f, iid, b);
+                    let (r, counted_upd) = self.eval(f, iid, b, &edges);
                     if let Some(c) = counted_upd { self.counted.insert(iid, c); }
                     let Some(r) = r else { continue };
-                    let old = self.range.get(&Key::Instr(iid)).copied();
+                    let old = self.range[iid.0];
                     let mut next = r.join(old);
                     if Some(next) != old {
                         let n = {
@@ -379,7 +388,7 @@ impl Ranges {
                             }
                         }
                         if Some(next) != old {
-                            self.range.insert(Key::Instr(iid), next);
+                            self.range[iid.0] = Some(next);
                             changed = true;
                         }
                     }
@@ -391,16 +400,15 @@ impl Ranges {
         for _ in 0..NARROW_ROUNDS {
             let mut narrower = false;
             for &b in rpo {
-                let iids = f.blocks[b.0].instrs.clone();
-                for iid in iids {
-                    let Some(old) = self.range.get(&Key::Instr(iid)).copied() else { continue };
-                    let (r, _) = self.eval(f, iid, b);
+                for &iid in &f.blocks[b.0].instrs {
+                    let Some(old) = self.range[iid.0] else { continue };
+                    let (r, _) = self.eval(f, iid, b, &edges);
                     let both = r.and_then(|r| r.meet(&old));
                     let t = f.nodes[iid.0].ty;
                     let both = both.map(|x| reduce(x.s, x.u, t));
                     if let Some(both) = both {
                         if both != old {
-                            self.range.insert(Key::Instr(iid), both);
+                            self.range[iid.0] = Some(both);
                             narrower = true;
                         }
                     }
@@ -412,45 +420,31 @@ impl Ranges {
 
     // ------------------------------------------------- conditions
 
-    /// What `b` learns from the branch at the end of its only predecessor `p`.
-    fn conditions(&mut self, f: &Function, p: BlockId, b: BlockId, m: &mut HashMap<Key, Both>, ne: &mut HashMap<Key, i64>) {
-        let Some(tid) = f.terminator(p) else { return };
-        let Op::Branch { if_true, if_false, .. } = f.nodes[tid.0].op else { return };
-        if if_true == if_false { return; }
-        let Value::Instr(cmp_iid) = f.nodes[tid.0].ops[0] else { return };
-        let Op::Cmp(cmp_pred) = f.nodes[cmp_iid.0].op else { return };
-        let holds = b == if_true;
-        let pred = if holds { cmp_pred } else { negate(cmp_pred) };
-        let x = f.nodes[cmp_iid.0].ops[0].clone();
-        let y = f.nodes[cmp_iid.0].ops[1].clone();
-        let xt = x.ty(f);
+    /// Adds to `facts` what `c` says of the values it compares.
+    fn learn(&self, f: &Function, c: &Condition, facts: &mut Facts) {
+        let Condition { pred, x, y } = *c;
+        let (xt, yt) = (x.ty(f), y.ty(f));
         if pred == Pred::Ne && is_int(xt) && xt != MType::I1 {
-            if let Value::Const { bits, .. } = &y {
-                ne.insert(key_of(&x), *bits);
-            } else if let Value::Const { bits, .. } = &x {
-                ne.insert(key_of(&y), *bits);
+            if let Value::Const { bits, .. } = y {
+                facts.not_equal.insert(key_of(x), *bits);
+            } else if let Value::Const { bits, .. } = x {
+                facts.not_equal.insert(key_of(y), *bits);
             }
         }
-        if let Value::Const { ty, bits, .. } = &y {
-            constrain(m, &x, pred, *ty, *bits, xt);
-        } else if let Value::Const { ty, bits, .. } = &x {
-            let yt = y.ty(f);
-            constrain(m, &y, swap(pred), *ty, *bits, yt);
-        } else if is_int(xt) && xt != MType::I1 {
-            self.variable_conditions = true;
-            if self.prior.is_some() {
-                let r_y = self.prior_of(f, &y);
-                let r_x = self.prior_of(f, &x);
-                bound(m, &x, pred, r_y, xt);
-                let yt = y.ty(f);
-                bound(m, &y, swap(pred), r_x, yt);
-            }
+        let m = &mut facts.refine;
+        if let Value::Const { bits, .. } = y {
+            constrain(m, x, pred, *bits, xt);
+        } else if let Value::Const { bits, .. } = x {
+            constrain(m, y, swap(pred), *bits, yt);
+        } else if c.between_values(f) && self.prior.is_some() {
+            bound(m, x, pred, self.prior_of(f, y), xt);
+            bound(m, y, swap(pred), self.prior_of(f, x), yt);
         }
     }
 
     // ------------------------------------------------- transfer
 
-    fn eval(&self, f: &Function, iid: InstrId, b: BlockId) -> (Option<Both>, Option<Both>) {
+    fn eval(&self, f: &Function, iid: InstrId, b: BlockId, edges: &HashMap<(BlockId, BlockId), Facts>) -> (Option<Both>, Option<Both>) {
         let n = &f.nodes[iid.0];
         let t = n.ty;
         match &n.op {
@@ -460,14 +454,11 @@ impl Ranges {
                     let op = &n.ops[k];
                     let Some(o) = self.both_at(f, op, *pred) else { continue };
                     // what the edge pred -> b adds: pred's branch condition
-                    let mut edge: HashMap<Key, Both> = HashMap::new();
-                    let mut edge_ne: HashMap<Key, i64> = HashMap::new();
-                    self.conditions_ro(f, *pred, b, &mut edge, &mut edge_ne);
-                    let e = edge.get(&key_of(op)).copied();
-                    let both_o = e.and_then(|e| o.meet(&e));
-                    let x = both_o.unwrap_or(o);
-                    let xcut = match edge_ne.get(&key_of(op)).copied() {
-                        Some(ne) => cut(x, ne, t),
+                    let edge = edges.get(&(*pred, b));
+                    let e = edge.and_then(|e| e.refine.get(&key_of(op)));
+                    let x = e.and_then(|e| o.meet(e)).unwrap_or(o);
+                    let xcut = match edge.and_then(|e| e.not_equal.get(&key_of(op))) {
+                        Some(&ne) => cut(x, ne, t),
                         None => x,
                     };
                     r = Some(xcut.join(r));
@@ -517,39 +508,36 @@ impl Ranges {
             _ => (Some(whole(t)), None),
         }
     }
+}
 
-    /// Read-only variant used from `eval` to compute an edge's condition without mutating the
-    /// `variable_conditions` flag (which has already been populated in the first pass).
-    fn conditions_ro(&self, f: &Function, p: BlockId, b: BlockId, m: &mut HashMap<Key, Both>, ne: &mut HashMap<Key, i64>) {
-        let Some(tid) = f.terminator(p) else { return };
-        let Op::Branch { if_true, if_false, .. } = f.nodes[tid.0].op else { return };
-        if if_true == if_false { return; }
-        let Value::Instr(cmp_iid) = f.nodes[tid.0].ops[0] else { return };
-        let Op::Cmp(cmp_pred) = f.nodes[cmp_iid.0].op else { return };
-        let holds = b == if_true;
-        let pred = if holds { cmp_pred } else { negate(cmp_pred) };
-        let x = f.nodes[cmp_iid.0].ops[0].clone();
-        let y = f.nodes[cmp_iid.0].ops[1].clone();
-        let xt = x.ty(f);
-        if pred == Pred::Ne && is_int(xt) && xt != MType::I1 {
-            if let Value::Const { bits, .. } = &y { ne.insert(key_of(&x), *bits); }
-            else if let Value::Const { bits, .. } = &x { ne.insert(key_of(&y), *bits); }
-        }
-        if let Value::Const { ty, bits, .. } = &y {
-            constrain(m, &x, pred, *ty, *bits, xt);
-        } else if let Value::Const { ty, bits, .. } = &x {
-            let yt = y.ty(f);
-            constrain(m, &y, swap(pred), *ty, *bits, yt);
-        } else if is_int(xt) && xt != MType::I1 {
-            if self.prior.is_some() {
-                let r_y = self.prior_of(f, &y);
-                let r_x = self.prior_of(f, &x);
-                bound(m, &x, pred, r_y, xt);
-                let yt = y.ty(f);
-                bound(m, &y, swap(pred), r_x, yt);
-            }
-        }
+/// The comparison that holds on an edge.
+struct Condition<'a> {
+    pred: Pred,
+    x: &'a Value,
+    y: &'a Value,
+}
+
+impl Condition<'_> {
+    /// Whether neither side is a constant (and they are integers).
+    fn between_values(&self, f: &Function) -> bool {
+        let is_const = |v: &Value| matches!(v, Value::Const { .. });
+        let t = self.x.ty(f);
+        !is_const(self.x) && !is_const(self.y) && is_int(t) && t != MType::I1
     }
+}
+
+/// What the branch at the end of `p` says where it goes to `b`.
+fn condition(f: &Function, p: BlockId, b: BlockId) -> Option<Condition<'_>> {
+    let branch = &f.nodes[f.terminator(p)?.0];
+    let Op::Branch { if_true, if_false, .. } = branch.op else { return None };
+    let Value::Instr(cmp) = branch.ops[0] else { return None };
+    let cmp = &f.nodes[cmp.0];
+    let Op::Cmp(pred) = cmp.op else { return None };
+    (if_true != if_false).then(|| Condition {
+        pred: if b == if_true { pred } else { negate(pred) },
+        x: &cmp.ops[0],
+        y: &cmp.ops[1],
+    })
 }
 
 // Oracle for CountedLoops using a Ranges instance.
@@ -597,12 +585,12 @@ fn bound(m: &mut HashMap<Key, Both>, x: &Value, pred: Pred, r: Option<Both>, xt:
         _ => None,
     };
     if let Some(end) = end {
-        constrain(m, x, pred, xt, xt.wrap(end), xt);
+        constrain(m, x, pred, xt.wrap(end), xt);
     }
 }
 
 /// `x pred k`: a signed comparison bounds x's signed reading, an unsigned one its unsigned.
-fn constrain(m: &mut HashMap<Key, Both>, x: &Value, pred: Pred, _kty: MType, kbits: i64, t: MType) {
+fn constrain(m: &mut HashMap<Key, Both>, x: &Value, pred: Pred, kbits: i64, t: MType) {
     if !is_int(t) || t == MType::I1 { return; }
     let all = full(t);
     let uall = ufull(t);

@@ -19,7 +19,8 @@
 //!   The real driver — `MirCodeGen.layout()` — builds those from `FrameLayout.offset` plus
 //!   the base of each function's frame. Tests populate `place` directly.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use rust_mir::analysis::ranges::Ranges;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, ParamId, Value};
@@ -27,6 +28,7 @@ use rust_mir::range::Range;
 
 use crate::backend::asm_writer::AsmWriter;
 use crate::backend::frame_layout::{Address, FrameKey, FrameLayout};
+use crate::backend::visitor_driver::SourceLines;
 use crate::lir::{Imm, Index, LFunction, LOperand, MarkCopy, Mem, Owner, Raw, Width, FRAME};
 use crate::snes;
 
@@ -217,6 +219,8 @@ pub struct Selection {
     /// `y ^ $8000`, instead of by subtraction. `mir_codegen` selects a function that has one both
     /// ways and keeps the form with the smaller worst case.
     pub branch_biased: bool,
+    /// The C lines, shared by the functions of a module.
+    pub sources: Rc<SourceLines>,
 }
 
 impl Selection {
@@ -232,18 +236,18 @@ impl Selection {
             out: AsmWriter::new(),
             abs_frame: FRAME.to_string(),
             interrupt: false,
-            place: HashMap::new(),
-            incoming: HashMap::new(),
-            forward: HashSet::new(),
-            masked: HashSet::new(),
-            clean: HashSet::new(),
-            y_indexes: HashSet::new(),
-            x_resident: HashMap::new(),
-            x_steps: HashMap::new(),
-            x_blocks: HashMap::new(),
-            x_bounds: HashSet::new(),
-            rom: HashSet::new(),
-            second_bank: HashSet::new(),
+            place: HashMap::default(),
+            incoming: HashMap::default(),
+            forward: HashSet::default(),
+            masked: HashSet::default(),
+            clean: HashSet::default(),
+            y_indexes: HashSet::default(),
+            x_resident: HashMap::default(),
+            x_steps: HashMap::default(),
+            x_blocks: HashMap::default(),
+            x_bounds: HashSet::default(),
+            rom: HashSet::default(),
+            second_bank: HashSet::default(),
             m8: false,
             last_transfer: false,
             nz_from_a: false,
@@ -259,6 +263,7 @@ impl Selection {
             fused,
             folded,
             branch_biased: false,
+            sources: Rc::default(),
         }
     }
 
@@ -311,13 +316,13 @@ impl Selection {
         let off = *self.place.get(&key).unwrap_or_else(|| {
             panic!("no place for {v:?}")
         });
-        self.at(off + 2 * w).owned(Owner { key: owner_key, incoming: false, word: 2 * w })
+        self.at(off + 2 * w).owned(Owner { key: owner_key.into(), incoming: false, word: 2 * w })
     }
 
     /// Word w of a φ's incoming place, owned by it.
     pub fn incoming_of(&self, p: InstrId, w: i32) -> Mem {
         let off = *self.incoming.get(&p).expect("no incoming for phi");
-        self.at(off + 2 * w).owned(Owner { key: format!("i{}", p.0), incoming: true, word: 2 * w })
+        self.at(off + 2 * w).owned(Owner { key: format!("i{}", p.0).into(), incoming: true, word: 2 * w })
     }
 
     /// Word w (0 low, 1 high) of a value, as an operand of lda/adc/cmp/...
@@ -352,7 +357,7 @@ impl Selection {
             Value::SlotAddr(s) => {
                 if w == 0 {
                     let off = *self.place.get(&FrameKey::Slot(*s)).expect("no place for slot");
-                    let owner = Owner { key: format!("s{}", s.0), incoming: false, word: 0 };
+                    let owner = Owner { key: format!("s{}", s.0).into(), incoming: false, word: 0 };
                     let mut imm_op = Imm::new(format!(".loword({}+{})", self.abs_frame, off));
                     imm_op.owner = Some(owner);
                     LOperand::Imm(imm_op)
@@ -386,7 +391,7 @@ impl Selection {
             }
             Value::SlotAddr(s) => {
                 let off = *self.place.get(&FrameKey::Slot(*s))?;
-                let owner = Owner { key: format!("s{}", s.0), incoming: false, word: k };
+                let owner = Owner { key: format!("s{}", s.0).into(), incoming: false, word: k };
                 Some(self.at(off + k).owned(owner))
             }
             Value::Const { bits, .. } => Some(number_mem(*bits + k as i64)),

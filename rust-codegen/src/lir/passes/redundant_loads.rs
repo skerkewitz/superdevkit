@@ -5,8 +5,10 @@
 //! value already in A, unless the carry it changes is also read. `LDX` and `LDY` go only where
 //! their flags are not read.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use dampf_rs::collections::HashSet;
+use std::collections::VecDeque;
 
+use crate::lir::liveness;
 use crate::lir::reg_contents::{self, State};
 use crate::lir::{LBlock, LFunction, LInstr, LItem, LOperand};
 
@@ -56,7 +58,7 @@ impl RedundantLoads {
             let mut s = entries[&bi].clone();
             // live-after for each instruction (walk backwards)
             let mut live_after: Vec<u32> = Vec::new();
-            let mut live = *flags_out.get(&bi).unwrap_or(&0);
+            let mut live = flags_out[bi];
             let items = f.blocks[bi].items.clone();
             // index aligned with items but only populated at Instr positions
             live_after.resize(items.len(), 0);
@@ -89,10 +91,10 @@ impl RedundantLoads {
                     continue;
                 }
                 if held && mn == "lda" && (flags & C) == 0 {
-                    let cmp = LInstr::new_full("cmp", Some("#$0000".to_string()), comment.clone(), true, match &out[k] { LItem::Instr(in_) => in_.x16, _ => true }, false);
+                    let cmp = LInstr::new_full("cmp", Some("#$0000".into()), comment.clone(), true, match &out[k] { LItem::Instr(in_) => in_.x16, _ => true }, false);
                     out[k] = LItem::Instr(cmp.clone());
                     changed += 1;
-                    s = reg_contents::after(&cmp, &s);
+                    reg_contents::step(&cmp, &mut s);
                     k += 1;
                     continue;
                 }
@@ -103,7 +105,7 @@ impl RedundantLoads {
                 if let Some(t) = maybe_transfer {
                     out[k] = LItem::Instr(t.clone());
                     changed += 1;
-                    s = reg_contents::after(&t, &s);
+                    reg_contents::step(&t, &mut s);
                     k += 1;
                     continue;
                 }
@@ -135,7 +137,7 @@ impl RedundantLoads {
                     }
                 }
                 if let LItem::Instr(in_) = &out[k] {
-                    s = reg_contents::after(in_, &s);
+                    reg_contents::step(in_, &mut s);
                 }
                 k += 1;
             }
@@ -158,19 +160,19 @@ impl RedundantLoads {
     fn hoist(&self, f: &mut LFunction) -> usize {
         let entries = reg_contents::entries(f);
         let flags_out = self.flags_live_out(f);
-        let preds = predecessors(f);
         let succ_all = f.successors();
+        let preds = LFunction::predecessors(&succ_all);
 
         let mut changed = 0usize;
         for bi in 0..f.blocks.len() {
-            let in_preds = preds.get(&bi).cloned().unwrap_or_default();
+            let in_preds = preds[bi].clone();
             let instrs = f.blocks[bi].instrs().into_iter().cloned().collect::<Vec<_>>();
             if in_preds.len() < 2 || instrs.is_empty() || in_preds.contains(&bi) || bi == 0 { continue; }
             let load = &instrs[0];
             let Some(op) = load.op() else { continue };
             let ok_shape = (load.mnemonic == "lda" && load.m16) || load.mnemonic == "ldx" || load.mnemonic == "ldy";
             if !ok_shape { continue; }
-            let mut live = *flags_out.get(&bi).unwrap_or(&0);
+            let mut live = flags_out[bi];
             for k in (1..instrs.len()).rev() {
                 live = (live & !writes(&instrs[k])) | reads(&instrs[k], self.result_in_a);
             }
@@ -183,7 +185,7 @@ impl RedundantLoads {
                 let Some(st0) = entries.get(&p).cloned() else { ok = false; break };
                 let mut st = st0;
                 for i in f.blocks[p].instrs() {
-                    st = reg_contents::after(i, &st);
+                    reg_contents::step(i, &mut st);
                 }
                 let held = match load.mnemonic.as_str() {
                     "lda" => st.a.contains(&op),
@@ -212,7 +214,7 @@ impl RedundantLoads {
                 } else {
                     items.len()
                 };
-                let new = LInstr::new_full(load.mnemonic.clone(), Some(op.text()), None, load.m16, load.x16, false).with_owner(load.owner.clone());
+                let new = LInstr::new_full(load.mnemonic.clone(), Some(op.text().into()), None, load.m16, load.x16, false).with_owner(load.owner);
                 items.insert(at, LItem::Instr(new));
                 changed += 1;
             }
@@ -232,21 +234,21 @@ impl RedundantLoads {
         let entries = reg_contents::entries(f);
         let flags_out = self.flags_live_out(f);
         let a_live = self.a_live_out(f);
-        let preds = predecessors(f);
         let succ_all = f.successors();
+        let preds = LFunction::predecessors(&succ_all);
 
         for bi in 0..f.blocks.len() {
-            let in_preds = preds.get(&bi).cloned().unwrap_or_default();
+            let in_preds = preds[bi].clone();
             let instrs = f.blocks[bi].instrs().into_iter().cloned().collect::<Vec<_>>();
             if in_preds.len() != 1 || instrs.is_empty() || bi == 0 { continue; }
             let mut h = in_preds[0];
             let mut via = bi;
             let h_instrs = f.blocks[h].instrs().into_iter().cloned().collect::<Vec<_>>();
             if succ_all[h].len() == 1 && h_instrs.len() == 1 && !h_instrs[0].falls_through()
-                && preds.get(&h).map(|p| p.len() == 1).unwrap_or(false)
+                && preds[h].len() == 1
             {
                 via = h;
-                h = preds[&h][0];
+                h = preds[h][0];
             }
             let load = &instrs[0];
             let Some(op) = load.op() else { continue };
@@ -264,17 +266,17 @@ impl RedundantLoads {
             if !good_op { continue; }
             let exit = if h_succ[0] == via { h_succ[1] } else { h_succ[0] };
             if exit == bi || self.a_live_at_start(&f.blocks[exit], &a_live, exit)
-                || !leaves_a(&f.blocks[h]) || !reaches_block(f, bi, h) {
+                || !leaves_a(&f.blocks[h]) || !reaches_block(&succ_all, bi, h) {
                 continue;
             }
             // flags live after each instruction of b (leading load)
-            let mut live = *flags_out.get(&bi).unwrap_or(&0);
+            let mut live = flags_out[bi];
             for k in (1..instrs.len()).rev() {
                 live = (live & !writes(&instrs[k])) | reads(&instrs[k], self.result_in_a);
             }
             // flags live at test start
             let h_instrs2 = f.blocks[h].instrs().into_iter().cloned().collect::<Vec<_>>();
-            let mut at_test = *flags_out.get(&h).unwrap_or(&0);
+            let mut at_test = flags_out[h];
             for k in (0..h_instrs2.len()).rev() {
                 at_test = (at_test & !writes(&h_instrs2[k])) | reads(&h_instrs2[k], self.result_in_a);
             }
@@ -283,17 +285,17 @@ impl RedundantLoads {
             let mut missing = Vec::new();
             let mut some_hold = false;
             let mut ok = true;
-            for &p in preds.get(&h).unwrap_or(&vec![]) {
+            for &p in &preds[h] {
                 let Some(st0) = entries.get(&p).cloned() else { ok = false; break };
                 let mut st = st0.clone();
                 for i in f.blocks[p].instrs() {
-                    st = reg_contents::after(i, &st);
+                    reg_contents::step(i, &mut st);
                 }
-                let loaded_in = LInstr::new_full("lda", Some(op.text()), None, true, load.x16, false);
+                let loaded_in = LInstr::new_full("lda", Some(op.text().into()), None, true, load.x16, false);
                 let mut loaded = reg_contents::after(&loaded_in, &st);
                 for i in f.blocks[h].instrs() {
-                    st = reg_contents::after(i, &st);
-                    loaded = reg_contents::after(i, &loaded);
+                    reg_contents::step(i, &mut st);
+                    reg_contents::step(i, &mut loaded);
                 }
                 if st.a.contains(&op) { some_hold = true; continue; }
                 if !loaded.a.contains(&op) { ok = false; break; }
@@ -306,7 +308,7 @@ impl RedundantLoads {
                 {
                     ok = false; break;
                 }
-                if reaches_block(f, h, p) {
+                if reaches_block(&succ_all, h, p) {
                     ok = false; break;    // p is on the loop
                 }
                 missing.push(p);
@@ -321,7 +323,7 @@ impl RedundantLoads {
                 } else {
                     items.len()
                 };
-                let new = LInstr::new_full("lda", Some(op.text()), None, true, load.x16, false).with_owner(load.owner.clone());
+                let new = LInstr::new_full("lda", Some(op.text().into()), None, true, load.x16, false).with_owner(load.owner);
                 items.insert(at, LItem::Instr(new));
             }
             // remove load from b: find it by identity (first instruction)
@@ -339,64 +341,18 @@ impl RedundantLoads {
     // ---------------------------------------------------------- flag live-out and A live-out
 
     /// Flag bits live out at the end of each block.
-    pub fn flags_live_out(&self, f: &LFunction) -> HashMap<usize, u32> {
-        let succ = f.successors();
-        let preds = predecessors(f);
-        let mut in_: HashMap<usize, u32> = HashMap::new();
-        let mut out: HashMap<usize, u32> = HashMap::new();
-        let mut work: VecDeque<usize> = (0..f.blocks.len()).rev().collect();
-        while let Some(bi) = work.pop_front() {
-            let mut live: u32 = 0;
-            for &s in &succ[bi] {
-                live |= *in_.get(&s).unwrap_or(&0);
-            }
-            out.insert(bi, live);
-            for i in f.blocks[bi].instrs().into_iter().rev() {
-                live = (live & !writes(i)) | reads(i, self.result_in_a);
-            }
-            if in_.get(&bi).copied() != Some(live) {
-                in_.insert(bi, live);
-                for &p in preds.get(&bi).unwrap_or(&vec![]) {
-                    if !work.contains(&p) { work.push_back(p); }
-                }
-            }
-        }
-        out
+    pub fn flags_live_out(&self, f: &LFunction) -> Vec<u32> {
+        liveness::of(f, &f.successors(), |i| (writes(i), reads(i, self.result_in_a))).at_end
     }
 
     /// Whether A is read at the end of each block before it is written.
-    pub fn a_live_out(&self, f: &LFunction) -> HashMap<usize, bool> {
-        let succ = f.successors();
-        let preds = predecessors(f);
-        let mut in_: HashMap<usize, bool> = HashMap::new();
-        let mut out: HashMap<usize, bool> = HashMap::new();
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for bi in (0..f.blocks.len()).rev() {
-                let mut live = false;
-                for &s in &succ[bi] {
-                    live |= *in_.get(&s).unwrap_or(&false);
-                }
-                out.insert(bi, live);
-                for i in f.blocks[bi].instrs().into_iter().rev() {
-                    if writes_a(i) { live = false; }
-                    if self.reads_a(i) { live = true; }
-                }
-                if in_.get(&bi).copied() != Some(live) {
-                    in_.insert(bi, live);
-                    for &p in preds.get(&bi).unwrap_or(&vec![]) {
-                        let _ = p;
-                        changed = true;
-                    }
-                }
-            }
-        }
-        out
+    pub fn a_live_out(&self, f: &LFunction) -> Vec<bool> {
+        let live = liveness::of(f, &f.successors(), |i| (writes_a(i).into(), self.reads_a(i).into()));
+        live.at_end.into_iter().map(|a| a != 0).collect()
     }
 
-    fn a_live_at_start(&self, b: &LBlock, a_live_out: &HashMap<usize, bool>, bi: usize) -> bool {
-        let mut live = *a_live_out.get(&bi).unwrap_or(&true);
+    fn a_live_at_start(&self, b: &LBlock, a_live_out: &[bool], bi: usize) -> bool {
+        let mut live = a_live_out[bi];
         for i in b.instrs().into_iter().rev() {
             if writes_a(i) { live = false; }
             if self.reads_a(i) { live = true; }
@@ -436,10 +392,10 @@ fn transfer(in_: &LInstr, s: &State) -> Option<LInstr> {
 
 /// A block that only jumps and that a conditional branch falls through into — the long form of
 /// that branch, which [`branch_relax`] folds back unless something is put in between.
-fn long_branch(f: &LFunction, bi: usize, preds: &HashMap<usize, Vec<usize>>) -> bool {
+fn long_branch(f: &LFunction, bi: usize, preds: &[Vec<usize>]) -> bool {
     let b = &f.blocks[bi];
     if b.instrs().len() != 1 || b.last().map(|l| l.falls_through()).unwrap_or(true) { return false; }
-    for &q in preds.get(&bi).unwrap_or(&vec![]) {
+    for &q in &preds[bi] {
         if let Some(last) = f.blocks[q].last() {
             if last.is_conditional_branch() { return true; }
         }
@@ -447,22 +403,9 @@ fn long_branch(f: &LFunction, bi: usize, preds: &HashMap<usize, Vec<usize>>) -> 
     false
 }
 
-/// Predecessors — the reverse of `successors()`.
-pub fn predecessors(f: &LFunction) -> HashMap<usize, Vec<usize>> {
-    let succ = f.successors();
-    let mut preds: HashMap<usize, Vec<usize>> = HashMap::new();
-    for (bi, ss) in succ.iter().enumerate() {
-        for &t in ss {
-            preds.entry(t).or_default().push(bi);
-        }
-    }
-    preds
-}
-
 /// Whether a path of one edge or more leads from `a` to `b`.
-fn reaches_block(f: &LFunction, a: usize, b: usize) -> bool {
-    let succ = f.successors();
-    let mut seen: HashSet<usize> = HashSet::new();
+fn reaches_block(succ: &[Vec<usize>], a: usize, b: usize) -> bool {
+    let mut seen: HashSet<usize> = HashSet::default();
     let mut work: VecDeque<usize> = succ.get(a).cloned().unwrap_or_default().into();
     while let Some(x) = work.pop_front() {
         if x == b { return true; }
@@ -555,17 +498,17 @@ mod tests {
     use crate::lir::{Builder, DirectiveKind, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, true, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, true, true, false)
     }
 
     fn function_from(items: Vec<LItem>) -> LFunction {
         let mut builder = Builder::new();
-        builder.add(LItem::Directive(LDirective {
+        builder.add(LItem::directive(LDirective {
             kind: DirectiveKind::Proc, label: None, args: vec!["f".to_string()], comment: None,
             text: ".proc f".to_string(),
         })).unwrap();
         for i in items { builder.add(i).unwrap(); }
-        builder.add(LItem::Directive(LDirective {
+        builder.add(LItem::directive(LDirective {
             kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None, text: ".endproc".to_string(),
         })).unwrap();
         let unit = builder.finish().unwrap();
@@ -578,7 +521,7 @@ mod tests {
     fn redundant_lda_removed() {
         // lda @p ; sta @q ; lda @p (A still holds @p, flags not read) → lda @p ; sta @q
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("z:dampf_frame+0"))),
             LItem::Instr(ins("sta", Some("_g"))),
             LItem::Instr(ins("lda", Some("z:dampf_frame+0"))),
@@ -594,13 +537,13 @@ mod tests {
     fn redundant_lda_becomes_cmp_when_flags_live() {
         // lda @p ; bne L : flags live, so the second LDA is CMP #$0000 if held
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("z:dampf_frame+0"))),
             LItem::Instr(ins("sta", Some("_g"))),
             LItem::Instr(ins("lda", Some("z:dampf_frame+0"))),
             LItem::Instr(ins("bne", Some("L"))),
             LItem::Instr(ins("rtl", None)),
-            LItem::Label(label("L")),
+            LItem::label(label("L")),
             LItem::Instr(ins("rtl", None)),
         ]);
         RedundantLoads::new(false).run(&mut f);
@@ -617,7 +560,7 @@ mod tests {
         //
         // lda @p ; tax ; lda @q ; lda @p (A clear from lda @q then store ; X still holds @p from tax)
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("z:dampf_frame+0"))),
             LItem::Instr(ins("tax", None)),
             LItem::Instr(ins("lda", Some("z:dampf_frame+2"))),
@@ -628,7 +571,7 @@ mod tests {
         RedundantLoads::new(false).run(&mut f);
         let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
         // Expect the final lda to become txa
-        assert!(mnems.contains(&"txa".to_string()), "got {mnems:?}");
+        assert!(mnems.contains(&"txa".into()), "got {mnems:?}");
     }
 
     #[test]
@@ -638,7 +581,7 @@ mod tests {
         // Actual fuse case: A holds @q from prior; lda @p ; adc @q → the LDA gets dropped and
         // ADC @p is emitted (A holds @q, so after the fuse A holds @p + @q from a commutative op).
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("lda", Some("z:dampf_frame+0"))),  // A holds +0
             LItem::Instr(ins("clc", None)),
             LItem::Instr(ins("lda", Some("z:dampf_frame+2"))),  // load +2 — A holds +2
@@ -657,7 +600,7 @@ mod tests {
     }
 
     fn owner(key: &str) -> Option<crate::lir::Owner> {
-        Some(crate::lir::Owner { key: key.to_string(), incoming: false, word: 0 })
+        Some(crate::lir::Owner { key: key.into(), incoming: false, word: 0 })
     }
 
     /// The loads of A in the block `name`.
@@ -672,14 +615,14 @@ mod tests {
     #[test]
     fn a_load_moved_before_a_loop_keeps_its_owner() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("ldx", Some("_n"))),
-            LItem::Label(label("loop")),
+            LItem::label(label("loop")),
             owned("lda", "z:dampf_frame+0", "i1"),
             LItem::Instr(ins("clc", None)),
             LItem::Instr(ins("adc", Some("#$0001"))),
             owned("sta", "z:dampf_frame+0", "i1"),
-            LItem::Label(label("latch")),
+            LItem::label(label("latch")),
             LItem::Instr(ins("dex", None)),
             LItem::Instr(ins("bne", Some("loop"))),
             LItem::Instr(ins("rtl", None)),
@@ -693,17 +636,17 @@ mod tests {
     #[test]
     fn a_load_moved_over_the_loop_test_keeps_its_owner() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("ldx", Some("#$0000"))),
-            LItem::Label(label("test")),
+            LItem::label(label("test")),
             LItem::Instr(ins("cpx", Some("#$0008"))),
             LItem::Instr(ins("beq", Some("exit"))),
-            LItem::Label(label("body")),
+            LItem::label(label("body")),
             owned("lda", "z:dampf_frame+0", "i1"),
             LItem::Instr(ins("sta", Some("a:_t,x"))),
             LItem::Instr(ins("inx", None)),
             LItem::Instr(ins("jmp", Some("test"))),
-            LItem::Label(label("exit")),
+            LItem::label(label("exit")),
             LItem::Instr(ins("rtl", None)),
         ]);
         assert_eq!(RedundantLoads::new(false).hoist_over_test(&mut f), 1);

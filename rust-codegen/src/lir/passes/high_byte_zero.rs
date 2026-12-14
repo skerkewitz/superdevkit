@@ -14,7 +14,7 @@
 //! Dataflow state is keyed by `(block_index, position_within_block_instrs)`, mirroring Java's
 //! `IdentityHashMap<LInstr, Integer>` (same lookups, without instruction identity).
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{block_moves, DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand, Owner};
@@ -40,8 +40,6 @@ const SAME_LOW_BYTE: &[&str] = &[
 
 /// Width-independent instructions that read all of C (B and A).
 const READ_C: &[&str] = &["tax", "tay", "xba", "tcd", "tcs", "mvn", "mvp"];
-
-const ALL_FLAGS: u32 = redundant_loads::N | redundant_loads::Z | redundant_loads::C | redundant_loads::V;
 
 fn any_width(m: &str) -> bool { ANY_WIDTH.contains(&m) }
 fn same_low_byte(m: &str) -> bool { SAME_LOW_BYTE.contains(&m) }
@@ -78,7 +76,7 @@ where
             continue;
         }
         let mut live_after = vec![0u32; code.len()];
-        let mut live = *flags_out.get(&bi).unwrap_or(&ALL_FLAGS);
+        let mut live = flags_out[bi];
         for k in (0..code.len()).rev() {
             live_after[k] = live;
             live = (live & !redundant_loads::writes(&code[k]))
@@ -228,7 +226,7 @@ where
         if k == stop && how == "down" {
             out.push(LItem::Instr(LInstr::new_full(
                 "rep",
-                Some("#$20".to_string()),
+                Some("#$20".into()),
                 None,
                 false,
                 true,
@@ -238,7 +236,7 @@ where
         if k == start && how == "up" {
             out.push(LItem::Instr(LInstr::new_full(
                 "sep",
-                Some("#$20".to_string()),
+                Some("#$20".into()),
                 None,
                 true,
                 true,
@@ -260,11 +258,11 @@ where
                     && !any_width(&orig.mnemonic)
             };
             if imm {
-                out.push(LItem::Directive(directive(DirectiveKind::A8, ".a8")));
+                out.push(LItem::directive(directive(DirectiveKind::A8, ".a8")));
             }
             out.push(LItem::Instr(n));
             if imm {
-                out.push(LItem::Directive(directive(DirectiveKind::A16, ".a16")));
+                out.push(LItem::directive(directive(DirectiveKind::A16, ".a16")));
             }
         }
     }
@@ -439,7 +437,7 @@ fn as8(i: &LInstr) -> LInstr {
             if !any_width(&i.mnemonic) {
                 return LInstr::new_full(
                     i.mnemonic.clone(),
-                    Some(format!("#${:02X}", v & 0xFF)),
+                    Some(format!("#${:02X}", v & 0xFF).into()),
                     i.comment.clone(),
                     false,
                     i.x16,
@@ -524,7 +522,7 @@ where
 {
     use std::collections::VecDeque;
     let n = f.blocks.len();
-    let mut in_: HashMap<usize, u32> = HashMap::new();
+    let mut in_: HashMap<usize, u32> = HashMap::default();
     let mut work: VecDeque<usize> = VecDeque::new();
     in_.insert(0, 0);
     work.push_back(0);
@@ -548,7 +546,7 @@ where
             }
         }
     }
-    let mut out: HashMap<(usize, usize), u32> = HashMap::new();
+    let mut out: HashMap<(usize, usize), u32> = HashMap::default();
     for bi in 0..n {
         let Some(z0) = in_.get(&bi).copied() else { continue; };
         let mut zz = z0;
@@ -585,7 +583,7 @@ mod tests {
     use crate::lir::{Builder, DirectiveKind, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>, m16: bool) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, m16, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, m16, true, false)
     }
 
     fn label(name: &str) -> LLabel {
@@ -594,12 +592,12 @@ mod tests {
 
     fn function_from(items: Vec<LItem>) -> LFunction {
         let mut builder = Builder::new();
-        builder.add(LItem::Directive(LDirective {
+        builder.add(LItem::directive(LDirective {
             kind: DirectiveKind::Proc, label: None, args: vec!["f".to_string()], comment: None,
             text: ".proc f".to_string(),
         })).unwrap();
         for i in items { builder.add(i).unwrap(); }
-        builder.add(LItem::Directive(LDirective {
+        builder.add(LItem::directive(LDirective {
             kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None, text: ".endproc".to_string(),
         })).unwrap();
         let unit = builder.finish().unwrap();
@@ -637,7 +635,7 @@ mod tests {
         // runs with B=0 known before the REP and after the SEP, so "whole" narrows it:
         // REP and SEP go, LDA #$0005 becomes LDA #$05 wrapped in .a8/.a16.
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("#$0001"), true)),
             LItem::Instr(ins("sep", Some("#$20"), true)),
@@ -670,7 +668,7 @@ mod tests {
         // because the pass's entry state is 0. Instead, verify the pass is idempotent on a
         // single 16-bit stretch when B is not known 0: it does nothing.
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("_foo"), true)),   // Mem, not small — doesn't narrow
             LItem::Instr(ins("sep", Some("#$20"), true)),
@@ -686,7 +684,7 @@ mod tests {
     fn zero_before_wipes_on_call() {
         // Dataflow: after jsr, A/X/Y all 0 are gone.
         let f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("#$12"), false)),
             LItem::Instr(ins("jsr", Some("other"), false)),
@@ -712,7 +710,7 @@ mod tests {
     #[test]
     fn no_sixteen_bit_code_is_noop() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("#$42"), false)),
             LItem::Instr(ins("sta", Some("_g"), false)),
@@ -726,14 +724,14 @@ mod tests {
     fn ext(o: &Owner) -> bool { o.key == "clean" }
 
     fn owned(i: LInstr, key: &str, word: i32) -> LInstr {
-        i.with_owner(Some(Owner { key: key.to_string(), incoming: false, word }))
+        i.with_owner(Some(Owner { key: key.into(), incoming: false, word }))
     }
 
     /// `load` in 16 bits, then a byte load whose mask is needed unless `load` left B 0. Whether
     /// the mask is still there after the pass.
     fn keeps_mask_after(load: LInstr) -> bool {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(load),
             LItem::Instr(ins("sta", Some("_w"), true)),
             LItem::Instr(ins("sep", Some("#$20"), true)),
@@ -772,12 +770,12 @@ mod tests {
     #[test]
     fn mask_stays_where_one_way_in_is_not_clean() {
         let function = |key: &str| function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(owned(ins("lda", Some("z:dampf_frame+4"), true), "clean", 0)),
             LItem::Instr(ins("bne", Some("join"), true)),
-            LItem::Label(label("other")),
+            LItem::label(label("other")),
             LItem::Instr(owned(ins("lda", Some("z:dampf_frame+6"), true), key, 0)),
-            LItem::Label(label("join")),
+            LItem::label(label("join")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("lda", Some("_b"), false)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
@@ -796,16 +794,16 @@ mod tests {
     fn compare_narrows_with_a_clean_place_only() {
         let compare_runs_in_16_bits = |key: &str| {
             let mut f = function_from(vec![
-                LItem::Label(label("entry")),
+                LItem::label(label("entry")),
                 LItem::Instr(ins("lda", Some("#$0001"), true)),
                 LItem::Instr(ins("sep", Some("#$20"), true)),
                 LItem::Instr(ins("lda", Some("_b"), false)),
                 LItem::Instr(ins("rep", Some("#$20"), false)),
                 LItem::Instr(owned(ins("cmp", Some("z:dampf_frame+4"), true), key, 0)),
                 LItem::Instr(ins("bcc", Some("less"), true)),
-                LItem::Label(label("more")),
+                LItem::label(label("more")),
                 LItem::Instr(ins("rtl", None, true)),
-                LItem::Label(label("less")),
+                LItem::label(label("less")),
                 LItem::Instr(ins("rtl", None, true)),
             ]);
             run(&mut f, &ext);

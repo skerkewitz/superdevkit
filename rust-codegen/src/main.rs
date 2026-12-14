@@ -464,7 +464,7 @@ fn cmd_timing(args: &[String]) -> ExitCode {
 
     // Find each LFunction in the unit by name.
     let lfuncs: Vec<&rust_codegen::lir::LFunction> = unit.items.iter().filter_map(|i| {
-        if let rust_codegen::lir::LItem::Function(f) = i { Some(f) } else { None }
+        if let rust_codegen::lir::LItem::Function(f) = i { Some(&**f) } else { None }
     }).collect();
 
     let mut out = String::new();
@@ -486,7 +486,7 @@ fn cmd_timing(args: &[String]) -> ExitCode {
 
 struct FunctionMeta {
     order: Vec<String>,
-    loop_bounds: std::collections::HashMap<String, i64>,
+    loop_bounds: dampf_rs::collections::HashMap<String, i64>,
 }
 
 fn split_bundle(text: &str) -> Result<(&str, &str, &str), String> {
@@ -497,13 +497,13 @@ fn split_bundle(text: &str) -> Result<(&str, &str, &str), String> {
     Ok((meta, mir, lir))
 }
 
-fn parse_meta(meta: &str) -> std::collections::HashMap<String, FunctionMeta> {
-    let mut out = std::collections::HashMap::new();
+fn parse_meta(meta: &str) -> dampf_rs::collections::HashMap<String, FunctionMeta> {
+    let mut out = dampf_rs::collections::HashMap::default();
     let mut cur_name: Option<String> = None;
     let mut cur_order: Vec<String> = Vec::new();
-    let mut cur_loops: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
-    let flush = |name: &Option<String>, order: &Vec<String>, loops: &std::collections::HashMap<String, i64>,
-                 out: &mut std::collections::HashMap<String, FunctionMeta>| {
+    let mut cur_loops: dampf_rs::collections::HashMap<String, i64> = dampf_rs::collections::HashMap::default();
+    let flush = |name: &Option<String>, order: &Vec<String>, loops: &dampf_rs::collections::HashMap<String, i64>,
+                 out: &mut dampf_rs::collections::HashMap<String, FunctionMeta>| {
         if let Some(n) = name {
             out.insert(n.clone(), FunctionMeta { order: order.clone(), loop_bounds: loops.clone() });
         }
@@ -513,7 +513,7 @@ fn parse_meta(meta: &str) -> std::collections::HashMap<String, FunctionMeta> {
             flush(&cur_name, &cur_order, &cur_loops, &mut out);
             cur_name = Some(name.trim().to_string());
             cur_order = Vec::new();
-            cur_loops = std::collections::HashMap::new();
+            cur_loops = dampf_rs::collections::HashMap::default();
         } else if let Some(rest) = line.strip_prefix("  order") {
             cur_order = rest.split_whitespace().map(String::from).collect();
         } else if let Some(rest) = line.strip_prefix("  loop ") {

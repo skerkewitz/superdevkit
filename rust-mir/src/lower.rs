@@ -12,7 +12,7 @@
 use crate::mir::*;
 use dampf_rs::ast::{self as a, Expr, Stmt, Type};
 use dampf_rs::source::SourcePos;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 type VarKey = *const a::Variable;
@@ -23,7 +23,7 @@ fn key(v: &Rc<a::Variable>) -> VarKey { Rc::as_ptr(v) }
 pub const CHECK_PREFIX: &str = "_dampf_check";
 
 pub fn lower(program: &a::Program) -> Module {
-    lower_with_assembly(program, &HashMap::new())
+    lower_with_assembly(program, &HashMap::default())
 }
 
 /// With functions written in assembly (DAMPF_ASM, docs/hints.md): `asm` maps their labels in MIR to
@@ -109,9 +109,9 @@ fn asm_function(f: &a::Function, label: String, locals: i32, sizes: &TypeSizes) 
 /// lowering consults these maps (populated by the parser at the end of `program()`) to
 /// reproduce Java's `Type.size()` and `StructDef.field(..).offset()`.
 struct TypeSizes<'a> {
-    structs: &'a std::collections::HashMap<String, i32>,
-    struct_fields: &'a std::collections::HashMap<String, Vec<(String, Type, i32)>>,
-    enums: &'a std::collections::HashMap<String, i32>,
+    structs: &'a dampf_rs::collections::HashMap<String, i32>,
+    struct_fields: &'a dampf_rs::collections::HashMap<String, Vec<(String, Type, i32)>>,
+    enums: &'a dampf_rs::collections::HashMap<String, i32>,
 }
 
 impl<'a> TypeSizes<'a> {
@@ -210,7 +210,7 @@ struct Lowerer<'a> {
     sizes: &'a TypeSizes<'a>,
     /// Struct field layouts (populated by the parser into `Program.struct_fields`). Used to
     /// compute `Expr::Member` offsets when lowering lvalues.
-    struct_fields: &'a std::collections::HashMap<String, Vec<(String, Type, i32)>>,
+    struct_fields: &'a dampf_rs::collections::HashMap<String, Vec<(String, Type, i32)>>,
 }
 
 fn lower_function<'a>(f: &a::Function, label: String, sizes: &'a TypeSizes<'a>) -> Function {
@@ -221,14 +221,14 @@ fn lower_function<'a>(f: &a::Function, label: String, sizes: &'a TypeSizes<'a>) 
     let mut l = Lowerer {
         mf,
         cur: entry,
-        slot_of: HashMap::new(),
-        ssa: HashSet::new(),
-        defs: HashMap::new(),
-        sealed: HashSet::new(),
-        incomplete: HashMap::new(),
-        replaced_phis: HashMap::new(),
+        slot_of: HashMap::default(),
+        ssa: HashSet::default(),
+        defs: HashMap::default(),
+        sealed: HashSet::default(),
+        incomplete: HashMap::default(),
+        replaced_phis: HashMap::default(),
         targets: Vec::new(),
-        var_rc: HashMap::new(),
+        var_rc: HashMap::default(),
         sizes,
         struct_fields: sizes.struct_fields,
     };
@@ -238,7 +238,7 @@ fn lower_function<'a>(f: &a::Function, label: String, sizes: &'a TypeSizes<'a>) 
     // An address-taken scalar must live in memory, not in an SSA value, so a &v in the body
     // can resolve to a SlotAddr. Collect those once, before classifying.
     let body = f.body.as_ref().expect("lower_function called on a declaration");
-    let mut address_taken: HashSet<VarKey> = HashSet::new();
+    let mut address_taken: HashSet<VarKey> = HashSet::default();
     collect_address_taken(body, &mut address_taken);
 
     // Classify params and locals.
@@ -512,7 +512,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn remove_unreachable(&mut self) {
-        let mut reachable: HashSet<BlockId> = HashSet::new();
+        let mut reachable: HashSet<BlockId> = HashSet::default();
         let mut work: Vec<BlockId> = vec![BlockId(0)];
         while let Some(b) = work.pop() {
             if reachable.insert(b) {
@@ -549,7 +549,7 @@ impl<'a> Lowerer<'a> {
             }
         }
         // Compact: build a new block list with only reachable blocks, remapping BlockIds.
-        let mut new_index: HashMap<BlockId, BlockId> = HashMap::new();
+        let mut new_index: HashMap<BlockId, BlockId> = HashMap::default();
         let mut new_blocks: Vec<Block> = Vec::new();
         for (i, b) in self.mf.blocks.drain(..).enumerate() {
             let old = BlockId(i);

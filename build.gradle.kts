@@ -8,6 +8,9 @@ allprojects {
     group = "superdevkit"
     version = "0.12.0"
     repositories {
+        // Google's mirror of Maven Central first: Central often refuses GitHub's runners with
+        // "429 Too Many Requests". Central is asked only for what the mirror does not have.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralMirror" }
         mavenCentral()
     }
 }

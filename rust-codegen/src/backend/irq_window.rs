@@ -12,7 +12,7 @@
 //! wrote at its end. Writes through a pointer are not seen. A loop between the wait and a write leaves
 //! the window without a bound.
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use dampf_rs::ast::LineHdma;
 
@@ -77,7 +77,7 @@ impl<'a> IrqWindow<'a> {
     pub fn new(
         speeds: &'a Speeds, wait: &'a str, code_of: &'a dyn Fn(&str) -> Option<&'a LFunction>, bound_of: &'a dyn Fn(&str) -> Bound,
     ) -> Self {
-        IrqWindow { speeds, wait, code_of, bound_of, reach: HashMap::new() }
+        IrqWindow { speeds, wait, code_of, bound_of, reach: HashMap::default() }
     }
 
     /// The window of the handler with this code.
@@ -147,7 +147,7 @@ fn has_registers(bank: i32) -> bool {
 fn writes_ppu(instr: &LInstr) -> bool {
     matches!(instr.mnemonic.as_str(),
         "sta" | "stx" | "sty" | "stz" | "inc" | "dec" | "asl" | "lsr" | "rol" | "ror" | "tsb" | "trb")
-        && matches!(instr.mode().as_str(), "long" | "long,x")
+        && matches!(instr.mode(), "long" | "long,x")
         && master_cycles::long_address(instr.operand.as_deref())
             .is_some_and(|a| has_registers(a >> 16) && (0x2100..=0x213F).contains(&(a & 0xFFFF)))
 }
@@ -174,7 +174,7 @@ struct Code<'a> {
 
 impl<'a> Code<'a> {
     fn new(f: &'a LFunction) -> Self {
-        let mut code = Code { f, items: Vec::new(), label_at: HashMap::new() };
+        let mut code = Code { f, items: Vec::new(), label_at: HashMap::default() };
         let moves = block_moves::bytes(f);
         let items = f.blocks.iter().enumerate().flat_map(|(b, block)| block.items.iter().enumerate().map(move |(i, item)| ((b, i), item)));
         for (at, item) in items {
@@ -224,7 +224,7 @@ type Step = (Reach, Option<usize>);
 
 impl<'w, 'a> Walk<'w, 'a> {
     fn new(window: &'w mut IrqWindow<'a>, code: &'w Code<'w>) -> Self {
-        Walk { window, code, memo: HashMap::new(), open: HashMap::new() }
+        Walk { window, code, memo: HashMap::default(), open: HashMap::default() }
     }
 
     fn from(&mut self, i: usize) -> Reach {

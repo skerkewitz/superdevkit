@@ -11,7 +11,7 @@ use crate::ast::*;
 use crate::check::{fold, promote_int};
 use crate::lex::{IntSuffix, Keyword, Tok, TokKind};
 use crate::source::SourcePos;
-use std::collections::{HashMap, HashSet};
+use crate::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use value::{is_number, number, SizeDiffers, Value};
 
@@ -33,7 +33,7 @@ pub type Warning = (SourcePos, String);
 /// The program of one file, with the first error. Less strict than [`crate::front_end::program`]: the
 /// types of `<stdint.h>` and C's own integer types are there without it, and nothing has to be used.
 pub fn parse(toks: Vec<Tok>) -> Result<Program, ParseError> {
-    let mut files = Files::new(HashMap::new(), None);
+    let mut files = Files::new(HashMap::default(), None);
     files.add(toks).map_err(|mut errors| errors.remove(0))?;
     files.finish()
 }
@@ -343,7 +343,7 @@ impl Parser {
         self.i = 0;
         self.statement_at = usize::MAX;
         self.unit += 1;
-        self.scopes.resize_with(self.scopes.len().max(1), HashMap::new);
+        self.scopes.resize_with(self.scopes.len().max(1), HashMap::default);
         self.scopes[0].clear();
         self.typedefs.clear();
         self.struct_defs.clear();
@@ -1665,7 +1665,7 @@ impl Parser {
         self.irq_hdma = LineHdma::default();
         self.current_locals.clear();
         self.scopes.truncate(1);
-        self.scopes.push(HashMap::new());
+        self.scopes.push(HashMap::default());
         let mut variables = Vec::new();
         for p in params.into_iter().flatten() {
             let Some(name) = p.name else {
@@ -1709,7 +1709,7 @@ impl Parser {
 
     fn block(&mut self) -> Result<Stmt, ParseError> {
         let open = self.expect(&TokKind::LBrace, "{")?;
-        self.scopes.push(HashMap::new());
+        self.scopes.push(HashMap::default());
         let mut statements = Vec::new();
         while self.peek() != &TokKind::RBrace {
             if self.at_declaration() {
@@ -2112,9 +2112,9 @@ impl Parser {
         }
         self.bump();
         self.break_depth += 1;
-        self.scopes.push(HashMap::new());
+        self.scopes.push(HashMap::default());
         let mut body: Vec<Stmt> = Vec::new();
-        let mut seen: HashSet<Option<i64>> = HashSet::new();
+        let mut seen: HashSet<Option<i64>> = HashSet::default();
         while self.peek() != &TokKind::RBrace {
             if self.at_declaration() {
                 self.local_declaration(&mut body)?;
@@ -2160,7 +2160,7 @@ impl Parser {
     fn for_stmt(&mut self) -> Result<Stmt, ParseError> {
         let pos = self.bump().pos.clone();
         self.expect(&TokKind::LParen, "(")?;
-        self.scopes.push(HashMap::new());
+        self.scopes.push(HashMap::default());
         let init_pos = self.peek_pos().clone();
         let block = |statements| Stmt::Block { statements, pos: init_pos.clone(), end: init_pos.clone() };
         let init = if self.eat(&TokKind::Semi) {

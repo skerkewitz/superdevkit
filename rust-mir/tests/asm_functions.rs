@@ -2,7 +2,7 @@
 //! body as a function of its own.
 
 use rust_mir::mir::{Module, Op, Value};
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 const PROGRAM: &str = "
 int total;
@@ -16,7 +16,7 @@ fn lowered() -> Module {
     let toks = dampf_rs::lex::lex(PROGRAM, std::rc::Rc::new("t.c".to_string())).unwrap();
     let mut prog = dampf_rs::parse::parse(toks).unwrap();
     dampf_rs::check::check(&mut prog).unwrap();
-    let locals = HashMap::from([("_f".to_string(), 6), ("_g".to_string(), 0)]);
+    let locals = HashMap::from_iter([("_f".to_string(), 6), ("_g".to_string(), 0)]);
     rust_mir::lower::lower_with_assembly(&prog, &locals)
 }
 

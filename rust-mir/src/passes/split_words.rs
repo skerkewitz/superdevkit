@@ -17,14 +17,14 @@
 
 use crate::cfg;
 use crate::mir::*;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// Returns whether anything changed.
 pub fn run(f: &mut Function) -> bool {
     let removed = cfg::remove_unreachable(f);
     // Build the users map and the candidate set.
-    let mut users: HashMap<InstrId, Vec<InstrId>> = HashMap::new();
-    let mut web: HashSet<InstrId> = HashSet::new();
+    let mut users: HashMap<InstrId, Vec<InstrId>> = HashMap::default();
+    let mut web: HashSet<InstrId> = HashSet::default();
     for bi in 0..f.blocks.len() {
         for iid in f.blocks[bi].instrs.clone() {
             for v in f.nodes[iid.0].ops.clone() {
@@ -58,7 +58,7 @@ pub fn run(f: &mut Function) -> bool {
 
     let order = cfg::reverse_postorder(f);
     // Per-InstrId pair of (lo_half_value, hi_half_value).
-    let mut halves: HashMap<InstrId, (Value, Value)> = HashMap::new();
+    let mut halves: HashMap<InstrId, (Value, Value)> = HashMap::default();
     let mut phi_members: Vec<InstrId> = Vec::new();
 
     // First pass: allocate empty phi halves (their operands fill in later).
@@ -159,7 +159,7 @@ pub fn run(f: &mut Function) -> bool {
     }
 
     // Now rewrite users of web members that aren't in the web themselves.
-    let mut replaced: HashMap<InstrId, Value> = HashMap::new();
+    let mut replaced: HashMap<InstrId, Value> = HashMap::default();
     let web_vec: Vec<InstrId> = web.iter().copied().collect();
     for i in &web_vec {
         let us: Vec<InstrId> = users.get(i).cloned().unwrap_or_default();

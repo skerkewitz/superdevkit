@@ -11,7 +11,7 @@ pub fn dump(program: &Program) -> String {
     let mut s = String::new();
     writeln!(s, "Program").unwrap();
     writeln!(s, "  Globals:").unwrap();
-    let init_map: std::collections::HashMap<&str, &Init> = program.initial_values.iter()
+    let init_map: crate::collections::HashMap<&str, &Init> = program.initial_values.iter()
         .map(|(v, init)| (v.label.as_str(), init)).collect();
     for v in &program.globals {
         // Match `AstDump.java`: only when the Init has exactly one Item does the line carry

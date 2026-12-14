@@ -13,7 +13,8 @@
 //! [`branch_selection`], [`call_selection`]). [`SwitchSelection`] is still unported;
 //! [`Op::Switch`] fails loud with `unimplemented!`.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::cell::RefCell;
 
 use rust_mir::loops as mir_loops;
 use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, Value};
@@ -46,7 +47,7 @@ pub fn layout_order_with(f: &Function, counts: Option<&dyn Fn(&str) -> Option<i6
         return Vec::new();
     }
     let loops = mir_loops::find(f);
-    let mut latches_of: HashMap<BlockId, HashSet<BlockId>> = HashMap::new();
+    let mut latches_of: HashMap<BlockId, HashSet<BlockId>> = HashMap::default();
     for lp in &loops {
         for &x in &lp.blocks {
             latches_of.entry(x).or_default().extend(lp.latches.iter().copied());
@@ -54,7 +55,7 @@ pub fn layout_order_with(f: &Function, counts: Option<&dyn Fn(&str) -> Option<i6
     }
 
     let mut order: Vec<BlockId> = Vec::new();
-    let mut placed: HashSet<BlockId> = HashSet::new();
+    let mut placed: HashSet<BlockId> = HashSet::default();
     let mut scan: usize = 0;
     let mut b: Option<BlockId> = Some(f.entry());
 
@@ -76,7 +77,7 @@ pub fn layout_order_with(f: &Function, counts: Option<&dyn Fn(&str) -> Option<i6
             let successors = f.successors_of(tid);
             // Preserve Java's LinkedHashSet-like ordering: walk successors in declared order
             // and keep each the first time it appears.
-            let mut seen: HashSet<BlockId> = HashSet::new();
+            let mut seen: HashSet<BlockId> = HashSet::default();
             for s in successors {
                 if !seen.insert(s) || placed.contains(&s) {
                     continue;
@@ -138,7 +139,7 @@ fn rank(latches: Option<&HashSet<BlockId>>, f: &Function, b: BlockId) -> i32 {
 /// block that jumps back to it. Matches Java `MirCodeGen.rotateLoops`.
 fn rotate_loops(f: &Function, order: &mut Vec<BlockId>) {
     let loops = mir_loops::find(f);
-    let mut latches: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+    let mut latches: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
     for lp in &loops {
         latches.insert(lp.head, lp.latches.clone());
     }
@@ -371,7 +372,7 @@ pub fn drive_function(
 /// directives. Java: `MirCodeGen.sourceLine`.
 fn source_line(sel: &mut Selection, file: &str, line: u32) {
     sel.out.blank();
-    let text = line_text(sel, file, line);
+    let text = sel.sources.text(file, line);
     let header = format!("; {}:{}   {}", basename(file), line, text);
     sel.out.source_header(&header);
     sel.out.dbg_line(file, line);
@@ -381,28 +382,27 @@ fn basename(path: &str) -> &str {
     std::path::Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or(path)
 }
 
-fn line_text(sel: &mut Selection, file: &str, line: u32) -> String {
-    use std::io::{BufRead, BufReader};
-    // Cache the file's lines on Selection via a side map? Java keeps `sourceLines` on
-    // MirCodeGen. The standalone driver re-reads on each miss — matches Java's correctness
-    // (the slice-3c floor already does this), slower but simple.
-    if let Some(text) = dampf_rs::pp::own_header(file) {
-        return text.lines().nth(line as usize - 1).unwrap_or_default().trim().to_string();
-    }
-    let path = std::path::Path::new(file);
-    let Ok(f) = std::fs::File::open(path) else {
-        return String::new();
-    };
-    let r = BufReader::new(f);
-    let mut i = 0u32;
-    for l in r.lines().flatten() {
-        i += 1;
-        if i == line {
-            let _ = sel; // suppress unused if cache lands later
-            return l.trim().to_string();
+/// The text of the C lines, for the comments: each file is read once for a module.
+#[derive(Default)]
+pub struct SourceLines(RefCell<HashMap<String, Vec<String>>>);
+
+impl SourceLines {
+    fn text(&self, file: &str, line: u32) -> String {
+        let mut files = self.0.borrow_mut();
+        if !files.contains_key(file) {
+            files.insert(file.to_string(), Self::read(file));
         }
+        files[file].get(line as usize - 1).cloned().unwrap_or_default()
     }
-    String::new()
+
+    /// The lines of a header of the kit or of a file; none if it cannot be read.
+    fn read(file: &str) -> Vec<String> {
+        if let Some(text) = dampf_rs::pp::own_header(file) {
+            return text.lines().map(|l| l.trim().to_string()).collect();
+        }
+        let bytes = std::fs::read(file).unwrap_or_default();
+        bytes.split(|&b| b == b'\n').filter_map(|l| std::str::from_utf8(l).ok()).map(|l| l.trim().to_string()).collect()
+    }
 }
 
 /// Per-instruction dispatcher. Delegates to the per-kind selector modules; mirrors Java's
@@ -535,7 +535,7 @@ fn ptr_add(sel: &mut Selection, iid: InstrId) {
 fn phi_copies(sel: &mut Selection, b: BlockId, terminator: InstrId, load_x: bool) {
     let successors = sel.function.successors_of(terminator);
     // Java uses a LinkedHashSet to dedupe successors while preserving insertion order.
-    let mut seen: HashSet<BlockId> = HashSet::new();
+    let mut seen: HashSet<BlockId> = HashSet::default();
     let mut unique: Vec<BlockId> = Vec::new();
     for s in successors {
         if seen.insert(s) {
@@ -638,7 +638,7 @@ mod tests {
 
     fn mnemonics(s: &Selection) -> Vec<String> {
         s.out.unit.items.iter().filter_map(|i| match i {
-            crate::lir::LItem::Instr(ii) => Some(ii.mnemonic.clone()),
+            crate::lir::LItem::Instr(ii) => Some(ii.mnemonic.to_string()),
             _ => None,
         }).collect()
     }

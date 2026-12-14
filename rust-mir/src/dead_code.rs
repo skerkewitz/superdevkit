@@ -4,11 +4,11 @@
 //! everything they transitively use. Phis that only feed each other go too.
 
 use crate::mir::*;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// Removes dead instructions from every block. Returns whether anything was removed.
 pub fn run(f: &mut Function) -> bool {
-    let mut live: HashSet<InstrId> = HashSet::new();
+    let mut live: HashSet<InstrId> = HashSet::default();
     let mut work: Vec<InstrId> = Vec::new();
     for b in &f.blocks {
         for iid in &b.instrs {
@@ -51,7 +51,7 @@ pub(crate) fn has_effect(i: &Instr) -> bool {
 
 /// How often each instruction is used as an operand in the function (across every block).
 pub fn use_counts(f: &Function) -> HashMap<InstrId, usize> {
-    let mut uses: HashMap<InstrId, usize> = HashMap::new();
+    let mut uses: HashMap<InstrId, usize> = HashMap::default();
     for b in &f.blocks {
         for iid in &b.instrs {
             for v in &f.nodes[iid.0].ops {

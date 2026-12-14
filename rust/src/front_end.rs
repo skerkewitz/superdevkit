@@ -1,7 +1,7 @@
 //! The whole front end: the source files of a program in, one typed [`Program`] out. Port of
 //! `dampf.Compiler.frontEnd`.
 
-use std::collections::HashMap;
+use crate::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
@@ -72,7 +72,7 @@ pub fn program(sources: &[Source]) -> Result<Checked, Vec<Error>> {
         })?;
         lex::lex(&text, Rc::new(s.path.clone())).map_err(|e| Error::at(e.pos, e.msg))
     }).collect();
-    let mut struct_names = HashMap::new();
+    let mut struct_names = HashMap::default();
     loop {
         let headers = sources.first().map_or_else(String::new, |s| s.options.headers_dir.clone());
         let mut program = Files::new(struct_names.clone(), Some(headers));

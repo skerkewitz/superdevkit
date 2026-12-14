@@ -11,7 +11,8 @@
 //! pointer kept in a place (`[place],y`) reads its three bytes; an indexed access with a value
 //! place as base reads all of them.
 
-use std::collections::{HashMap, VecDeque};
+use dampf_rs::collections::HashMap;
+use std::collections::VecDeque;
 
 use crate::backend::place_colouring::BitSet;
 use crate::lir::{reg_contents, LBlock, LFunction, LInstr, LItem, LLabel, LOperand};
@@ -83,8 +84,8 @@ impl DeadStores {
     fn sink_once(&self, f: &mut LFunction) -> usize {
         let succ = f.successors();
         let live_out = self.live_out(f);
-        let mut live_in: HashMap<usize, BitSet> = HashMap::new();
-        let mut pred_count: HashMap<usize, usize> = HashMap::new();
+        let mut live_in: HashMap<usize, BitSet> = HashMap::default();
+        let mut pred_count: HashMap<usize, usize> = HashMap::default();
         for bi in 0..f.blocks.len() {
             let mut live = live_out
                 .get(&bi)
@@ -216,14 +217,14 @@ impl DeadStores {
     /// The bytes live at the end of each block.
     fn live_out(&self, f: &LFunction) -> HashMap<usize, BitSet> {
         let succ = f.successors();
-        let mut preds: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut preds: HashMap<usize, Vec<usize>> = HashMap::default();
         for bi in 0..f.blocks.len() {
             for &s in &succ[bi] {
                 preds.entry(s).or_default().push(bi);
             }
         }
-        let mut in_live: HashMap<usize, BitSet> = HashMap::new();
-        let mut out_live: HashMap<usize, BitSet> = HashMap::new();
+        let mut in_live: HashMap<usize, BitSet> = HashMap::default();
+        let mut out_live: HashMap<usize, BitSet> = HashMap::default();
         let mut work: VecDeque<usize> = (0..f.blocks.len()).rev().collect();
         while let Some(bi) = work.pop_front() {
             let mut live = BitSet::new();
@@ -287,7 +288,7 @@ impl DeadStores {
         if !(m == "sta" || m == "stx" || m == "sty" || m == "stz") || i.operand.is_none() {
             return None;
         }
-        let at = reg_contents::frame_offset(i.op().as_ref());
+        let at = reg_contents::frame_offset(i.op());
         if at < 0 {
             return None;
         }
@@ -311,7 +312,7 @@ impl DeadStores {
             "sty" => "y",
             _ => "",
         };
-        let at = reg_contents::frame_offset(st.op().as_ref());
+        let at = reg_contents::frame_offset(st.op());
         for j in (k + 1)..items.len() {
             let i = match &items[j] {
                 LItem::Instr(ins) => ins,
@@ -401,18 +402,18 @@ mod tests {
 
     fn mk_fn(blocks: Vec<Vec<LItem>>) -> LFunction {
         LFunction {
-            proc: LDirective::blank_line(),
+            proc: LDirective::blank_line().into(),
             endproc: None,
             blocks: blocks.into_iter().map(|items| LBlock { items }).collect(),
         }
     }
 
     fn label(name: &str) -> LItem {
-        LItem::Label(LLabel { name: name.into(), text: format!("{name}:") })
+        LItem::label(LLabel { name: name.into(), text: format!("{name}:") })
     }
 
     fn instr(mn: &str, op: Option<&str>, m16: bool) -> LItem {
-        LItem::Instr(LInstr::new(mn, op.map(str::to_string), None, m16))
+        LItem::Instr(LInstr::new(mn, op.map(Into::into), None, m16))
     }
 
     fn own_range(lo: usize, hi: usize) -> BitSet {
@@ -482,11 +483,7 @@ mod tests {
             instr("lda", Some("#$1".into()), true),
             instr("sta", Some("dampf_frame+0".into()), true),
             instr("sep", Some("#$20".into()), true),
-            {
-                let mut i = LInstr::new("sta", Some("dampf_frame+1".into()), None, false);
-                i.x16 = true;
-                LItem::Instr(i)
-            },
+            instr("sta", Some("dampf_frame+1".into()), false),
             instr("rtl", None, true),
         ]]);
         let ds = DeadStores::new(own_range(0, 8));
@@ -516,7 +513,7 @@ mod tests {
     #[test]
     fn nothing_moves_across_a_mark() {
         let o = |key: &str| crate::lir::Owner { key: key.into(), incoming: false, word: 0 };
-        let mark = LItem::Mark(crate::lir::LMark { copies: vec![crate::lir::MarkCopy { to: o("i2"), from: o("i1"), bytes: 2 }] });
+        let mark = LItem::mark(crate::lir::LMark { copies: vec![crate::lir::MarkCopy { to: o("i2"), from: o("i1"), bytes: 2 }] });
         let st = LInstr::new("sta", Some("z:dampf_frame+0".into()), None, true);
         let ds = DeadStores::new(own_range(0, 8));
         let after = |m: Vec<LItem>| [vec![LItem::Instr(st.clone())], m, vec![instr("bra", Some("a"), true)]].concat();
@@ -543,7 +540,7 @@ mod tests {
 
     /// The stores left in each block.
     fn stores(f: &LFunction) -> Vec<Vec<String>> {
-        f.blocks.iter().map(|b| b.instrs().iter().filter(|i| i.mnemonic == "stz").map(|i| i.operand.clone().unwrap()).collect()).collect()
+        f.blocks.iter().map(|b| b.instrs().iter().filter(|i| i.mnemonic == "stz").map(|i| i.operand.as_deref().unwrap().to_string()).collect()).collect()
     }
 
     #[test]

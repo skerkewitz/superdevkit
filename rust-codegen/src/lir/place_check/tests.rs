@@ -11,20 +11,20 @@ fn owner(key: &str) -> Owner {
 /// An instruction on the word at `at`, owned by `key`.
 fn on(mnemonic: &str, at: i32, key: &str) -> LItem {
     let m = Mem::new(Width::Dp, FRAME, at, Index::None, false);
-    LItem::Instr(LInstr::new(mnemonic, Some(m.text()), None, true).with_owner(Some(owner(key))))
+    LItem::Instr(LInstr::new(mnemonic, Some(m.text().into()), None, true).with_owner(Some(owner(key))))
 }
 
 fn ins(mnemonic: &str, operand: Option<&str>) -> LItem {
-    LItem::Instr(LInstr::new(mnemonic, operand.map(str::to_string), None, true))
+    LItem::Instr(LInstr::new(mnemonic, operand.map(Into::into), None, true))
 }
 
 fn mark(to: &str, from: &str) -> LItem {
-    LItem::Mark(LMark { copies: vec![MarkCopy { to: owner(to), from: owner(from), bytes: 2 }] })
+    LItem::mark(LMark { copies: vec![MarkCopy { to: owner(to), from: owner(from), bytes: 2 }] })
 }
 
 fn function(items: Vec<LItem>) -> LFunction {
     let proc = LDirective { kind: DirectiveKind::Proc, label: None, args: vec!["f".into()], comment: None, text: ".proc f".into() };
-    let mut f = LFunction { proc, endproc: None, blocks: Vec::new() };
+    let mut f = LFunction { proc: proc.into(), endproc: None, blocks: Vec::new() };
     f.rebuild(items.into_iter().chain([ins("rtl", None)]).collect());
     f
 }
@@ -65,7 +65,7 @@ fn read_of_a_place_never_written_is_found() {
 
 #[test]
 fn read_written_on_one_way_only_is_found() {
-    let label = LItem::Label(LLabel { name: "skip".into(), text: "skip:".into() });
+    let label = LItem::label(LLabel { name: "skip".into(), text: "skip:".into() });
     let code = |before: LItem| vec![on("lda", 0, "p"), before, ins("beq", Some("skip")), on("sta", 2, "v"), label.clone(), on("ldx", 2, "v")];
     assert_eq!(checked(code(on("sta", 4, "w"))).len(), 2);
     assert_eq!(checked(code(on("sta", 2, "v"))), NONE);
@@ -73,8 +73,8 @@ fn read_written_on_one_way_only_is_found() {
 
 #[test]
 fn byte_written_alone_leaves_the_other_one_unwritten() {
-    let LItem::Instr(mut narrow) = on("sta", 2, "v") else { unreachable!() };
-    narrow.m16 = false;
+    let LItem::Instr(narrow) = on("sta", 2, "v") else { unreachable!() };
+    let narrow = narrow.with_m16(false);
     let errors = unwritten(vec![on("lda", 0, "p"), LItem::Instr(narrow), on("ldx", 2, "v")]);
     assert_eq!(errors, ["f: ldx z:dampf_frame+2 reads byte 1 of v where it was not written on every way"]);
 }
@@ -99,7 +99,7 @@ fn write_over_a_live_value_is_found() {
 #[test]
 fn write_over_a_value_live_on_the_next_round_is_found() {
     // v is read at the loop's start: the write at its end goes over it
-    let label = LItem::Label(LLabel { name: "loop".into(), text: "loop:".into() });
+    let label = LItem::label(LLabel { name: "loop".into(), text: "loop:".into() });
     assert_eq!(checked(vec![
         on("lda", 0, "p"), on("sta", 2, "v"), label, on("ldx", 2, "v"), ins("lda", Some("#$0001")), on("sta", 2, "w"), ins("bne", Some("loop")),
     ]).len(), 2);
@@ -127,15 +127,15 @@ fn value_stepped_in_place_needs_its_mark() {
 
 #[test]
 fn memory_and_places_of_others_are_not_followed() {
-    let LItem::Instr(mut element) = on("lda", 4, "v") else { unreachable!() };
-    element.operand = Some("z:dampf_frame+4,x".into());
+    let LItem::Instr(element) = on("lda", 4, "v") else { unreachable!() };
+    let element = element.with_operand("z:dampf_frame+4,x").with_owner(element.owner);
     assert_eq!(checked(vec![LItem::Instr(element), on("ldx", 6, "s0"), on("ldy", 8, "c_g_p0")]), NONE);
 }
 
 #[test]
 fn pointer_read_through_needs_its_three_bytes() {
-    let LItem::Instr(mut load) = on("lda", 2, "v") else { unreachable!() };
-    load.operand = Some("[dampf_frame+2],y".into());
+    let LItem::Instr(load) = on("lda", 2, "v") else { unreachable!() };
+    let load = load.with_operand("[dampf_frame+2],y").with_owner(load.owner);
     let errors = unwritten(vec![on("lda", 0, "p"), on("sta", 2, "v"), LItem::Instr(load)]);
     assert_eq!(errors, ["f: lda [dampf_frame+2],y reads byte 2 of v where it was not written on every way"]);
 }

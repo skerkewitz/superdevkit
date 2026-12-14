@@ -38,14 +38,14 @@ pub fn run(f: &mut LFunction) -> usize {
                 k += 1;
                 continue;
             };
-            let live = *flags_out.get(&bi).unwrap_or(&ALL_FLAGS);
+            let live = flags_out[bi];
             if !after_is_safe(&out, end, live) {
                 k += 1;
                 continue;
             }
             // rewrite the block locally
             let mut body: Vec<LItem> = Vec::new();
-            body.push(LItem::Directive(directive(DirectiveKind::A8, ".a8")));
+            body.push(LItem::directive(directive(DirectiveKind::A8, ".a8")));
             for j in (k + 1)..end {
                 let it = out[j].clone();
                 body.push(match it {
@@ -53,7 +53,7 @@ pub fn run(f: &mut LFunction) -> usize {
                     other => other,
                 });
             }
-            body.push(LItem::Directive(directive(DirectiveKind::A16, ".a16")));
+            body.push(LItem::directive(directive(DirectiveKind::A16, ".a16")));
             let body_len = body.len();
             let rest: Vec<LItem> = out[end + 1..].to_vec();
             out.truncate(k);
@@ -200,7 +200,7 @@ fn narrow(ins: &LInstr) -> LInstr {
     if let Some(LOperand::Imm(k)) = ins.op() {
         if k.value().is_some() && !NO_A.contains(&ins.mnemonic.as_str()) {
             let lo = k.value().unwrap() & 0xFF;
-            operand_text = Some(format!("#${:02X}", lo));
+            operand_text = Some(format!("#${:02X}", lo).into());
         }
     }
     LInstr::new_full(
@@ -240,7 +240,7 @@ mod tests {
     use crate::lir::{Builder, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>, m16: bool) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, m16, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, m16, true, false)
     }
 
     fn label(name: &str) -> LLabel {
@@ -250,7 +250,7 @@ mod tests {
     fn function_from(items: Vec<LItem>) -> LFunction {
         let mut builder = Builder::new();
         builder
-            .add(LItem::Directive(LDirective {
+            .add(LItem::directive(LDirective {
                 kind: DirectiveKind::Proc,
                 label: None,
                 args: vec!["f".to_string()],
@@ -262,7 +262,7 @@ mod tests {
             builder.add(i).unwrap();
         }
         builder
-            .add(LItem::Directive(LDirective {
+            .add(LItem::directive(LDirective {
                 kind: DirectiveKind::EndProc,
                 label: None,
                 args: vec![],
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn simple_stretch_narrows() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), true)), // enter 8-bit
             LItem::Instr(ins("sta", Some("a:_q"), false)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn stretch_rejected_when_flags_read_after() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("a:_x"), true)),
@@ -339,7 +339,7 @@ mod tests {
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("bcc", Some("L"), false)), // C live after the SEP
             LItem::Instr(ins("rtl", None, false)),
-            LItem::Label(label("L")),
+            LItem::label(label("L")),
             LItem::Instr(ins("rtl", None, false)),
         ]);
         let n = run(&mut f);
@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn stretch_rejected_when_contains_sta() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("a:_x"), true)),
@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn stretch_rejected_when_carry_from_stretch_used() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("a:_x"), true)),
@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn stretch_rejected_when_immediate_is_expression() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("#.loword(_sym)"), true)),
@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn stretch_rejected_when_reads_hw_register() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("sep", Some("#$20"), true)),
             LItem::Instr(ins("rep", Some("#$20"), false)),
             LItem::Instr(ins("lda", Some("f:$002137"), true)), // hw register (RDVRAMH etc.)

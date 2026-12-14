@@ -56,7 +56,7 @@ fn follow_edges(f: &mut LFunction) {
         let mut m16 = start == 16;
         for item in &mut f.blocks[block].items {
             let LItem::Instr(i) = item else { continue };
-            i.m16 = m16;
+            *i = i.with_m16(m16);
             if widths::is_width(i) {
                 m16 = i.mnemonic == "rep";
             }
@@ -67,15 +67,15 @@ fn follow_edges(f: &mut LFunction) {
 /// Parse one line, with the accumulator width that holds at it (`m16 = true`: 16-bit A).
 pub fn line(text: &str, m16: bool) -> Result<LItem, String> {
     if text.is_empty() {
-        return Ok(LItem::Directive(LDirective::blank_line()));
+        return Ok(LItem::directive(LDirective::blank_line()));
     }
     let first_char = text.chars().next().unwrap();
     // A line starting with ';' is a top-level comment (or a C source line header).
     if first_char == ';' {
         if let Some(sl) = parse_source_line(text) {
-            return Ok(LItem::SourceLine(sl));
+            return Ok(LItem::source_line(sl));
         }
-        return Ok(LItem::Directive(LDirective {
+        return Ok(LItem::directive(LDirective {
             kind: DirectiveKind::Comment,
             label: None,
             args: Vec::new(),
@@ -86,7 +86,7 @@ pub fn line(text: &str, m16: bool) -> Result<LItem, String> {
     let body = text.trim();
     // An indented ';' comment (after whitespace) is a note.
     if body.starts_with(';') {
-        return Ok(LItem::Directive(LDirective {
+        return Ok(LItem::directive(LDirective {
             kind: DirectiveKind::Note,
             label: None,
             args: Vec::new(),
@@ -96,14 +96,14 @@ pub fn line(text: &str, m16: bool) -> Result<LItem, String> {
     }
     if first_char.is_ascii_whitespace() {
         return if body.starts_with('.') {
-            Ok(LItem::Directive(parse_directive(None, body, text)?))
+            Ok(LItem::directive(parse_directive(None, body, text)?))
         } else {
             Ok(LItem::Instr(parse_instr(body, m16)?))
         };
     }
     if let Some((name, value)) = parse_equate(text) {
         let (val, comment) = split_comment(&value);
-        return Ok(LItem::Directive(LDirective {
+        return Ok(LItem::directive(LDirective {
             kind: DirectiveKind::Equate,
             label: Some(name),
             args: vec![val.trim().to_string()],
@@ -114,18 +114,18 @@ pub fn line(text: &str, m16: bool) -> Result<LItem, String> {
     if let Some((label, rest_raw)) = parse_label(text) {
         let rest = rest_raw.trim();
         if rest.is_empty() || rest.starts_with(';') {
-            return Ok(LItem::Label(LLabel {
+            return Ok(LItem::label(LLabel {
                 name: label,
                 text: text.to_string(),
             }));
         }
         if rest.starts_with('.') {
-            return Ok(LItem::Directive(parse_directive(Some(label), rest, text)?));
+            return Ok(LItem::directive(parse_directive(Some(label), rest, text)?));
         }
         return Err(format!("code after a label on the same line: {text}"));
     }
     if text.starts_with('.') {
-        return Ok(LItem::Directive(parse_directive(None, body, text)?));
+        return Ok(LItem::directive(parse_directive(None, body, text)?));
     }
     Err(format!("not understood: {text}"))
 }
@@ -233,18 +233,8 @@ fn parse_instr(body: &str, m16: bool) -> Result<LInstr, String> {
     if !mnemonic.chars().all(|c| c.is_ascii_alphabetic()) {
         return Err(format!("not an instruction: {body}"));
     }
-    Ok(LInstr {
-        mnemonic,
-        operand,
-        comment,
-        m16,
-        // Java LInstr defaults x16 to true via the 4-arg constructor (dampf's code runs with
-        // 16-bit index registers). The LParser never flips it either.
-        x16: true,
-        relaxable: false,
-        owner: None,
-        from_copy: false,
-    })
+    // (16-bit index registers, as dampf's code runs; Java's LParser never flips it either)
+    Ok(LInstr::new(mnemonic, operand.map(Into::into), comment.map(Into::into), m16))
 }
 
 /// Split off the trailing cycle column from a comment-and-cycles blob. Returns `(comment, cycles)`.

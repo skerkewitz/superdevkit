@@ -4,33 +4,50 @@
 //! Only places of the frame and immediates are followed; X and Y only at 16 bits. Where ways
 //! meet, what all of them bring holds.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use dampf_rs::collections::HashMap;
+use std::collections::VecDeque;
 
 use crate::lir::{LFunction, LInstr, LOperand};
 
-/// What A, X and Y are known to equal: for each, the set of operands that match for sure.
+/// The operands a register is known to equal, each once. They are few: a list is quicker than a set.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held(Vec<LOperand>);
+
+impl Held {
+    pub fn contains(&self, op: &LOperand) -> bool { self.0.contains(op) }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    fn clear(&mut self) { self.0.clear() }
+
+    fn add(&mut self, op: &LOperand) {
+        if !self.contains(op) { self.0.push(op.clone()); }
+    }
+
+    /// Only `op`, if it is one a register can be said to hold.
+    fn load(&mut self, op: Option<&LOperand>) {
+        self.clear();
+        self.0.extend(op.filter(|_| trackable(op)).cloned());
+    }
+}
+
+/// What A, X and Y are known to equal: for each, the operands that match for sure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
-    pub a: HashSet<LOperand>,
-    pub x: HashSet<LOperand>,
-    pub y: HashSet<LOperand>,
+    pub a: Held,
+    pub x: Held,
+    pub y: Held,
 }
 
 impl State {
-    pub fn none() -> Self { Self { a: HashSet::new(), x: HashSet::new(), y: HashSet::new() } }
+    pub fn none() -> Self { Self { a: Held::default(), x: Held::default(), y: Held::default() } }
 
-    /// What is known both in `self` and in `other` (set intersection per register).
-    pub fn meet(&self, other: &Self) -> Self {
-        Self {
-            a: self.a.intersection(&other.a).cloned().collect(),
-            x: self.x.intersection(&other.x).cloned().collect(),
-            y: self.y.intersection(&other.y).cloned().collect(),
-        }
-    }
-
-    /// Whether everything this state asserts also holds in `other`.
-    pub fn within(&self, other: &Self) -> bool {
-        self.a.is_subset(&other.a) && self.x.is_subset(&other.x) && self.y.is_subset(&other.y)
+    /// Keeps what is known in `other` too; returns whether something went.
+    fn meet(&mut self, other: &Self) -> bool {
+        let size = |s: &Self| s.a.0.len() + s.x.0.len() + s.y.0.len();
+        let before = size(self);
+        self.a.0.retain(|o| other.a.contains(o));
+        self.x.0.retain(|o| other.x.contains(o));
+        self.y.0.retain(|o| other.y.contains(o));
+        size(self) != before
     }
 }
 
@@ -39,7 +56,12 @@ impl State {
 ///
 /// The successor map from [`LFunction::successors`] is used to walk the CFG.
 pub fn entries(f: &LFunction) -> HashMap<usize, State> {
-    let mut in_: HashMap<usize, State> = HashMap::new();
+    entries_without(f, |_| false)
+}
+
+/// The same for the code without the instructions `skip` says.
+pub fn entries_without(f: &LFunction, skip: impl Fn(&LInstr) -> bool) -> HashMap<usize, State> {
+    let mut in_: HashMap<usize, State> = HashMap::default();
     if f.blocks.is_empty() {
         return in_;
     }
@@ -49,20 +71,16 @@ pub fn entries(f: &LFunction) -> HashMap<usize, State> {
     work.push_back(0);
     while let Some(k) = work.pop_front() {
         let mut s = in_[&k].clone();
-        for in_item in f.blocks[k].instrs() {
-            s = after(in_item, &s);
+        for i in f.blocks[k].code().filter(|i| !skip(i)) {
+            step(i, &mut s);
         }
         for &t in &succ[k] {
-            let was = in_.get(&t).cloned();
-            let now = match &was {
-                Some(w) => w.meet(&s),
-                None => s.clone(),
+            let changed = match in_.get_mut(&t) {
+                Some(was) => was.meet(&s),
+                None => { in_.insert(t, s.clone()); true }
             };
-            if was.as_ref() != Some(&now) {
-                in_.insert(t, now);
-                if !work.contains(&t) {
-                    work.push_back(t);
-                }
+            if changed && !work.contains(&t) {
+                work.push_back(t);
             }
         }
     }
@@ -77,37 +95,42 @@ pub fn entries(f: &LFunction) -> HashMap<usize, State> {
 /// set; a width switch to 8-bit index regs wipes X and Y; SEP #$20 wipes A (register width
 /// change, see the Java comment).
 pub fn after(i: &LInstr, s: &State) -> State {
+    let mut s = s.clone();
+    step(i, &mut s);
+    s
+}
+
+/// [`after`] in place.
+pub fn step(i: &LInstr, s: &mut State) {
     let m = i.mnemonic.as_str();
     let op = i.op();
     let m8 = !i.m16;
     let x8 = !i.x16;
-    let mut a = s.a.clone();
-    let mut x = s.x.clone();
-    let mut y = s.y.clone();
+    let State { a, x, y } = s;
 
     let writes_memory = matches!(m, "sta" | "stx" | "sty" | "stz" | "inc" | "dec" | "asl" | "lsr" | "rol" | "ror" | "tsb" | "trb")
-        && op.as_ref().map_or(false, |o| !matches!(o, LOperand::Acc(_)));
+        && op.map_or(false, |o| !matches!(o, LOperand::Acc(_)));
     if writes_memory {
-        if let Some(o) = op.as_ref() {
-            forget_place(&mut a, o);
-            forget_place(&mut x, o);
-            forget_place(&mut y, o);
+        if let Some(o) = op {
+            forget_place(a, o);
+            forget_place(x, o);
+            forget_place(y, o);
         }
     }
 
     match m {
-        "ldx" => x = known(op.as_ref(), x8),
-        "ldy" => y = known(op.as_ref(), x8),
-        "stx" => if !x8 && !writes_any_place(op.as_ref()) && trackable(op.as_ref()) {
-            if let Some(o) = op.as_ref() { x.insert(o.clone()); }
+        "ldx" => x.load(op), // (with 8 bits: cleared below)
+        "ldy" => y.load(op),
+        "stx" => if !x8 && !writes_any_place(op) && trackable(op) {
+            if let Some(o) = op { x.add(o); }
         },
-        "sty" => if !x8 && !writes_any_place(op.as_ref()) && trackable(op.as_ref()) {
-            if let Some(o) = op.as_ref() { y.insert(o.clone()); }
+        "sty" => if !x8 && !writes_any_place(op) && trackable(op) {
+            if let Some(o) = op { y.add(o); }
         },
-        "tax" => x = if m8 || x8 { HashSet::new() } else { a.clone() },
-        "tay" => y = if m8 || x8 { HashSet::new() } else { a.clone() },
-        "txy" => y = if x8 { HashSet::new() } else { x.clone() },
-        "tyx" => x = if x8 { HashSet::new() } else { y.clone() },
+        "tax" => if m8 { x.clear() } else { x.clone_from(a) },
+        "tay" => if m8 { y.clear() } else { y.clone_from(a) },
+        "txy" => y.clone_from(x),
+        "tyx" => x.clone_from(y),
         "inx" | "dex" | "tsx" | "plx" => x.clear(),
         "iny" | "dey" | "ply" => y.clear(),
         "mvn" | "mvp" | "jsl" | "jsr" => { a.clear(); x.clear(); y.clear(); }
@@ -120,44 +143,30 @@ pub fn after(i: &LInstr, s: &State) -> State {
     }
 
     match m {
-        "sep" => if is_register_bits(op.as_ref()) { a.clear(); },
+        "sep" => if is_register_bits(op) { a.clear(); },
         "rep" => {}
         "lda" => {
-            a.clear();
-            if !m8 && trackable(op.as_ref()) {
-                if let Some(o) = op.as_ref() { a.insert(o.clone()); }
-            }
+            a.load(op.filter(|_| !m8));
         }
         "sta" => {
-            if writes_any_place(op.as_ref()) {
+            if writes_any_place(op) {
                 a.clear();
-            } else if !m8 && trackable(op.as_ref()) {
-                if let Some(o) = op.as_ref() { a.insert(o.clone()); }
+            } else if !m8 && trackable(op) {
+                if let Some(o) = op { a.add(o); }
             }
         }
-        "txa" => a = if m8 || x8 { HashSet::new() } else { s.x.clone() },
-        "tya" => a = if m8 || x8 { HashSet::new() } else { s.y.clone() },
+        "txa" => if m8 { a.clear() } else { a.clone_from(x) },
+        "tya" => if m8 { a.clear() } else { a.clone_from(y) },
         "stx" | "sty" | "stz" | "cmp" | "cpx" | "cpy" | "ldx" | "ldy" | "inx" | "dex" | "iny" | "dey"
         | "tax" | "tay" | "txy" | "tyx" | "phx" | "phy" | "pha" | "php"
         | "bcc" | "bcs" | "beq" | "bne" | "bmi" | "bpl" | "bvc" | "bvs" | "bra" | "jmp" | "clc" | "sec" => {}
         "asl" | "lsr" | "rol" | "ror" | "inc" | "dec" => {
-            if op.is_none() || matches!(op.as_ref(), Some(LOperand::Acc(_))) {
+            if op.is_none() || matches!(op, Some(LOperand::Acc(_))) {
                 a.clear();
             }
         }
         _ => { a.clear(); }
     }
-
-    State { a, x, y }
-}
-
-/// What an index register loaded with `op` holds (an empty set for `x8`).
-fn known(op: Option<&LOperand>, x8: bool) -> HashSet<LOperand> {
-    let mut out = HashSet::new();
-    if !x8 && trackable(op) {
-        if let Some(o) = op { out.insert(o.clone()); }
-    }
-    out
 }
 
 /// `#$20` — the accumulator's width bit of SEP/REP.
@@ -182,13 +191,13 @@ fn writes_any_place(op: Option<&LOperand>) -> bool {
 }
 
 /// A write to a place: forget every operand that shares a byte with it.
-fn forget_place(set: &mut HashSet<LOperand>, op: &LOperand) {
+fn forget_place(set: &mut Held, op: &LOperand) {
     if writes_any_place(Some(op)) {
-        set.retain(|h| matches!(h, LOperand::Imm(_)));
+        set.0.retain(|h| matches!(h, LOperand::Imm(_)));
         return;
     }
     let at = frame_offset(Some(op));
-    set.retain(|h| {
+    set.0.retain(|h| {
         if h == op { return false; }
         if at < 0 { return true; }
         let ho = frame_offset(Some(h));
@@ -216,7 +225,7 @@ mod tests {
     fn imm(expr: &str) -> LOperand { LOperand::Imm(Imm::new(expr)) }
 
     fn ins(m: &str, op: Option<&str>) -> LInstr {
-        LInstr::new(m.to_string(), op.map(str::to_string), None, true)
+        LInstr::new(m.to_string(), op.map(Into::into), None, true)
     }
 
     #[test]

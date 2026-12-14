@@ -18,7 +18,8 @@
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
 //! * `SwitchSelection`, `VariableBanks`.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use dampf_rs::source::SourcePos;
 use rust_mir::analysis::Ranges;
@@ -30,7 +31,7 @@ use crate::backend::contexts::{self, Pages};
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
 use crate::backend::mir_prelude;
 use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
-use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
+use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, rep};
 use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::{Selection, ValueKey};
 use crate::backend::module_timing::{self, ModuleTiming};
@@ -42,7 +43,7 @@ use crate::lir::passes::{
     known_carry, local_labels, peephole::Peephole, redundant_loads::RedundantLoads, widths,
 };
 use crate::lir::place_check;
-use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Owner};
+use crate::lir::{DirectiveKind, LDirective, LFunction, LItem, Name, Owner};
 use crate::snes;
 use crate::target::master_cycles::Code;
 use crate::weights;
@@ -151,7 +152,8 @@ fn emit_placed(
     let module_layout = ModuleLayout::build(module, ranges);
     check_frame_total(module_layout.proposed_total())?;
     contexts::check_calls(module, &module_layout, contexts).map_err(CodegenError::Fail)?;
-    let empty = HashMap::new();
+    let empty = HashMap::default();
+    let sources = Rc::new(visitor_driver::SourceLines::default());
 
     // A function with signed comparisons of 16-bit values in both forms; each selection starts
     // from nothing, so neither sees what the other left.
@@ -161,7 +163,7 @@ fn emit_placed(
         .zip(ranges)
         .map(|(f, ranges)| {
             let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
-            let form = |biased| select(f, ranges, module, &module_layout, arg_in_place, &rom, code, contexts, biased);
+            let form = |biased| select(f, ranges, module, &module_layout, arg_in_place, &rom, code, contexts, biased, &sources);
             (!f.is_asm).then(|| (form(false), branch_selection::has_signed_compare(f).then(|| form(true))))
         })
         .collect();
@@ -232,6 +234,7 @@ fn select(
     code: &Code,
     contexts: &Contexts,
     biased: bool,
+    sources: &Rc<visitor_driver::SourceLines>,
 ) -> Selected {
     // Build Selection — layout + ranges + seeded `place`/`incoming` maps, shifted by this
     // function's frame base so operands print with their absolute frame offset.
@@ -252,6 +255,7 @@ fn select(
     sel.interrupt = context.is_some();
     sel.second_bank = code.ram_long.iter().cloned().collect();
     sel.branch_biased = biased;
+    sel.sources = sources.clone();
 
     // Drive MIR → LIR (visitor driver). No profile counts for now.
     let order = visitor_driver::drive_function(&mut sel, module, &module_layout.into_callee_frames(), None);
@@ -297,9 +301,9 @@ fn place(
     let lookup = OwnerLookup::from_mir(f, layout, base)
         .with_callee_params(f, module, module_layout, placed)
         .with_arguments_in_place(arg_in_place, module_layout, placed);
-    let own_keys: HashSet<String> = own_key_set(f);
+    let own_keys: HashSet<Name> = own_key_set(f);
     let own_for_tracked = own_keys.clone();
-    let tracked_cb = move |k: &str, _incoming: bool| own_for_tracked.contains(k);
+    let tracked_cb = move |k: Name, _incoming: bool| own_for_tracked.contains(&k);
     let shape = ReturnShape {
         returns_a: result_in_a,
         returns_x: matches!(f.result, MType::I32 | MType::Ptr),
@@ -401,7 +405,7 @@ struct Unfinished {
     loop_bounds: HashMap<String, i64>,
     abs_frame: String,
     /// The owners whose high byte is 0.
-    zero_extended: HashSet<String>,
+    zero_extended: HashSet<Name>,
     own_bits: BitSet,
     /// The estimated weights of the MIR blocks.
     weights: HashMap<String, f64>,
@@ -488,12 +492,12 @@ fn frame_end(
     at: &HashMap<Place, i32>,
     an: &Analysis,
     lookup: &OwnerLookup,
-    own_keys: &HashSet<String>,
+    own_keys: &HashSet<Name>,
 ) -> i32 {
     at.iter()
-        .map(|(p, a)| (&an.place_info[p.key.0], a))
-        .filter(|(named, _)| own_keys.contains(&named.0) && !lookup.external.contains(*named))
-        .map(|(named, a)| a + lookup.bytes[named])
+        .map(|(p, a)| (an.place_info.get(*p).expect("an analysed place"), a))
+        .filter(|(named, _)| own_keys.contains(&named.0) && !lookup.external.contains(named))
+        .map(|(named, a)| a + lookup.bytes[&named])
         .fold(start, i32::max)
 }
 
@@ -501,7 +505,7 @@ fn frame_end(
 /// MIR block label in or above it does. Matches Java's `Weights.of(LFunction, Map)`.
 fn lir_weights(lf: &LFunction, by_name: &HashMap<String, f64>) -> HashMap<usize, f64> {
     let mut current = 1.0;
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     for (bi, b) in lf.blocks.iter().enumerate() {
         for it in &b.items {
             if let LItem::Label(l) = it {
@@ -521,7 +525,7 @@ fn lir_weights(lf: &LFunction, by_name: &HashMap<String, f64>) -> HashMap<usize,
 fn lir_loops_for(f: &Function, lf: &LFunction) -> Vec<HashSet<usize>> {
     use crate::lir::LItem;
     let mir_names: HashSet<&str> = f.blocks.iter().map(|b| b.name.as_str()).collect();
-    let mut under: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut under: HashMap<String, Vec<usize>> = HashMap::default();
     let mut current: Option<String> = None;
     for (bi, b) in lf.blocks.iter().enumerate() {
         for it in &b.items {
@@ -537,7 +541,7 @@ fn lir_loops_for(f: &Function, lf: &LFunction) -> Vec<HashSet<usize>> {
     }
     let mut out: Vec<HashSet<usize>> = Vec::new();
     for lp in rust_mir::loops::find(f) {
-        let mut set: HashSet<usize> = HashSet::new();
+        let mut set: HashSet<usize> = HashSet::default();
         for bid in &lp.blocks {
             let name = &f.blocks[bid.0].name;
             if let Some(ixs) = under.get(name) {
@@ -553,14 +557,14 @@ fn lir_loops_for(f: &Function, lf: &LFunction) -> Vec<HashSet<usize>> {
 
 /// Owner keys (`p<pi>`, `i<iid>`) of this function's own places — the set the `tracked`
 /// predicate accepts in PlaceColouring and RegisterChoice.
-fn own_key_set(f: &Function) -> HashSet<String> {
-    let mut out = HashSet::new();
+fn own_key_set(f: &Function) -> HashSet<Name> {
+    let mut out = HashSet::default();
     for (pi, _) in f.params.iter().enumerate() {
-        out.insert(format!("p{}", pi));
+        out.insert(format!("p{}", pi).into());
     }
     for b in &f.blocks {
         for iid in &b.instrs {
-            out.insert(format!("i{}", iid.0));
+            out.insert(format!("i{}", iid.0).into());
         }
     }
     out
@@ -579,11 +583,7 @@ fn own_value_bytes(
 ) -> BitSet {
     let mut own = BitSet::new();
     let addr_of = |key: &str, incoming: bool| -> Option<i32> {
-        let pk = an
-            .place_info
-            .iter()
-            .position(|(k, i)| k == key && *i == incoming)?;
-        let p = Place { key: PlaceKey(pk), incoming };
+        let p = an.place_info.find(key.into(), incoming)?;
         let gi = *an.group_of.get(&p)?;
         let at = an.groups[rep(&an.groups, gi)].at;
         if at < 0 { None } else { Some(at) }
@@ -617,22 +617,22 @@ fn own_value_bytes(
 /// and of the bytes the selection keeps clean. Not of every byte: one that only byte-wise code
 /// reads keeps whatever high byte its code left, such as the truncation of a 16-bit shift.
 /// Java: `MirCodeGen.zeroExtended`.
-fn zero_extended_keys(f: &Function, module: &Module, callees: &[String], clean: &HashSet<ValueKey>) -> HashSet<String> {
+fn zero_extended_keys(f: &Function, module: &Module, callees: &[String], clean: &HashSet<ValueKey>) -> HashSet<Name> {
     let byte = |t: MType| matches!(t, MType::I8 | MType::I1);
-    let mut out = HashSet::new();
+    let mut out = HashSet::default();
     for (pi, _) in f.params.iter().enumerate().filter(|(_, p)| byte(p.ty)) {
-        out.insert(format!("p{pi}"));
+        out.insert(format!("p{pi}").into());
     }
     for iid in f.blocks.iter().flat_map(|b| &b.instrs) {
         let ty = f.nodes[iid.0].ty;
         if ty == MType::I1 || ty == MType::I8 && clean.contains(&ValueKey::Instr(*iid)) {
-            out.insert(format!("i{}", iid.0));
+            out.insert(format!("i{}", iid.0).into());
         }
     }
     for c in callees {
         let params = &module.function(c).expect("a callee of the call graph has MIR").params;
         for (pi, _) in params.iter().enumerate().filter(|(_, p)| byte(p.ty)) {
-            out.insert(format!("c_{c}_p{pi}"));
+            out.insert(format!("c_{c}_p{pi}").into());
         }
     }
     out
@@ -654,7 +654,7 @@ fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection, la
             .unwrap_or_else(|| panic!("no place for parameter {} of {}", p.name, f.name));
         let text = sel.at(off).text();
         let line = format!("{:36}; parameter {} %{} at {}", "", p.ty, p.name, text);
-        notes.push(LItem::Directive(LDirective {
+        notes.push(LItem::directive(LDirective {
             kind: DirectiveKind::Note,
             label: None,
             args: Vec::new(),
@@ -714,7 +714,7 @@ fn finished_worst<T, Z>(
     abs_frame: &str,
 ) -> i64
 where
-    T: Fn(&str, bool) -> bool + std::panic::RefUnwindSafe,
+    T: Fn(Name, bool) -> bool + std::panic::RefUnwindSafe,
     Z: Fn(&Owner) -> bool + std::panic::RefUnwindSafe,
 {
     // Catch panics (Java's `catch (RuntimeException e) { return Long.MAX_VALUE; }` in
@@ -764,7 +764,7 @@ fn finished_worst_inner<T, Z>(
     abs_frame: &str,
 ) -> i64
 where
-    T: Fn(&str, bool) -> bool,
+    T: Fn(Name, bool) -> bool,
     Z: Fn(&Owner) -> bool,
 {
     // Work on a clone so the live LFunction keeps its uncoloured shape (Java saves/restores

@@ -9,7 +9,7 @@
 //! AsmWriter — `insOp`, `copy`, `loopBound`, `unknownInstructions`, `append` — land in
 //! slice-3d when ArithSelection + BranchSelection + the LIR peephole passes they feed need them.
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use crate::lir::{DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LMark, LSourceLine, LUnit, MarkCopy};
 
@@ -27,7 +27,7 @@ pub struct AsmWriter {
 impl AsmWriter {
     /// A fresh writer with A in 16-bit mode (dampf's function entry convention).
     pub fn new() -> Self {
-        Self { unit: LUnit::default(), m16: true, loop_bounds: HashMap::new() }
+        Self { unit: LUnit::default(), m16: true, loop_bounds: HashMap::default() }
     }
 
     /// Record the maximum rounds of the short loop that starts at `label`. Java:
@@ -55,16 +55,9 @@ impl AsmWriter {
     /// [`crate::backend::place_colouring::assign_places`] to elide where colouring collapsed
     /// them to the same address.
     pub fn ins_full(&mut self, mnemonic: &str, operand: Option<&str>, comment: Option<&str>, owner: Option<crate::lir::Owner>, relaxable: bool, from_copy: bool) {
-        let instr = LInstr {
-            mnemonic: mnemonic.to_string(),
-            operand: operand.map(str::to_string),
-            comment: comment.map(str::to_string),
-            m16: self.m16,
-            x16: true,
-            relaxable,
-            owner,
-            from_copy,
-        };
+        let instr = LInstr::new_full(mnemonic, operand.map(Into::into), comment.map(Into::into), self.m16, true, relaxable)
+            .with_owner(owner)
+            .with_from_copy(from_copy);
         self.unit.items.push(LItem::Instr(instr));
         if (mnemonic == "sep" || mnemonic == "rep") && operand == Some("#$20") {
             self.m16 = mnemonic == "rep";
@@ -74,7 +67,7 @@ impl AsmWriter {
     /// A C source line header (`"; file.c:14   text"`); its `[ n mc ]` cycles come from
     /// [`crate::backend::line_costs`] after the whole function is written.
     pub fn source_header(&mut self, text: &str) {
-        self.unit.items.push(LItem::SourceLine(LSourceLine {
+        self.unit.items.push(LItem::source_line(LSourceLine {
             text: text.to_string(),
             cycles: None,
         }));
@@ -82,7 +75,7 @@ impl AsmWriter {
 
     /// A block-leading label.
     pub fn label(&mut self, name: &str) {
-        self.unit.items.push(LItem::Label(LLabel {
+        self.unit.items.push(LItem::label(LLabel {
             name: name.to_string(),
             text: format!("{name}:"),
         }));
@@ -90,7 +83,7 @@ impl AsmWriter {
 
     /// A `.proc <name>` directive. Call once at the start of a function.
     pub fn open_proc(&mut self, name: &str) {
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::Proc,
             label: None,
             args: vec![name.to_string()],
@@ -101,7 +94,7 @@ impl AsmWriter {
 
     /// A `.endproc` directive. Call once at the end of a function.
     pub fn close_proc(&mut self) {
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::EndProc,
             label: None,
             args: Vec::new(),
@@ -114,7 +107,7 @@ impl AsmWriter {
     /// change this writer's `m16` (which tracks what the CPU runs with, driven by SEP/REP only);
     /// Java's `Widths` pass sets a later instruction's `m16` back to the assembler's belief.
     pub fn a8(&mut self) {
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::A8,
             label: None,
             args: Vec::new(),
@@ -124,7 +117,7 @@ impl AsmWriter {
     }
 
     pub fn a16(&mut self) {
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::A16,
             label: None,
             args: Vec::new(),
@@ -136,7 +129,7 @@ impl AsmWriter {
     /// A `.dbg line, "<file>", <line>` directive.
     pub fn dbg_line(&mut self, file: &str, line: u32) {
         let text = format!("        .dbg    line, \"{file}\", {line}");
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::Dbg,
             label: None,
             args: vec!["line".to_string(), format!("\"{file}\""), line.to_string()],
@@ -148,7 +141,7 @@ impl AsmWriter {
     /// Copies without code between places that share their address (see [`LMark`]).
     pub fn mark(&mut self, copies: Vec<MarkCopy>) {
         if !copies.is_empty() {
-            self.unit.items.push(LItem::Mark(LMark { copies }));
+            self.unit.items.push(LItem::mark(LMark { copies }));
         }
     }
 
@@ -157,7 +150,7 @@ impl AsmWriter {
     pub fn note(&mut self, text: &str) {
         let clean = text.strip_prefix("; ").unwrap_or(text);
         let line = format!("{:36}; {}", "", clean);
-        self.unit.items.push(LItem::Directive(LDirective {
+        self.unit.items.push(LItem::directive(LDirective {
             kind: DirectiveKind::Note,
             label: None,
             args: Vec::new(),
@@ -168,13 +161,13 @@ impl AsmWriter {
 
     /// A blank line.
     pub fn blank(&mut self) {
-        self.unit.items.push(LItem::Directive(LDirective::blank_line()));
+        self.unit.items.push(LItem::directive(LDirective::blank_line()));
     }
 
     /// Emit a raw line of ca65 source (parsed into an [`LItem`] by [`crate::lir::parser::line`]).
     pub fn raw(&mut self, text: &str) {
         let parsed = crate::lir::parser::line(text, self.m16)
-            .unwrap_or_else(|_| LItem::Directive(LDirective {
+            .unwrap_or_else(|_| LItem::directive(LDirective {
                 kind: DirectiveKind::Comment,
                 label: None,
                 args: Vec::new(),

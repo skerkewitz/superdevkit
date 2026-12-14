@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod calls;
 pub mod check;
+pub mod collections;
 pub mod dump;
 pub mod front_end;
 pub mod lex;

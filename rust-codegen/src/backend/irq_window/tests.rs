@@ -24,7 +24,7 @@ fn unit(text: &str) -> LUnit {
 fn window(body: &str, more: &str) -> Window {
     let unit = unit(&format!("{WAIT}{more}.proc handler\n{body}        rtl\n.endproc\n"));
     let functions: HashMap<&str, &LFunction> = unit.items.iter()
-        .filter_map(|i| if let LItem::Function(f) = i { Some((f.name(), f)) } else { None }).collect();
+        .filter_map(|i| if let LItem::Function(f) = i { Some((f.name(), &**f)) } else { None }).collect();
     let code_of = |label: &str| functions.get(label).copied();
     let bound_of = |label: &str| if label == "forever" { Bound::new(0, UNBOUNDED) } else { Bound::new(0, 1000) };
     let speeds = Speeds::fast();

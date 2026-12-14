@@ -3,7 +3,7 @@
 //! `dampf.AsmFunctions` and of what `dampf.Compiler` does with them.
 //! The check of the assembly against its C body is [`crate::asm_check`].
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use dampf_rs::ast::{Function, Kind, Program, Type};
@@ -41,7 +41,7 @@ pub fn collect(
     program: &Program, entry: &str, fast_rom: bool, replacements: &HashMap<String, String>,
 ) -> Result<Vec<AsmFunction>, SourceError> {
     let mut out = Vec::new();
-    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut seen: HashSet<PathBuf> = HashSet::default();
     for f in program.functions.iter().filter(|f| f.body.is_some()) {
         let error = |message: String| SourceError { pos: f.definition_pos.clone(), message };
         let in_folder = |file| Path::new(f.definition_pos.file.as_str()).parent().unwrap_or(Path::new("")).join(file);
@@ -108,7 +108,7 @@ fn spec(program: &Program, f: &Function) -> Spec {
     let label = mir_label(&f.label);
     let params = f.params.iter()
         .map(|p| Param { symbol: param_symbol(&label, &p.name), bytes: asm_function::param_bytes(of_program::size_of(program, &p.ty) as i32) }).collect();
-    let mut other_frames = HashSet::new();
+    let mut other_frames = HashSet::default();
     for g in program.functions.iter().filter(|g| g.label != f.label && g.body.is_some()) {
         let other = mir_label(&g.label);
         other_frames.extend(g.params.iter().map(|p| param_symbol(&other, &p.name)));

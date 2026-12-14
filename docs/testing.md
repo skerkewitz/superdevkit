@@ -128,6 +128,14 @@ boundary values like −32768, where sign and overflow handling go wrong:
   variables and locals, among byte and word code in branches and loops: what a block move
   (`MVN`) overwrites, and the width of A around it. 20 seeds in every build, always the same.
 
+The PC's side of 25 programs is built at once (`RandomReference`, `PcReference.runAll`): one C
+file with all of them, each with its number after every name, so clang starts and links twice for
+25 programs and not for each. The sanitized build of a batch traps without a message. If anything
+goes wrong in a batch (undefined behaviour, a program that hangs, an error of clang), its programs
+are built and run one by one, with the sanitizer's messages, and the test's output says "each
+alone": a batch saves time and never decides. `PcReferenceTest` holds programs with undefined
+behaviour against both, and checks that every generator's programs do run in a batch.
+
 A failure names its seed and the command that runs that program alone (`-PrandomSeed=S
 -Prandom=1`); `dev/bisect_passes.sh` with that command names the pass that broke it.
 `dev/random_soak.sh` runs 5,000 of each before a release, in shares that run at once (as many

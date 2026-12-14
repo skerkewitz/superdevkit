@@ -25,8 +25,8 @@ struct Table {
     flags: [u8; 256],
     /// `"mnemonic"` or `"mnemonic mode"`; indexed by opcode.
     name: [&'static str; 256],
-    /// `"mnemonic mode"` → opcode.
-    by_name: std::collections::HashMap<&'static str, u8>,
+    /// The [`key`] of `"mnemonic mode"` → opcode.
+    by_name: dampf_rs::collections::HashMap<u128, u8>,
 }
 
 fn table() -> &'static Table {
@@ -38,7 +38,7 @@ fn build() -> Table {
     let mut base = [0u8; 256];
     let mut flags = [0u8; 256];
     let mut name: [&'static str; 256] = [""; 256];
-    let mut by_name: std::collections::HashMap<&'static str, u8> = std::collections::HashMap::new();
+    let mut by_name = dampf_rs::collections::HashMap::default();
 
     let mut op = |code: u8, n: &'static str, cycles: u8, f: u8| {
         if !name[code as usize].is_empty() {
@@ -259,7 +259,7 @@ fn build() -> Table {
     }
 
     for i in 0..256 {
-        by_name.insert(name[i], i as u8);
+        by_name.insert(key(name[i], "").expect("a name of 16 letters at most"), i as u8);
     }
 
     Table { base, flags, name, by_name }
@@ -295,54 +295,64 @@ pub fn cycles(opcode: u8, m16: bool, x16: bool, taken: bool) -> u32 {
 
 /// Opcode for a mnemonic and an addressing mode, or `None`.
 pub fn opcode(mnemonic: &str, mode: &str) -> Option<u8> {
-    let key = if mode.is_empty() { mnemonic.to_string() } else { format!("{mnemonic} {mode}") };
-    table().by_name.get(key.as_str()).copied()
+    table().by_name.get(&key(mnemonic, mode)?).copied()
+}
+
+/// `"mnemonic mode"` as one number, `None` where it is longer than any name of an instruction.
+fn key(mnemonic: &str, mode: &str) -> Option<u128> {
+    let mut text = [0u8; 16];
+    let end = mnemonic.len();
+    text.get_mut(..end)?.copy_from_slice(mnemonic.as_bytes());
+    if !mode.is_empty() {
+        *text.get_mut(end)? = b' ';
+        text.get_mut(end + 1..end + 1 + mode.len())?.copy_from_slice(mode.as_bytes());
+    }
+    Some(u128::from_le_bytes(text))
 }
 
 /// Addressing mode of a ca65 operand as dampf writes it: `#$0001` immediate, `f:x` long,
 /// `z:x` direct page, `[dampf_ptr],y`, `x,x`, a plain symbol absolute; branches, JSL and JMP are
 /// recognised by their mnemonic.
-pub fn mode(mnemonic: &str, operand: Option<&str>) -> String {
+pub fn mode(mnemonic: &str, operand: Option<&str>) -> &'static str {
     let Some(operand) = operand else {
-        return String::new();
+        return "";
     };
     if mnemonic == "mvn" || mnemonic == "mvp" {
-        return String::new(); // the two-bank operand is not an addressing mode in the cycle table
+        return ""; // the two-bank operand is not an addressing mode in the cycle table
     }
     let o = operand.trim();
     if o == "a" {
-        return "a".into();
+        return "a";
     }
     if o.starts_with('#') {
-        return "#imm".into();
+        return "#imm";
     }
     if mnemonic == "jsl" || mnemonic == "jml" {
-        return "long".into();
+        return "long";
     }
-    if let Some(rest) = o.strip_prefix("f:") {
-        let _ = rest; // silence unused variable
-        return if o.ends_with(",x") { "long,x".into() } else { "long".into() };
+    if o.starts_with("f:") {
+        return if o.ends_with(",x") { "long,x" } else { "long" };
     }
     if o.starts_with('[') {
-        return if o.ends_with(",y") { "[dp],y".into() } else { "[dp]".into() };
+        return if o.ends_with(",y") { "[dp],y" } else { "[dp]" };
     }
     if (mnemonic == "jmp" || mnemonic == "jsr") && o.starts_with('(') {
         // A jump table: JMP (table,X).
-        return if o.ends_with(",x)") { "(abs,x)".into() } else { "(abs)".into() };
+        return if o.ends_with(",x)") { "(abs,x)" } else { "(abs)" };
     }
     let dp = o.starts_with("z:");
     if o.ends_with(",x") {
-        return if dp { "dp,x".into() } else { "abs,x".into() };
+        return if dp { "dp,x" } else { "abs,x" };
     }
     if o.ends_with(",y") {
-        return if dp { "dp,y".into() } else { "abs,y".into() };
+        return if dp { "dp,y" } else { "abs,y" };
     }
     // Branches with no operand text get "" (an instruction can still have an operand label here
     // — a label is not recognised as absolute; mirror Java's test on the flag).
     if is_conditional_branch_mnemonic(mnemonic) || mnemonic == "bra" || mnemonic == "brl" {
-        return String::new();
+        return "";
     }
-    if dp { "dp".into() } else { "abs".into() }
+    if dp { "dp" } else { "abs" }
 }
 
 fn is_conditional_branch_mnemonic(mn: &str) -> bool {

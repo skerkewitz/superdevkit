@@ -705,7 +705,7 @@ mod tests {
     use super::*;
     use dampf_rs::source::SourcePos;
     use rust_mir::mir::{BlockId, Function};
-    use std::collections::{HashMap, HashSet};
+    use dampf_rs::collections::{HashMap, HashSet};
 
     /// A recorder context for unit tests. Answers `operand`/`dest` from a lookup; records every
     /// emitted instruction as (mnemonic, operand text).
@@ -723,12 +723,12 @@ mod tests {
         fn new(f: Function) -> Self {
             Self {
                 f,
-                operands: HashMap::new(),
-                dests: HashMap::new(),
+                operands: HashMap::default(),
+                dests: HashMap::default(),
                 emissions: Vec::new(),
                 labels: 0,
-                a_holds: HashSet::new(),
-                ranges: HashMap::new(),
+                a_holds: HashSet::default(),
+                ranges: HashMap::default(),
             }
         }
         fn set_operand(&mut self, key: usize, word: usize, op: LOperand) {

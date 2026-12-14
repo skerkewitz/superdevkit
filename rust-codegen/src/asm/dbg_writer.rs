@@ -4,7 +4,8 @@
 //! files and procedures, and the symbols. Port of `dampf.asm.DbgWriter`, byte for byte, without the
 //! C functions and their static variables, which only Java's naive code generator names.
 
-use std::collections::{BTreeMap, HashMap};
+use dampf_rs::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::asm::linker::{BANK, FIRST_BANK, Image};
@@ -48,8 +49,8 @@ pub fn write(image: &Image, asm_files: &[DbgFile], rom_name: &str) -> String {
     let mut parts: Vec<_> = image.parts.iter().collect();
     parts.sort_by_key(|p| p.run);
     let mut names: Vec<&str> = Vec::new();
-    let mut segments: HashMap<&str, Segment> = HashMap::new();
-    let mut offsets: HashMap<(usize, &str), i64> = HashMap::new(); // of a file's part in its segment
+    let mut segments: HashMap<&str, Segment> = HashMap::default();
+    let mut offsets: HashMap<(usize, &str), i64> = HashMap::default(); // of a file's part in its segment
     for p in parts {
         let name = p.section_name.as_str();
         let s = segments.entry(name).or_insert_with(|| {
@@ -116,14 +117,14 @@ fn module(
         out.span(segments[section].id, offsets[&(m, section)] + offset as i64, size);
 
     // the assembly's lines with their bytes
-    let mut asm_line: HashMap<usize, usize> = HashMap::new();
+    let mut asm_line: HashMap<usize, usize> = HashMap::default();
     for l in &o.asm_lines {
         let s = span(out, &l.section, l.offset, l.size);
         asm_line.insert(l.line, out.line(file, l.line, false, &[s]));
     }
     // the C lines: a span for every run of code under one .dbg line
     let mut c_spans: Vec<((&str, usize), Vec<usize>)> = Vec::new();
-    let mut c_index: HashMap<(&str, usize), usize> = HashMap::new();
+    let mut c_index: HashMap<(&str, usize), usize> = HashMap::default();
     for run in runs(&o.c_lines) {
         let b = &run.bytes;
         let s = span(out, &b.section, b.offset, b.size);
@@ -150,7 +151,7 @@ fn module(
     let named: Vec<_> = o.symbols.iter().filter(|s| !s.name.starts_with(':')).collect(); // (an unnamed label has no name)
     let first = out.symbols.len();
     let symbol_id: HashMap<&str, usize> = named.iter().enumerate().map(|(i, s)| (s.name.as_str(), first + i)).collect();
-    let mut proc_scope: HashMap<&str, usize> = HashMap::new();
+    let mut proc_scope: HashMap<&str, usize> = HashMap::default();
     let mut proc_size: BTreeMap<&str, usize> = BTreeMap::new();
     for p in &o.procs {
         let id = out.scopes.len();

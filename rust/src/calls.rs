@@ -2,7 +2,7 @@
 //! be free of cycles: static frames (every local at a fixed address) are only correct without
 //! recursion. Port of the first half of `dampf.check.CallGraph`.
 
-use std::collections::{HashMap, HashSet};
+use crate::collections::{HashMap, HashSet};
 
 use crate::ast::{Expr, Function, Program, Stmt};
 use crate::source::SourcePos;
@@ -16,7 +16,7 @@ pub struct Edge {
 /// Every function's direct calls, in the order of `dampf.check.CallGraph`, which is that of
 /// [`each_expression`]. It decides in which order the copies are appended.
 pub fn graph(functions: &[Function]) -> HashMap<String, Vec<Edge>> {
-    let mut g = HashMap::new();
+    let mut g = HashMap::default();
     for f in functions {
         let mut out = Vec::new();
         if let Some(body) = &f.body {
@@ -93,7 +93,7 @@ pub fn check_no_recursion(program: &Program) -> Result<(), (SourcePos, String)> 
     let mut search = Search {
         calls: graph(&program.functions),
         names: program.functions.iter().map(|f| (f.label.as_str(), f.name.as_str())).collect(),
-        done: HashSet::new(),
+        done: HashSet::default(),
     };
     program.functions.iter().try_for_each(|f| search.visit(&f.label, &mut Vec::new()))
 }

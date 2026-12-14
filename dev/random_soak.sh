@@ -40,6 +40,10 @@ xargs -P "$JOBS" -L 1 sh -c "$JAVA \"\$0\" \"\$1\" \"\$2\" \"$OUT/tmp-\$0-\$1\" 
     < "$OUT/shares.txt" || true
 rm -rf "$OUT"/tmp-*
 FAILURES=$(grep -h " FAILED: " "$OUT"/*.log | cut -c1-300 || true)
+ALONE=$(grep -h "each alone" "$OUT"/*.log | cut -c1-300 || true)
+if [ -n "$ALONE" ]; then
+    echo "$ALONE"
+fi
 KNOWN=$(grep -h " KNOWN: " "$OUT"/*.log | cut -c1-300 || true)
 if [ -n "$KNOWN" ]; then
     echo "$KNOWN"

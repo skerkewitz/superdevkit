@@ -6,7 +6,7 @@
 //! with `std::mem::replace`, run the passes, and put it back. The module's `by_name` map is
 //! unchanged by the swap, which is all these passes read from the module side.
 
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 use crate::dead_code;
 use crate::mir::{Function, MType, Module};

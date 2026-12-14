@@ -5,7 +5,7 @@
 //! are plain 32-bit addresses.
 
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 const GLOBALS: i64 = 0x10000;
 const FRAMES: i64 = 0x400000;
@@ -46,12 +46,12 @@ impl<'a> Interpreter<'a> {
         let mut it = Self {
             module,
             mem: vec![0u8; SIZE as usize],
-            global_address: HashMap::new(),
-            global_size: HashMap::new(),
+            global_address: HashMap::default(),
+            global_size: HashMap::default(),
             frame_top: FRAMES,
             steps: 0,
             max_steps,
-            layouts: HashMap::new(),
+            layouts: HashMap::default(),
         };
         it.init_globals();
         it

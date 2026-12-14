@@ -8,7 +8,10 @@
 //! Java's `LCopy` is not modelled: a φ copy is a pair of instructions, see [`LInstr::from_copy`].
 
 pub mod block_moves;
+mod instr;
 pub mod layout;
+pub mod liveness;
+mod name;
 pub mod operand;
 pub mod parser;
 pub mod passes;
@@ -16,9 +19,13 @@ pub mod place_check;
 pub mod printer;
 pub mod reg_contents;
 
-pub use operand::{Acc, Imm, Index, Label, LOperand, Mem, Owner, Raw, Width, FRAME};
+use std::rc::Rc;
 
-use crate::target::{cycles65816, master_cycles};
+use dampf_rs::collections::HashMap;
+
+pub use instr::{LInstr, Text};
+pub use name::Name;
+pub use operand::{Acc, Imm, Index, Label, LOperand, Mem, Owner, Raw, Width, FRAME};
 
 /// One line of printed LIR: an instruction, a label, a directive/comment/blank line, or the
 /// header of a C source line; at the top level of a unit also a whole function. A [`LMark`] is
@@ -26,11 +33,36 @@ use crate::target::{cycles65816, master_cycles};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LItem {
     Instr(LInstr),
-    Label(LLabel),
-    Directive(LDirective),
-    SourceLine(LSourceLine),
-    Function(LFunction),
-    Mark(LMark),
+    Label(Rc<LLabel>),
+    Directive(Rc<LDirective>),
+    SourceLine(Rc<LSourceLine>),
+    Function(Box<LFunction>),
+    Mark(Rc<LMark>),
+}
+
+// The passes copy blocks and functions all the time: a line is two words, and a copy of it shares what it says.
+const _: () = assert!(size_of::<LItem>() == 16);
+
+impl LItem {
+    pub fn label(l: LLabel) -> Self {
+        LItem::Label(Rc::new(l))
+    }
+
+    pub fn directive(d: LDirective) -> Self {
+        LItem::Directive(Rc::new(d))
+    }
+
+    pub fn source_line(l: LSourceLine) -> Self {
+        LItem::SourceLine(Rc::new(l))
+    }
+
+    pub fn mark(m: LMark) -> Self {
+        LItem::Mark(Rc::new(m))
+    }
+
+    pub fn function(f: LFunction) -> Self {
+        LItem::Function(Box::new(f))
+    }
 }
 
 /// A copy between two frame places that share their address, so it has no code: a value stepped in
@@ -48,241 +80,6 @@ pub struct MarkCopy {
     pub to: Owner,
     pub from: Owner,
     pub bytes: i32,
-}
-
-/// A 65816 instruction line. `m16` and `x16` carry the processor state that holds at the
-/// instruction (set by the parser or the code generator); `master()` computes the cycles from
-/// the opcode, matching `dampf.lir.LInstr.master`.
-///
-/// `relaxable` marks a jump or branch whose form [`passes::branch_relax`] may choose (the code
-/// generator writes the long form). Defaults to `false`; existing construction keeps that.
-#[derive(Debug, Clone)]
-pub struct LInstr {
-    pub mnemonic: String,
-    pub operand: Option<String>,
-    pub comment: Option<String>,
-    pub m16: bool,
-    pub x16: bool,
-    pub relaxable: bool,
-    /// The frame-place owner of this instruction's operand, if the selector attached one
-    /// (`Mem::owner` or `Imm::owner`). Preserved through the LIR passes so
-    /// [`crate::backend::place_colouring::analyse`] can tell the operand's Place identity
-    /// apart from text-identical operands of other MIR values. Not part of structural equality
-    /// (two instructions with identical text name the same memory cell at run time).
-    pub owner: Option<Owner>,
-    /// Marks the `lda` or `sta` half of the pair
-    /// [`crate::backend::selection::Selection::copy`] emits for a φ copy. The Rust LIR has no
-    /// `LCopy` node (Java models these as a single expand-later item); this flag is the port's
-    /// bridge, so [`crate::backend::place_colouring::assign_places`] can make the pair a mark when
-    /// colouring placed the two sides at the same address. Cleared after `assign_places`
-    /// runs; no LIR pass needs to preserve it.
-    pub from_copy: bool,
-}
-
-impl PartialEq for LInstr {
-    fn eq(&self, other: &Self) -> bool {
-        self.mnemonic == other.mnemonic
-            && self.operand == other.operand
-            && self.comment == other.comment
-            && self.m16 == other.m16
-            && self.x16 == other.x16
-            && self.relaxable == other.relaxable
-    }
-}
-impl Eq for LInstr {}
-
-impl LInstr {
-    /// A minimal constructor: no relaxable marker, index regs 16 bit.
-    pub fn new(
-        mnemonic: impl Into<String>,
-        operand: Option<String>,
-        comment: Option<String>,
-        m16: bool,
-    ) -> Self {
-        Self::new_full(mnemonic, operand, comment, m16, true, false)
-    }
-
-    /// Full constructor matching `dampf.lir.LInstr`'s widest form.
-    pub fn new_full(
-        mnemonic: impl Into<String>,
-        operand: Option<String>,
-        comment: Option<String>,
-        m16: bool,
-        x16: bool,
-        relaxable: bool,
-    ) -> Self {
-        Self { mnemonic: mnemonic.into(), operand, comment, m16, x16, relaxable, owner: None, from_copy: false }
-    }
-
-    /// Attach a frame-place owner to this instruction's operand (returns a new LInstr).
-    pub fn with_owner(mut self, owner: Option<Owner>) -> Self {
-        self.owner = owner;
-        self
-    }
-
-    /// Opcode of this instruction, or `None` if the cycle table does not know it (name or mode
-    /// mismatch — matches Java's `LInstr.known() == false`).
-    pub fn opcode(&self) -> Option<u8> {
-        cycles65816::opcode(&self.mnemonic, &self.mode())
-    }
-
-    /// Addressing mode as the cycle table names it (`"abs"`, `"dp"`, `"#imm"`, `"[dp],y"`, `""`).
-    pub fn mode(&self) -> String {
-        cycles65816::mode(&self.mnemonic, self.operand.as_deref())
-    }
-
-    /// Whether the cycle table knows this instruction.
-    pub fn known(&self) -> bool {
-        self.opcode().is_some()
-    }
-
-    /// CPU cycles; for a conditional branch the cycles when it is not taken. 0 if unknown.
-    pub fn cycles(&self) -> u32 {
-        self.opcode().map_or(0, |op| cycles65816::cycles(op, self.m16, self.x16, false))
-    }
-
-    /// Byte length of the encoded instruction; 0 if unknown.
-    pub fn length(&self) -> u32 {
-        match self.opcode() {
-            Some(op) => cycles65816::length(op, self.m16, self.x16) as u32,
-            None => 0,
-        }
-    }
-
-    /// Typed operand, parsed on demand, with its [`owner`](Self::owner) (matches `LInstr.op()` in
-    /// Java).
-    pub fn op(&self) -> Option<LOperand> {
-        let mut op = LOperand::parse(&self.mnemonic, self.operand.as_deref()?);
-        match &mut op {
-            LOperand::Mem(m) => m.owner = self.owner.clone(),
-            LOperand::Imm(i) => i.owner = self.owner.clone(),
-            _ => {}
-        }
-        Some(op)
-    }
-
-    /// Whether this is a conditional branch (bpl, bne, …).
-    pub fn is_conditional_branch(&self) -> bool {
-        match self.opcode() {
-            Some(op) => cycles65816::is_conditional_branch(op),
-            None => false,
-        }
-    }
-
-    /// Unconditional jump instruction (bra, brl, jmp, jml).
-    pub fn is_jump(&self) -> bool {
-        matches!(self.mnemonic.as_str(), "bra" | "brl" | "jmp" | "jml")
-    }
-
-    /// Return instruction (rtl, rts, rti).
-    pub fn is_return(&self) -> bool {
-        matches!(self.mnemonic.as_str(), "rtl" | "rts" | "rti")
-    }
-
-    /// A short-reach branch (any conditional branch or BRA).
-    pub fn is_short_branch(&self) -> bool {
-        self.is_conditional_branch() || self.mnemonic == "bra"
-    }
-
-    /// Whether control can fall through to the next instruction.
-    pub fn falls_through(&self) -> bool {
-        !self.is_jump() && !self.is_return()
-    }
-
-    /// Whether this instruction ends a basic block.
-    pub fn ends_block(&self) -> bool {
-        self.is_conditional_branch() || self.is_jump() || self.is_return()
-    }
-
-    /// Label a branch or jump goes to, or `None` (a return, an indirect jump, anything else).
-    pub fn target(&self) -> Option<&str> {
-        let op = self.operand.as_deref()?;
-        if !(self.is_conditional_branch() || self.is_jump()) {
-            return None;
-        }
-        if op.starts_with('(') || op.starts_with('[') {
-            return None;
-        }
-        Some(op)
-    }
-
-    /// The same instruction with another operand text. A text has no owner, and the old operand's
-    /// must not stay: it would call the new place what the old one was (a zero-extended byte).
-    pub fn with_operand(&self, new_operand: impl Into<String>) -> Self {
-        Self { operand: Some(new_operand.into()), owner: None, ..self.clone() }
-    }
-
-    /// The same instruction with another typed operand, whose owner it takes.
-    pub fn with_op(&self, new_operand: &LOperand) -> Self {
-        let owner = match new_operand {
-            LOperand::Mem(m) => m.owner.clone(),
-            LOperand::Imm(i) => i.owner.clone(),
-            _ => None,
-        };
-        self.with_operand(new_operand.text()).with_owner(owner)
-    }
-
-    /// The same instruction run with the accumulator in 16 bits (`m16`) or 8; its operand, with
-    /// its owner, as it was.
-    pub fn with_m16(&self, m16: bool) -> Self {
-        Self { m16, ..self.clone() }
-    }
-
-    /// The same instruction with another mnemonic.
-    pub fn with_mnemonic(&self, new_mnemonic: impl Into<String>) -> Self {
-        Self { mnemonic: new_mnemonic.into(), ..self.clone() }
-    }
-
-    /// `JMP (.loword(table+k),X)`: a jump through a table of the function, the dispatch of a
-    /// `switch` (its targets: [`LFunction::table_targets`]).
-    pub fn is_table_jump(&self) -> bool {
-        self.mnemonic == "jmp"
-            && self.operand.as_deref().map_or(false, |o| o.starts_with('(') && o.ends_with(",x)"))
-    }
-
-    /// The label of the table a [`is_table_jump`](Self::is_table_jump) table jump reads, or `None`.
-    pub fn table_label(&self) -> Option<String> {
-        if !self.is_table_jump() {
-            return None;
-        }
-        let o = self.operand.as_deref()?;
-        let mut e = o[1..o.len() - 3].trim();
-        if e.starts_with(".loword(") && e.ends_with(')') {
-            e = &e[".loword(".len()..e.len() - 1];
-        }
-        let mut end = 0;
-        for (i, ch) in e.char_indices() {
-            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '@' {
-                end = i + ch.len_utf8();
-            } else {
-                break;
-            }
-        }
-        Some(e[..end].to_string())
-    }
-
-    /// Whether this is a call (`jsl` or `jsr`).
-    pub fn is_call(&self) -> bool {
-        self.mnemonic == "jsl" || self.mnemonic == "jsr"
-    }
-
-    /// Master cycles (for a conditional branch: when it is not taken). Zero range if unknown.
-    pub fn master(&self, code: &master_cycles::Code) -> master_cycles::Range {
-        self.master_internal(code, false)
-    }
-
-    /// Master cycles of a conditional branch that is taken (same as [`master`](Self::master) for
-    /// any other instruction).
-    pub fn master_taken(&self, code: &master_cycles::Code) -> master_cycles::Range {
-        self.master_internal(code, self.is_conditional_branch())
-    }
-
-    fn master_internal(&self, code: &master_cycles::Code, taken: bool) -> master_cycles::Range {
-        match self.opcode() {
-            Some(op) => master_cycles::of(op, &self.mode(), self.operand.as_deref(), self.m16, self.x16, taken, code),
-            None => master_cycles::Range::of(0),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -457,8 +254,8 @@ pub struct Cycles {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LFunction {
-    pub proc: LDirective,
-    pub endproc: Option<LDirective>,
+    pub proc: Rc<LDirective>,
+    pub endproc: Option<Rc<LDirective>>,
     pub blocks: Vec<LBlock>,
 }
 
@@ -533,37 +330,39 @@ impl LFunction {
     /// Returns, for each block in `blocks`, the vec of successor block indices. A block falls
     /// through to the next one if its last instruction does (or it has no code and is not a
     /// data block). A branch/jump target maps to the index of the named block, if present.
+    ///
+    /// It is computed at every call: who asks more than once for the same code keeps it.
     pub fn successors(&self) -> Vec<Vec<usize>> {
-        let mut named: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut named: HashMap<&str, usize> = HashMap::default();
         for (k, b) in self.blocks.iter().enumerate() {
-            if let Some(l) = b.label() {
-                if !l.unnamed() {
-                    named.insert(l.name.clone(), k);
-                }
+            if let Some(l) = b.label().filter(|l| !l.unnamed()) {
+                named.insert(&l.name, k);
             }
         }
-        let mut out = Vec::with_capacity(self.blocks.len());
-        for k in 0..self.blocks.len() {
-            let b = &self.blocks[k];
+        self.blocks.iter().enumerate().map(|(k, b)| {
             let last = b.last();
-            let next = if k + 1 < self.blocks.len() { Some(k + 1) } else { None };
-            let fall = if (last.is_none() || last.unwrap().falls_through()) && !b.is_data() { next } else { None };
-            let tgt = last.and_then(|l| l.target()).and_then(|t| resolve_target(self, k, t, &named));
-            let mut s = Vec::new();
-            if let Some(t) = tgt { if !s.contains(&t) { s.push(t); } }
+            let mut s = Vec::with_capacity(2);
+            let mut add = |t: usize| if !s.contains(&t) { s.push(t) };
             if let Some(l) = last {
-                if l.is_table_jump() {
-                    if let Some(tl) = l.table_label() {
-                        for entry in self.table_targets(&tl) {
-                            if let Some(&e) = named.get(&entry) {
-                                if !s.contains(&e) { s.push(e); }
-                            }
-                        }
-                    }
+                if let Some(t) = l.target().and_then(|t| resolve_target(self, k, t, &named)) {
+                    add(t);
+                }
+                if let Some(table) = l.table_label() {
+                    self.table_targets(&table).iter().filter_map(|t| named.get(t.as_str())).for_each(|&t| add(t));
                 }
             }
-            if let Some(f) = fall { if !s.contains(&f) { s.push(f); } }
-            out.push(s);
+            if k + 1 < self.blocks.len() && last.is_none_or(LInstr::falls_through) && !b.is_data() {
+                add(k + 1);
+            }
+            s
+        }).collect()
+    }
+
+    /// Predecessor block indices for every block, the reverse of `successors`.
+    pub fn predecessors(successors: &[Vec<usize>]) -> Vec<Vec<usize>> {
+        let mut out = vec![Vec::new(); successors.len()];
+        for (b, to) in successors.iter().enumerate() {
+            to.iter().for_each(|&t| out[t].push(b));
         }
         out
     }
@@ -572,12 +371,7 @@ impl LFunction {
 /// Resolve the block a branch target names. `target` is the operand text of the branch
 /// instruction at block `from`. Unnamed-label references (`:+`, `:-`) are not currently produced
 /// by the Rust codegen, but we handle them to match Java's `target(k, target, named)`.
-fn resolve_target(
-    f: &LFunction,
-    from: usize,
-    target: &str,
-    named: &std::collections::HashMap<String, usize>,
-) -> Option<usize> {
+fn resolve_target(f: &LFunction, from: usize, target: &str, named: &HashMap<&str, usize>) -> Option<usize> {
     if target.len() > 1 && target.starts_with(':') && target[1..].chars().all(|c| c == '+' || c == '-') {
         let n = target.len() - 1;
         let step: i32 = if target.chars().nth(1) == Some('+') { 1 } else { -1 };
@@ -688,9 +482,14 @@ impl LBlock {
         None
     }
 
+    /// The instructions of the block, in order.
+    pub fn code(&self) -> impl DoubleEndedIterator<Item = &LInstr> {
+        self.items.iter().filter_map(|i| if let LItem::Instr(in_) = i { Some(in_) } else { None })
+    }
+
     /// All instructions in the block, in order.
     pub fn instrs(&self) -> Vec<&LInstr> {
-        self.items.iter().filter_map(|i| if let LItem::Instr(in_) = i { Some(in_) } else { None }).collect()
+        self.code().collect()
     }
 
     /// A block of data without code (a jump table of a `switch`): control never enters it.
@@ -765,7 +564,7 @@ impl Builder {
                     let f = LFunction { proc: d, endproc: None, blocks: Vec::new() };
                     self.open_function = Some(self.items.len());
                     self.open_block = false;
-                    self.items.push(LItem::Function(f));
+                    self.items.push(LItem::function(f));
                     Ok(())
                 }
                 LItem::Instr(ref ins) => Err(format!("an instruction outside .proc: {}", ins.mnemonic)),
@@ -826,7 +625,7 @@ pub struct LUnit {
 impl LUnit {
     /// All functions in the unit, in order.
     pub fn functions(&self) -> impl Iterator<Item = &LFunction> {
-        self.items.iter().filter_map(|i| if let LItem::Function(f) = i { Some(f) } else { None })
+        self.items.iter().filter_map(|i| if let LItem::Function(f) = i { Some(&**f) } else { None })
     }
 }
 

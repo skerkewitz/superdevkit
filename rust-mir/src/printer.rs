@@ -8,7 +8,7 @@
 //! before rendering a function.
 
 use crate::mir::*;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 use std::path::Path;
 
 pub fn print(m: &Module) -> String {
@@ -137,7 +137,7 @@ fn print_function(f: &Function, out: &mut String) {
 
 /// Numbers value-producing instructions %0, %1, ... in block order. Mirrors `MFunction.number`.
 fn number(f: &Function) -> HashMap<usize, i32> {
-    let mut out = HashMap::new();
+    let mut out = HashMap::default();
     let mut n = 0i32;
     for b in &f.blocks {
         for iid in &b.instrs {

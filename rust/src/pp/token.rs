@@ -1,6 +1,7 @@
 //! Preprocessing tokens and macros. Java: `dampf.frontend.pp.Token` and `Macro`.
 
-use std::collections::{BTreeSet, HashMap};
+use crate::collections::HashMap;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

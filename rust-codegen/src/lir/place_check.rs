@@ -14,7 +14,8 @@
 //! [`written`] runs before the choice of registers, which could turn the read of a place nobody
 //! wrote into a transfer from a register nobody set, where [`check`] would not see it any more.
 
-use std::collections::{HashMap, VecDeque};
+use dampf_rs::collections::HashMap;
+use std::collections::VecDeque;
 
 use crate::lir::reg_contents::{self, State};
 use crate::lir::{Index, LFunction, LInstr, LItem, LOperand, Owner};
@@ -60,7 +61,7 @@ pub fn written(f: &LFunction, tracked: Owners, entry: Owners) -> Vec<String> {
 impl Places {
     fn of(f: &LFunction, tracked: Owners) -> Self {
         let mut places = Places { bytes: Vec::new(), access: Vec::new(), successors: f.successors() };
-        let mut index = HashMap::new();
+        let mut index = HashMap::default();
         for b in &f.blocks {
             let items = b.items.iter().map(|it| match it {
                 LItem::Instr(i) => places.instruction(i, tracked, &mut index),
@@ -195,7 +196,7 @@ impl Places {
                 LItem::Mark(_) => true,
                 LItem::Instr(i) => {
                     let copy = i.mnemonic == "sta" && i.op().is_some_and(|op| state.a.contains(&op));
-                    state = reg_contents::after(i, &state);
+                    reg_contents::step(i, &mut state);
                     copy
                 }
                 _ => false,

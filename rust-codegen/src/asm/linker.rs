@@ -8,7 +8,7 @@
 use crate::asm::expr::Expr;
 use crate::asm::obj::{FixupKind, ObjectFile};
 use crate::snes;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 pub const FIRST_BANK: i32 = 0x80;
 pub const BANK: i32 = 0x8000;
@@ -42,7 +42,7 @@ pub struct Image {
 }
 
 pub fn sizes(objects: &[ObjectFile]) -> HashMap<String, usize> {
-    let mut out: HashMap<String, usize> = HashMap::new();
+    let mut out: HashMap<String, usize> = HashMap::default();
     for o in objects {
         for s in &o.sections {
             *out.entry(s.name.clone()).or_insert(0) += s.size();
@@ -54,7 +54,7 @@ pub fn sizes(objects: &[ObjectFile]) -> HashMap<String, usize> {
 /// Keeps section-name order consistent with Java `LinkedHashMap<String, Integer>`: we return
 /// the names in first-seen order, but byte-identity only needs the final values.
 pub fn ordered_sizes(objects: &[ObjectFile]) -> Vec<(String, usize)> {
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<String> = HashSet::default();
     let mut out: Vec<(String, usize)> = Vec::new();
     for o in objects {
         for s in &o.sections {
@@ -92,10 +92,10 @@ impl Linker {
         let n = objects.len();
         Self {
             objects,
-            exporter: HashMap::new(),
+            exporter: HashMap::default(),
             globals: Vec::new(),
-            locals: (0..n).map(|_| HashMap::new()).collect(),
-            placed: HashMap::new(),
+            locals: (0..n).map(|_| HashMap::default()).collect(),
+            placed: HashMap::default(),
         }
     }
 
@@ -185,7 +185,7 @@ impl Linker {
         }
         // Collect label values first.
         for oi in 0..self.objects.len() {
-            let mut m: HashMap<String, i64> = HashMap::new();
+            let mut m: HashMap<String, i64> = HashMap::default();
             let labels: Vec<(String, String, usize)> = self.objects[oi].symbols.iter()
                 .filter(|s| s.is_label())
                 .map(|s| (s.name.clone(), s.section.clone().unwrap(), s.offset))
@@ -208,12 +208,12 @@ impl Linker {
             })
             .collect();
         for (oi, n) in equates {
-            self.value(oi, &n, &mut HashSet::new())?;
+            self.value(oi, &n, &mut HashSet::default())?;
         }
         let exporters: Vec<(String, usize)> = self.objects.iter().enumerate()
             .flat_map(|(oi, obj)| obj.exports.iter().map(move |e| (e.clone(), oi))).collect();
         for (name, oi) in exporters {
-            let v = self.value(oi, &name, &mut HashSet::new())?;
+            let v = self.value(oi, &name, &mut HashSet::default())?;
             self.globals.push((name, v));
         }
 

@@ -6,9 +6,10 @@
 //! shifts, calls and anything not known here make it unknown; everything else keeps it.
 //! The typical case: `CMP #n / BCC body`, and in the body `CLC / ADC`.
 
-use std::collections::{HashMap, VecDeque};
+use dampf_rs::collections::HashMap;
+use std::collections::VecDeque;
 
-use crate::lir::{LFunction, LInstr, LItem, LOperand};
+use crate::lir::{LFunction, LInstr, LItem, LOperand, Name};
 
 const UNKNOWN: i32 = -1;
 
@@ -19,7 +20,7 @@ pub fn run(f: &mut LFunction) -> usize {
     }
     let succ = f.successors();
     let edges = block_edges(f);
-    let mut in_c: HashMap<usize, i32> = HashMap::new();
+    let mut in_c: HashMap<usize, i32> = HashMap::default();
     let mut work: VecDeque<usize> = VecDeque::new();
     in_c.insert(0, UNKNOWN);
     work.push_back(0);
@@ -79,11 +80,11 @@ pub fn run(f: &mut LFunction) -> usize {
 struct BlockEdge {
     target: Option<usize>,
     fall: Option<usize>,
-    mnemonic: Option<String>,
+    mnemonic: Option<Name>,
 }
 
 fn block_edges(f: &LFunction) -> Vec<BlockEdge> {
-    let mut named: HashMap<String, usize> = HashMap::new();
+    let mut named: HashMap<String, usize> = HashMap::default();
     for (k, b) in f.blocks.iter().enumerate() {
         if let Some(l) = b.label() {
             if !l.unnamed() {
@@ -164,18 +165,18 @@ mod tests {
 
     fn mk_fn(blocks: Vec<Vec<LItem>>) -> LFunction {
         LFunction {
-            proc: LDirective::blank_line(),
+            proc: LDirective::blank_line().into(),
             endproc: None,
             blocks: blocks.into_iter().map(|items| LBlock { items }).collect(),
         }
     }
 
     fn label(name: &str) -> LItem {
-        LItem::Label(LLabel { name: name.into(), text: format!("{name}:") })
+        LItem::label(LLabel { name: name.into(), text: format!("{name}:") })
     }
 
     fn instr(mn: &str, op: Option<&str>, m16: bool) -> LItem {
-        LItem::Instr(LInstr::new(mn, op.map(str::to_string), None, m16))
+        LItem::Instr(LInstr::new(mn, op.map(Into::into), None, m16))
     }
 
     #[test]

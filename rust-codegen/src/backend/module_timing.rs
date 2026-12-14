@@ -2,7 +2,8 @@
 //! of what `dampf.backend.MirCodeGen` hands out after `generate`: `timing`, `topLines`, `contextTiming`,
 //! `irqWindows` and `unboundedWhy`.
 
-use std::collections::{BTreeMap, HashMap};
+use dampf_rs::collections::HashMap;
+use std::collections::BTreeMap;
 
 use dampf_rs::ast::Interrupt;
 use dampf_rs::source::SourcePos;

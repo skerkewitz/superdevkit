@@ -4,7 +4,7 @@
 //! operand lists coherent so the verifier passes after each one.
 
 use crate::mir::*;
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 /// Removes one `from → to` edge: the predecessor entry and the phi operands that came along it.
 /// Panics if `from` is not in `to.preds`.
@@ -120,7 +120,7 @@ pub fn retarget(f: &mut Function, p: BlockId, from: BlockId, to: BlockId) -> usi
 
 /// Blocks reachable from `entry` following successors.
 pub fn reachable(f: &Function) -> HashSet<BlockId> {
-    let mut seen: HashSet<BlockId> = HashSet::new();
+    let mut seen: HashSet<BlockId> = HashSet::default();
     let mut work: Vec<BlockId> = vec![f.entry()];
     while let Some(b) = work.pop() {
         if seen.insert(b) {
@@ -158,7 +158,7 @@ pub fn remove_unreachable_renumbering(f: &mut Function) -> Option<HashMap<BlockI
         }
     }
     // Compact the block list, remapping BlockIds inside instruction ops and preds lists.
-    let mut new_index: HashMap<BlockId, BlockId> = HashMap::new();
+    let mut new_index: HashMap<BlockId, BlockId> = HashMap::default();
     let mut new_blocks: Vec<Block> = Vec::new();
     for (i, b) in f.blocks.drain(..).enumerate() {
         let old = BlockId(i);
@@ -209,7 +209,7 @@ pub fn remove_unreachable_renumbering(f: &mut Function) -> Option<HashMap<BlockI
 /// Reverse postorder of the reachable blocks.
 pub fn reverse_postorder(f: &Function) -> Vec<BlockId> {
     let mut post: Vec<BlockId> = Vec::new();
-    let mut seen: HashSet<BlockId> = HashSet::new();
+    let mut seen: HashSet<BlockId> = HashSet::default();
     let mut stack: Vec<(BlockId, usize)> = vec![(f.entry(), 0)];
     seen.insert(f.entry());
     while let Some((b, k)) = stack.last().copied() {
@@ -237,7 +237,7 @@ pub fn reverse_postorder(f: &Function) -> Vec<BlockId> {
 pub fn idoms(f: &Function) -> HashMap<BlockId, BlockId> {
     let rpo = reverse_postorder(f);
     let order: HashMap<BlockId, usize> = rpo.iter().enumerate().map(|(i, b)| (*b, i)).collect();
-    let mut idom: HashMap<BlockId, BlockId> = HashMap::new();
+    let mut idom: HashMap<BlockId, BlockId> = HashMap::default();
     idom.insert(f.entry(), f.entry());
     let mut changed = true;
     while changed {
@@ -273,7 +273,7 @@ fn intersect(mut a: BlockId, mut b: BlockId, idom: &HashMap<BlockId, BlockId>, o
 
 /// The dominator tree as children lists, in reverse postorder.
 pub fn dom_children(f: &Function, idom: &HashMap<BlockId, BlockId>) -> HashMap<BlockId, Vec<BlockId>> {
-    let mut children: HashMap<BlockId, Vec<BlockId>> = HashMap::new();
+    let mut children: HashMap<BlockId, Vec<BlockId>> = HashMap::default();
     for b in reverse_postorder(f) {
         children.entry(b).or_default();
         if b != f.entry() {

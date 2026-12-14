@@ -160,16 +160,7 @@ mod tests {
     use crate::lir::{DirectiveKind, LDirective};
 
     fn ins(mnemonic: &str, operand: Option<&str>, comment: Option<&str>, m16: bool) -> LInstr {
-        LInstr {
-            mnemonic: mnemonic.into(),
-            operand: operand.map(str::to_string),
-            comment: comment.map(str::to_string),
-            m16,
-            x16: true,
-            relaxable: false,
-            owner: None,
-            from_copy: false,
-        }
+        LInstr::new(mnemonic, operand.map(Into::into), comment.map(Into::into), m16)
     }
 
     #[test]

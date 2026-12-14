@@ -8,7 +8,7 @@
 //! `HashMap<String, usize>` for name-based lookup.
 
 use crate::asm::expr::Expr;
-use std::collections::HashMap;
+use dampf_rs::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FixupKind {

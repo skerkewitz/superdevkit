@@ -9,7 +9,7 @@ use crate::asm::expr::{self, Expr};
 use crate::asm::obj::{AsmLine, CLine, DbgFile, Fixup, FixupKind, ObjectFile, Proc, Section, Symbol};
 use crate::asm::opcodes;
 use crate::lir::{self, DirectiveKind, LDirective, LInstr, LItem};
-use std::collections::HashSet;
+use dampf_rs::collections::HashSet;
 
 const INDEX_IMMEDIATE: &[&str] = &["ldx", "ldy", "cpx", "cpy"];
 const BYTE_IMMEDIATE: &[&str] = &["rep", "sep", "brk", "cop", "wdm"];
@@ -51,8 +51,8 @@ impl<'a> Assembler<'a> {
             unnamed: 0,
             a16: true,
             i16: true,
-            zeropage: HashSet::new(),
-            defined: HashSet::new(),
+            zeropage: HashSet::default(),
+            defined: HashSet::default(),
             globals: Vec::new(),
             proc_starts: Vec::new(),
             line_number: 0,

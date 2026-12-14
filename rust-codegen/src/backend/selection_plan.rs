@@ -7,7 +7,7 @@
 //! Selection fields of the same name; reads `Selection.fused`/`folded` (from FrameLayout),
 //! `Selection.place`, `Selection.ranges`, `Selection.layout`, `Selection.branch_biased`.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 use std::collections::VecDeque;
 
 use rust_mir::analysis::counted_loops::CountedLoops;
@@ -26,8 +26,8 @@ use crate::backend::selection::{Selection, ValueKey, through_copies, words};
 pub fn find_forwards(sel: &mut Selection) {
     sel.forward.clear();
     let f = &sel.function;
-    let mut uses: HashMap<InstrId, u32> = HashMap::new();
-    let mut user: HashMap<InstrId, InstrId> = HashMap::new();
+    let mut uses: HashMap<InstrId, u32> = HashMap::default();
+    let mut user: HashMap<InstrId, InstrId> = HashMap::default();
     for b in &f.blocks {
         for iid in &b.instrs {
             let node = &f.nodes[iid.0];
@@ -164,7 +164,7 @@ fn first_phi_copy_reads(sel: &Selection, b: BlockId, v: InstrId) -> bool {
     let b_node = &f.blocks[b.0];
     let term_id = match b_node.instrs.last() { Some(t) => *t, None => return false };
     let successors = f.successors_of(term_id);
-    let mut seen_s: HashSet<BlockId> = HashSet::new();
+    let mut seen_s: HashSet<BlockId> = HashSet::default();
     let mut unique_s: Vec<BlockId> = Vec::new();
     for s in successors { if seen_s.insert(s) { unique_s.push(s); } }
     for s in unique_s {
@@ -256,7 +256,7 @@ fn address_needs_no_a(sel: &Selection, address: &Value) -> bool {
 pub fn find_masks(sel: &mut Selection) {
     sel.masked.clear();
     sel.clean.clear();
-    let mut need: HashSet<ValueKey> = HashSet::new();
+    let mut need: HashSet<ValueKey> = HashSet::default();
     let mut work: VecDeque<ValueKey> = VecDeque::new();
     let f = &sel.function;
     for b in &f.blocks {
@@ -294,7 +294,7 @@ pub fn find_masks(sel: &mut Selection) {
     }
 
     // naturallyClean memo
-    let mut natural: HashMap<InstrId, bool> = HashMap::new();
+    let mut natural: HashMap<InstrId, bool> = HashMap::default();
     let need_vec: Vec<ValueKey> = need.iter().copied().collect();
     for vk in need_vec {
         if let ValueKey::Instr(iid) = vk {
@@ -379,7 +379,7 @@ pub fn find_y_indexes(sel: &mut Selection) {
     let f_clone = sel.function.clone();
     let loops_found = loops::find(&f_clone);
     for loop_ in &loops_found {
-        let mut indexes: HashSet<Value> = HashSet::new();
+        let mut indexes: HashSet<Value> = HashSet::default();
         for b in &loop_.blocks {
             for iid in &f_clone.blocks[b.0].instrs {
                 let node = &f_clone.nodes[iid.0];
@@ -419,7 +419,7 @@ pub fn find_x_counters(sel: &mut Selection) {
     sel.x_bounds.clear();
     let f = sel.function.clone();
     // precompute users
-    let mut users: HashMap<ValueKey, Vec<InstrId>> = HashMap::new();
+    let mut users: HashMap<ValueKey, Vec<InstrId>> = HashMap::default();
     for b in &f.blocks {
         for iid in &b.instrs {
             let node = &f.nodes[iid.0];
@@ -432,7 +432,7 @@ pub fn find_x_counters(sel: &mut Selection) {
     }
     let all = CountedLoops::find(&f);
     // Track where loops that have X load their start value (block -> value)
-    let mut entries: HashMap<BlockId, Value> = HashMap::new();
+    let mut entries: HashMap<BlockId, Value> = HashMap::default();
     for counted in &all {
         let loop_ = &counted.inner;
         // any block already belonging to a chosen X-loop blocks nesting.
@@ -547,7 +547,7 @@ fn same_value(a: &Value, b: &Value) -> bool {
 }
 
 fn after_blocks(loop_: &loops::Loop, s: BlockId, f: &Function) -> Option<HashSet<BlockId>> {
-    let mut out: HashSet<BlockId> = HashSet::new();
+    let mut out: HashSet<BlockId> = HashSet::default();
     let term_id = match f.terminator(s) { Some(t) => t, None => return None };
     let mut work: Vec<BlockId> = f.successors_of(term_id);
     while let Some(b) = work.pop() {

@@ -1,7 +1,7 @@
 //! The check for a whole program: its ROM with the C bodies, and what [`super::run`] must know of the
 //! functions and variables. Port of `dampf.Compiler.checkAsm`.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 use dampf_rs::ast::{self, Expr, Interrupt, Type};
 use dampf_rs::calls;
@@ -142,8 +142,8 @@ fn range_hint(f: &ast::Function, param: &str) -> Option<(i64, i64)> {
 pub fn globals_of(program: &ast::Program, f: &ast::Function) -> HashSet<String> {
     let bodies: HashMap<&str, &ast::Stmt> = program.functions.iter()
         .filter_map(|f| Some((f.label.as_str(), f.body.as_ref()?))).collect();
-    let mut out = HashSet::new();
-    let mut seen = HashSet::from([f.label.clone()]);
+    let mut out = HashSet::default();
+    let mut seen = HashSet::from_iter([f.label.clone()]);
     let mut open = vec![f.label.clone()];
     while let Some(label) = open.pop() {
         let Some(body) = bodies.get(label.as_str()) else { continue };

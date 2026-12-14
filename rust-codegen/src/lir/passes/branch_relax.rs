@@ -13,7 +13,7 @@
 //! - `Bc @s / ... / @s: JMP T`, where nothing falls into `@s`, → `Bc T / ...`, and the jump
 //!   after `@s` goes.
 
-use std::collections::{HashMap, HashSet};
+use dampf_rs::collections::{HashMap, HashSet};
 
 use crate::lir::layout;
 use crate::lir::{LFunction, LInstr, LItem};
@@ -29,9 +29,9 @@ fn round(f: &mut LFunction) -> bool {
     let items = f.items();
     let n = items.len();
     let mut pos: Vec<u32> = vec![0; n + 1];
-    let mut label_pos: HashMap<String, u32> = HashMap::new();
-    let mut label_index: HashMap<String, usize> = HashMap::new();
-    let mut refs: HashMap<String, u32> = HashMap::new();
+    let mut label_pos: HashMap<String, u32> = HashMap::default();
+    let mut label_index: HashMap<String, usize> = HashMap::default();
+    let mut refs: HashMap<String, u32> = HashMap::default();
     for (k, i) in items.iter().enumerate() {
         pos[k + 1] = pos[k] + match i {
             LItem::Instr(in_) => in_.length(),
@@ -56,8 +56,8 @@ fn round(f: &mut LFunction) -> bool {
         }
     }
 
-    let mut replace: HashMap<usize, LItem> = HashMap::new();
-    let mut remove: HashSet<usize> = HashSet::new();
+    let mut replace: HashMap<usize, LItem> = HashMap::default();
+    let mut remove: HashSet<usize> = HashSet::default();
 
     for k in 0..n {
         if remove.contains(&k) { continue; }
@@ -181,7 +181,7 @@ mod tests {
     use crate::lir::{Builder, DirectiveKind, LBlock, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>, relaxable: bool) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, true, true, relaxable)
+        LInstr::new_full(mn, op.map(Into::into), None, true, true, relaxable)
     }
     fn label(name: &str) -> LLabel { LLabel { name: name.to_string(), text: format!("{name}:") } }
     fn proc(name: &str) -> LDirective {
@@ -190,9 +190,9 @@ mod tests {
 
     fn function_from(items: Vec<LItem>) -> LFunction {
         let mut builder = Builder::new();
-        builder.add(LItem::Directive(proc("f"))).unwrap();
+        builder.add(LItem::directive(proc("f"))).unwrap();
         for i in items { builder.add(i).unwrap(); }
-        builder.add(LItem::Directive(LDirective { kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None, text: ".endproc".to_string() })).unwrap();
+        builder.add(LItem::directive(LDirective { kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None, text: ".endproc".to_string() })).unwrap();
         let unit = builder.finish().unwrap();
         unit.functions().next().cloned().unwrap()
     }
@@ -201,9 +201,9 @@ mod tests {
     fn jmp_within_reach_becomes_bra() {
         // start: jmp @L0 ; @L0: rtl
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("jmp", Some("@L0"), true)),
-            LItem::Label(label("@L0")),
+            LItem::label(label("@L0")),
             LItem::Instr(ins("rtl", None, false)),
         ]);
         run(&mut f);
@@ -214,9 +214,9 @@ mod tests {
     #[test]
     fn jmp_without_relaxable_marker_stays() {
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("jmp", Some("@L0"), false)),
-            LItem::Label(label("@L0")),
+            LItem::label(label("@L0")),
             LItem::Instr(ins("rtl", None, false)),
         ]);
         run(&mut f);
@@ -234,12 +234,12 @@ mod tests {
         //   T:
         //   rtl
         let mut f = function_from(vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("bne", Some("@skip"), true)),
             LItem::Instr(ins("jmp", Some("T"), true)),
-            LItem::Label(label("@skip")),
+            LItem::label(label("@skip")),
             LItem::Instr(ins("rtl", None, false)),
-            LItem::Label(label("T")),
+            LItem::label(label("T")),
             LItem::Instr(ins("rtl", None, false)),
         ]);
         run(&mut f);
@@ -252,13 +252,13 @@ mod tests {
     fn long_jump_out_of_reach_stays() {
         // A long body between jmp and its target, so BRA can't fit in a signed 8-bit displacement.
         let mut items = vec![
-            LItem::Label(label("entry")),
+            LItem::label(label("entry")),
             LItem::Instr(ins("jmp", Some("@far"), true)),
         ];
         for _ in 0..200 {
             items.push(LItem::Instr(ins("nop", None, false)));
         }
-        items.push(LItem::Label(label("@far")));
+        items.push(LItem::label(label("@far")));
         items.push(LItem::Instr(ins("rtl", None, false)));
 
         let mut f = function_from(items);
@@ -270,8 +270,8 @@ mod tests {
     #[test]
     fn empty_function_is_noop() {
         let mut f = LFunction {
-            proc: proc("f"),
-            endproc: Some(LDirective { kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None, text: ".endproc".to_string() }),
+            proc: proc("f").into(),
+            endproc: Some(LDirective { kind: DirectiveKind::EndProc, label: None, args: vec![], comment: None, text: ".endproc".to_string() }.into()),
             blocks: vec![LBlock::default()],
         };
         run(&mut f);
