@@ -20,16 +20,28 @@ allprojects {
 // with dampf.
 val dampfrWorkspace = layout.projectDirectory.dir("compiler/dampfr")
 
-// compiler/dampfr/emu/: the Rust port of dampf's SNES emulator (Track B). The task shells out to `cargo`
-// and skips cleanly when the toolchain is not installed, so Java-only builds stay green. Not yet
-// wired into `check`: dampfrEmuDiff, below, is.
+// compiler/dampfr/emu/: the Rust port of dampf's SNES emulator (Track B); dampfrEmuDiff, below, compares the two.
 val dampfrEmuDir = dampfrWorkspace.dir("emu")
 
-fun cargoAvailable(): Boolean =
-    providers.exec {
-        commandLine("cargo", "--version")
-        isIgnoreExitValue = true
-    }.result.get().exitValue == 0
+// What a task of dampfr needs of Rust: Cargo, or with "clippy" that too. Without it the task is skipped, so
+// that a build of the Java side needs no Rust. In CI (GitHub sets CI=true) that is an error: the checks
+// would be gone and nobody would see it.
+val inCi = providers.environmentVariable("CI").getOrElse("") !in listOf("", "false")
+
+fun cargoAvailable(vararg tool: String): Boolean {
+    val command = listOf("cargo", *tool, "--version")
+    // (a program that is not there is an exception, one that ends with an error is not)
+    val found = runCatching {
+        ProcessBuilder(command).directory(dampfrWorkspace.asFile).redirectErrorStream(true)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0
+    }.getOrDefault(false)
+    if (!found && inCi) {
+        val problem = "`${command.joinToString(" ")}` does not run, and in CI (CI is set) dampfr's tasks may not be skipped"
+        logger.error(problem)   // (Gradle only says that it could not evaluate onlyIf)
+        throw GradleException(problem)
+    }
+    return found
+}
 
 val dampfrEmulatorBuild = tasks.register<Exec>("dampfrEmulatorBuild") {
     group = "verification"
@@ -39,13 +51,90 @@ val dampfrEmulatorBuild = tasks.register<Exec>("dampfrEmulatorBuild") {
     onlyIf { cargoAvailable() }
 }
 
-tasks.register<Exec>("dampfrEmulatorTest") {
+// Cargo in dampfr's workspace, all it prints in a file: its exit code
+fun cargo(log: File, vararg arguments: String, environment: Map<String, String> = mapOf()): Int {
+    log.parentFile.mkdirs()
+    val process = ProcessBuilder("cargo", *arguments).directory(dampfrWorkspace.asFile)
+        .redirectErrorStream(true).redirectOutput(log)
+    process.environment() += environment + ("CARGO_TERM_COLOR" to "never")
+    return process.start().waitFor()
+}
+
+// all that the unit tests and clippy read: the workspace, and what it includes or opens of dampf
+fun dampfrSources() = files(
+    fileTree(dampfrWorkspace) { exclude("target/**", "**/*.class", "**/*.md") },
+    "compiler/dampf/src/main/resources", execDir)
+
+// the version of the Rust that Cargo uses here, "" without one
+val rustVersion = provider {
+    runCatching {
+        ProcessBuilder("rustc", "--version").directory(dampfrWorkspace.asFile).start()
+            .inputStream.bufferedReader().readText().split(" ")[1]
+    }.getOrDefault("")
+}
+
+// dampfrTest: the unit tests of the four crates, in a debug build: there Rust checks every calculation for
+// an overflow, which the release build that the other tasks run does not.
+val dampfrTest = tasks.register("dampfrTest") {
+    val log = layout.buildDirectory.file("dampfrTest/output.txt")
     group = "verification"
-    description = "Tests dampfr's SNES emulator (cargo test)."
-    workingDir = dampfrEmuDir.asFile
-    commandLine("cargo", "test")
+    description = "Runs dampfr's unit tests in a debug build (cargo test)"
+    inputs.files(dampfrSources())
+    inputs.property("rust", rustVersion)
+    outputs.file(log)
     onlyIf { cargoAvailable() }
-    dependsOn(dampfrEmulatorBuild)
+    doLast {
+        val exit = cargo(log.get().asFile, "test", "--workspace", "--no-fail-fast")
+        val lines = log.get().asFile.readLines()
+        val failed = lines.filter { it.startsWith("test ") && it.endsWith("FAILED") }.map { it.split(" ")[1] }
+        println()
+        if (exit == 0 || failed.isNotEmpty()) {
+            println("dampfrTest: ${lines.count { it.startsWith("test ") && it.endsWith(" ok") }} unit tests passed, ${failed.size} failed")
+        }
+        if (exit != 0) {
+            lines.filterNot { it.startsWith("test ") && it.endsWith(" ok") }.forEach { println(it) }
+            throw GradleException("dampfrTest: " +
+                if (failed.isEmpty()) "cargo test failed (exit $exit); see above" else "${failed.size} unit test(s) failed: ${failed.joinToString()}")
+        }
+    }
+}
+
+// dampfrClippy: Rust's own checker over the programs and the tests; a warning fails the build, as javac's do.
+// The rules are in compiler/dampfr/Cargo.toml. Every Rust brings new ones, so they count in the version of
+// compiler/dampfr/rust-toolchain.toml only, which CI uses; another Rust on this machine just prints its warnings.
+val dampfrClippy = tasks.register("dampfrClippy") {
+    val log = layout.buildDirectory.file("dampfrClippy/output.txt")
+    group = "verification"
+    description = "Checks dampfr's code with clippy"
+    inputs.files(dampfrSources())
+    inputs.property("rust", rustVersion)
+    inputs.property("ci", inCi)
+    outputs.file(log)
+    onlyIf { cargoAvailable("clippy") }
+    doLast {
+        val pinned = Regex("channel = \"(.*)\"").find(dampfrWorkspace.file("rust-toolchain.toml").asFile.readText())!!.groupValues[1]
+        val version = rustVersion.get()
+        val strict = inCi || version == pinned
+        val exit = cargo(log.get().asFile, "clippy", "--workspace", "--all-targets",
+            *(if (strict) arrayOf("--", "-D", "warnings") else arrayOf()))
+        val lines = log.get().asFile.readLines()
+        println()
+        if (exit == 0 && lines.none { it.startsWith("warning") }) {
+            println("dampfrClippy: no warnings (Rust $version)")
+            return@doLast
+        }
+        lines.forEach { println(it) }
+        if (exit != 0) {
+            throw GradleException("dampfrClippy: clippy reports the above")
+        }
+        println("dampfrClippy: Rust $version is not the $pinned of rust-toolchain.toml, so these warnings do not fail the build")
+    }
+}
+
+subprojects {
+    plugins.withId("java") {
+        tasks.named("check") { dependsOn(dampfrTest, dampfrClippy) }
+    }
 }
 
 // compiler/dampfr/mir/: the Rust port of dampf's MIR text printer and interpreter (Track C). Two diff
@@ -317,6 +406,7 @@ tasks.register("dampfrFrontendDiff") {
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     outputs.dir(layout.buildDirectory.dir("dampfrFrontendDiff"))
     dependsOn(":dampf:compileJava", ":dampf:processResources")
+    onlyIf { cargoAvailable() }
     doLast {
         // 1. cargo build --release
         dampfrWorkspace.asFile.resolve("target/release").mkdirs()
@@ -1847,5 +1937,162 @@ subprojects {
             dependsOn(dampfrArgumentsDiff)
             dependsOn(dampfrEmuDiff)
         }
+    }
+}
+
+// The reports on dampfr's code, for reading and not part of `check`, as dampf's are (-Pcoverage, cpd).
+
+// dampfrCoverage: which lines of dampfr its unit tests and the programs of the tasks above run. The summary per
+// file and the pages with every line are in build/reports/dampfrCoverage. Cargo builds it with counters in a
+// target folder of its own, so target/release/dampfr stays as it is. The programs are the debug build's, which
+// also checks every calculation for an overflow: a program in which dampfr panics is listed.
+// (Three always are: `dampfr-mir run` stops at its limit where a program waits for an interrupt.)
+// It needs llvm-profdata and llvm-cov: rustup's component llvm-tools, or the system's LLVM.
+tasks.register("dampfrCoverage") {
+    val examples = fileTree(layout.buildDirectory.dir("dampfrExamplesDiff/examples")) { include("*/*.args") }
+    group = "verification"
+    description = "Reports which lines of dampfr its unit tests and the programs of the dampfr...Diff tasks run"
+    // these leave their programs in build/
+    dependsOn(dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrPreprocessDiff, dampfrTimingDiff)
+    onlyIf { cargoAvailable() }
+    doLast {
+        fun output(vararg command: String): String {
+            val process = ProcessBuilder(*command).directory(dampfrWorkspace.asFile).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+            return process.inputStream.bufferedReader().readText().also {
+                if (process.waitFor() != 0) throw GradleException("dampfrCoverage: ${command.first()} failed; see above")
+            }
+        }
+        val rust = output("rustc", "-vV").lines().associate { it.substringBefore(": ") to it.substringAfter(": ") }
+        val rustTools = File(output("rustc", "--print", "sysroot").trim(), "lib/rustlib/${rust["host"]}/bin")
+        val (profdata, cov) = listOf("llvm-profdata", "llvm-cov").map { tool ->
+            (listOf(rustTools) + System.getenv("PATH").split(File.pathSeparator).map { File(it) })
+                .map { it.resolve(tool) }.firstOrNull { it.canExecute() }?.path
+                ?: throw GradleException("dampfrCoverage needs $tool of LLVM ${rust["LLVM version"]} or newer: " +
+                    "`rustup component add llvm-tools`, or the system's package llvm")
+        }
+
+        val work = layout.buildDirectory.dir("dampfrCoverage").get().asFile
+        val report = layout.buildDirectory.dir("reports/dampfrCoverage").get().asFile
+        val (counts, programs) = listOf("counts", "programs").map { work.resolve(it) }
+        listOf(counts, programs, report).forEach { it.deleteRecursively(); it.mkdirs() }
+        // (%8m: the processes add their counts to eight files instead of writing one each)
+        val environment = mapOf("RUSTFLAGS" to "-C instrument-coverage", "CARGO_TARGET_DIR" to work.resolve("target").path,
+            "LLVM_PROFILE_FILE" to counts.resolve("%8m.profraw").path)
+
+        // the unit tests; Cargo names their programs
+        val log = work.resolve("cargo.txt")
+        for (arguments in listOf(listOf("build", "--workspace"), listOf("test", "--workspace", "--lib", "--bins", "--tests"),
+                listOf("test", "--workspace", "--lib", "--bins", "--tests", "--no-run", "--message-format=json"))) {
+            if (cargo(log, *arguments.toTypedArray(), environment = environment) != 0) {
+                log.readLines().forEach { println(it) }
+                throw GradleException("dampfrCoverage: cargo ${arguments.first()} failed; see above")
+            }
+        }
+        val testPrograms = log.readLines().mapNotNull { Regex("\"executable\":\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
+        val (dampfr, mir, frontend, emulator) = listOf("dampfr", "dampfr-mir", "dampfr-frontend", "dampfr-emu")
+            .map { work.resolve("target/debug/$it").path }
+
+        // the programs of the gates, each with the folder it runs in and the variables it gets
+        class Call(val command: List<String>, val folder: File = projectDir, val variables: Map<String, String> = mapOf())
+        val kit = file("lib/include").path
+        val headers = file("compiler/dampf/src/main/resources/dampf/include").path
+        val calls = mutableListOf<Call>()
+        fun build(arguments: List<String>, folder: File = projectDir, variables: Map<String, String> = mapOf()) {
+            val rom = programs.resolve("${calls.size}").also { it.mkdirs() }.resolve("out.sfc").path
+            calls += Call(listOf(dampfr) + arguments + listOf("-o", rom), folder, variables)
+        }
+        val execTests = execDir.listFiles { f -> f.name.endsWith(".c") }!!.map { it.path }
+        val fixtures = fileTree(dampfrCodegenFixturesDir) { include("*.c", "rom/*.c", "interrupts/*.c") }.map { it.path }
+        for (c in execTests + fixtures) {
+            build(listOf("compile", "-I", kit, c, "--entry", "test_main"))
+            calls += listOf(listOf("lir-dump"), listOf("lir-dump", "--raw-mir")).map {
+                Call(listOf(dampfr) + it.take(1) + listOf("--headers-dir", headers, "-I", kit) + it.drop(1) + c) }
+        }
+        for (c in execTests) {
+            calls += listOf("weights", "frame-layout").map { Call(listOf(dampfr, it, c)) }
+            calls += listOf("mir", "run", "mir-opt", "ranges").map { Call(listOf(mir, it, "-I", kit, c)) }
+            calls += Call(listOf(frontend, "ast-dump", "-I", kit, c))
+        }
+        dampfrCodegenSamplesDir.listFiles { f -> f.name.endsWith(".s") }!!.forEach { calls += Call(listOf(dampfr, "lir-text", it.path)) }
+        fileTree(layout.buildDirectory.dir("dampfrTimingDiff")) { include("*.bundle.txt") }.forEach { calls += Call(listOf(dampfr, "timing", it.path)) }
+        examples.forEach { build(listOf("build", "@${it.path}")) }
+        fun index(path: String) = layout.buildDirectory.file(path).get().asFile.readLines().map { it.split('\t').drop(2) }
+        index("dampfrRefusedDiff/cases/index.txt").forEach { build(listOf("build", "-I", kit, "--headers-dir", headers, "--entry", "test_main") + it) }
+        index("dampfrPreprocessDiff/results/index.txt").forEach { calls += Call(listOf(frontend, "preprocess", "--headers-dir", headers) + it) }
+        val cases = dampfrCodegenFixturesDir.resolve("arguments/cases.txt")
+        for (case in cases.readLines().filter { it.isNotBlank() && !it.startsWith("#") }) {
+            val (variables, arguments) = case.split(" ").partition { it.matches(Regex("[A-Z_]+=.*")) }
+            build(listOf("build", "-I", kit, "--entry", "test_main") + arguments, cases.parentFile,
+                variables.associate { it.substringBefore("=") to it.substringAfter("=") })
+        }
+        fileTree(layout.buildDirectory.dir("dampfrRomDiff")) { include("java-*/*.s") }.groupBy { it.parentFile }.values
+            .forEach { modules -> build(listOf("link") + modules.map { it.path }) }
+        fileTree(layout.buildDirectory.dir("dampfrRomDiff")) { include("java-*/*.sfc"); exclude("**/*.linked.sfc") }
+            .forEach { calls += Call(listOf(emulator, "state", it.path)) }
+
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors())
+        val panics = calls.map { call -> workers.submit(java.util.concurrent.Callable {
+            val error = File.createTempFile("error", ".txt", programs)
+            val process = ProcessBuilder(call.command).directory(call.folder)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(error)
+            process.environment() += environment + call.variables
+            process.start().waitFor()
+            // (not by the exit code: dampfr catches some panics and goes on)
+            val lines = error.readLines()
+            lines.indexOfFirst { "panicked at" in it }.takeIf { it >= 0 }
+                ?.let { call.command.joinToString(" ") + "\n      " + lines.drop(it).take(2).joinToString(" ") }
+        }) }.mapNotNull { it.get() }
+        workers.shutdown()
+
+        val data = work.resolve("all.profdata").path
+        output(profdata, "merge", "-sparse", "-o", data, *counts.listFiles()!!.map { it.path }.toTypedArray())
+        val objects = (testPrograms + listOf(mir, frontend, emulator)).distinct().filter { it != dampfr }.flatMap { listOf("-object", it) }
+        val arguments = arrayOf(dampfr, *objects.toTypedArray(), "-instr-profile=$data",
+            "-ignore-filename-regex=/tests/|/tests\\.rs$|/rustc/|/\\.cargo/")
+        val summary = report.resolve("summary.txt")
+        summary.writeText(output(cov, "report", *arguments))
+        output(cov, "show", *arguments, "-format=html", "-output-dir=${report.resolve("html")}")
+        println()
+        println("dampfrCoverage: the unit tests and ${calls.size} calls of the gates' programs")
+        summary.readLines().filter { it.startsWith("Filename") || it.startsWith("TOTAL") }.forEach { println("  $it") }
+        println("  $summary\n  ${report.resolve("html/index.html")}")
+        if (panics.isNotEmpty()) {
+            println("  with a panic (${panics.size}):")
+            panics.forEach { println("    * $it") }
+        }
+    }
+}
+
+// dampfrCpd: copied code in dampfr (PMD's CPD, as `cpd` for dampf): build/reports/dampfrCpd/main.txt.
+// -PcpdTokens=<N> sets the smallest duplicate reported (default 100 tokens). PMD cannot read every file
+// of Rust; the report ends with the ones it left out.
+val dampfrCpdTool = configurations.create("dampfrCpdTool")
+dependencies { dampfrCpdTool("net.sourceforge.pmd:pmd-cli:7.29.0"); dampfrCpdTool("net.sourceforge.pmd:pmd-rust:7.29.0") }
+
+tasks.register<JavaExec>("dampfrCpd") {
+    group = "verification"
+    description = "Finds copied code in dampfr with PMD's CPD"
+    classpath = dampfrCpdTool
+    mainClass = "net.sourceforge.pmd.cli.PmdCli"
+    val report = layout.buildDirectory.file("reports/dampfrCpd/main.txt").get().asFile
+    val sources = listOf("frontend", "mir", "codegen", "emu").map { dampfrWorkspace.dir("$it/src").asFile }
+    val tokens = providers.gradleProperty("cpdTokens").getOrElse("100")
+    inputs.files(sources.map { fileTree(it) })
+    inputs.property("tokens", tokens)
+    outputs.file(report)
+    args("cpd", "--language", "rust", "--minimum-tokens", tokens, "--format", "text", "--report-file", report.path,
+        "--no-fail-on-violation", "--no-fail-on-error")
+    sources.forEach { args("--dir", it.path) }
+    val errors = ByteArrayOutputStream()
+    errorOutput = errors
+    doFirst { report.parentFile.mkdirs() }
+    doLast {
+        val (skipped, others) = errors.toString(Charsets.UTF_8).lines().filter { it.isNotBlank() }.partition { "Skipping file" in it }
+        others.forEach { println(it) }
+        val left = "Left out, because PMD cannot read them: ${skipped.size}\n" +
+            skipped.joinToString("") { "  " + it.substringAfter("Skipping file: ") + "\n" }
+        report.appendText("=====================================================================\n$left")
+        println("CPD report: $report, ${report.readLines().count { it.startsWith("Found a ") }} copies of $tokens tokens or more")
+        print(left)
     }
 }

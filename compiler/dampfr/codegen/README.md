@@ -198,8 +198,9 @@ cargo build --release
 cargo test
 ```
 
-`./gradlew build` at the repository root runs `cargo build` and both diff harnesses
-indirectly. Skipped on machines without `cargo` on `PATH` so Java-only builds stay green.
+`./gradlew build` at the repository root runs `cargo build`, the unit tests, clippy and the diff
+harnesses. Skipped on machines without `cargo` on `PATH` so Java-only builds stay green; in CI a
+missing `cargo` is an error.
 
 ## Samples
 
