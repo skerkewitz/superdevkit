@@ -1,12 +1,12 @@
 //! The command line of `build`. Port of the option loop in `dampf.Main`, with its messages.
 
+use rust_mir::pass_limit;
+
 use crate::driver::{Failure, argument_file, paths};
 
 const MAX_SRAM: i32 = 32768;
 /// Options of `dampf build` that the Rust compiler has no code for.
-const NOT_PORTED: &[&str] = &["--replace", "--block-counts", "--assembler", "--backend"];
-/// Sets the pass limit like `--opt-limit`.
-const PASS_LIMIT_ENV: &str = "DAMPF_OPT_LIMIT";
+const NOT_PORTED: &[&str] = &["--block-counts", "--assembler", "--backend"];
 
 #[derive(Debug, PartialEq)]
 pub struct Arguments {
@@ -23,6 +23,10 @@ pub struct Arguments {
     pub fast_rom: bool,
     /// The bytes of battery-backed save RAM; 0: none.
     pub sram: u32,
+    /// Functions by their names in C, each with its assembly file (`--replace`); the last one counts.
+    pub replacements: Vec<(String, String)>,
+    /// How many applications of the passes may run (`--opt-limit`, or the environment variable).
+    pub pass_limit: Option<u64>,
 }
 
 fn wrong(message: impl Into<String>) -> Failure {
@@ -42,7 +46,7 @@ pub fn read(args: &[String]) -> Result<Arguments, Failure> {
     let args = argument_file::expand(args).map_err(|e| wrong(format!("dampf: {e}")))?;
     let mut out = Arguments {
         sources: vec![], library: vec![], headers_dir: None, include_dirs: vec![], defines: vec![],
-        entry: "main".to_string(), output: String::new(), fast_rom: true, sram: 0,
+        entry: "main".to_string(), output: String::new(), fast_rom: true, sram: 0, replacements: vec![], pass_limit: None,
     };
     let mut args = args.iter().map(String::as_str).peekable();
     while let Some(a) = args.next() {
@@ -59,10 +63,15 @@ pub fn read(args: &[String]) -> Result<Arguments, Failure> {
             }
             "--opt-limit" if !last => {
                 let value = value();
-                if !value.parse::<i64>().is_ok_and(|n| n >= 0) {
-                    return Err(usage(Some(format!("--opt-limit {value}: a number of pass applications, 0 or more"))));
-                }
-                return Err(not_ported(a));
+                let limit = value.parse::<i64>().ok().and_then(|n| u64::try_from(n).ok());
+                out.pass_limit = Some(limit.ok_or_else(||
+                    usage(Some(format!("--opt-limit {value}: a number of pass applications, 0 or more"))))?);
+            }
+            "--replace" if !last => {
+                let value = value();
+                let (function, file) = value.split_once('=')
+                    .ok_or_else(|| usage(Some(format!("--replace {value}: a function and its assembly file, as name=file.s"))))?;
+                out.replacements.push((function.to_string(), paths::path(file)));
             }
             "--lib" if !last => {
                 let files = argument_file::sources(value()).map_err(|e| wrong(format!("dampf: --lib: {e}")))?;
@@ -84,8 +93,9 @@ pub fn read(args: &[String]) -> Result<Arguments, Failure> {
     if out.output.is_empty() || out.sources.is_empty() {
         return Err(usage(None));
     }
-    if std::env::var(PASS_LIMIT_ENV).is_ok_and(|v| !v.trim().is_empty()) {
-        return Err(not_ported(&format!("--opt-limit (from the environment variable {PASS_LIMIT_ENV})")));
+    if let (None, Some(v)) = (out.pass_limit, std::env::var(pass_limit::ENV).ok().filter(|v| !v.trim().is_empty())) {
+        // (a negative number is no limit)
+        out.pass_limit = u64::try_from(v.trim().parse::<i64>().map_err(|_| wrong(format!("the pass limit '{v}' is no number")))?).ok();
     }
     Ok(out)
 }

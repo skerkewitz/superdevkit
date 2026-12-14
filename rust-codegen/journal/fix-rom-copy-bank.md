@@ -22,4 +22,5 @@ In Java the last row is about `LCopy`, a φ copy that is not yet code. The port 
 two instructions at once, so it did not have that crash; its `LMark`s are in the rule all the same,
 to keep the blocks the same on both sides.
 
-`IrqWindow` also counts MVNs per byte now. It is not ported.
+`IrqWindow` also counts MVNs per byte now, and so does `irq_window.rs`, which came from another branch:
+`fixtures/refused/irq_copy_before_write.c` has a struct copy between the wait and the write.

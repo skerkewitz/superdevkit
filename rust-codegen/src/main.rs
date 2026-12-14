@@ -5,7 +5,7 @@
 //! rust-codegen lir-text <file.s>            parse the file as LIR, print it back
 //! rust-codegen lir-dump <file.c>            compile to LIR as dampf does (optimised MIR), print it
 //! rust-codegen lir-dump --raw-mir <file.c>  the same without the MIR optimizer (tests only)
-//! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM (and its assembly)
+//! rust-codegen compile <file.c> -o <out>    compile a C file to an SNES ROM (its assembly and timing beside it)
 //! rust-codegen link <file.s>... -o <out>    assemble and link dampf's assembly to an SNES ROM
 //! rust-codegen weights <file.c>             dump the Weights.of() map per function
 //! ```
@@ -22,9 +22,10 @@ use std::rc::Rc;
 
 use dampf_rs::ast::Program;
 use dampf_rs::pp;
-use rust_codegen::program::{self, Lowered};
+use rust_codegen::program::{self, Lowered, Options};
 use rust_codegen::rom::Interrupt;
 use rust_codegen::target::master_cycles::Code;
+use rust_mir::pass_limit::PassLimit;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -83,7 +84,7 @@ fn main() -> ExitCode {
 /// Preprocessor, front end and [`program::lower`] of one file. What the port cannot do yet is a skip;
 /// a program dampf refuses fails.
 fn lowered(path: &str, options: &pp::Options, entry: &str) -> Result<Lowered, CompileError> {
-    Ok(program::lower(front_end(path, options, entry)?, entry, true)?)
+    Ok(program::lower(front_end(path, options, entry)?, &Options::new(entry))?)
 }
 
 /// Preprocessor, lexer, parser and checker of one file, which must define `entry`.
@@ -114,7 +115,7 @@ fn cmd_lir_dump(args: &[String], options: &pp::Options) -> ExitCode {
         }
     };
     let text = lowered(path, options, "test_main").and_then(|mut l| {
-        let code = if raw { Code::fast() } else { l.optimise(true)?.0 };
+        let code = if raw { Code::fast() } else { l.optimise(true, &PassLimit::none())?.0 };
         rust_codegen::codegen::emit_module_lir_text(&l.module, &code, &l.contexts, &l.asm_bounds())
             .map_err(|e| program::Error::from(e).into())
     });
@@ -267,6 +268,8 @@ impl From<program::Error> for CompileError {
     fn from(e: program::Error) -> CompileError {
         match e {
             program::Error::Program(pos, message) => CompileError::Fail(format!("{pos}: error: {message}")),
+            program::Error::TooSlow(errors) => CompileError::Fail(
+                errors.iter().map(|(pos, message)| format!("{pos}: error: {message}")).collect::<Vec<_>>().join("\n")),
             program::Error::NotPorted(what) => CompileError::Skip(what),
             program::Error::Other(message) => CompileError::Fail(message),
         }
@@ -274,24 +277,29 @@ impl From<program::Error> for CompileError {
 }
 
 fn compile(input: &str, options: &pp::Options, output: &str, entry: &str) -> Result<(), CompileError> {
-    let assembly = program::compile(front_end(input, options, entry)?, entry, true, &str::to_string)?;
+    // the timing report and the assembly next to the ROM, with the names dampf gives them
+    let base = output.strip_suffix(".sfc").unwrap_or(output);
+    let write_report = |text: &str| {
+        let path = format!("{base}.timing.txt");
+        std::fs::write(&path, text).map_err(|e| format!("{path}: {e}"))
+    };
+    let assembly = program::compile(front_end(input, options, entry)?, &Options::new(entry), &str::to_string, &write_report)?;
     for warning in &assembly.warnings {
         eprintln!("{warning}");
     }
-    // the assembly next to the ROM, with the names dampf gives it
-    let base = output.strip_suffix(".sfc").unwrap_or(output);
     for (i, text) in assembly.modules.iter().enumerate() {
         let path = format!("{}.s", rust_codegen::rom::module_name(base, i, assembly.modules.len()));
         std::fs::write(&path, text).map_err(|e| CompileError::Fail(format!("{path}: {e}")))?;
     }
-    link(&assembly.modules, output, &assembly.interrupts).map_err(CompileError::Fail)
+    link(&assembly.modules, output, &assembly.interrupts).map_err(CompileError::Fail)?;
+    assembly.check_asm()?;
+    eprintln!("wrote {output}");
+    Ok(())
 }
 
 fn link(modules: &[String], output: &str, interrupts: &[Interrupt]) -> Result<(), String> {
     let rom = rust_codegen::rom::build_native(modules, true, interrupts).map_err(|e| format!("rom: {e}"))?;
-    std::fs::write(output, &rom).map_err(|e| format!("{output}: {e}"))?;
-    eprintln!("wrote {output}");
-    Ok(())
+    std::fs::write(output, &rom).map_err(|e| format!("{output}: {e}"))
 }
 
 /// `rust-codegen link <file.s>... -o <out.sfc>`: the assembly modules of one program, as dampf (or
@@ -315,7 +323,10 @@ fn cmd_link(args: &[String]) -> ExitCode {
         link(&m, output, &interrupts)
     });
     match linked {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            eprintln!("wrote {output}");
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("{e}");
             ExitCode::from(1)

@@ -140,6 +140,8 @@ pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
             body,
             interrupt: None,
             asm_file: None,
+            budget: prog.functions[orig_idx].budget,
+            irq_hdma: Default::default(),
         });
     }
 
@@ -452,12 +454,6 @@ fn rewrite_expr(
             const_value: *const_value,
             operands: operands.iter().map(|o| rewrite_expr(o, vars, calls)).collect(),
             label: label.clone(),
-        },
-        Expr::LvalueCompoundAssign { target, op, rhs, pos } => Expr::LvalueCompoundAssign {
-            target: Box::new(rewrite_expr(target, vars, calls)),
-            op: *op,
-            rhs: Box::new(rewrite_expr(rhs, vars, calls)),
-            pos: pos.clone(),
         },
     }
 }

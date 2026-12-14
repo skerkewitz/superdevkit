@@ -181,7 +181,8 @@ pub struct Selection {
     pub forward: HashSet<InstrId>,
     pub masked: HashSet<InstrId>,
     pub clean: HashSet<ValueKey>,
-    pub y_indexes: HashSet<ValueKey>,
+    /// Values, not keys: an index can be a constant.
+    pub y_indexes: HashSet<Value>,
     pub x_resident: HashMap<InstrId, InstrId>,
     pub x_steps: HashMap<InstrId, i64>,
     pub x_blocks: HashMap<BlockId, InstrId>,

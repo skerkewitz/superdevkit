@@ -16,13 +16,15 @@
 //!
 //! What this orchestration does **not** cover (deferred to later slices):
 //! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
-//! * `SwitchSelection`, `IrqWindow`, `VariableBanks`, `TopLine`.
+//! * `SwitchSelection`, `VariableBanks`.
 
 use std::collections::{HashMap, HashSet};
 
+use dampf_rs::source::SourcePos;
 use rust_mir::analysis::Ranges;
 use rust_mir::context_copies::Contexts;
-use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, ParamId, SlotId};
+use rust_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, ParamId, SlotId};
+use rust_mir::pass_limit::PassLimit;
 
 use crate::backend::contexts::{self, Pages};
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
@@ -31,7 +33,8 @@ use crate::backend::module_layout::{CalleeParam, ModuleLayout, PlacedFrames};
 use crate::backend::place_colouring::{self, Analysis, BitSet, OwnerLookup, Place, PlaceKey, rep};
 use crate::backend::register_choice::{self, ReturnShape};
 use crate::backend::selection::{Selection, ValueKey};
-use crate::backend::timing::{self, Bound, UNBOUNDED as TIMING_UNBOUNDED};
+use crate::backend::module_timing::{self, ModuleTiming};
+use crate::backend::timing::{self, Bound};
 use crate::backend::{branch_selection, line_costs, visitor_driver};
 use crate::codegen::asm_frames;
 use crate::lir::passes::{
@@ -52,6 +55,8 @@ pub enum CodegenError {
     Unsupported(String),
     /// A real failure (missing entry, bad input, I/O). Treat as hard failure (exit 1).
     Fail(String),
+    /// The C program is the reason, at this place.
+    Program(SourcePos, String),
 }
 
 impl std::fmt::Display for CodegenError {
@@ -59,6 +64,7 @@ impl std::fmt::Display for CodegenError {
         match self {
             CodegenError::Unsupported(m) => write!(f, "unsupported: {m}"),
             CodegenError::Fail(m) => write!(f, "{m}"),
+            CodegenError::Program(pos, m) => write!(f, "{pos}: error: {m}"),
         }
     }
 }
@@ -80,17 +86,34 @@ pub struct Emitted {
     pub functions: Vec<Option<LFunction>>,
     /// The direct page of each interrupt context.
     pub pages: Pages,
+    /// The offsets from `dampf_frame` of the parameters of each C body that dampf's check runs
+    /// against an assembly function, by its label.
+    pub checked_params: HashMap<String, Vec<i32>>,
+    /// How long the functions take.
+    pub timing: ModuleTiming,
 }
 
 /// Emit the LIR for every function in `module`. The variables in `code.ram_long` are the ones in
 /// WRAM's second bank; `contexts` says which functions interrupt handlers reach. `asm`: the best
-/// and worst case of each function written in assembly.
+/// and worst case of each function written in assembly. `limit` counts the applications of the passes
+/// on the LIR, in Java's order, and stops them at its limit.
 pub fn emit_module_functions(
-    module: &Module, code: &Code, contexts: &Contexts, asm: &HashMap<String, Bound>,
+    module: &Module, code: &Code, contexts: &Contexts, asm: &HashMap<String, Bound>, limit: &PassLimit,
 ) -> Result<Emitted, CodegenError> {
     let mut module = module.clone();
     let ranges = mir_prelude::run(&mut module);
-    emit_placed(&module, &ranges, code, contexts, asm).map(|(code, _)| code)
+    emit_placed(&module, &ranges, code, contexts, asm, limit).map(|(code, _)| code)
+}
+
+/// The code of a function must not run on into what lies behind it. `unreachable()` is no code, so it
+/// cannot be the end, which dampf has no message for.
+fn check_end(f: &Function) -> Result<(), CodegenError> {
+    let last = f.blocks.last().and_then(|b| b.instrs.last()).map(|id| &f.nodes[id.0]);
+    match last {
+        Some(i) if matches!(i.op, Op::Unreachable) => Err(CodegenError::Program(i.pos.clone(),
+            "unreachable() cannot be the end of a function's code".to_string())),
+        _ => Ok(()),
+    }
 }
 
 /// The frames must fit between the start of `dampf_frame` and the stack.
@@ -110,10 +133,12 @@ fn emit_placed(
     code: &Code,
     contexts: &Contexts,
     asm: &HashMap<String, Bound>,
+    limit: &PassLimit,
 ) -> Result<(Emitted, PlacedFrames), CodegenError> {
     if let Some(f) = module.functions.iter().find(|f| f.blocks.is_empty()) {
         return Err(CodegenError::Unsupported(format!("function '{}' has no blocks", f.name)));
     }
+    module.functions.iter().filter(|f| !f.is_asm).try_for_each(check_end)?;
 
     // Globals: the ROM symbols go into Selection.rom for every function.
     let rom: HashSet<String> = module
@@ -143,10 +168,9 @@ fn emit_placed(
 
     // The places, on the code: a function's frame lies above the frames of all it calls.
     let mut placed = PlacedFrames::default();
-    let mut bounds = timing::runtime(code.fast_rom);
-    bounds.extend(asm.iter().map(|(label, bound)| (label.clone(), *bound)));
-    let mut out: Vec<Option<LFunction>> = module.functions.iter().map(|_| None).collect();
-    for fi in module_layout.callees_first(module) {
+    let callees_first = module_layout.callees_first(module);
+    let mut unfinished: Vec<Option<Unfinished>> = module.functions.iter().map(|_| None).collect();
+    for &fi in &callees_first {
         let f = &module.functions[fi];
         if f.is_asm {
             placed.place(&f.name, 0, asm_frame_end(f, &module_layout));
@@ -154,7 +178,19 @@ fn emit_placed(
         }
         let arg_in_place = module_layout.arguments_in_place.get(&f.name).unwrap_or(&empty);
         let (s, biased) = selected[fi].take().expect("each function is placed once");
-        out[fi] = Some(place_and_finish(f, &ranges[fi], s, biased, module, &module_layout, arg_in_place, &mut placed, &mut bounds, code)?);
+        unfinished[fi] = Some(place(f, &ranges[fi], s, biased, module, &module_layout, arg_in_place, &mut placed, code, limit)?);
+    }
+    for (f, u) in module.functions.iter().zip(&mut unfinished) {
+        if let Some(u) = u {
+            u.passes_before_widths(&f.name, limit);
+        }
+    }
+    let mut bounds = timing::runtime(code.fast_rom);
+    bounds.extend(timing::runtime_soft(code.fast_rom));
+    bounds.extend(asm.iter().map(|(label, bound)| (label.clone(), *bound)));
+    let mut out: Vec<Option<LFunction>> = module.functions.iter().map(|_| None).collect();
+    for fi in callees_first {
+        out[fi] = unfinished[fi].take().map(|u| u.finish(&module.functions[fi], &ranges[fi], &mut bounds, code, limit));
     }
     let pages = if contexts.handlers.is_empty() {
         check_frame_total(placed.total)?;
@@ -162,7 +198,12 @@ fn emit_placed(
     } else {
         contexts::place(module, contexts, &placed).map_err(CodegenError::Fail)?
     };
-    Ok((Emitted { functions: out, pages }, placed))
+    let checked_params = module.functions.iter().filter(|f| f.check_of.is_some()).map(|f| {
+        let offset = |p| module_layout.param_offset(&CalleeParam { callee: f.name.clone(), param: ParamId(p) });
+        (f.name.clone(), (0..f.params.len()).map(|p| placed.of(&f.name).base + offset(p)).collect())
+    }).collect();
+    let timing = module_timing::of(module, ranges, &out, &bounds, contexts, code);
+    Ok((Emitted { functions: out, pages, checked_params, timing }, placed))
 }
 
 /// The end of the frame of a function written in assembly: a leaf's, so it begins at dampf_frame.
@@ -226,7 +267,7 @@ fn select(
 /// runtime's routines and of every function finished so far, `f`'s callees among them; `f`'s are
 /// added.
 #[allow(clippy::too_many_arguments)]
-fn place_and_finish(
+fn place(
     f: &Function,
     ranges: &Ranges,
     selected: Selected,
@@ -235,9 +276,9 @@ fn place_and_finish(
     module_layout: &ModuleLayout,
     arg_in_place: &HashMap<InstrId, CalleeParam>,
     placed: &mut PlacedFrames,
-    bounds: &mut HashMap<String, Bound>,
     code: &Code,
-) -> Result<LFunction, CodegenError> {
+    limit: &PassLimit,
+) -> Result<Unfinished, CodegenError> {
     let Selected { sel, mut lf, order, mut loop_bounds } = selected;
     let layout = &module_layout.layouts[&f.name];
     let base = placed.base_above_callees(&f.name, module_layout);
@@ -303,17 +344,17 @@ fn place_and_finish(
     let choose_registers = |lf: &mut LFunction, loop_bounds: &HashMap<String, i64>| {
         let weights = lir_weights(lf, &depth_weights);
         let loops = lir_loops_for(f, lf);
-        register_choice::run(lf, &analyse, &tracked_owner, &weights, &loops, shape);
+        register_choice::run(lf, &analyse, &tracked_owner, &weights, &loops, shape, limit);
         // (the first phase cut the code into new blocks)
         let weights = lir_weights(lf, &mir_weights_early);
         let loops = lir_loops_for(f, lf);
         let worst = |lf: &LFunction| finished_worst(lf, loop_bounds);
-        register_choice::run_parts(lf, &analyse, &tracked_owner, &weights, Some(&worst), &loops, shape);
+        register_choice::run_parts(lf, &analyse, &tracked_owner, &weights, Some(&worst), &loops, shape, limit);
     };
     // The places are checked twice: before a register can take one, and with their addresses.
     let is_own = |o: &Owner| own_keys.contains(&o.key);
     let is_parameter = |o: &Owner| o.key.starts_with('p');
-    let check_written = |lf: &LFunction| report(&f.name, place_check::written(lf, &is_own, &is_parameter));
+    let check_written = |lf: &LFunction| report(f, place_check::written(lf, &is_own, &is_parameter));
     check_written(&lf)?;
     choose_registers(&mut lf, &loop_bounds);
     if let Some(mut biased) = biased {
@@ -330,7 +371,7 @@ fn place_and_finish(
     }
 
     // Re-analyse after RegisterChoice (the LIR shape changed) and colour.
-    let mut an_post = analyse(&lf);
+    let mut an_post = place_colouring::analyse_limited(&lf, &tracked_cb, &lookup, limit);
     // colour() places coloured groups starting at `base(f) + slots_end(f)` — above this
     // function's params and locals, matching Java's `newBase + l.slotsEnd`.
     let at = place_colouring::colour(&mut an_post, start, f.name.as_str());
@@ -340,7 +381,7 @@ fn place_and_finish(
     // every function, matching Java's `MirCodeGen.parameterNotes`.
     prepend_parameter_notes(&mut lf, f, &sel, layout, base);
     place_colouring::assign_places(&mut lf, &an_post, &sel.abs_frame);
-    report(&f.name, place_check::check(&lf, &is_own, &is_parameter))?;
+    report(f, place_check::check(&lf, &is_own, &is_parameter))?;
     lf.drop_marks();
 
     // Own-byte set from the post-colouring addresses (Java's `ownValueBytes` reads from
@@ -349,62 +390,94 @@ fn place_and_finish(
     // `DeadStores` because the slot's offset in `own` would be the pre-colouring one.
     let own_bits = own_value_bytes(f, &an_post, arg_in_place);
 
-    // RedundantLoads, Peephole, ByteStretches, ByteLoops (one pass each per Java).
-    RedundantLoads::new(result_in_a).run(&mut lf);
-    Peephole::with_absolute_frame(&sel.abs_frame).run(&mut lf);
-    byte_stretches::run(&mut lf);
-    byte_loops::run(&mut lf, result_in_a);
+    Ok(Unfinished { lf, order, loop_bounds, abs_frame: sel.abs_frame, zero_extended, own_bits, weights: mir_weights_early, result_in_a })
+}
 
-    // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
-    let widths_weights = lir_weights(&lf, &mir_weights_early);
-    let mut without = lf.clone();
-    let changed = widths::run(&mut lf, result_in_a, &widths_weights, code.fast_rom) > 0;
+/// A function's code with its registers chosen and its places at their addresses: what is left are
+/// the passes on the LIR.
+struct Unfinished {
+    lf: LFunction,
+    order: Vec<BlockId>,
+    loop_bounds: HashMap<String, i64>,
+    abs_frame: String,
+    /// The owners whose high byte is 0.
+    zero_extended: HashSet<String>,
+    own_bits: BitSet,
+    /// The estimated weights of the MIR blocks.
+    weights: HashMap<String, f64>,
+    result_in_a: bool,
+}
 
-    // Java's `finish`: the passes after the widths, then the branches' forms.
-    let ds = DeadStores::new(own_bits);
-    let finish = |lf: &mut LFunction| {
-        after_widths(lf, &zero_extended_fn, &ds);
-        branch_relax::run(lf);
-    };
-    finish(&mut lf);
-    let bound = |lf: &LFunction, loop_bounds: &HashMap<String, i64>| {
-        timing::of(f, lf, loop_bounds, &order, ranges, code, &|callee| {
-            bounds.get(callee).copied().unwrap_or(Bound::new(0, TIMING_UNBOUNDED))
-        })
-    };
-    if changed {
-        // where the widths make the function's worst case, with its calls, larger, it keeps its
-        // switches as they were (ADR-6FXZQXQB)
-        finish(&mut without);
-        let worst = |lf: &LFunction| worst_or_max(|| bound(lf, &loop_bounds));
-        if worst(&lf) > worst(&without) {
-            lf = without;
-        }
+impl Unfinished {
+    fn passes_before_widths(&mut self, function: &str, limit: &PassLimit) {
+        let lf = &mut self.lf;
+        limit.apply("RedundantLoads", function, || RedundantLoads::new(self.result_in_a).run(lf) > 0);
+        limit.apply("Peephole", function, || Peephole::with_absolute_frame(&self.abs_frame).run(lf) > 0);
+        limit.apply("ByteStretches", function, || byte_stretches::run(lf) > 0);
+        limit.apply("ByteLoops", function, || byte_loops::run(lf, self.result_in_a) > 0);
     }
 
-    // Local labels renumber: @L0, @L1, ... in order of definition.
-    let renamed = local_labels::renumber(&mut lf, "@L");
-    let loop_bounds = loop_bounds.into_iter()
-        .map(|(label, rounds)| (renamed.get(&label).cloned().unwrap_or(label), rounds))
-        .collect();
-    let own_bound = bound(&lf, &loop_bounds);
-    bounds.insert(f.name.clone(), own_bound);
+    /// The widths and the passes after them. `bounds`: the best and worst case of the runtime's
+    /// routines and of every function finished so far, `f`'s callees among them; `f`'s are added.
+    fn finish(
+        self, f: &Function, ranges: &Ranges, bounds: &mut HashMap<String, Bound>, code: &Code, limit: &PassLimit,
+    ) -> LFunction {
+        let Unfinished { mut lf, order, loop_bounds, zero_extended, own_bits, weights, result_in_a, .. } = self;
+        // Widths: needs per-LIR-block weights (map MIR block name → LIR block index).
+        let widths_weights = lir_weights(&lf, &weights);
+        let mut without = lf.clone();
+        let changed = limit.apply("Widths", &f.name, || widths::run(&mut lf, result_in_a, &widths_weights, code.fast_rom) > 0);
 
-    // Set the per-source-line cycle totals (Java's `AsmWriter.text()` path does this; the
-    // LirDump harness calls `Timing.lineCosts` so we must too).
-    line_costs::set(&mut lf, code);
+        // Java's `finish`: the passes after the widths, then the branches' forms.
+        let ds = DeadStores::new(own_bits);
+        let zero_extended = |o: &Owner| zero_extended.contains(&o.key);
+        let finish = |lf: &mut LFunction, limit: &PassLimit| {
+            after_widths(lf, &zero_extended, &ds, limit, &f.name);
+            branch_relax::run(lf);
+        };
+        let bound = |lf: &LFunction, loop_bounds: &HashMap<String, i64>| {
+            timing::of(f, lf, loop_bounds, &order, ranges, code, &|callee| {
+                module_timing::bound_of(bounds, callee)
+            })
+        };
+        finish(&mut lf, limit);
+        if changed {
+            // where the widths make the function's worst case, with its calls, larger, it keeps its
+            // switches as they were (ADR-6FXZQXQB)
+            finish(&mut without, &PassLimit::none());
+            let worst = |lf: &LFunction| worst_or_max(|| bound(lf, &loop_bounds));
+            if worst(&lf) > worst(&without) {
+                lf = without;
+            }
+        }
 
-    Ok(lf)
+        // Local labels renumber: @L0, @L1, ... in order of definition.
+        let renamed = local_labels::renumber(&mut lf, "@L");
+        let loop_bounds = loop_bounds.into_iter()
+            .map(|(label, rounds)| (renamed.get(&label).cloned().unwrap_or(label), rounds))
+            .collect();
+        let own_bound = bound(&lf, &loop_bounds);
+        bounds.insert(f.name.clone(), own_bound);
+
+        // Set the per-source-line cycle totals (Java's `AsmWriter.text()` path does this; the
+        // LirDump harness calls `Timing.lineCosts` so we must too).
+        line_costs::set(&mut lf, code);
+        lf
+    }
 }
 
 /// What [`place_check`] found in `function` (five problems at most) as an error: a bug of the
-/// selection, the marks or the colouring, whose code would compute wrong values.
-fn report(function: &str, problems: Vec<String>) -> Result<(), CodegenError> {
+/// selection, the marks or the colouring, whose code would compute wrong values. C can reach it
+/// (`*(uint8_t *)w` with a 16-bit `w`, Java fault j), so the error has the function's place.
+fn report(f: &Function, problems: Vec<String>) -> Result<(), CodegenError> {
     if problems.is_empty() {
         return Ok(());
     }
-    Err(CodegenError::Fail(format!(
-        "the frame places of {function} are wrong: {}", problems[..problems.len().min(5)].join("; "))))
+    let message = format!("the frame places of {} are wrong: {}", f.name, problems[..problems.len().min(5)].join("; "));
+    Err(match &f.pos {
+        Some(pos) => CodegenError::Program(pos.clone(), message),
+        None => CodegenError::Fail(message),
+    })
 }
 
 /// The end of a function's frame whose coloured places begin at `start`: after the highest of its
@@ -597,11 +670,13 @@ fn prepend_parameter_notes(lf: &mut LFunction, f: &Function, sel: &Selection, la
 
 /// The passes after the widths, except for the branches' forms: what is known of A's high byte and
 /// of the carry, dead and sunk stores.
-fn after_widths(lf: &mut LFunction, zero_extended: &impl Fn(&Owner) -> bool, stores: &DeadStores) {
-    high_byte_zero::run(lf, zero_extended);
-    known_carry::run(lf);
-    stores.run(lf);
-    stores.sink(lf);
+fn after_widths(
+    lf: &mut LFunction, zero_extended: &impl Fn(&Owner) -> bool, stores: &DeadStores, limit: &PassLimit, function: &str,
+) {
+    limit.apply("HighByteZero", function, || high_byte_zero::run(lf, zero_extended) > 0);
+    limit.apply("KnownCarry", function, || known_carry::run(lf) > 0);
+    limit.apply("DeadStores", function, || stores.run(lf) > 0);
+    limit.apply("SinkStores", function, || stores.sink(lf) > 0);
 }
 
 /// The worst case `bound` gives, `i64::MAX` where there is none or it panics (Java:
@@ -718,10 +793,10 @@ where
     let changed = widths::run(&mut code_lf, result_in_a, &widths_weights, code.fast_rom) > 0;
     let ds = DeadStores::new(own_bits);
     let worst_of = |lf: &mut LFunction| -> i64 {
-        after_widths(lf, zero_extended_fn, &ds);
+        after_widths(lf, zero_extended_fn, &ds, &PassLimit::none(), fn_name);
         // every callee counts as zero cycles (Java's `callee -> new Timing.Bound(0, 0)`)
         let bound: Bound = timing::of(f, lf, loop_bounds, order, ranges, code, &|_| Bound::zero());
-        if bound.worst < TIMING_UNBOUNDED { bound.worst } else { i64::MAX }
+        if bound.bounded() { bound.worst } else { i64::MAX }
     };
     let worst = worst_of(&mut code_lf);
     if changed { worst.min(worst_of(&mut without)) } else { worst }

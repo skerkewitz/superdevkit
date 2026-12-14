@@ -14,18 +14,26 @@ pub struct Written {
     pub dbg: String,
 }
 
+/// Writes the timing report (`.timing.txt`) into the ROM's folder.
+pub fn write_timing(args: &Arguments, text: &str) -> Result<(), String> {
+    write_file(args, &format!("{}.timing.txt", args.base_name()), text.as_bytes()).map(|_| ())
+}
+
+/// Writes a file into the ROM's folder, which it makes if need be, and returns its path.
+fn write_file(args: &Arguments, name: &str, bytes: &[u8]) -> Result<String, String> {
+    let folder = args.output_folder();
+    fs::create_dir_all(&folder).map_err(|e| format!("{folder}: {e}"))?;
+    let path = format!("{}/{name}", folder.trim_end_matches('/'));
+    fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))?;
+    Ok(path)
+}
+
 /// Writes the assembly (the runtime's too), the ROM, the labels (`.lbl`) and the debug file
 /// (`.dbg`), all in the ROM's folder.
 pub fn write(args: &Arguments, assembly: &Assembly) -> Result<Written, String> {
     let modules = &assembly.modules;
-    let folder = args.output_folder();
     let base = args.base_name();
-    let write = |name: &str, bytes: &[u8]| -> Result<String, String> {
-        let path = format!("{}/{name}", folder.trim_end_matches('/'));
-        fs::write(&path, bytes).map_err(|e| format!("{path}: {e}"))?;
-        Ok(path)
-    };
-    fs::create_dir_all(&folder).map_err(|e| format!("{folder}: {e}"))?;
+    let write = |name: &str, bytes: &[u8]| write_file(args, name, bytes);
 
     let mut asm_files = Vec::new();
     let names = (0..modules.len()).map(|i| format!("{}.s", rom::module_name(base, i, modules.len())));

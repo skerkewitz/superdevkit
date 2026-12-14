@@ -1,6 +1,7 @@
 //! DAMPF_ASM in a program: finding and reading the files, and what is refused. The messages are
 //! those of dampf (`dampf.AsmFunctions`, `dampf.Compiler.checkAsmInInterrupts`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -53,7 +54,7 @@ impl Files {
     }
 
     fn collect(&self, src: &str) -> Result<Vec<AsmFunction>, String> {
-        asm_functions::collect(&self.program(src), "test_main", true).map_err(|e| self.without_folder(&e.to_string()))
+        asm_functions::collect(&self.program(src), "test_main", true, &HashMap::new()).map_err(|e| self.without_folder(&e.to_string()))
     }
 
     fn error(&self, src: &str) -> String {
@@ -103,7 +104,7 @@ fn the_file_is_next_to_the_header_that_defines_the_function() {
         std::fs::write(&source, src).unwrap();
         let options = dampf_rs::pp::Options { include_dirs: vec![folder.display().to_string()], ..Default::default() };
         let text = dampf_rs::pp::preprocess(&source.display().to_string(), &options).unwrap_or_else(|e| panic!("{e}"));
-        asm_functions::collect(&files.parse(&text), "test_main", true).map_err(|e| files.without_folder(&e.to_string()))
+        asm_functions::collect(&files.parse(&text), "test_main", true, &HashMap::new()).map_err(|e| files.without_folder(&e.to_string()))
     };
 
     let asm = collect("#include <f.h>\nvoid test_main(void) { twice_plus(3, 4); }\n").expect("analysed");
@@ -157,7 +158,7 @@ fn an_interrupt_handler_may_not_reach_an_assembly_function() {
     let files = Files::new("interrupt", seven);
     let check = |src: &str| {
         let mut program = files.program(src);
-        let asm = asm_functions::collect(&program, "test_main", true).expect("analysed");
+        let asm = asm_functions::collect(&program, "test_main", true, &HashMap::new()).expect("analysed");
         let contexts = rust_mir::context_copies::run(&mut program, "test_main").expect("well formed");
         asm_functions::check_interrupts(&asm, &contexts, &program).map_err(|e| files.without_folder(&e.to_string()))
     };

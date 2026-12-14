@@ -1,5 +1,6 @@
 //! The places of the contexts are those Java's `ContextAreas` gives (`InterruptContextsTest`).
 
+use rust_mir::pass_limit::PassLimit;
 use super::*;
 use crate::backend::mir_codegen::emit_module_functions;
 use crate::lir::{LFunction, LOperand, Width};
@@ -75,7 +76,7 @@ fn check_apart(src: &str, optimised: bool) -> Vec<LFunction> {
         rust_mir::reachable::run(&mut module, &roots);
         rust_mir::optimizer::run(&mut module);
     }
-    let emitted = emit_module_functions(&module, &Code::fast(), &contexts, &HashMap::new()).expect("compiles");
+    let emitted = emit_module_functions(&module, &Code::fast(), &contexts, &HashMap::new(), &PassLimit::none()).expect("compiles");
     let mut above = snes::STACK;
     let mut areas = BTreeMap::new();
     for (c, page) in &emitted.pages {
@@ -143,7 +144,7 @@ fn optimised_contexts_stay_apart_as_well() {
 fn a_call_into_another_context_is_refused() {
     let (module, mut contexts) = program(SHARED);
     contexts.of.insert("__irq_scale".to_string(), NMI);
-    match emit_module_functions(&module, &Code::fast(), &contexts, &HashMap::new()) {
+    match emit_module_functions(&module, &Code::fast(), &contexts, &HashMap::new(), &PassLimit::none()) {
         Err(e) => assert_eq!(e.to_string(), "__irq_sum (IRQ) calls __irq_scale of another context"),
         Ok(_) => panic!("compiled"),
     }

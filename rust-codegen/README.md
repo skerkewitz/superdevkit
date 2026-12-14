@@ -40,24 +40,31 @@ The commands that read C take `-I dir` and `-D name[=value]` for the preprocesso
 Exit codes mirror `rust-mir`: `0` success; `2` skip (the program needs something that is not
 ported; `skip:` on stderr says what); `1` hard failure, also for a program dampf refuses.
 
-A function written in assembly (DAMPF_ASM) is checked as dampf checks it, except that its assembly does not
-run against its C body, and whether the PPU writes of an IRQ handler (DAMPF_INTERRUPT) come in time is not
-checked at all. `compile` and `build` say so on stderr for each one. `src/program.rs` has the steps from
-the checked program to its assembly, for every command that compiles C.
+A function written in assembly (DAMPF_ASM, `--replace`) is checked as dampf checks it: its analysis, and
+after the ROM is written its run against its C body, in `rust-emu` (`src/asm_check/`). One that starts the
+sound processor cannot run there: "not ported". `src/program.rs` has the steps from the checked program to
+its assembly, for every command that compiles C.
+
+`compile` and `build` write the timing report (`.timing.txt`) beside the ROM, as dampf does. They refuse a
+function over its DAMPF_BUDGET and an IRQ handler whose PPU writes come too late after its wait for the
+horizontal blank, with dampf's messages; the report is there then, the ROM is not. With `--opt-limit` both
+are warnings, as in dampf.
 
 `build` (`src/driver/`) has the arguments of `dampf build`: source files and folders, `@file`, `-I`,
-`-D`, `--lib`, `--entry`, `--sram`, `--slowrom`, `-o`, with the same defaults, messages and exit codes.
+`-D`, `--lib`, `--entry`, `--replace`, `--sram`, `--slowrom`, `--opt-limit` (and `DAMPF_OPT_LIMIT`), `-o`,
+with the same defaults, messages and exit codes. The limit counts the same applications of the passes as
+dampf's (`rust_mir::pass_limit`), so at every limit both compilers should write the same ROM; where they do
+not, the last application it names is the place to look.
 The argument file of an example's build works as it is:
 
 ```text
 rust-codegen build @examples/hello/build/snes/hello.args -o /tmp/hello.sfc
 ```
 
-It writes what dampf writes next to the ROM (the assembly, `.lbl`, `.dbg`, `dampf_runtime.s`), but no
-`.timing.txt`. `--replace`, `--block-counts`, `--assembler`, `--backend` and `--opt-limit` are refused
-by name (exit 2). A program that needs a part of dampf that is not ported is refused with exit 3, and
-one with `DAMPF_BUDGET` is compiled with a warning that nobody checked the budgets. `--headers-dir dir`
-is an option of its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h`.
+It writes what dampf writes next to the ROM (the assembly, `.timing.txt`, `.lbl`, `.dbg`,
+`dampf_runtime.s`). `--block-counts`, `--assembler` and `--backend` are refused by name (exit 2). A program
+that needs a part of dampf that is not ported is refused with exit 3. `--headers-dir dir` is an option of
+its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h`.
 
 ## Cross-check: the Gradle tasks
 
@@ -71,12 +78,12 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `compiler/src/test/resources/exec/`, builds the file with both `rust-codegen compile`
   and `java dampf.Main build` and diffs the `.sfc` bytes. Where they differ it says whether
   only the code of functions differs; a difference in data, layout, header or linking fails
-  the task.
+  the task. Where the ROMs are the same, the timing reports must be too.
 - `rustExamplesDiff` — builds every example (`examples/`) with dampf and with `rust-codegen build`
-  from the same argument file. Where the ROMs are the same, the assembly, label and debug files must be
-  too. Where they differ, only the functions' code may, and the example's `check.txt` is played with
-  both ROMs in dampf's emulator: a tick that differs fails the task. `java-side/ExampleDiff.java` does
-  the work, and prints how long each compiler took (`-PexampleJobs=1` for times that mean something).
+  from the same argument file. Where the ROMs are the same, the timing report and the assembly, label
+  and debug files must be too. Where they differ, only the functions' code may, and the example's
+  `check.txt` is played with both ROMs in dampf's emulator: a tick that differs fails the task.
+  `java-side/ExampleDiff.java` does the work, and prints how long each compiler took (`-PexampleJobs=1` for times that mean something).
 - `rustLirDiff` — for every `.c` file of the same two folders, diffs the LIR of
   `rust-codegen lir-dump` with dampf's (`java-side/LirDump.java`), both from optimised MIR, as
   dampf compiles. **This is the count that says how far the port is.**
@@ -89,8 +96,23 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   tasks say whether code differs; **this one says whether it is wrong.** A program with interrupt
   handlers also runs under `java-side/InterruptCheck.java`: an interrupt may not touch what the main
   code holds. `fixtures/interrupts/` is for that.
-- `rustRefusedDiff` — a program dampf refuses, `rust-codegen compile` and `build` refuse with the same
-  message at the same line. For every `.c` file in `rust-codegen/fixtures/refused/`, all about handlers.
+- `rustRefusedDiff` — what dampf refuses or warns about, `rust-codegen build` does as well: the same
+  text, places included, and the same exit code. The cases are in `rust-codegen/fixtures/refused/`:
+  `every-error.txt` has one for each place in dampf that gives an error or a warning, `java-tests.txt`
+  the programs of Java's own tests. The `.c` files (handlers, budgets, the IRQ's window, assembly that
+  does not do what its C body does) also go through `compile`, and their timing reports are compared.
+  `java-side/RefusedDump.java` describes the format. Where dampf itself is wrong, `java-faults.txt` has the
+  program and `expected-differences.txt` names each case in which Rust does something else. The execution
+  tests and random programs (`-PrefusedSeeds=N`) go through as well: Rust may not refuse what dampf
+  accepts. Where a file is no C at all only the line and the exit code are compared, for ANTLR words those
+  messages.
+- `rustArgumentsDiff` — runs every command line of `rust-codegen/fixtures/arguments/cases.txt`
+  (`--replace`, `--opt-limit`, assembly against its C body) with both compilers: what they print, the
+  exit code and the ROM must be the same.
+- `rustEmuDiff` — runs the ROMs `rustRomDiff` wrote with dampf in dampf's emulator and in `rust-emu`: they
+  must end at the same clock, with the same cycles, registers and RAM.
+- `rustTimingDiff` — the best and worst case of every function of every exec test, computed by Rust from
+  dampf's code (`java-side/TimingDump.java`), so without Rust's code generator.
 - `rustLirRawMirRunDiff` — the same with the MIR optimizer off. It only reports and is not part
   of `check`.
 - `rustWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with
@@ -103,7 +125,8 @@ namespaces: `.s` sample names vs. `.c` test names). `rustWeightsDiff` uses its o
 `rust-codegen/weights-known-passing.txt`, `rustLirDiff` the one at
 `rust-codegen/lir-known-passing.txt` and `rustLirRawMirDiff` the one at
 `rust-codegen/lir-raw-mir-known-passing.txt`, `rustExamplesDiff` the one at
-`rust-codegen/examples-known-passing.txt`. The tests that must compute the right values in
+`rust-codegen/examples-known-passing.txt` and `rustTimingDiff` the one at
+`rust-codegen/timing-known-passing.txt`. The tests that must compute the right values in
 `rustLirRunDiff` are in `rust-codegen/lir-run-known-passing.txt`. A listed entry that fails is a regression and
 fails the build; one not yet listed is reported informationally. All of them except
 `rustLirRawMirRunDiff` are wired into `check`, so `./gradlew build` catches drift.
@@ -134,7 +157,9 @@ Slice-2:
 Slice-3v-asm (functions written in assembly, DAMPF_ASM):
 
 - `dampf.asm.AsmFunction` → `src/asm/asm_function.rs`
-- `dampf.AsmFunctions` → `src/asm_functions.rs`, without the check of the assembly against its C body
+- `dampf.AsmFunctions` → `src/asm_functions.rs`
+- `dampf.emu.AsmCheck` → `src/asm_check/`, and `Compiler.checkAsm` → `src/asm_check/of_program.rs`
+- `dampf.util.PassLimit` → `rust-mir/src/pass_limit.rs`
 - `dampf.backend.MirCodeGen.asmFrames` → `src/codegen/asm_frames.rs`
 - `java-side/AsmPrograms.java` gives `LirDump` what `dampf.Compiler` takes from the assembly
 
@@ -161,8 +186,7 @@ Slice-3a:
   optimizer-pipeline slice to land that first.
 - `dampf.lir` passes (`Peephole`, `LLayout`, `BranchRelax`, `Widths`, …) — only land when
   the selector needs them to byte-identify.
-- `dampf.emu.AsmCheck`, which runs a function written in assembly against its C body, and
-  `dampf.asm.DbgWriter` for the `.dbg` debug file. Neither affects `.sfc` byte-identity.
+- The SPC700 in `rust-emu`, which the check of an assembly function needs if the function starts it.
 
 ## Build
 

@@ -71,5 +71,5 @@ fn only_a_prototype_may_leave_a_name_out() {
         int32_t sum(int32_t x, uint8_t y) { return x + y; }");
     assert!(matches!(&args[0], Expr::Convert { ty, .. } if *ty == I32), "{args:?}");
     assert!(matches!(&args[1], Expr::Const { value: 1, .. }), "{args:?}");
-    assert_eq!(parse("int32_t sum(int32_t) { return 0; }").unwrap_err(), "a parameter of 'sum' has no name");
+    assert_eq!(parse("int32_t sum(int32_t) { return 0; }").unwrap_err(), "parameter name missing in a function definition");
 }

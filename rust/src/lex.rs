@@ -1,7 +1,8 @@
-//! Hand-written C lexer. Covers the subset the spike needs: integer and char literals,
-//! identifiers, keywords from the subset, punctuators and operators.
-//!
-//! Not yet: string literals, floating literals, universal character names, wide/UTF literals.
+//! Hand-written C lexer: constants and string literals ([`literal`]), identifiers, keywords from the
+//! subset, punctuators and operators. The keywords of C that dampf does not have are identifiers
+//! here; the parser knows them.
+
+mod literal;
 
 use crate::source::SourcePos;
 use std::rc::Rc;
@@ -9,9 +10,13 @@ use std::rc::Rc;
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokKind {
     // Literals
+    /// The suffix is `U` for a constant that is unsigned without one (0x80000000).
     IntLit(u64, IntSuffix),
-    CharLit(u32), // unicode scalar; char constants are int in C
+    CharLit(u32), // 0 to 127; char constants are int in C
     StringLit(String),
+    /// A constant or string literal dampf does not have, with the error it gives where it is used;
+    /// `subset`: dampf then points to docs/subset.md.
+    Refused { message: String, subset: bool },
     // Identifiers and keywords
     Ident(String),
     Kw(Keyword),
@@ -75,10 +80,6 @@ pub enum TokKind {
 pub enum IntSuffix {
     None,
     U,
-    L,
-    UL,
-    LL,
-    ULL,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,186 +232,43 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
         }
         let pos = SourcePos::new(file.clone(), line, col);
 
+        let rest = &src[i..];
+        let literal = if c.is_ascii_digit() || c == b'.' && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+            Some(Ok(literal::number(rest)))
+        } else if literal::at_string(rest) {
+            Some(literal::string(rest))
+        } else if ["'", "L'", "u'", "U'"].iter().any(|p| rest.starts_with(p)) {
+            Some(literal::character(rest))
+        } else {
+            None
+        };
+        if let Some(literal) = literal {
+            let (length, kind) = literal.map_err(|msg| LexError { pos: pos.clone(), msg })?;
+            let end = i + length;
+            while i < end {
+                step(&mut i, &mut line, &mut col);
+            }
+            // a string literal behind another one, with a comment between them, continues it
+            if let (TokKind::StringLit(s), Some(Tok { kind: TokKind::StringLit(before), .. })) = (&kind, out.last_mut()) {
+                before.push_str(s);
+                continue;
+            }
+            out.push(Tok { kind, pos });
+            continue;
+        }
+
         // identifier or keyword
         if c.is_ascii_alphabetic() || c == b'_' {
             let start = i;
             while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                 step(&mut i, &mut line, &mut col);
             }
-            let word = std::str::from_utf8(&bytes[start..i]).unwrap().to_string();
-            let kind = match keyword(&word) {
+            let word = &src[start..i];
+            let kind = match keyword(word) {
                 Some(kw) => TokKind::Kw(kw),
-                None => TokKind::Ident(word),
+                None => TokKind::Ident(word.to_string()),
             };
             out.push(Tok { kind, pos });
-            continue;
-        }
-
-        // integer literal
-        if c.is_ascii_digit() {
-            let start = i;
-            let (radix, prefix_len) = if c == b'0' && i + 1 < bytes.len() && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X') {
-                (16u32, 2)
-            } else if c == b'0' && i + 1 < bytes.len() && (bytes[i + 1] == b'b' || bytes[i + 1] == b'B') {
-                (2u32, 2)
-            } else if c == b'0' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
-                (8u32, 1)
-            } else {
-                (10u32, 0)
-            };
-            for _ in 0..prefix_len {
-                step(&mut i, &mut line, &mut col);
-            }
-            let digits_start = i;
-            while i < bytes.len() && (bytes[i].is_ascii_hexdigit() || bytes[i] == b'\'') {
-                // reject digits outside the radix
-                let d = bytes[i];
-                if d == b'\'' {
-                    // C23 digit separator — just skip
-                    step(&mut i, &mut line, &mut col);
-                    continue;
-                }
-                let v = match d {
-                    b'0'..=b'9' => (d - b'0') as u32,
-                    b'a'..=b'f' => (d - b'a' + 10) as u32,
-                    b'A'..=b'F' => (d - b'A' + 10) as u32,
-                    _ => break,
-                };
-                if v >= radix {
-                    if radix == 10 {
-                        break;
-                    }
-                    return Err(LexError { pos, msg: format!("digit {} out of range for radix {}", d as char, radix) });
-                }
-                step(&mut i, &mut line, &mut col);
-            }
-            let text = std::str::from_utf8(&bytes[digits_start..i]).unwrap().replace('\'', "");
-            let value = if text.is_empty() {
-                // 0 alone
-                0
-            } else {
-                u64::from_str_radix(&text, radix).map_err(|e| LexError { pos: pos.clone(), msg: format!("bad integer literal: {e}") })?
-            };
-            // suffix
-            let suf_start = i;
-            while i < bytes.len() && matches!(bytes[i], b'u' | b'U' | b'l' | b'L') {
-                step(&mut i, &mut line, &mut col);
-            }
-            let suffix = {
-                let s = std::str::from_utf8(&bytes[suf_start..i]).unwrap().to_ascii_uppercase();
-                match s.as_str() {
-                    "" => IntSuffix::None,
-                    "U" => IntSuffix::U,
-                    "L" => IntSuffix::L,
-                    "UL" | "LU" => IntSuffix::UL,
-                    "LL" => IntSuffix::LL,
-                    "ULL" | "LLU" => IntSuffix::ULL,
-                    _ => return Err(LexError { pos, msg: format!("bad integer suffix {s:?}") }),
-                }
-            };
-            // guard: an underscore/letter after the suffix is not an integer continuation
-            let _ = start;
-            out.push(Tok { kind: TokKind::IntLit(value, suffix), pos });
-            continue;
-        }
-
-        // string literal: `"..."` with simple escapes
-        if c == b'"' {
-            step(&mut i, &mut line, &mut col);
-            let mut s = String::new();
-            loop {
-                if i >= bytes.len() {
-                    return Err(LexError { pos, msg: "unterminated string literal".into() });
-                }
-                let ch = bytes[i];
-                if ch == b'"' {
-                    step(&mut i, &mut line, &mut col);
-                    break;
-                }
-                if ch == b'\\' {
-                    step(&mut i, &mut line, &mut col);
-                    if i >= bytes.len() {
-                        return Err(LexError { pos, msg: "unterminated string escape".into() });
-                    }
-                    let esc = bytes[i];
-                    step(&mut i, &mut line, &mut col);
-                    let v: u8 = match esc {
-                        b'n' => b'\n',
-                        b't' => b'\t',
-                        b'r' => b'\r',
-                        b'0' => 0,
-                        b'\\' => b'\\',
-                        b'\'' => b'\'',
-                        b'"' => b'"',
-                        b'a' => 7,
-                        b'b' => 8,
-                        b'f' => 12,
-                        b'v' => 11,
-                        b'x' => {
-                            // read up to 2 hex digits
-                            let mut v: u32 = 0;
-                            while i < bytes.len() && bytes[i].is_ascii_hexdigit() {
-                                let d = bytes[i];
-                                let n = match d {
-                                    b'0'..=b'9' => (d - b'0') as u32,
-                                    b'a'..=b'f' => (d - b'a' + 10) as u32,
-                                    b'A'..=b'F' => (d - b'A' + 10) as u32,
-                                    _ => 0,
-                                };
-                                v = v * 16 + n;
-                                step(&mut i, &mut line, &mut col);
-                            }
-                            (v & 0xFF) as u8
-                        }
-                        _ => esc,
-                    };
-                    s.push(v as char);
-                    continue;
-                }
-                s.push(ch as char);
-                step(&mut i, &mut line, &mut col);
-            }
-            // an adjacent string literal is joined to the one before it
-            if let Some(Tok { kind: TokKind::StringLit(before), .. }) = out.last_mut() {
-                before.push_str(&s);
-                continue;
-            }
-            out.push(Tok { kind: TokKind::StringLit(s), pos });
-            continue;
-        }
-        // char literal
-        if c == b'\'' {
-            step(&mut i, &mut line, &mut col);
-            if i >= bytes.len() {
-                return Err(LexError { pos, msg: "unterminated char literal".into() });
-            }
-            let ch = if bytes[i] == b'\\' {
-                step(&mut i, &mut line, &mut col);
-                if i >= bytes.len() {
-                    return Err(LexError { pos, msg: "unterminated char escape".into() });
-                }
-                let esc = bytes[i];
-                step(&mut i, &mut line, &mut col);
-                match esc {
-                    b'n' => b'\n' as u32,
-                    b't' => b'\t' as u32,
-                    b'r' => b'\r' as u32,
-                    b'0' => 0,
-                    b'\\' => b'\\' as u32,
-                    b'\'' => b'\'' as u32,
-                    b'"' => b'"' as u32,
-                    _ => return Err(LexError { pos, msg: format!("unknown escape \\{}", esc as char) }),
-                }
-            } else {
-                let v = bytes[i] as u32;
-                step(&mut i, &mut line, &mut col);
-                v
-            };
-            if i >= bytes.len() || bytes[i] != b'\'' {
-                return Err(LexError { pos, msg: "unterminated char literal".into() });
-            }
-            step(&mut i, &mut line, &mut col);
-            out.push(Tok { kind: TokKind::CharLit(ch), pos });
             continue;
         }
 

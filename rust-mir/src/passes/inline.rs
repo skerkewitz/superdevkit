@@ -24,6 +24,7 @@
 use crate::cfg;
 use crate::loops;
 use crate::mir::*;
+use crate::pass_limit::PassLimit;
 use std::collections::HashMap;
 
 pub const SMALL: usize = 60;
@@ -34,8 +35,9 @@ pub const CALLER_LIMIT: usize = 1500;
 /// Runs module-level Inline. Returns whether anything was inlined. `simplify` runs on a
 /// function (by index into `m.functions`) after something was inlined into it, before its
 /// callers decide — matches Java's `r::function` callback. The module is passed so the
-/// callback can run passes that need `&Module` (Licm, Gvn, ConstLoads).
-pub fn run(m: &mut Module, mut simplify: impl FnMut(&mut Module, usize)) -> bool {
+/// callback can run passes that need `&Module` (Licm, Gvn, ConstLoads). Each inlined call is one
+/// application of `limit`.
+pub fn run(m: &mut Module, mut simplify: impl FnMut(&mut Module, usize), limit: &PassLimit) -> bool {
     // Count call sites for every callee across the whole module.
     let mut sites: HashMap<String, usize> = HashMap::new();
     for f in &m.functions {
@@ -99,12 +101,12 @@ pub fn run(m: &mut Module, mut simplify: impl FnMut(&mut Module, usize)) -> bool
                     if !small {
                         continue;
                     }
-                    if size(&m.functions[i]) + n > CALLER_LIMIT {
+                    if size(&m.functions[i]) + n > CALLER_LIMIT || !limit.allows() {
                         continue;
                     }
                     inline(m, i, iid, callee_idx, counter);
                     counter += 1;
-                    let _ = f_name; // silence unused when logging is off
+                    limit.count(&format!("Inline {callee_name}"), &f_name);
                     changed = true;
                     into = true;
                     again = true;

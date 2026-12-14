@@ -94,7 +94,7 @@ pub enum BranchHint { None, True, False }
 // ---------------------------------------------------------------------- values
 
 /// A reference to a value (an instruction, a param, a constant, an address, or undef).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Value {
     /// A constant. `bits` is wrapped to `ty`: an i8 -1 is held as 0xFF (Java's `Value.Const`
     /// wraps in its constructor). Made only by [`Value::constant`]; read the number it stands
@@ -124,7 +124,7 @@ pub enum Value {
 /// use rust_mir::mir::{MType, Value, Wrapped};
 /// let v = Value::Const { ty: MType::I8, bits: -1, wrapped: Wrapped(()) };
 /// ```
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Wrapped(());
 
 impl Value {

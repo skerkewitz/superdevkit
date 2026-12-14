@@ -386,6 +386,9 @@ fn line_text(sel: &mut Selection, file: &str, line: u32) -> String {
     // Cache the file's lines on Selection via a side map? Java keeps `sourceLines` on
     // MirCodeGen. The standalone driver re-reads on each miss — matches Java's correctness
     // (the slice-3c floor already does this), slower but simple.
+    if let Some(text) = dampf_rs::pp::own_header(file) {
+        return text.lines().nth(line as usize - 1).unwrap_or_default().trim().to_string();
+    }
     let path = std::path::Path::new(file);
     let Ok(f) = std::fs::File::open(path) else {
         return String::new();

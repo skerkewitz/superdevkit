@@ -8,6 +8,7 @@ description = "Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Tra
 [dependencies]
 rust-mir = { path = "../rust-mir" }
 dampf-rs = { path = "../rust" }
+rust-emu = { path = "../rust-emu" }
 
 [[bin]]
 name = "rust-codegen"

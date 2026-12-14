@@ -12,11 +12,21 @@ use rust_mir::mir::Module;
 
 use crate::snes;
 
+/// The variables do not fit into both banks.
+#[derive(Debug, PartialEq)]
+pub struct Overflow {
+    /// The largest variable left in $7E that found no room in $7F; `None` if only pinned ones are left.
+    pub symbol: Option<String>,
+    pub message: String,
+}
+
 /// The symbols of the variables of `module` that go to bank $7F, in the order they were chosen;
 /// an error when they do not fit into both banks. Those in `pinned` stay in $7E.
-pub fn second_bank(module: &Module, pinned: &HashSet<String>) -> Result<Vec<String>, String> {
+pub fn second_bank(module: &Module, pinned: &HashSet<String>) -> Result<Vec<String>, Overflow> {
     let first = i64::from(snes::variable_bytes(snes::VARIABLE_BANK));
-    let mut room = i64::from(snes::variable_bytes(snes::SECOND_VARIABLE_BANK));
+    let second = i64::from(snes::variable_bytes(snes::SECOND_VARIABLE_BANK));
+    let mut room = second;
+    let mut largest_left = None;
     let mut items: Vec<(&str, i64)> = module.globals.iter().filter(|g| !g.read_only)
         .map(|g| (g.symbol.as_str(), i64::from(g.size.max(1)))).collect();
     let total: i64 = items.iter().map(|(_, bytes)| bytes).sum();
@@ -27,16 +37,37 @@ pub fn second_bank(module: &Module, pinned: &HashSet<String>) -> Result<Vec<Stri
         if left <= first {
             break;
         }
-        if bytes <= room && !pinned.contains(symbol) {
+        if pinned.contains(symbol) {
+            continue;
+        }
+        if bytes <= room {
             out.push(symbol.to_string());
             room -= bytes;
             left -= bytes;
+        } else {
+            largest_left.get_or_insert(symbol);
         }
     }
     if left > first {
-        return Err(format!("the variables need {total} bytes, more than RAM holds"));
+        return Err(Overflow {
+            symbol: largest_left.map(str::to_string),
+            message: format!("the variables need {} bytes, more than RAM holds: {} in bank ${:02X} and {} in bank ${:02X}",
+                grouped(total), grouped(first), snes::VARIABLE_BANK, grouped(second), snes::SECOND_VARIABLE_BANK),
+        });
     }
     Ok(out)
+}
+
+/// A number with commas between its thousands.
+fn grouped(n: i64) -> String {
+    let digits = n.to_string();
+    let first = (digits.len() - 1) % 3 + 1;
+    let (mut out, mut rest) = (digits[..first].to_string(), &digits[first..]);
+    while !rest.is_empty() {
+        out = format!("{out},{}", &rest[..3]);
+        rest = &rest[3..];
+    }
+    out
 }
 
 #[cfg(test)]
@@ -70,6 +101,9 @@ mod tests {
     #[test]
     fn more_than_both_banks_hold_is_an_error() {
         let m = module(&[("_a", 60_000, false), ("_b", 60_000, false), ("_c", 60_000, false)]);
-        assert!(second_bank(&m, &HashSet::new()).is_err());
+        assert_eq!(second_bank(&m, &HashSet::new()), Err(Overflow {
+            symbol: Some("_b".to_string()),
+            message: "the variables need 180,000 bytes, more than RAM holds: 57,343 in bank $7E and 65,535 in bank $7F".to_string(),
+        }));
     }
 }

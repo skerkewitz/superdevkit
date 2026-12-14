@@ -20,6 +20,7 @@
 //! cycles, and goes where its group takes a register. Forms of several instructions do not reach
 //! across one.
 
+use rust_mir::pass_limit::PassLimit;
 use std::collections::{HashMap, HashSet};
 
 use crate::backend::place_colouring::{owner_group, Analysis, BitSet, Group};
@@ -123,15 +124,16 @@ pub fn run(
     weights: &HashMap<usize, f64>,
     loops: &[HashSet<usize>],
     shape: ReturnShape,
+    limit: &PassLimit,
 ) -> usize {
     let mut block_weights: HashMap<usize, f64> = weights.clone();
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, analyse, tracked, r, &mut block_weights, false, &mut block_loops, shape, None);
+        n += rounds(lf, analyse, tracked, r, &mut block_weights, false, &mut block_loops, shape, None, limit);
     }
-    if n > 0 && drop_flag_transfers(lf, shape) {
-        // one more application: the sweep that removes TXA / TYA that only set N and Z.
+    if n > 0 && limit.allows() && drop_flag_transfers(lf, shape) {
+        limit.count("RegisterChoice flags", lf.name());
     }
     n
 }
@@ -153,15 +155,16 @@ pub fn run_parts(
     worst: Option<&dyn Fn(&LFunction) -> i64>,
     loops: &[HashSet<usize>],
     shape: ReturnShape,
+    limit: &PassLimit,
 ) -> usize {
     let mut block_weights: HashMap<usize, f64> = part_weights.clone();
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, analyse, tracked, r, &mut block_weights, true, &mut block_loops, shape, worst);
+        n += rounds(lf, analyse, tracked, r, &mut block_weights, true, &mut block_loops, shape, worst, limit);
     }
-    if n > 0 && drop_flag_transfers(lf, shape) {
-        // one more application: the sweep that removes TXA / TYA that only set N and Z.
+    if n > 0 && limit.allows() && drop_flag_transfers(lf, shape) {
+        limit.count("RegisterChoice flags", lf.name());
     }
     n
 }
@@ -182,6 +185,7 @@ fn rounds(
     block_loops: &mut Vec<HashSet<usize>>,
     shape: ReturnShape,
     worst: Option<&dyn Fn(&LFunction) -> i64>,
+    limit: &PassLimit,
 ) -> usize {
     let mut n = 0usize;
     let mut worst_now: i64 = match worst {
@@ -255,13 +259,14 @@ fn rounds(
             if parts_only && chosen > 0 {
                 break;
             }
-            if !p.region.intersects(&taken) {
+            if !p.region.intersects(&taken) && limit.allows() {
                 taken.or(&p.region);
                 if parts_only {
                     in_part.insert(member_key(an, p.group));
                 }
                 replace.extend(p.replace);
                 chosen += 1;
+                limit.count(&format!("RegisterChoice {r:?}"), lf.name());
             }
         }
         if chosen == 0 {

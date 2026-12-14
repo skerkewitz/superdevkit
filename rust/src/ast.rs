@@ -241,16 +241,6 @@ pub enum Expr {
         /// function's `_f_<name>` label so `_Generic(...)(args)` resolves to a direct call.
         label: Option<String>,
     },
-    /// A compound assignment (`arr[i] |= x`, `member += y`) whose lvalue is not a plain
-    /// variable. AstBuilder expands this to a two-statement Block with a hidden address
-    /// temporary; the parser emits this marker, and the statement wrapper performs the
-    /// expansion so the dump lines up with Java.
-    LvalueCompoundAssign {
-        target: Box<Expr>,
-        op: BinOp,
-        rhs: Box<Expr>,
-        pos: SourcePos,
-    },
 }
 
 impl Expr {
@@ -272,7 +262,6 @@ impl Expr {
             | Expr::AddressOf { ty, .. } | Expr::Decay { ty, .. }
             | Expr::PointerAdd { ty, .. } => ty.clone(),
             Expr::Unsupported { ty, .. } => ty.clone(),
-            Expr::LvalueCompoundAssign { target, .. } => target.ty(),
         }
     }
 
@@ -287,8 +276,7 @@ impl Expr {
             | Expr::Index { pos, .. } | Expr::Member { pos, .. } | Expr::Deref { pos, .. }
             | Expr::AddressOf { pos, .. } | Expr::Decay { pos, .. }
             | Expr::PointerAdd { pos, .. }
-            | Expr::Unsupported { pos, .. }
-            | Expr::LvalueCompoundAssign { pos, .. } => pos,
+            | Expr::Unsupported { pos, .. } => pos,
         }
     }
 }
@@ -379,6 +367,19 @@ pub struct Function {
     /// The file of `[[dampf::asm("file.s")]]` (DAMPF_ASM) after the definition's parameter list,
     /// as written: the function's code is in there, and the body only says what it computes.
     pub asm_file: Option<String>,
+    /// The most master cycles the function may take, calls included (`[[dampf::budget(n)]]`,
+    /// DAMPF_BUDGET).
+    pub budget: Option<i64>,
+    /// What an IRQ handler declares with SDEVKIT_IRQ_HDMA; nothing for every other function.
+    pub irq_hdma: LineHdma,
+}
+
+/// The HDMA on one line of the picture: its channels, a bit for each, and the bytes they write
+/// there together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LineHdma {
+    pub channels: u8,
+    pub bytes: u8,
 }
 
 #[derive(Debug, Default)]
