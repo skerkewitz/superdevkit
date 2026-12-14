@@ -60,6 +60,35 @@ enum Kind {
     Free,
 }
 
+/// What the pass knows of an instruction.
+#[derive(Clone, Copy)]
+struct Instr {
+    kind: Kind,
+    /// It runs with 16 bits now.
+    wide: bool,
+    /// Its node in the graph.
+    node: Option<usize>,
+}
+
+/// The same for all of them, one block after the other.
+struct Instrs {
+    start: Vec<usize>,
+    of: Vec<Instr>,
+}
+
+impl Instrs {
+    fn of(f: &LFunction) -> Self {
+        let mut n = 0;
+        let start = f.blocks.iter().map(|b| { let at = n; n += b.code().count(); at }).collect();
+        Instrs { start, of: vec![Instr { kind: Kind::Fixed, wide: true, node: None }; n] }
+    }
+
+    /// The `k`-th instruction of block `b`.
+    fn get(&self, b: usize, k: usize) -> &Instr {
+        &self.of[self.start[b] + k]
+    }
+}
+
 /// Places the width switches of `f` again; returns how many instructions now run in 8 bits that
 /// ran in 16 (0 where the code stays as it was).
 ///
@@ -78,49 +107,47 @@ pub fn run(
     let Some(entry) = entry_widths(f) else { return 0; };
 
     // Classify every instruction by kind and decide which width it would run in by default.
-    let mut kind: HashMap<(usize, usize), Kind> = HashMap::default();
-    let mut wide: HashMap<(usize, usize), bool> = HashMap::default();
+    let mut at = Instrs::of(f);
     let flags_out = RedundantLoads::new(result_in_a).flags_live_out(f);
     for bi in 0..f.blocks.len() {
         let start = entry.get(&bi).copied();
         let mut m16 = start.map(|w| w == 16).unwrap_or(true);
-        let code_block: Vec<LInstr> = f.blocks[bi].instrs().into_iter().cloned().collect();
+        let code_block: Vec<&LInstr> = f.blocks[bi].instrs();
         let mut live_after = vec![0u32; code_block.len()];
         let mut live = flags_out[bi];
         for k in (0..code_block.len()).rev() {
             live_after[k] = live;
-            live = (live & !redundant_loads::writes(&code_block[k]))
-                | redundant_loads::reads(&code_block[k], result_in_a);
+            live = (live & !redundant_loads::writes(code_block[k]))
+                | redundant_loads::reads(code_block[k], result_in_a);
         }
         for k in 0..code_block.len() {
-            let in_ = &code_block[k];
+            let in_ = code_block[k];
             let m = in_.mnemonic.as_str();
             if (!in_.x16 || m == "plp" || m == "rti" || m == "rep" || m == "sep") && !is_width(in_) {
                 return 0;
             }
             if is_width(in_) {
-                kind.insert((bi, k), Kind::Switch);
+                at.of[at.start[bi] + k].kind = Kind::Switch;
                 m16 = m == "rep";
                 continue;
             }
             if start.is_none() {
                 m16 = in_.m16;
             }
-            wide.insert((bi, k), m16);
+            at.of[at.start[bi] + k].wide = m16;
             if any_width(m) || in_.is_conditional_branch() {
-                kind.insert((bi, k), Kind::Any);
+                at.of[at.start[bi] + k].kind = Kind::Any;
             } else if start.is_some() && m16 != in_.m16 && depends_on_width(in_) {
                 return 0;
             } else {
                 let can_narrow = start.is_some() && m16 && narrows(in_, live_after[k]);
-                kind.insert((bi, k), if can_narrow { Kind::Free } else { Kind::Fixed });
+                at.of[at.start[bi] + k].kind = if can_narrow { Kind::Free } else { Kind::Fixed };
             }
         }
     }
 
     // Build the min-cut graph.
     let mut g = Graph::new();
-    let mut node: HashMap<(usize, usize), usize> = HashMap::default();
     let mut in_node: Vec<usize> = Vec::with_capacity(f.blocks.len());
     let mut out_node: Vec<usize> = Vec::with_capacity(f.blocks.len());
     let switch_cost_raw = {
@@ -133,7 +160,7 @@ pub fn run(
         let nout = g.add();
         in_node.push(nin);
         out_node.push(nout);
-        let all_instrs: Vec<LInstr> = f.blocks[bi].instrs().into_iter().cloned().collect();
+        let all_instrs: Vec<&LInstr> = f.blocks[bi].instrs();
         // Java: `here = (single-jump) ? switchCost + jumpCycles : switchCost`, using raw (not
         // weight-scaled) costs; `sat(w, here)` applies the weight. A switch in a block of a jump
         // alone (the long form of a branch) keeps BranchRelax from merging it: the jump's cycles
@@ -146,14 +173,14 @@ pub fn run(
         let here = sat(w, here_raw);
         let mut prev = nin;
         for k in 0..all_instrs.len() {
-            let i = &all_instrs[k];
-            let kk = *kind.get(&(bi, k)).unwrap();
+            let i = all_instrs[k];
+            let kk = at.get(bi, k).kind;
             if kk == Kind::Switch || kk == Kind::Any {
                 continue;
             }
             let n = g.add();
-            node.insert((bi, k), n);
-            let m16 = *wide.get(&(bi, k)).unwrap();
+            at.of[at.start[bi] + k].node = Some(n);
+            let m16 = at.get(bi, k).wide;
             if kk == Kind::Fixed {
                 g.fix(n, m16);
             } else {
@@ -176,20 +203,9 @@ pub fn run(
 
     // High-byte readers keep their producer 16-bit.
     for bi in 0..f.blocks.len() {
-        let code_block: Vec<LInstr> = f.blocks[bi].instrs().into_iter().cloned().collect();
-        for k in 0..code_block.len() {
-            if *kind.get(&(bi, k)).unwrap() == Kind::Free {
-                high_byte_readers(
-                    f,
-                    bi,
-                    k,
-                    &code_block[k],
-                    &kind,
-                    &wide,
-                    &node,
-                    &mut g,
-                    result_in_a,
-                );
+        for k in 0..f.blocks[bi].code().count() {
+            if at.get(bi, k).kind == Kind::Free {
+                high_byte_readers(f, &succ, bi, k, &at, &mut g, result_in_a);
             }
         }
     }
@@ -201,17 +217,17 @@ pub fn run(
     let mut narrowed = 0usize;
     for bi in 0..f.blocks.len() {
         let w = weight(weights, bi);
-        let code_block: Vec<LInstr> = f.blocks[bi].instrs().into_iter().cloned().collect();
+        let code_block: Vec<&LInstr> = f.blocks[bi].instrs();
         for k in 0..code_block.len() {
-            let kk = *kind.get(&(bi, k)).unwrap();
+            let kk = at.get(bi, k).kind;
             let c = if kk == Kind::Switch {
                 switch_cost_raw
             } else {
-                cost(&code_block[k], code_block[k].m16, &code)
+                cost(code_block[k], code_block[k].m16, &code)
             };
             before_cost = add_sat(before_cost, sat(w, c));
             if kk == Kind::Free {
-                if let Some(&n) = node.get(&(bi, k)) {
+                if let Some(n) = at.get(bi, k).node {
                     if !wide_now[n] {
                         narrowed += 1;
                     }
@@ -220,7 +236,7 @@ pub fn run(
         }
     }
     if narrowed == 0
-        && !fewer_switches(f, &kind, &node, &in_node, &out_node, &wide_now)
+        && !fewer_switches(f, &at, &in_node, &out_node, &wide_now)
     {
         return 0;
     }
@@ -235,8 +251,7 @@ pub fn run(
         items.extend(rewrite_block(
             &f.blocks[bi],
             bi,
-            &kind,
-            &node,
+            &at,
             start_wide,
             end_wide,
             &wide_now,
@@ -329,8 +344,7 @@ fn depends_on_width(i: &LInstr) -> bool {
 
 fn fewer_switches(
     f: &LFunction,
-    kind: &HashMap<(usize, usize), Kind>,
-    node: &HashMap<(usize, usize), usize>,
+    at: &Instrs,
     in_node: &[usize],
     out_node: &[usize],
     wide: &[bool],
@@ -339,13 +353,12 @@ fn fewer_switches(
     let mut after = 0usize;
     for bi in 0..f.blocks.len() {
         let mut cur = wide[in_node[bi]];
-        let code_block: Vec<LInstr> = f.blocks[bi].instrs().into_iter().cloned().collect();
-        for k in 0..code_block.len() {
-            let kk = *kind.get(&(bi, k)).unwrap();
+        for k in 0..f.blocks[bi].code().count() {
+            let kk = at.get(bi, k).kind;
             if kk == Kind::Switch {
                 before += 1;
             } else if kk != Kind::Any {
-                if let Some(&n) = node.get(&(bi, k)) {
+                if let Some(n) = at.get(bi, k).node {
                     if wide[n] != cur {
                         after += 1;
                     }
@@ -360,64 +373,31 @@ fn fewer_switches(
     after < before
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Keeps the producer `k` of block `bi` wide where its high byte is read, on every way from it.
 fn high_byte_readers(
-    f: &LFunction,
-    bi: usize,
-    k: usize,
-    _i: &LInstr,
-    kind: &HashMap<(usize, usize), Kind>,
-    wide: &HashMap<(usize, usize), bool>,
-    node: &HashMap<(usize, usize), usize>,
-    g: &mut Graph,
-    result_in_a: bool,
+    f: &LFunction, succ: &[Vec<usize>], bi: usize, k: usize, at: &Instrs, g: &mut Graph, result_in_a: bool,
 ) {
-    let n = *node.get(&(bi, k)).unwrap();
-    let succ = f.successors();
-    let code_block: Vec<LInstr> = f.blocks[bi].instrs().into_iter().cloned().collect();
-    let first: Vec<(usize, LInstr)> = code_block
-        .iter()
-        .enumerate()
-        .skip(k + 1)
-        .map(|(j, in_)| (j, in_.clone()))
-        .collect();
-    if !scan(&first, bi, kind, wide, node, g, n, result_in_a) {
+    let n = at.get(bi, k).node.unwrap();
+    if !scan(f, bi, k + 1, at, g, n, result_in_a) {
         return;
     }
     let mut work: std::collections::VecDeque<usize> = succ[bi].iter().copied().collect();
-    let mut seen: dampf_rs::collections::HashSet<usize> = dampf_rs::collections::HashSet::default();
+    let mut seen = vec![false; f.blocks.len()];
     while let Some(s) = work.pop_front() {
-        if !seen.insert(s) {
+        if std::mem::replace(&mut seen[s], true) {
             continue;
         }
-        let s_code: Vec<(usize, LInstr)> = f.blocks[s]
-            .instrs()
-            .into_iter()
-            .enumerate()
-            .map(|(j, in_)| (j, in_.clone()))
-            .collect();
-        if scan(&s_code, s, kind, wide, node, g, n, result_in_a) {
-            for &x in &succ[s] {
-                work.push_back(x);
-            }
+        if scan(f, s, 0, at, g, n, result_in_a) {
+            work.extend(&succ[s]);
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn scan(
-    code: &[(usize, LInstr)],
-    bi: usize,
-    kind: &HashMap<(usize, usize), Kind>,
-    wide: &HashMap<(usize, usize), bool>,
-    node: &HashMap<(usize, usize), usize>,
-    g: &mut Graph,
-    n: usize,
-    result_in_a: bool,
-) -> bool {
-    for (k, j) in code.iter() {
+/// The readers of A in block `bi` from its instruction `from` on; returns whether A goes on after it.
+fn scan(f: &LFunction, bi: usize, from: usize, at: &Instrs, g: &mut Graph, n: usize, result_in_a: bool) -> bool {
+    for (k, j) in f.blocks[bi].code().enumerate().skip(from) {
         let m = j.mnemonic.as_str();
-        let kk = *kind.get(&(bi, *k)).unwrap();
+        let kk = at.get(bi, k).kind;
         if kk == Kind::Switch {
             continue;
         }
@@ -434,13 +414,13 @@ fn scan(
         let reads_a_here = read_a(m)
             || ((m == "asl" || m == "lsr" || m == "rol" || m == "ror" || m == "inc" || m == "dec")
                 && matches!(j.op(), Some(LOperand::Acc(_))));
-        let j_wide = *wide.get(&(bi, *k)).unwrap();
+        let j_wide = at.get(bi, k).wide;
         if reads_a_here && j_wide {
             if kk == Kind::Fixed {
                 g.fix(n, true);
                 return false;
             }
-            if let Some(&jn) = node.get(&(bi, *k)) {
+            if let Some(jn) = at.get(bi, k).node {
                 g.implies(jn, n);
             }
         }
@@ -455,8 +435,7 @@ fn scan(
 fn rewrite_block(
     b: &LBlock,
     bi: usize,
-    kind: &HashMap<(usize, usize), Kind>,
-    node: &HashMap<(usize, usize), usize>,
+    at: &Instrs,
     start_wide: bool,
     end_wide: bool,
     wide: &[bool],
@@ -471,7 +450,7 @@ fn rewrite_block(
         };
         let k = instr_pos;
         instr_pos += 1;
-        let kk = *kind.get(&(bi, k)).unwrap();
+        let kk = at.get(bi, k).kind;
         if kk == Kind::Switch {
             continue;
         }
@@ -487,7 +466,7 @@ fn rewrite_block(
             }
             continue;
         }
-        let w_i = wide[*node.get(&(bi, k)).unwrap()];
+        let w_i = wide[at.get(bi, k).node.unwrap()];
         if w_i != cur {
             out.push(LItem::Instr(switch_to(w_i)));
             cur = w_i;
