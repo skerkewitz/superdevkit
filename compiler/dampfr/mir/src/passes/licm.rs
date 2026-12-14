@@ -119,7 +119,7 @@ fn movable(op: &Op) -> bool {
 fn is_movable_for(f: &Function, iid: InstrId) -> bool {
     let node = &f.nodes[iid.0];
     match &node.op {
-        Op::Bin(b) if matches!(b, BinOp::Shl | BinOp::Lshr | BinOp::Ashr) => {
+        Op::Bin(BinOp::Shl | BinOp::Lshr | BinOp::Ashr) => {
             matches!(&node.ops[1], Value::Const { .. })
         }
         other => movable(other),

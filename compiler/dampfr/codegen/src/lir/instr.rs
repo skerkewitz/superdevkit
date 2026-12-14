@@ -150,7 +150,7 @@ impl LInstr {
     /// Byte length of the encoded instruction; 0 if unknown.
     pub fn length(&self) -> u32 {
         match self.opcode() {
-            Some(op) => cycles65816::length(op, self.m16, self.x16) as u32,
+            Some(op) => cycles65816::length(op, self.m16, self.x16),
             None => 0,
         }
     }
@@ -238,7 +238,7 @@ impl LInstr {
     /// `switch` (its targets: [`LFunction::table_targets`]).
     pub fn is_table_jump(&self) -> bool {
         self.mnemonic == "jmp"
-            && self.operand.as_deref().map_or(false, |o| o.starts_with('(') && o.ends_with(",x)"))
+            && self.operand.as_deref().is_some_and(|o| o.starts_with('(') && o.ends_with(",x)"))
     }
 
     /// The label of the table a [`is_table_jump`](Self::is_table_jump) table jump reads, or `None`.

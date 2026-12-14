@@ -115,8 +115,8 @@ impl Places {
 
     /// The number of byte `k` from the one `owner` names on.
     fn byte(&mut self, owner: &Owner, k: i32, offset: i32, index: &mut HashMap<Owner, usize>) -> usize {
-        let byte = Owner { word: owner.word + k, ..owner.clone() };
-        let x = *index.entry(byte.clone()).or_insert_with(|| {
+        let byte = Owner { word: owner.word + k, ..*owner };
+        let x = *index.entry(byte).or_insert_with(|| {
             self.bytes.push(Byte { owner: byte, offset });
             self.bytes.len() - 1
         });
@@ -195,7 +195,7 @@ impl Places {
             let copies: Vec<bool> = block.items.iter().map(|it| match it {
                 LItem::Mark(_) => true,
                 LItem::Instr(i) => {
-                    let copy = i.mnemonic == "sta" && i.op().is_some_and(|op| state.a.contains(&op));
+                    let copy = i.mnemonic == "sta" && i.op().is_some_and(|op| state.a.contains(op));
                     reg_contents::step(i, &mut state);
                     copy
                 }

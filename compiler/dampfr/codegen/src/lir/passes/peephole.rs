@@ -79,7 +79,7 @@ impl Peephole {
                 && (n1.mnemonic == "ldx" || n1.mnemonic == "ldy")
                 && n1.op().is_some()
                 && n1.op() == in_.op()
-                && plain(&in_.op().unwrap())
+                && plain(in_.op().unwrap())
             {
                 let t = if n1.mnemonic == "ldx" { "tax" } else { "tay" };
                 items[next[0]] = LItem::Instr(LInstr::new_full(
@@ -111,7 +111,7 @@ impl Peephole {
                     && matches!(n2.op(), Some(LOperand::Imm(k)) if k.expr == "$00FF")
                 {
                     if let Some(op) = in_.op() {
-                        if let Some(high) = self.plus_one(&op) {
+                        if let Some(high) = self.plus_one(op) {
                             items.remove(next[0]);
                             items[k] = LItem::Instr(in_.with_operand(high));
                             return 1;
@@ -190,7 +190,7 @@ impl Peephole {
                 );
             }
         }
-        Some(Mem::new(width, m.base.clone(), offset, m.index, false).text())
+        Some(Mem::new(width, m.base, offset, m.index, false).text())
     }
 }
 
@@ -309,7 +309,7 @@ fn describes(i: &LInstr, s: u32) -> u32 {
         | "bne" | "bmi" | "bpl" | "bcc" | "bcs" | "bvc" | "bvs" => s,
         "rep" | "sep" => {
             if let Some(LOperand::Imm(k)) = i.op() {
-                if k.value().map_or(false, |v| (v & 0x82) == 0) {
+                if k.value().is_some_and(|v| (v & 0x82) == 0) {
                     s
                 } else {
                     0
@@ -622,7 +622,7 @@ mod tests {
         ]);
         let n = Peephole::new().run(&mut f);
         assert!(n >= 1);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic).collect();
         assert_eq!(mnems, vec!["lda", "sta", "tax", "rtl"]);
     }
 
@@ -638,7 +638,7 @@ mod tests {
         ]);
         let n = Peephole::new().run(&mut f);
         assert!(n >= 1);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic).collect();
         assert_eq!(mnems, vec!["sta", "rtl"]);
     }
 
@@ -656,7 +656,7 @@ mod tests {
         ]);
         let n = Peephole::new().run(&mut f);
         assert!(n >= 1);
-        let items: Vec<_> = f.instrs().iter().map(|i| (i.mnemonic.clone(), i.operand.clone())).collect();
+        let items: Vec<_> = f.instrs().iter().map(|i| (i.mnemonic, i.operand.clone())).collect();
         // Expect: and #$FFFC ; asl a ; rtl
         assert!(items.iter().any(|(m, op)| m == "and" && op.as_deref() == Some("#$FFFC")));
         let asl_count = items.iter().filter(|(m, _)| m == "asl").count();
@@ -675,7 +675,7 @@ mod tests {
         ]);
         let n = Peephole::new().run(&mut f);
         assert!(n >= 1);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| (i.mnemonic.clone(), i.operand.clone())).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| (i.mnemonic, i.operand.clone())).collect();
         // xba gone; the LDA now reads +1.
         assert!(mnems.iter().any(|(m, _)| m == "and"));
         assert!(!mnems.iter().any(|(m, _)| m == "xba"));
@@ -696,7 +696,7 @@ mod tests {
             LItem::Instr(ins("rtl", None)),
         ]);
         Peephole::new().run(&mut f);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic).collect();
         assert!(!mnems.contains(&"cmp".into()));
     }
 
@@ -714,7 +714,7 @@ mod tests {
             LItem::Instr(ins("rtl", None)),
         ]);
         Peephole::new().run(&mut f);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic).collect();
         // Expect LDX moved above LDA, then the CMP dropped by the second rule.
         let ldx_pos = mnems.iter().position(|m| m == "ldx").unwrap();
         let lda_pos = mnems.iter().position(|m| m == "lda").unwrap();

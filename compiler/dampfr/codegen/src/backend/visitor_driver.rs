@@ -392,7 +392,8 @@ impl SourceLines {
         if !files.contains_key(file) {
             files.insert(file.to_string(), Self::read(file));
         }
-        files[file].get(line as usize - 1).cloned().unwrap_or_default()
+        // line 0: no line
+        (line as usize).checked_sub(1).and_then(|l| files[file].get(l)).cloned().unwrap_or_default()
     }
 
     /// The lines of a header of the kit or of a file; none if it cannot be read.
@@ -519,7 +520,7 @@ fn ptr_add(sel: &mut Selection, iid: InstrId) {
             // the bank word is in the sum's place already: it shares it with its base
             if let (LOperand::Mem(from), Some(to)) = (&base_hi, &dest_hi.owner) {
                 if let Some(from) = &from.owner {
-                    sel.out.mark(vec![MarkCopy { to: to.clone(), from: from.clone(), bytes: 2 }]);
+                    sel.out.mark(vec![MarkCopy { to: *to, from: *from, bytes: 2 }]);
                 }
             }
         } else {

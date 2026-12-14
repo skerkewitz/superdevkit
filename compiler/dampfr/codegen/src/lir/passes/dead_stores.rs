@@ -171,14 +171,14 @@ impl DeadStores {
                     continue;
                 }
                 let copy = LInstr::new_full(
-                    st.mnemonic.clone(),
+                    st.mnemonic,
                     st.operand.clone(),
                     st.comment.clone(),
                     st.m16,
                     st.x16,
                     false,
                 )
-                .with_owner(st.owner.clone());
+                .with_owner(st.owner);
                 plans.push(Plan {
                     source_bi: bi,
                     source_k: k as usize,
@@ -292,7 +292,7 @@ impl DeadStores {
         if at < 0 {
             return None;
         }
-        let w = width(i) as i32;
+        let w = width(i);
         for k in at..at + w {
             if !self.own.get(k as usize) {
                 return None;
@@ -427,8 +427,8 @@ mod tests {
         // lda #$1; sta <own>; rtl — store to own place, nothing reads afterward → dead.
         let mut f = mk_fn(vec![vec![
             label("a"),
-            instr("lda", Some("#$1".into()), true),
-            instr("sta", Some("dampf_frame+0".into()), true),
+            instr("lda", Some("#$1"), true),
+            instr("sta", Some("dampf_frame+0"), true),
             instr("rtl", None, true),
         ]]);
         let ds = DeadStores::new(own_range(0, 8));
@@ -440,9 +440,9 @@ mod tests {
         // lda #$1; sta <own>; lda <own>; rtl — second LDA reads it → keep.
         let mut f = mk_fn(vec![vec![
             label("a"),
-            instr("lda", Some("#$1".into()), true),
-            instr("sta", Some("dampf_frame+0".into()), true),
-            instr("lda", Some("dampf_frame+0".into()), true),
+            instr("lda", Some("#$1"), true),
+            instr("sta", Some("dampf_frame+0"), true),
+            instr("lda", Some("dampf_frame+0"), true),
             instr("rtl", None, true),
         ]]);
         let ds = DeadStores::new(own_range(0, 8));
@@ -454,8 +454,8 @@ mod tests {
         // sta <global> — not in own set, stays.
         let mut f = mk_fn(vec![vec![
             label("a"),
-            instr("lda", Some("#$1".into()), true),
-            instr("sta", Some("my_global".into()), true),
+            instr("lda", Some("#$1"), true),
+            instr("sta", Some("my_global"), true),
             instr("rtl", None, true),
         ]]);
         let ds = DeadStores::new(own_range(0, 8));
@@ -466,9 +466,9 @@ mod tests {
     fn removes_two_dead_stores_in_sequence() {
         let mut f = mk_fn(vec![vec![
             label("a"),
-            instr("lda", Some("#$1".into()), true),
-            instr("sta", Some("dampf_frame+0".into()), true),
-            instr("sta", Some("dampf_frame+2".into()), true),
+            instr("lda", Some("#$1"), true),
+            instr("sta", Some("dampf_frame+0"), true),
+            instr("sta", Some("dampf_frame+2"), true),
             instr("rtl", None, true),
         ]]);
         let ds = DeadStores::new(own_range(0, 8));
@@ -480,10 +480,10 @@ mod tests {
         // Both the 16-bit and the 8-bit store go to own bytes nothing reads → both dead.
         let mut f = mk_fn(vec![vec![
             label("a"),
-            instr("lda", Some("#$1".into()), true),
-            instr("sta", Some("dampf_frame+0".into()), true),
-            instr("sep", Some("#$20".into()), true),
-            instr("sta", Some("dampf_frame+1".into()), false),
+            instr("lda", Some("#$1"), true),
+            instr("sta", Some("dampf_frame+0"), true),
+            instr("sep", Some("#$20"), true),
+            instr("sta", Some("dampf_frame+1"), false),
             instr("rtl", None, true),
         ]]);
         let ds = DeadStores::new(own_range(0, 8));
@@ -496,13 +496,13 @@ mod tests {
         let mut f = mk_fn(vec![
             vec![
                 label("a"),
-                instr("lda", Some("#$1".into()), true),
-                instr("sta", Some("dampf_frame+0".into()), true),
-                instr("bra", Some("b".into()), true),
+                instr("lda", Some("#$1"), true),
+                instr("sta", Some("dampf_frame+0"), true),
+                instr("bra", Some("b"), true),
             ],
             vec![
                 label("b"),
-                instr("lda", Some("dampf_frame+0".into()), true),
+                instr("lda", Some("dampf_frame+0"), true),
                 instr("rtl", None, true),
             ],
         ]);

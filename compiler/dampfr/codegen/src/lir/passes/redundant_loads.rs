@@ -73,7 +73,7 @@ impl RedundantLoads {
             while k < out.len() {
                 let (mn, op, m16, _x16, comment) = match &out[k] {
                     LItem::Instr(in_) => (
-                        in_.mnemonic.clone(), in_.op(), in_.m16, in_.x16, in_.comment.clone()
+                        in_.mnemonic, in_.op(), in_.m16, in_.x16, in_.comment.clone()
                     ),
                     _ => { k += 1; continue; }
                 };
@@ -120,7 +120,7 @@ impl RedundantLoads {
                             if next_clone.m16 {
                                 if let Some(next_op) = next_clone.op() {
                                     if COMMUTATIVE.contains(&next_clone.mnemonic.as_str())
-                                        && s.a.contains(&next_op)
+                                        && s.a.contains(next_op)
                                         && next_op != *op
                                     {
                                         let fused = next_clone.with_operand(op.text());
@@ -188,9 +188,9 @@ impl RedundantLoads {
                     reg_contents::step(i, &mut st);
                 }
                 let held = match load.mnemonic.as_str() {
-                    "lda" => st.a.contains(&op),
-                    "ldx" => st.x.contains(&op),
-                    _ => st.y.contains(&op),
+                    "lda" => st.a.contains(op),
+                    "ldx" => st.x.contains(op),
+                    _ => st.y.contains(op),
                 };
                 if held { some_hold = true; continue; }
                 let last = f.blocks[p].last().cloned();
@@ -214,7 +214,7 @@ impl RedundantLoads {
                 } else {
                     items.len()
                 };
-                let new = LInstr::new_full(load.mnemonic.clone(), Some(op.text().into()), None, load.m16, load.x16, false).with_owner(load.owner);
+                let new = LInstr::new_full(load.mnemonic, Some(op.text().into()), None, load.m16, load.x16, false).with_owner(load.owner);
                 items.insert(at, LItem::Instr(new));
                 changed += 1;
             }
@@ -297,8 +297,8 @@ impl RedundantLoads {
                     reg_contents::step(i, &mut st);
                     reg_contents::step(i, &mut loaded);
                 }
-                if st.a.contains(&op) { some_hold = true; continue; }
-                if !loaded.a.contains(&op) { ok = false; break; }
+                if st.a.contains(op) { some_hold = true; continue; }
+                if !loaded.a.contains(op) { ok = false; break; }
                 let last = f.blocks[p].last().cloned();
                 let jumps = last.as_ref().map(|l| matches!(l.mnemonic.as_str(), "jmp" | "bra" | "brl")).unwrap_or(false);
                 if succ_all[p].len() != 1
@@ -382,9 +382,9 @@ fn transfer(in_: &LInstr, s: &State) -> Option<LInstr> {
     let op = in_.op()?;
     if !in_.m16 || !in_.x16 { return None; }
     let t = match in_.mnemonic.as_str() {
-        "lda" => if s.x.contains(&op) { Some("txa") } else if s.y.contains(&op) { Some("tya") } else { None },
-        "ldx" => if s.a.contains(&op) { Some("tax") } else if s.y.contains(&op) { Some("tyx") } else { None },
-        "ldy" => if s.a.contains(&op) { Some("tay") } else if s.x.contains(&op) { Some("txy") } else { None },
+        "lda" => if s.x.contains(op) { Some("txa") } else if s.y.contains(op) { Some("tya") } else { None },
+        "ldx" => if s.a.contains(op) { Some("tax") } else if s.y.contains(op) { Some("tyx") } else { None },
+        "ldy" => if s.a.contains(op) { Some("tay") } else if s.x.contains(op) { Some("txy") } else { None },
         _ => None,
     }?;
     Some(LInstr::new_full(t, None, in_.comment.clone(), true, true, false))
@@ -529,7 +529,7 @@ mod tests {
         ]);
         let n = RedundantLoads::new(false).run(&mut f);
         assert_eq!(n, 1);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic).collect();
         assert_eq!(mnems, vec!["lda", "sta", "rtl"]);
     }
 
@@ -547,7 +547,7 @@ mod tests {
             LItem::Instr(ins("rtl", None)),
         ]);
         RedundantLoads::new(false).run(&mut f);
-        let all: Vec<_> = f.instrs().iter().map(|i| (i.mnemonic.clone(), i.operand.clone())).collect();
+        let all: Vec<_> = f.instrs().iter().map(|i| (i.mnemonic, i.operand.clone())).collect();
         // Find the cmp #$0000 we expect
         assert!(all.iter().any(|(m, o)| m == "cmp" && o.as_deref() == Some("#$0000")));
     }
@@ -569,7 +569,7 @@ mod tests {
             LItem::Instr(ins("rtl", None)),
         ]);
         RedundantLoads::new(false).run(&mut f);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic).collect();
         // Expect the final lda to become txa
         assert!(mnems.contains(&"txa".into()), "got {mnems:?}");
     }

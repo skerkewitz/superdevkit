@@ -81,7 +81,7 @@ pub fn run(m: &Module, f: &mut Function) -> bool {
     // 2. Resolve each phi's root to a fixed point.
     let mut root_of_phi: HashMap<InstrId, Root> = HashMap::default();
     let globals: Vec<&str> = m.globals.iter().map(|g| g.symbol.as_str()).collect();
-    let is_global = |sym: &str| globals.iter().any(|g| *g == sym);
+    let is_global = |sym: &str| globals.contains(&sym);
 
     let mut changed = true;
     while changed {
@@ -125,7 +125,7 @@ pub fn run(m: &Module, f: &mut Function) -> bool {
             Some(r) => r,
         };
         // Offset of the phi within r.
-        let off = offset_of(f, m, &Value::Instr(phi), &r, &root_of_phi, &mut offsets);
+        let off = offset_of(f, m, &Value::Instr(phi), &r, &mut offsets);
         // Insert `ptradd root, off` before the first non-phi of phi's block.
         let b = f.nodes[phi.0].block.expect("phi has a block");
         let first = first_non_phi(f, b);
@@ -202,7 +202,6 @@ fn offset_of(
     m: &Module,
     v: &Value,
     r: &Root,
-    roots: &HashMap<InstrId, Root>,
     offsets: &mut HashMap<Key, Value>,
 ) -> Value {
     let k = key_of(v);
@@ -227,7 +226,7 @@ fn offset_of(
                 Op::PtrAdd => {
                     let base = f.nodes[iid.0].ops[0].clone();
                     let mut kk = f.nodes[iid.0].ops[1].clone();
-                    let base_off = offset_of(f, m, &base, r, roots, offsets);
+                    let base_off = offset_of(f, m, &base, r, offsets);
                     if kk.ty(f) == MType::I32 {
                         kk = match kk {
                             Value::Const { bits, .. } => Value::constant(MType::I16, bits),
@@ -282,7 +281,7 @@ fn offset_of(
                     let mut new_ops: Vec<Value> = Vec::with_capacity(ops_in.len());
                     for i in 0..froms.len() {
                         new_froms.push(froms[i]);
-                        new_ops.push(offset_of(f, m, &ops_in[i], r, roots, offsets));
+                        new_ops.push(offset_of(f, m, &ops_in[i], r, offsets));
                     }
                     let n = &mut f.nodes[new_id.0];
                     if let Op::Phi { from } = &mut n.op {

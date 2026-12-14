@@ -339,7 +339,7 @@ impl Selection {
                 } else {
                     // `k.bits() >> (16 * w)` with Java's arithmetic right shift
                     let shift = (16 * w).min(63);
-                    (*bits as i64) >> shift & 0xFFFF
+                    *bits >> shift & 0xFFFF
                 };
                 let _ = ty;
                 LOperand::Imm(imm(shifted))
@@ -581,8 +581,8 @@ impl Selection {
     fn emit_direct_relax(&mut self, mnemonic: &str, operand: Option<LOperand>, relax: bool) {
         let text = operand.as_ref().map(|o| o.text());
         let owner = operand.as_ref().and_then(|o| match o {
-            LOperand::Mem(m) => m.owner.clone(),
-            LOperand::Imm(i) => i.owner.clone(),
+            LOperand::Mem(m) => m.owner,
+            LOperand::Imm(i) => i.owner,
             _ => None,
         });
         self.out.ins_with_owner(mnemonic, text.as_deref(), None, owner, relax);
@@ -721,8 +721,8 @@ impl Selection {
     /// that case; the Rust LIR has no `LCopy`, so the pair stays until the elision pass).
     pub fn copy(&mut self, to: Mem, from: Mem) {
         self.flush_held();
-        let f_owner = from.owner.clone();
-        let t_owner = to.owner.clone();
+        let f_owner = from.owner;
+        let t_owner = to.owner;
         let f_text = LOperand::Mem(from).text();
         let t_text = LOperand::Mem(to).text();
         self.out.ins_full("lda", Some(&f_text), None, f_owner, false, true);
@@ -826,7 +826,7 @@ impl SelectionCtx for Selection {
     fn place(&mut self, label: &str) { Selection::place(self, label); }
     fn branch_difference(&mut self, x: &Value, y: &Value) { Selection::branch_difference(self, x, y); }
     fn mark_copy(&mut self, to: &Owner, from: &Owner, bytes: i32) {
-        self.out.mark(vec![MarkCopy { to: to.clone(), from: from.clone(), bytes }]);
+        self.out.mark(vec![MarkCopy { to: *to, from: *from, bytes }]);
     }
     fn loop_bound(&mut self, loop_label: &str, bound: u32) { self.out.loop_bound(loop_label, bound); }
 }

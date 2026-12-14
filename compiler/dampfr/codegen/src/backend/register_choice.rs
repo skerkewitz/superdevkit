@@ -235,7 +235,7 @@ fn rounds(
     r: Reg,
     block_weights: &mut HashMap<usize, f64>,
     parts_only: bool,
-    block_loops: &mut Vec<HashSet<usize>>,
+    block_loops: &mut [HashSet<usize>],
     shape: ReturnShape,
     worst: Option<&dyn Fn(&LFunction) -> i64>,
     limit: &PassLimit,
@@ -349,7 +349,7 @@ fn rounds(
 
 /// The block of every item, by flat index.
 fn blocks_of_items(lf: &LFunction) -> Vec<usize> {
-    lf.blocks.iter().enumerate().flat_map(|(bi, b)| std::iter::repeat(bi).take(b.items.len())).collect()
+    lf.blocks.iter().enumerate().flat_map(|(bi, b)| std::iter::repeat_n(bi, b.items.len())).collect()
 }
 
 /// The members of group `gi` by name: the same in every round (Java's `key`).
@@ -468,7 +468,7 @@ fn free_loads(lf: &LFunction) -> HashSet<usize> {
                 if let Some(st) = &mut st_opt {
                     if i.mnemonic == "lda" && i.m16 {
                         if let Some(op) = i.op() {
-                            if st.a.contains(&op) {
+                            if st.a.contains(op) {
                                 out.insert(flat);
                             }
                         }
@@ -877,11 +877,11 @@ fn plan(
                         if let Some(LOperand::Mem(m)) = use_i.op() {
                             let new_mem = Mem {
                                 width: m.width,
-                                base: m.base.clone(),
+                                base: m.base,
                                 offset: m.offset,
                                 index: crate::lir::Index::Y,
                                 indirect: false,
-                                owner: m.owner.clone(),
+                                owner: m.owner,
                             };
                             let replaced = use_i.with_op(&LOperand::Mem(new_mem));
                             replace.insert(block_flat_start + u, vec![LItem::Instr(replaced)]);
@@ -922,12 +922,9 @@ fn plan(
                         });
                     }
                 }
-                let Some(mut rp) = rp else { return None; };
+                let mut rp = rp?;
                 if rp.flags_changed && (flags & (N | Z)) != 0 {
-                    match keep_flags(rp.clone(), r, items, k, flags) {
-                        Some(r2) => rp = r2,
-                        None => return None,
-                    }
+                    rp = keep_flags(rp.clone(), r, items, k, flags)?;
                 }
                 if rp.writes_reg && r_live {
                     return None;
@@ -971,14 +968,13 @@ fn plan(
     if reads_count == 0 {
         return None;
     }
-    if only.is_some() {
+    if let Some(only) = only {
         let edges = if part {
-            part_edges(lf, an, round, gi, r, weights, only.unwrap(), units, &mut replace, &mut region, shape)
+            part_edges(lf, an, round, gi, r, weights, only, units, &mut replace, &mut region, shape)
         } else {
-            loop_edges(lf, an, round, gi, r, weights, only.unwrap(), units, &mut replace, &mut region, shape)
+            loop_edges(lf, an, round, gi, r, weights, only, units, &mut replace, &mut region, shape)
         };
-        let Some(edges) = edges else { return None; };
-        benefit -= edges;
+        benefit -= edges?;
     }
     Some(Plan { group: gi, reg: r, replace, benefit, region })
 }
@@ -1275,7 +1271,7 @@ fn replacement(an: &Analysis, gi: usize, r: Reg, it: &LItem, _shape: ReturnShape
         return None;
     }
     // Must be word 0 of the group (Java checks `owner.word() == 0`).
-    let Some((og, word)) = place_at(an, i) else { return None; };
+    let (og, word) = place_at(an, i)?;
     if crate::backend::place_colouring::rep(&an.groups, og) != gi || word != 0 {
         return None;
     }
@@ -1419,8 +1415,7 @@ fn fused_replace(
 ) -> Vec<usize> {
     let LItem::Instr(i) = &items[k] else { return vec![]; };
     let load = if i.mnemonic == "sta" { load_form(an, gi, items, k) } else { None };
-    if load.is_some() && step_form(an, gi, items, k).is_none() {
-        let load = load.unwrap();
+    if let Some(load) = load && step_form(an, gi, items, k).is_none() {
         let q = match &items[load[0]] {
             LItem::Instr(q) => q.clone(),
             _ => return vec![],
@@ -1542,8 +1537,8 @@ fn loop_edges(
     // outside `loop_set`.
     let mut head: Option<usize> = None;
     for &b in loop_set {
-        for p in preds[b].iter().copied() {
-            if !loop_set.contains(&p) {
+        for p in preds[b].iter() {
+            if !loop_set.contains(p) {
                 if head.is_some() && head != Some(b) {
                     return None;
                 }
@@ -1607,8 +1602,8 @@ fn loop_edges(
                 let live_in_t = live_in(an, t);
                 if !live_in_t.intersects(units) { continue; }
                 if !stored.insert(t) { continue; }
-                for p in preds[t].iter().copied() {
-                    if !loop_set.contains(&p) {
+                for p in preds[t].iter() {
+                    if !loop_set.contains(p) {
                         return None;
                     }
                 }
@@ -1620,8 +1615,7 @@ fn loop_edges(
                     0
                 };
                 let anchor_flat = flat_start[t] + anchor_k;
-                let place = live_owner(an, live_in_t, units, &any_place);
-                let Some(place) = place else { return None; };
+                let place = live_owner(an, live_in_t, units, &any_place)?;
                 if replace.contains_key(&anchor_flat) { return None; }
                 let store_instr = on_place(r.store(), &place);
                 let anchor_item = lf.blocks[t].items[anchor_k].clone();
@@ -1669,10 +1663,7 @@ fn part_edges(
         if live_in_b.intersects(units) {
             for p in preds[bi].iter().copied() {
                 if part.contains(&p) || !loaded.insert(p) { continue; }
-                let place = match live_owner(an, live_in_b, units, &any_place) {
-                    Some(m) => m,
-                    None => return None,
-                };
+                let place = live_owner(an, live_in_b, units, &any_place)?;
                 if p == 0 && lf.blocks[p].items.is_empty()
                     || live_at_start(&lf.blocks[bi], round.r_live_out[bi], r, shape)
                     || (flags_at_start(&lf.blocks[bi], round.flags_out[bi], shape) & (N | Z)) != 0

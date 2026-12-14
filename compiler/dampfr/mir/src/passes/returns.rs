@@ -23,7 +23,7 @@ pub fn duplicate(f: &mut Function) -> bool {
         // Sanity: a Ret at the end.
         let tid = f.terminator(b).unwrap();
         let ret_pos = f.nodes[tid.0].pos.clone();
-        let ret_val = f.nodes[tid.0].ops.get(0).cloned();
+        let ret_val = f.nodes[tid.0].ops.first().cloned();
         // Collect distinct predecessors (LinkedHashSet in Java — order of first appearance).
         let mut seen: BTreeSet<usize> = BTreeSet::new();
         let mut unique_preds: Vec<BlockId> = Vec::new();

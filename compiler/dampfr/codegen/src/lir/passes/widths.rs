@@ -311,7 +311,7 @@ fn cost(i: &LInstr, m16: bool, code: &Code) -> i64 {
         (i.master(code).worst as i64) * SCALE
     } else {
         let as_ = LInstr::new_full(
-            i.mnemonic.clone(),
+            i.mnemonic,
             i.operand.clone(),
             None,
             m16,
@@ -477,7 +477,7 @@ fn rewrite_block(
             if let Some(v) = imm.value() {
                 out.push(LItem::directive(directive(DirectiveKind::A8, ".a8")));
                 out.push(LItem::Instr(LInstr::new_full(
-                    i.mnemonic.clone(),
+                    i.mnemonic,
                     Some(format!("#${:02X}", v & 0xFF).into()),
                     i.comment.clone(),
                     false,
@@ -645,9 +645,7 @@ impl Graph {
         let mut level = vec![-1i32; self.nodes];
         let mut it = vec![-1i32; self.nodes];
         while self.bfs(&mut level) {
-            for i in 0..self.nodes {
-                it[i] = self.head[i];
-            }
+            it.copy_from_slice(&self.head[..self.nodes]);
             while self.dfs(0, Self::INF, &level, &mut it) > 0 {}
         }
         let mut side = vec![false; self.nodes];

@@ -101,7 +101,7 @@ fn block_edges(f: &LFunction) -> Vec<BlockEdge> {
         out.push(BlockEdge {
             target,
             fall,
-            mnemonic: last.map(|l| l.mnemonic.clone()),
+            mnemonic: last.map(|l| l.mnemonic),
         });
     }
     out
@@ -214,9 +214,9 @@ mod tests {
     fn keeps_clc_before_adc_when_carry_unknown() {
         let mut f = mk_fn(vec![vec![
             label("a"),
-            instr("adc", Some("#$1".into()), true),
+            instr("adc", Some("#$1"), true),
             instr("clc", None, true),
-            instr("adc", Some("#$1".into()), true),
+            instr("adc", Some("#$1"), true),
             instr("rtl", None, true),
         ]]);
         assert_eq!(run(&mut f), 0);
@@ -249,19 +249,19 @@ mod tests {
         let mut f = mk_fn(vec![
             vec![
                 label("b0"),
-                instr("cmp", Some("#$10".into()), true),
-                instr("bcc", Some("then".into()), true),
+                instr("cmp", Some("#$10"), true),
+                instr("bcc", Some("then"), true),
             ],
             vec![
                 // fall-through: carry is set, so clc is NOT redundant
                 instr("clc", None, true),
-                instr("adc", Some("#$1".into()), true),
+                instr("adc", Some("#$1"), true),
                 instr("rtl", None, true),
             ],
             vec![
                 label("then"),
                 instr("clc", None, true),  // carry is clear here (BCC taken); redundant
-                instr("adc", Some("#$1".into()), true),
+                instr("adc", Some("#$1"), true),
                 instr("rtl", None, true),
             ],
         ]);
@@ -278,17 +278,17 @@ mod tests {
         let mut f = mk_fn(vec![
             vec![
                 label("b0"),
-                instr("cmp", Some("#$1".into()), true),
-                instr("beq", Some("other".into()), true),
+                instr("cmp", Some("#$1"), true),
+                instr("beq", Some("other"), true),
             ],
             vec![
                 instr("clc", None, true),
-                instr("bra", Some("join".into()), true),
+                instr("bra", Some("join"), true),
             ],
             vec![
                 label("other"),
                 instr("sec", None, true),
-                instr("bra", Some("join".into()), true),
+                instr("bra", Some("join"), true),
             ],
             vec![
                 label("join"),

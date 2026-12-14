@@ -841,7 +841,7 @@ impl Parser {
             self.bump();
             self.bump();
             let name_in_namespace = self.attribute_name()?;
-            Some(name_in_namespace).filter(|_| name == "dampf")
+            (name == "dampf").then_some(name_in_namespace)
         } else {
             if !matches!(name.as_str(), "nodiscard" | "fallthrough" | "maybe_unused") {
                 return Err(unsupported(&pos, format!("attribute '{name}'")));

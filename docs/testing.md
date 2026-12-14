@@ -354,6 +354,16 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
 - **Coverage and static analysis**, not part of `./gradlew build`: JaCoCo coverage
   (`-Pcoverage`, off by default because it slows the emulator), PMD (findings do not fail the
   build) and CPD for copied code.
+- **dampfr's own checks**, part of `./gradlew build` next to the `dampfr...Diff` tasks: `dampfrTest` runs
+  its unit tests in a debug build, where Rust checks every calculation for an overflow, and
+  `dampfrClippy` lets no warning of clippy through. The rules and the ones switched off are in
+  `compiler/dampfr/Cargo.toml` (`unsafe` is forbidden), the Rust version CI uses in
+  `compiler/dampfr/rust-toolchain.toml`. Without Cargo all tasks of dampfr are skipped; in CI that is an
+  error.
+- **Reports on dampfr**, run by hand: `./gradlew dampfrCoverage` (which lines the unit tests and the
+  programs of the `dampfr...Diff` tasks run; needs `llvm-profdata` and `llvm-cov`) and
+  `./gradlew dampfrCpd` (copied code; it names the files PMD cannot read). Both write to
+  `build/reports/`.
 - **Reference assembly benchmarks:** hand-written versions of the examples' functions as the
   yardstick ([optimizations.md](optimizations.md), [reference/README.md](../reference/README.md)):
   Er-Tüp's `random16` and `sine`, linked with `--replace` into the build from MIR.

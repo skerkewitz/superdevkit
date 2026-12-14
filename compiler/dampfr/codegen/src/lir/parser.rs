@@ -85,12 +85,12 @@ pub fn line(text: &str, m16: bool) -> Result<LItem, String> {
     }
     let body = text.trim();
     // An indented ';' comment (after whitespace) is a note.
-    if body.starts_with(';') {
+    if let Some(comment) = body.strip_prefix(';') {
         return Ok(LItem::directive(LDirective {
             kind: DirectiveKind::Note,
             label: None,
             args: Vec::new(),
-            comment: Some(body[1..].trim().to_string()),
+            comment: Some(comment.trim().to_string()),
             text: text.to_string(),
         }));
     }

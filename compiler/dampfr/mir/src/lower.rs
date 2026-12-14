@@ -861,7 +861,6 @@ impl<'a> Lowerer<'a> {
                     if !matches!(hint, BranchHint::None) {
                         self.tag_last_branch(hint);
                     }
-                    return;
                 }
             }
             _ => {
@@ -1104,7 +1103,7 @@ impl<'a> Lowerer<'a> {
                         // `p - q` where both are pointers: lower both to i32 (PtrToInt),
                         // subtract, then divide by the pointee's size. Matches Java's
                         // `Expr.PointerDiff` which does `(l - r) / sizeof(*p)`.
-                        let l_expr = operands.get(0).expect("PointerDiff left");
+                        let l_expr = operands.first().expect("PointerDiff left");
                         let r_expr = operands.get(1).expect("PointerDiff right");
                         let l = self.value(l_expr).expect("PointerDiff left value");
                         let l_i = Instr { op: Op::Cast(CastKind::PtrToInt), ty: MType::I32,
