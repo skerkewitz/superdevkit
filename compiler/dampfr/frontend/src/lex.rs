@@ -7,13 +7,28 @@ mod literal;
 use crate::source::SourcePos;
 use std::rc::Rc;
 
+/// A string literal: its characters, to show, and its bytes in C. A character is its UTF-8 bytes, as in
+/// gcc, an escape is one byte.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Text {
+    pub shown: String,
+    pub bytes: Vec<u8>,
+}
+
+impl Text {
+    pub fn push(&mut self, other: &Text) {
+        self.shown.push_str(&other.shown);
+        self.bytes.extend(&other.bytes);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokKind {
     // Literals
     /// The suffix is `U` for a constant that is unsigned without one (0x80000000).
     IntLit(u64, IntSuffix),
     CharLit(u32), // 0 to 127; char constants are int in C
-    StringLit(String),
+    StringLit(Text),
     /// A constant or string literal dampf does not have, with the error it gives where it is used;
     /// `subset`: dampf then points to docs/subset.md.
     Refused { message: String, subset: bool },
@@ -250,7 +265,7 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
             }
             // a string literal behind another one, with a comment between them, continues it
             if let (TokKind::StringLit(s), Some(Tok { kind: TokKind::StringLit(before), .. })) = (&kind, out.last_mut()) {
-                before.push_str(s);
+                before.push(s);
                 continue;
             }
             out.push(Tok { kind, pos });

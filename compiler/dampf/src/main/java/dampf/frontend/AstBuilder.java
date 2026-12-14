@@ -9,6 +9,8 @@ import dampf.ast.Stmt;
 import dampf.ast.Type;
 import dampf.ast.Variable;
 import dampf.parser.CParser;
+import java.io.ByteArrayOutputStream;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -703,7 +705,7 @@ public final class AstBuilder {
                             }
                             String file;
                             try {
-                                file = unescape(args);
+                                file = unescape(args, new ByteArrayOutputStream());
                             } catch (IllegalArgumentException e) {
                                 throw error(a, "DAMPF_ASM: " + e.getMessage());
                             }
@@ -1240,16 +1242,30 @@ public final class AstBuilder {
     }
 
     /** The bytes of a string literal expression (adjacent literals joined), or null. */
-    private static byte[] stringLiteral(CParser.AssignmentExpressionContext a) {
+    private byte[] stringLiteral(CParser.AssignmentExpressionContext a) throws CompileError {
         CParser.PrimaryExpressionContext p = primaryOf(a);
         if (p == null || p.StringLiteral().isEmpty()) {
             return null;
         }
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        characters(p, p.StringLiteral(), bytes);
+        return bytes.toByteArray();
+    }
+
+    /**
+     * The characters of string literals, joined, to show; their bytes in C are added to {@code bytes}.
+     * An error at {@code at} if dampf does not support one.
+     */
+    private String characters(ParserRuleContext at, List<TerminalNode> literals, ByteArrayOutputStream bytes) throws CompileError {
         StringBuilder sb = new StringBuilder();
-        for (TerminalNode s : p.StringLiteral()) {
-            sb.append(unescape(s.getText()));
+        try {
+            for (TerminalNode s : literals) {
+                sb.append(unescape(s.getText(), bytes));
+            }
+        } catch (IllegalArgumentException e) {
+            throw error(at, e.getMessage());
         }
-        return sb.toString().getBytes(StandardCharsets.ISO_8859_1);
+        return sb.toString();
     }
 
     /** The primary expression an assignment expression consists of, if it is nothing more. */
@@ -1268,9 +1284,10 @@ public final class AstBuilder {
      * The characters of a string literal token. The grammar's lexer joins adjacent literals
      * ({@code "VERSION " "1.4.0"}, also across macros) into one token, so the token is a
      * sequence of quoted pieces with white space between them; each piece is unescaped and the
-     * pieces are joined, as C's translation phase 6 does.
+     * pieces are joined, as C's translation phase 6 does. Their bytes are added to {@code bytes}:
+     * a character is its UTF-8 bytes, as in gcc, an escape is one byte.
      */
-    static String unescape(String literal) {
+    static String unescape(String literal, ByteArrayOutputStream bytes) {
         StringBuilder sb = new StringBuilder();
         int i = 0;
         int n = literal.length();
@@ -1294,33 +1311,56 @@ public final class AstBuilder {
                     break;
                 }
                 if (ch != '\\') {
-                    sb.append(ch);
-                    i++;
+                    if (ch == '\uFFFD') { // what Preprocess reads where a file is not UTF-8
+                        throw new IllegalArgumentException("a character of the string is not UTF-8 (save the file as UTF-8)");
+                    }
+                    String character = Character.toString(literal.codePointAt(i));
+                    sb.append(character);
+                    bytes.writeBytes(character.getBytes(StandardCharsets.UTF_8));
+                    i += character.length();
                     continue;
                 }
                 char e = literal.charAt(i + 1);
                 i += 2;
-                switch (e) {
-                    case 'n' -> sb.append('\n');
-                    case 't' -> sb.append('\t');
-                    case 'r' -> sb.append('\r');
-                    case '0' -> sb.append('\0');
-                    case '\\' -> sb.append('\\');
-                    case '\'' -> sb.append('\'');
-                    case '"' -> sb.append('"');
+                char escaped = switch (e) {
+                    case 'n' -> '\n';
+                    case 't' -> '\t';
+                    case 'r' -> '\r';
+                    case '\\', '\'', '"' -> e;
+                    case '0', '1', '2', '3', '4', '5', '6', '7' -> { // one to three octal digits (C99 6.4.4.4)
+                        int j = i;
+                        while (j < n && j < i + 2 && Character.digit(literal.charAt(j), 8) >= 0) {
+                            j++;
+                        }
+                        String digits = literal.substring(i - 1, j);
+                        i = j;
+                        yield byteOf(digits, 8, "\\" + digits);
+                    }
                     case 'x' -> {
                         int j = i;
                         while (j < n && Character.digit(literal.charAt(j), 16) >= 0) {
                             j++;
                         }
-                        sb.append((char) Integer.parseInt(literal.substring(i, j), 16));
+                        String digits = literal.substring(i, j);
                         i = j;
+                        yield byteOf(digits, 16, "\\x" + digits);
                     }
                     default -> throw new IllegalArgumentException("escape \\" + e + " is not supported");
-                }
+                };
+                sb.append(escaped);
+                bytes.write(escaped);
             }
         }
         return sb.toString();
+    }
+
+    /** The byte an octal or hexadecimal escape stands for; gcc would cut off a larger number, clang refuses it. */
+    private static char byteOf(String digits, int radix, String escape) {
+        BigInteger value = new BigInteger(digits, radix);
+        if (value.bitLength() > 8) {
+            throw new IllegalArgumentException("escape " + escape + " does not fit in a byte");
+        }
+        return (char) value.intValue();
     }
 
     // ---------------------------------------------------------------- functions and statements
@@ -1511,11 +1551,11 @@ public final class AstBuilder {
      */
     private void staticAssert(CParser.StaticAssertDeclarationContext sa) throws CompileError {
         Long v = fold(conditional(sa.constantExpression().conditionalExpression()));
+        String msg = sa.StringLiteral() != null ? characters(sa, List.of(sa.StringLiteral()), new ByteArrayOutputStream()) : "";
         if (v == null) {
             throw error(sa, "static_assert needs a compile-time constant condition");
         }
         if (v == 0) {
-            String msg = sa.StringLiteral() != null ? unescape(sa.StringLiteral().getText()) : "";
             throw error(sa, "static assertion failed" + (msg.isEmpty() ? "" : ": " + msg));
         }
     }
@@ -2695,17 +2735,11 @@ public final class AstBuilder {
 
     /** A string literal: an anonymous const char array in ROM. */
     private Expr stringLiteralObject(CParser.PrimaryExpressionContext prim) throws CompileError {
-        StringBuilder sb = new StringBuilder();
-        try {
-            for (TerminalNode s : prim.StringLiteral()) {
-                sb.append(unescape(s.getText()));
-            }
-        } catch (IllegalArgumentException e) {
-            throw error(prim, e.getMessage());
-        }
-        byte[] bytes = sb.toString().getBytes(StandardCharsets.ISO_8859_1);
+        ByteArrayOutputStream content = new ByteArrayOutputStream();
+        String text = characters(prim, prim.StringLiteral(), content);
+        byte[] bytes = content.toByteArray();
         Type.Array t = new Type.Array(Type.I8, bytes.length + 1);
-        Variable v = new Variable("\"" + sb.toString().replace("\n", "\\n") + "\"", uniqueLabel("__str" + (anonymous++)), t,
+        Variable v = new Variable("\"" + text.replace("\n", "\\n") + "\"", uniqueLabel("__str" + (anonymous++)), t,
                 Variable.Kind.GLOBAL, pos(prim), true);
         globals.add(v);
         definedGlobals.add(v.label());

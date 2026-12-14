@@ -8,9 +8,11 @@ import dampf.Compiler;
 import dampf.ast.Program;
 import dampf.ast.Type;
 import dampf.ast.Variable;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HexFormat;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -143,12 +145,48 @@ class AstBuilderTest {
         assertEquals(65L, p.initialScalar(p.global("d")));
     }
 
+    private static String unescape(String literal) {
+        return AstBuilder.unescape(literal, new ByteArrayOutputStream());
+    }
+
     @Test
     void adjacentStringLiteralsAreJoined() {
         // the lexer makes one token of adjacent literals; the pieces must be joined, not kept with quotes
-        assertEquals("VERSION 1.4.0", AstBuilder.unescape("\"VERSION \" \"1.4.0\""));
-        assertEquals("A\"B\n", AstBuilder.unescape("\"A\\\"\"\n   \"B\\n\""));
-        assertEquals("\u0041", AstBuilder.unescape("\"\\x41\""));
+        assertEquals("VERSION 1.4.0", unescape("\"VERSION \" \"1.4.0\""));
+        assertEquals("A\"B\n", unescape("\"A\\\"\"\n   \"B\\n\""));
+        assertEquals("\u0041", unescape("\"\\x41\""));
+    }
+
+    @Test
+    void anOctalEscapeHasUpToThreeDigits() {
+        assertEquals("\0", unescape("\"\\0\""));
+        assertEquals("\0" + "8", unescape("\"\\08\""));
+        assertEquals("\1" + "2", unescape("\"\\0012\""));
+        assertEquals("\nx", unescape("\"\\012x\""));
+        assertEquals("A1", unescape("\"\\1011\""));
+        assertEquals("\0" + "12", unescape("\"\\0\" \"12\""));
+        assertEquals("\u00ff\u00ff", unescape("\"\\377\\x00ff\""));
+    }
+
+    @Test
+    void aCharacterIsItsUtf8BytesAndAnEscapeIsOne() throws Exception {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        assertEquals("a\u00e4\u20ac\ud83d\ude00\u00e4", AstBuilder.unescape("\"a\u00e4\u20ac\ud83d\ude00\\xe4\"", bytes));
+        assertEquals("61c3a4e282acf09f9880e4", HexFormat.of().formatHex(bytes.toByteArray()));
+        for (String code : List.of("const char s[] = \"\uFFFD\";", "const char *s = \"\uFFFD\";")) {
+            assertTrue(fails(code + "\n").getMessage().contains("a character of the string is not UTF-8"), code);
+        }
+    }
+
+    @Test
+    void anEscapeThatIsNoByteIsAnErrorAtItsPlace() {
+        for (String escape : List.of("\\400", "\\x141", "\\x1234567890")) {
+            for (String code : List.of("const char s[] = \"%s\";", "const char *s = \"%s\";", "const char s[1][2] = { \"%s\" };",
+                    "static_assert(1, \"%s\");")) {
+                CompileError e = assertThrows(CompileError.class, () -> build(code.formatted(escape) + "\n"), code);
+                assertTrue(e.getMessage().contains("escape " + escape + " does not fit in a byte"), e.getMessage());
+            }
+        }
     }
 
     @Test
