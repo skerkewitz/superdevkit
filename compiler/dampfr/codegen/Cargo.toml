@@ -9,6 +9,8 @@ description = "Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Tra
 dampfr-mir = { path = "../mir" }
 dampfr-frontend = { path = "../frontend" }
 dampfr-emu = { path = "../emu" }
+# the memory allocator of the command, see main.rs; without its features, which are for other uses
+mimalloc = { version = "0.1", default-features = false }
 
 [[bin]]
 name = "dampfr"
