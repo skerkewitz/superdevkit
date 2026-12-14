@@ -228,7 +228,7 @@ where
         if k == stop && how == "down" {
             out.push(LItem::Instr(LInstr::new_full(
                 "rep",
-                Some("#$20".to_string()),
+                Some("#$20".into()),
                 None,
                 false,
                 true,
@@ -238,7 +238,7 @@ where
         if k == start && how == "up" {
             out.push(LItem::Instr(LInstr::new_full(
                 "sep",
-                Some("#$20".to_string()),
+                Some("#$20".into()),
                 None,
                 true,
                 true,
@@ -439,7 +439,7 @@ fn as8(i: &LInstr) -> LInstr {
             if !any_width(&i.mnemonic) {
                 return LInstr::new_full(
                     i.mnemonic.clone(),
-                    Some(format!("#${:02X}", v & 0xFF)),
+                    Some(format!("#${:02X}", v & 0xFF).into()),
                     i.comment.clone(),
                     false,
                     i.x16,
@@ -585,7 +585,7 @@ mod tests {
     use crate::lir::{Builder, DirectiveKind, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>, m16: bool) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, m16, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, m16, true, false)
     }
 
     fn label(name: &str) -> LLabel {
@@ -726,7 +726,7 @@ mod tests {
     fn ext(o: &Owner) -> bool { o.key == "clean" }
 
     fn owned(i: LInstr, key: &str, word: i32) -> LInstr {
-        i.with_owner(Some(Owner { key: key.to_string(), incoming: false, word }))
+        i.with_owner(Some(Owner { key: key.into(), incoming: false, word }))
     }
 
     /// `load` in 16 bits, then a byte load whose mask is needed unless `load` left B 0. Whether

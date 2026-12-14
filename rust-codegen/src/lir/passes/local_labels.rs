@@ -60,7 +60,7 @@ mod tests {
     use crate::lir::{Builder, DirectiveKind, LDirective, LInstr, LLabel};
 
     fn ins(mn: &str, op: Option<&str>) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, true, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, true, true, false)
     }
 
     fn label(name: &str) -> LLabel {
@@ -113,7 +113,7 @@ mod tests {
         let mnems_ops: Vec<(String, Option<String>)> = f
             .instrs()
             .into_iter()
-            .map(|i| (i.mnemonic.clone(), i.operand.clone()))
+            .map(|i| (i.mnemonic.to_string(), i.operand.as_deref().map(str::to_string)))
             .collect();
         assert!(mnems_ops.contains(&("bne".to_string(), Some("@L0".to_string()))));
         assert!(mnems_ops.contains(&("bra".to_string(), Some("@L1".to_string()))));

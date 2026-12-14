@@ -288,7 +288,7 @@ impl DeadStores {
         if !(m == "sta" || m == "stx" || m == "sty" || m == "stz") || i.operand.is_none() {
             return None;
         }
-        let at = reg_contents::frame_offset(i.op().as_ref());
+        let at = reg_contents::frame_offset(i.op());
         if at < 0 {
             return None;
         }
@@ -312,7 +312,7 @@ impl DeadStores {
             "sty" => "y",
             _ => "",
         };
-        let at = reg_contents::frame_offset(st.op().as_ref());
+        let at = reg_contents::frame_offset(st.op());
         for j in (k + 1)..items.len() {
             let i = match &items[j] {
                 LItem::Instr(ins) => ins,
@@ -413,7 +413,7 @@ mod tests {
     }
 
     fn instr(mn: &str, op: Option<&str>, m16: bool) -> LItem {
-        LItem::Instr(LInstr::new(mn, op.map(str::to_string), None, m16))
+        LItem::Instr(LInstr::new(mn, op.map(Into::into), None, m16))
     }
 
     fn own_range(lo: usize, hi: usize) -> BitSet {
@@ -483,11 +483,7 @@ mod tests {
             instr("lda", Some("#$1".into()), true),
             instr("sta", Some("dampf_frame+0".into()), true),
             instr("sep", Some("#$20".into()), true),
-            {
-                let mut i = LInstr::new("sta", Some("dampf_frame+1".into()), None, false);
-                i.x16 = true;
-                LItem::Instr(i)
-            },
+            instr("sta", Some("dampf_frame+1".into()), false),
             instr("rtl", None, true),
         ]]);
         let ds = DeadStores::new(own_range(0, 8));
@@ -544,7 +540,7 @@ mod tests {
 
     /// The stores left in each block.
     fn stores(f: &LFunction) -> Vec<Vec<String>> {
-        f.blocks.iter().map(|b| b.instrs().iter().filter(|i| i.mnemonic == "stz").map(|i| i.operand.clone().unwrap()).collect()).collect()
+        f.blocks.iter().map(|b| b.instrs().iter().filter(|i| i.mnemonic == "stz").map(|i| i.operand.as_deref().unwrap().to_string()).collect()).collect()
     }
 
     #[test]

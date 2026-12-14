@@ -29,7 +29,7 @@ fn label(name: &str) -> LItem {
 }
 
 fn ins(mn: &str, op: Option<&str>) -> LInstr {
-    LInstr::new_full(mn, op.map(str::to_string), None, true, true, false)
+    LInstr::new_full(mn, op.map(Into::into), None, true, true, false)
 }
 
 fn ins_i(mn: &str, op: Option<&str>) -> LItem {
@@ -39,7 +39,7 @@ fn ins_i(mn: &str, op: Option<&str>) -> LItem {
 /// Frame-place operand `z:dampf_frame+<off>` with an owner.
 fn frame_mem(key: &str, word: i32, off: i32) -> Mem {
     Mem::new(crate::lir::Width::Dp, crate::lir::FRAME, off, crate::lir::Index::None, false)
-        .owned(Owner { key: key.to_string(), incoming: false, word })
+        .owned(Owner { key: key.into(), incoming: false, word })
 }
 
 fn frame_op(key: &str, word: i32, off: i32) -> String {
@@ -75,9 +75,9 @@ fn analysis_one_group(lf: &LFunction, _key: &str) -> Analysis {
     g.first = 0;
     let mut group_of = dampf_rs::collections::HashMap::default();
     group_of.insert(p0, 0);
-    let mut place_at_op: dampf_rs::collections::HashMap<String, (usize, i32)> = dampf_rs::collections::HashMap::default();
+    let mut place_at_op: dampf_rs::collections::HashMap<crate::lir::Text, (usize, i32)> = dampf_rs::collections::HashMap::default();
     // Treat `z:dampf_frame+0` as word 0 of group 0 (2-byte group).
-    place_at_op.insert("z:dampf_frame+0".to_string(), (0, 0));
+    place_at_op.insert("z:dampf_frame+0".into(), (0, 0));
     let by_unit = vec![0, 0];
     let mut access: dampf_rs::collections::HashMap<usize, Access> = dampf_rs::collections::HashMap::default();
     let mut live_in: dampf_rs::collections::HashMap<usize, BitSet> = dampf_rs::collections::HashMap::default();
@@ -113,7 +113,7 @@ fn analysis_one_group(lf: &LFunction, _key: &str) -> Analysis {
         access,
         place_at_op,
         live_in,
-        place_info: Vec::new(),
+        place_info: Default::default(),
     }
 }
 
@@ -193,7 +193,7 @@ fn writes_table_detects_call_and_rep_sep() {
 fn writes_a_and_reads_a_cover_the_main_cases() {
     assert!(writes_a(&ins("lda", Some("#$0001"))));
     assert!(!writes_a(&ins("ldx", Some("#$0001"))));
-    let i = LInstr::new_full("lda", Some("#$00".to_string()), None, false, true, false);
+    let i = LInstr::new_full("lda", Some("#$00".into()), None, false, true, false);
     assert!(!writes_a(&i));
 
     assert!(reads_a(&ins("sta", Some("_g")), no_shape()));
@@ -263,7 +263,7 @@ fn drop_flag_transfers_removes_txa_after_ldx_before_bne() {
     ]);
     let any = drop_flag_transfers(&mut lf, no_shape());
     assert!(any, "expected the TXA to be dropped");
-    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.to_string()).collect();
     assert_eq!(mnems, vec!["ldx", "bne", "rtl", "rtl"]);
 }
 
@@ -440,7 +440,7 @@ fn apply_drops_items_with_empty_replacement() {
     replace.insert(ldx_idx, vec![]);
     let block_of = blocks_of_items(&lf);
     apply(&mut lf, &replace, &block_of);
-    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.to_string()).collect();
     assert_eq!(mnems, vec!["rtl"]);
 }
 
@@ -459,7 +459,7 @@ fn apply_dedupes_consecutive_transfers() {
     replace.insert(lda_idx, vec![ins_i("tax", None), ins_i("tax", None)]);
     let block_of = blocks_of_items(&lf);
     apply(&mut lf, &replace, &block_of);
-    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.to_string()).collect();
     assert_eq!(mnems, vec!["tax", "rtl"]);
 }
 
@@ -530,7 +530,7 @@ fn keep_flags_stz_adds_cmp_zero() {
     let kept = keep_flags(rp, Reg::X, &items, 1, N | Z);
     assert!(kept.is_some());
     let kept = kept.unwrap();
-    let mnems: Vec<_> = kept.items.iter().filter_map(|it| if let LItem::Instr(i) = it { Some(i.mnemonic.clone()) } else { None }).collect();
+    let mnems: Vec<_> = kept.items.iter().filter_map(|it| if let LItem::Instr(i) = it { Some(i.mnemonic.to_string()) } else { None }).collect();
     assert_eq!(mnems, vec!["ldx", "cmp"]);
 }
 
@@ -651,7 +651,7 @@ fn run_leaves_untracked_groups_alone() {
     let loops: Vec<HashSet<usize>> = Vec::new();
     let n = run(&mut lf, &analyse, &tracked, &weights, &loops, no_shape(), &PassLimit::none());
     assert_eq!(n, 0);
-    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+    let mnems: Vec<_> = lf.instrs().iter().map(|i| i.mnemonic.to_string()).collect();
     assert_eq!(mnems, vec!["lda", "sta", "rtl"]);
 }
 
@@ -660,22 +660,20 @@ fn run_leaves_untracked_groups_alone() {
 /// `mn z:dampf_frame+<off>` that names word 0 of the value `key`.
 fn ins_own(mn: &str, key: &str, incoming: bool, off: i32) -> LInstr {
     ins(mn, Some(&frame_op(key, 0, off)))
-        .with_owner(Some(Owner { key: key.to_string(), incoming, word: 0 }))
+        .with_owner(Some(Owner { key: key.into(), incoming, word: 0 }))
 }
 
 /// The two halves of a φ copy as `Selection::copy` writes them.
 fn copy_items(to: (&str, bool, i32), from: (&str, bool, i32)) -> Vec<LItem> {
-    let mut ld = ins_own("lda", from.0, from.1, from.2);
-    let mut st = ins_own("sta", to.0, to.1, to.2);
-    ld.from_copy = true;
-    st.from_copy = true;
+    let ld = ins_own("lda", from.0, from.1, from.2).with_from_copy(true);
+    let st = ins_own("sta", to.0, to.1, to.2).with_from_copy(true);
     vec![LItem::Instr(ld), LItem::Instr(st)]
 }
 
 /// `PlaceColouring::analyse` for two-byte values, none of them fixed.
 fn analyse_values(lf: &LFunction, keys: &[(&str, bool)]) -> Analysis {
     let lookup = crate::backend::place_colouring::OwnerLookup {
-        bytes: keys.iter().map(|(k, i)| ((k.to_string(), *i), 2)).collect(),
+        bytes: keys.iter().map(|(k, i)| (((*k).into(), *i), 2)).collect(),
         fixed: HashMap::default(),
         external: HashSet::default(),
     };
@@ -683,7 +681,7 @@ fn analyse_values(lf: &LFunction, keys: &[(&str, bool)]) -> Analysis {
 }
 
 fn mnemonics(lf: &LFunction) -> Vec<String> {
-    lf.instrs().iter().map(|i| i.mnemonic.clone()).collect()
+    lf.instrs().iter().map(|i| i.mnemonic.to_string()).collect()
 }
 
 #[test]
@@ -758,7 +756,7 @@ fn a_copy_from_a_value_in_x_is_one_stx() {
     assert_eq!(mnemonics(&lf), ["ldx", "txa", "sta", "stx", "jsl", "lda", "sta", "rtl"]);
     // the store keeps its owner: the colouring gives it its address by it
     let stx = lf.instrs().into_iter().find(|i| i.mnemonic == "stx").unwrap().clone();
-    assert_eq!(stx.owner, Some(Owner { key: "i2".to_string(), incoming: true, word: 0 }));
+    assert_eq!(stx.owner, Some(Owner { key: "i2".into(), incoming: true, word: 0 }));
 }
 
 #[test]
@@ -783,13 +781,13 @@ fn loads_on_the_way_into_a_loop_name_their_place() {
     let n = run(&mut lf, &analyse, &|_: &Owner| true, &weights, &[HashSet::from_iter([in_loop])], no_shape(), &PassLimit::none());
     assert_eq!(n, 1);
     let ldx = lf.instrs().into_iter().find(|i| i.mnemonic == "ldx").expect("a load before the loop").clone();
-    assert_eq!(ldx.owner, Some(Owner { key: "i1".to_string(), incoming: false, word: 0 }));
+    assert_eq!(ldx.owner, Some(Owner { key: "i1".into(), incoming: false, word: 0 }));
 }
 
 // ================================================================ marks
 
 fn mark(to: &str, from: &str) -> LItem {
-    let o = |key: &str| Owner { key: key.to_string(), incoming: false, word: 0 };
+    let o = |key: &str| Owner { key: key.into(), incoming: false, word: 0 };
     LItem::Mark(LMark { copies: vec![crate::lir::MarkCopy { to: o(to), from: o(from), bytes: 2 }] })
 }
 

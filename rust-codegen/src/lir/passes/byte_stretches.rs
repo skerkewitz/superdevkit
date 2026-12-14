@@ -200,7 +200,7 @@ fn narrow(ins: &LInstr) -> LInstr {
     if let Some(LOperand::Imm(k)) = ins.op() {
         if k.value().is_some() && !NO_A.contains(&ins.mnemonic.as_str()) {
             let lo = k.value().unwrap() & 0xFF;
-            operand_text = Some(format!("#${:02X}", lo));
+            operand_text = Some(format!("#${:02X}", lo).into());
         }
     }
     LInstr::new_full(
@@ -240,7 +240,7 @@ mod tests {
     use crate::lir::{Builder, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>, m16: bool) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, m16, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, m16, true, false)
     }
 
     fn label(name: &str) -> LLabel {

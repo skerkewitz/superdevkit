@@ -638,7 +638,7 @@ mod tests {
 
     fn mnemonics(s: &Selection) -> Vec<String> {
         s.out.unit.items.iter().filter_map(|i| match i {
-            crate::lir::LItem::Instr(ii) => Some(ii.mnemonic.clone()),
+            crate::lir::LItem::Instr(ii) => Some(ii.mnemonic.to_string()),
             _ => None,
         }).collect()
     }

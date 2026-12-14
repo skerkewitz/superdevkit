@@ -56,7 +56,7 @@ fn check_disjoint(module: &Module, layout: &ModuleLayout, placed: &PlacedFrames,
                     "{}: {} {} is outside its frame {frame:?}", f.name, i.mnemonic, m.text());
                 continue;
             };
-            match arguments.get(&owner.key) {
+            match arguments.get(owner.key.as_str()) {
                 Some(at) => assert_eq!(m.offset, at + owner.word, "{}: {} {}", f.name, i.mnemonic, m.text()),
                 None => assert!(m.offset >= frame.base && m.offset < frame.end(),
                     "{}: {} {} is outside its frame {frame:?}", f.name, i.mnemonic, m.text()),
@@ -184,7 +184,7 @@ fn frames_may_reach_the_stack_but_not_into_it() {
 
 /// The byte values of the function `name` that [`zero_extended_keys`] names and those it does not,
 /// by their operations, and all the keys.
-fn bytes_by_cleanness(src: &str, name: &str) -> (Vec<String>, Vec<String>, HashSet<String>) {
+fn bytes_by_cleanness(src: &str, name: &str) -> (Vec<String>, Vec<String>, HashSet<Name>) {
     let (module, ranges) = lower(&format!("typedef unsigned char uint8_t; typedef unsigned short uint16_t; {src}"));
     let fi = module.functions.iter().position(|f| f.name == name).unwrap();
     let f = &module.functions[fi];
@@ -196,7 +196,7 @@ fn bytes_by_cleanness(src: &str, name: &str) -> (Vec<String>, Vec<String>, HashS
     for iid in f.blocks.iter().flat_map(|b| &b.instrs) {
         let node = &f.nodes[iid.0];
         if node.ty == MType::I8 {
-            let to = if keys.contains(&format!("i{}", iid.0)) { &mut clean } else { &mut dirty };
+            let to = if keys.contains(&Name::from(format!("i{}", iid.0))) { &mut clean } else { &mut dirty };
             to.push(format!("{:?}", node.op));
         }
     }
@@ -227,7 +227,7 @@ fn byte_parameters_are_zero_extended_and_wider_ones_not() {
         uint8_t callee(uint16_t a, uint8_t b) { return (uint8_t)(a + b); }
         void caller(uint8_t a, uint16_t b) { g = callee(b, a); }
         void test_main(void) { caller(g, w); }", "_caller");
-    let mut parameters: Vec<&String> = keys.iter().filter(|k| !k.starts_with('i')).collect();
+    let mut parameters: Vec<&Name> = keys.iter().filter(|k| !k.starts_with('i')).collect();
     parameters.sort();
     assert_eq!(parameters, ["c__callee_p1", "p0"]);
 }

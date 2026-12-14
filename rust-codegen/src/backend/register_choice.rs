@@ -25,7 +25,7 @@ use dampf_rs::collections::{HashMap, HashSet};
 
 use crate::backend::place_colouring::{owner_group, Analysis, BitSet, Group};
 use crate::lir::reg_contents;
-use crate::lir::{LBlock, LFunction, LInstr, LItem, LMark, LOperand, Mem, Owner};
+use crate::lir::{LBlock, LFunction, LInstr, LItem, LMark, LOperand, Mem, Name, Owner, Text};
 use crate::lir::passes::redundant_loads::{self, reads as flag_reads, writes as flag_writes};
 use crate::target::cycles65816;
 
@@ -197,7 +197,7 @@ fn rounds(
     // live; without this guard the group would be considered again every round and keep stealing
     // Y after X on the same code.
     // Keyed by the members (Java's `key(g)`): the groups are found again in every round.
-    let mut in_part: HashSet<Vec<(String, bool)>> = HashSet::default();
+    let mut in_part: HashSet<Vec<(Name, bool)>> = HashSet::default();
     loop {
         let an = &analyse(lf);
         let code = without_copies(lf);
@@ -309,9 +309,9 @@ fn blocks_of_items(lf: &LFunction) -> Vec<usize> {
 }
 
 /// The members of group `gi` by name: the same in every round (Java's `key`).
-fn member_key(an: &Analysis, gi: usize) -> Vec<(String, bool)> {
-    let mut k: Vec<(String, bool)> = an.groups[gi].members.iter()
-        .map(|p| an.place_info.get(p.key.0).cloned().unwrap_or_else(|| (format!("#{}", p.key.0), p.incoming)))
+fn member_key(an: &Analysis, gi: usize) -> Vec<(Name, bool)> {
+    let mut k: Vec<(Name, bool)> = an.groups[gi].members.iter()
+        .map(|p| an.place_info.get(*p).unwrap_or_else(|| (format!("#{}", p.key.0).into(), p.incoming)))
         .collect();
     k.sort();
     k
@@ -543,11 +543,10 @@ fn flags_at_start(b: &LBlock, live_out: u32, shape: ReturnShape) -> u32 {
 fn all_tracked(g: &Group, tracked: &dyn Fn(&Owner) -> bool, an: &Analysis) -> bool {
     for p in &g.members {
         let o = if an.place_info.is_empty() {
-            Owner { key: String::new(), incoming: false, word: 0 }
+            Owner { key: "".into(), incoming: false, word: 0 }
         } else {
-            let idx = p.key.0;
-            let (key, incoming) = &an.place_info[idx];
-            Owner { key: key.clone(), incoming: *incoming, word: 0 }
+            let (key, incoming) = an.place_info.get(*p).expect("a place of the analysis");
+            Owner { key, incoming, word: 0 }
         };
         if !tracked(&o) {
             return false;
@@ -964,7 +963,7 @@ fn plan(
                     if let (LItem::Instr(op_i), LItem::Instr(q_i)) = (&items[k], &items[load_idx as usize]) {
                         let transfer = LInstr::new_full(r.to_a(), None, q_i.comment.clone(), true, true, false);
                         let before = cycles_of(q_i) + cycles_of(op_i) - cycles_of(&transfer);
-                        let swapped = with_op_of(&op_i.mnemonic, q_i, op_i.comment.clone());
+                        let swapped = with_op_of(op_i.mnemonic, q_i, op_i.comment.clone());
                         replace.insert(block_flat_start + load_idx as usize, vec![LItem::Instr(transfer.clone())]);
                         rp = Some(Replacement {
                             items: vec![LItem::Instr(swapped)],
@@ -1208,7 +1207,7 @@ fn load_form(an: &Analysis, gi: usize, items: &[LItem], k: usize) -> Option<Vec<
         return None;
     }
     let qop = q.op();
-    if !comparable(qop.as_ref()) {
+    if !comparable(qop) {
         return None;
     }
     let mut form = vec![j as usize];
@@ -1303,13 +1302,13 @@ fn swappable(an: &Analysis, gi: usize, items: &[LItem], k: usize) -> i32 {
 
 /// `mnemonic` (16 bits) with the operand of `old`, and its owner: later rounds and the colouring
 /// find the place by the owner.
-fn with_op_of(mnemonic: &str, old: &LInstr, comment: Option<String>) -> LInstr {
-    LInstr::new_full(mnemonic, old.operand.clone(), comment, true, true, false).with_owner(old.owner.clone())
+fn with_op_of(mnemonic: impl Into<Name>, old: &LInstr, comment: Option<Text>) -> LInstr {
+    LInstr::new_full(mnemonic, old.operand.clone(), comment, true, true, false).with_owner(old.owner)
 }
 
 /// `mnemonic` (16 bits) on a frame place, with the place's owner.
 fn on_place(mnemonic: &str, place: &Mem) -> LInstr {
-    LInstr::new_full(mnemonic, Some(place.text()), None, true, true, false).with_owner(place.owner.clone())
+    LInstr::new_full(mnemonic, Some(place.text().into()), None, true, true, false).with_owner(place.owner)
 }
 
 // ---------------------------------------------------------------- replacement / keep_flags
@@ -1353,7 +1352,7 @@ fn replacement(an: &Analysis, gi: usize, r: Reg, it: &LItem, _shape: ReturnShape
         "lda" => Some(one(r.to_a(), i, before, false, false)),
         "sta" => Some(one(r.from_a(), i, before, true, true)),
         "stz" => {
-            let ld = LInstr::new_full(r.load(), Some("#$0000".to_string()), None, true, true, false);
+            let ld = LInstr::new_full(r.load(), Some("#$0000".into()), None, true, true, false);
             Some(Replacement { items: vec![LItem::Instr(ld)], before, flags_changed: true, writes_reg: true })
         }
         "inc" => Some(one(r.inc(), i, before, false, true)),
@@ -1375,13 +1374,13 @@ fn keep_flags(rp: Replacement, r: Reg, items: &[LItem], k: usize, flags_after: u
     }
     if i.mnemonic == "stz" && nz_from_a(items, k) && !carry {
         let mut out = rp.items;
-        out.push(LItem::Instr(LInstr::new_full("cmp", Some("#$0000".to_string()), None, true, true, false)));
+        out.push(LItem::Instr(LInstr::new_full("cmp", Some("#$0000".into()), None, true, true, false)));
         return Some(Replacement { items: out, before: rp.before, flags_changed: false, writes_reg: rp.writes_reg });
     }
     if i.mnemonic == r.load() && rp.items.is_empty() && !carry {
         let cp = if r == Reg::X { "cpx" } else { "cpy" };
         return Some(Replacement {
-            items: vec![LItem::Instr(LInstr::new_full(cp, Some("#$0000".to_string()), None, true, true, false))],
+            items: vec![LItem::Instr(LInstr::new_full(cp, Some("#$0000".into()), None, true, true, false))],
             before: rp.before, flags_changed: false, writes_reg: false,
         });
     }
@@ -1449,7 +1448,7 @@ fn fused(
             if let LItem::Instr(cmp) = &items[n as usize] {
                 if cmp.mnemonic == "cmp" && cmp.m16 {
                     let cop = cmp.op();
-                    if comparable(cop.as_ref()) && !touches(an, gi, &items[n as usize])
+                    if comparable(cop) && !touches(an, gi, &items[n as usize])
                         && !a_live_after.get(&(n as usize)).copied().unwrap_or(true)
                     {
                         let cp = if r == Reg::X { "cpx" } else { "cpy" };
@@ -1821,7 +1820,7 @@ fn place_of(lf: &LFunction, an: &Analysis, gi: usize) -> Option<Mem> {
             if crate::backend::place_colouring::rep(&an.groups, og) != gi || word != 0 { continue; }
             let Some(LOperand::Mem(m)) = i.op() else { continue; };
             if !m.frame() || m.indirect || m.index != crate::lir::Index::None { continue; }
-            return Some(m);
+            return Some(m.clone());
         }
     }
     None
@@ -1842,8 +1841,8 @@ fn live_owner(an: &Analysis, live: &BitSet, units: &BitSet, any_place: &Mem) -> 
         owner = Some(g0);
     }
     let p = an.groups[owner?].members[0];
-    Some(match an.place_info.get(p.key.0) {
-        Some((key, incoming)) => any_place.clone().owned(Owner { key: key.clone(), incoming: *incoming, word: 0 }),
+    Some(match an.place_info.get(p) {
+        Some((key, incoming)) => any_place.clone().owned(Owner { key, incoming, word: 0 }),
         None => any_place.clone(), // a hand-built analysis: the text names the place
     })
 }

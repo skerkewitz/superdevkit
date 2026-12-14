@@ -55,16 +55,9 @@ impl AsmWriter {
     /// [`crate::backend::place_colouring::assign_places`] to elide where colouring collapsed
     /// them to the same address.
     pub fn ins_full(&mut self, mnemonic: &str, operand: Option<&str>, comment: Option<&str>, owner: Option<crate::lir::Owner>, relaxable: bool, from_copy: bool) {
-        let instr = LInstr {
-            mnemonic: mnemonic.to_string(),
-            operand: operand.map(str::to_string),
-            comment: comment.map(str::to_string),
-            m16: self.m16,
-            x16: true,
-            relaxable,
-            owner,
-            from_copy,
-        };
+        let instr = LInstr::new_full(mnemonic, operand.map(Into::into), comment.map(Into::into), self.m16, true, relaxable)
+            .with_owner(owner)
+            .with_from_copy(from_copy);
         self.unit.items.push(LItem::Instr(instr));
         if (mnemonic == "sep" || mnemonic == "rep") && operand == Some("#$20") {
             self.m16 = mnemonic == "rep";

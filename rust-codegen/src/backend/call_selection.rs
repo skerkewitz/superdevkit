@@ -90,7 +90,7 @@ fn param_place_of(sel: &Selection, callee: &rust_mir::mir::Function, callee_base
     // `Value.Param` identity. A plain `"p{pi}"` would collide with the caller's own `p<pi>`
     // and confuse `PlaceColouring.analyse`, which maps every owner key to one `Place`.
     sel.at(off).owned(crate::lir::Owner {
-        key: format!("c_{}_p{}", callee.name, pid.0),
+        key: format!("c_{}_p{}", callee.name, pid.0).into(),
         incoming: false,
         word: 2 * w,
     })
@@ -142,7 +142,7 @@ mod tests {
 
     fn mnemonics(s: &Selection) -> Vec<String> {
         s.out.unit.items.iter().filter_map(|i| match i {
-            crate::lir::LItem::Instr(ii) => Some(ii.mnemonic.clone()),
+            crate::lir::LItem::Instr(ii) => Some(ii.mnemonic.to_string()),
             _ => None,
         }).collect()
     }

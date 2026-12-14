@@ -87,9 +87,9 @@ pub fn after(i: &LInstr, s: &State) -> State {
     let mut y = s.y.clone();
 
     let writes_memory = matches!(m, "sta" | "stx" | "sty" | "stz" | "inc" | "dec" | "asl" | "lsr" | "rol" | "ror" | "tsb" | "trb")
-        && op.as_ref().map_or(false, |o| !matches!(o, LOperand::Acc(_)));
+        && op.map_or(false, |o| !matches!(o, LOperand::Acc(_)));
     if writes_memory {
-        if let Some(o) = op.as_ref() {
+        if let Some(o) = op {
             forget_place(&mut a, o);
             forget_place(&mut x, o);
             forget_place(&mut y, o);
@@ -97,13 +97,13 @@ pub fn after(i: &LInstr, s: &State) -> State {
     }
 
     match m {
-        "ldx" => x = known(op.as_ref(), x8),
-        "ldy" => y = known(op.as_ref(), x8),
-        "stx" => if !x8 && !writes_any_place(op.as_ref()) && trackable(op.as_ref()) {
-            if let Some(o) = op.as_ref() { x.insert(o.clone()); }
+        "ldx" => x = known(op, x8),
+        "ldy" => y = known(op, x8),
+        "stx" => if !x8 && !writes_any_place(op) && trackable(op) {
+            if let Some(o) = op { x.insert(o.clone()); }
         },
-        "sty" => if !x8 && !writes_any_place(op.as_ref()) && trackable(op.as_ref()) {
-            if let Some(o) = op.as_ref() { y.insert(o.clone()); }
+        "sty" => if !x8 && !writes_any_place(op) && trackable(op) {
+            if let Some(o) = op { y.insert(o.clone()); }
         },
         "tax" => x = if m8 || x8 { HashSet::default() } else { a.clone() },
         "tay" => y = if m8 || x8 { HashSet::default() } else { a.clone() },
@@ -121,19 +121,19 @@ pub fn after(i: &LInstr, s: &State) -> State {
     }
 
     match m {
-        "sep" => if is_register_bits(op.as_ref()) { a.clear(); },
+        "sep" => if is_register_bits(op) { a.clear(); },
         "rep" => {}
         "lda" => {
             a.clear();
-            if !m8 && trackable(op.as_ref()) {
-                if let Some(o) = op.as_ref() { a.insert(o.clone()); }
+            if !m8 && trackable(op) {
+                if let Some(o) = op { a.insert(o.clone()); }
             }
         }
         "sta" => {
-            if writes_any_place(op.as_ref()) {
+            if writes_any_place(op) {
                 a.clear();
-            } else if !m8 && trackable(op.as_ref()) {
-                if let Some(o) = op.as_ref() { a.insert(o.clone()); }
+            } else if !m8 && trackable(op) {
+                if let Some(o) = op { a.insert(o.clone()); }
             }
         }
         "txa" => a = if m8 || x8 { HashSet::default() } else { s.x.clone() },
@@ -142,7 +142,7 @@ pub fn after(i: &LInstr, s: &State) -> State {
         | "tax" | "tay" | "txy" | "tyx" | "phx" | "phy" | "pha" | "php"
         | "bcc" | "bcs" | "beq" | "bne" | "bmi" | "bpl" | "bvc" | "bvs" | "bra" | "jmp" | "clc" | "sec" => {}
         "asl" | "lsr" | "rol" | "ror" | "inc" | "dec" => {
-            if op.is_none() || matches!(op.as_ref(), Some(LOperand::Acc(_))) {
+            if op.is_none() || matches!(op, Some(LOperand::Acc(_))) {
                 a.clear();
             }
         }
@@ -217,7 +217,7 @@ mod tests {
     fn imm(expr: &str) -> LOperand { LOperand::Imm(Imm::new(expr)) }
 
     fn ins(m: &str, op: Option<&str>) -> LInstr {
-        LInstr::new(m.to_string(), op.map(str::to_string), None, true)
+        LInstr::new(m.to_string(), op.map(Into::into), None, true)
     }
 
     #[test]

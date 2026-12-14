@@ -127,7 +127,7 @@ pub fn run(
     let mut in_node: Vec<usize> = Vec::with_capacity(f.blocks.len());
     let mut out_node: Vec<usize> = Vec::with_capacity(f.blocks.len());
     let switch_cost_raw = {
-        let rep = LInstr::new_full("rep", Some("#$20".to_string()), None, true, true, false);
+        let rep = LInstr::new_full("rep", Some("#$20".into()), None, true, true, false);
         (rep.master(&code).worst as i64) * SCALE
     };
     for bi in 0..f.blocks.len() {
@@ -502,7 +502,7 @@ fn rewrite_block(
                 out.push(LItem::Directive(directive(DirectiveKind::A8, ".a8")));
                 out.push(LItem::Instr(LInstr::new_full(
                     i.mnemonic.clone(),
-                    Some(format!("#${:02X}", v & 0xFF)),
+                    Some(format!("#${:02X}", v & 0xFF).into()),
                     i.comment.clone(),
                     false,
                     i.x16,
@@ -529,9 +529,9 @@ fn rewrite_block(
 
 fn switch_to(m16: bool) -> LInstr {
     if m16 {
-        LInstr::new_full("rep", Some("#$20".to_string()), None, false, true, false)
+        LInstr::new_full("rep", Some("#$20".into()), None, false, true, false)
     } else {
-        LInstr::new_full("sep", Some("#$20".to_string()), None, true, true, false)
+        LInstr::new_full("sep", Some("#$20".into()), None, true, true, false)
     }
 }
 
@@ -740,7 +740,7 @@ mod tests {
     use crate::lir::{Builder, LLabel};
 
     fn ins(mn: &str, op: Option<&str>, m16: bool) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, m16, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, m16, true, false)
     }
 
     fn label(name: &str) -> LLabel {

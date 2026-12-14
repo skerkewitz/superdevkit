@@ -9,7 +9,7 @@
 use dampf_rs::collections::HashMap;
 use std::collections::VecDeque;
 
-use crate::lir::{LFunction, LInstr, LItem, LOperand};
+use crate::lir::{LFunction, LInstr, LItem, LOperand, Name};
 
 const UNKNOWN: i32 = -1;
 
@@ -80,7 +80,7 @@ pub fn run(f: &mut LFunction) -> usize {
 struct BlockEdge {
     target: Option<usize>,
     fall: Option<usize>,
-    mnemonic: Option<String>,
+    mnemonic: Option<Name>,
 }
 
 fn block_edges(f: &LFunction) -> Vec<BlockEdge> {
@@ -176,7 +176,7 @@ mod tests {
     }
 
     fn instr(mn: &str, op: Option<&str>, m16: bool) -> LItem {
-        LItem::Instr(LInstr::new(mn, op.map(str::to_string), None, m16))
+        LItem::Instr(LInstr::new(mn, op.map(Into::into), None, m16))
     }
 
     #[test]

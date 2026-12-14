@@ -148,7 +148,7 @@ pub fn via(sel: &mut Selection, pointer: Value, dp: &Mem) -> LOperand {
                 off,
                 Index::Y,
                 true,
-            ).owned(crate::lir::Owner { key: format!("p{}", pid.0), incoming: false, word: 0 }));
+            ).owned(crate::lir::Owner { key: format!("p{}", pid.0).into(), incoming: false, word: 0 }));
         }
     } else if let Value::Instr(iid) = &p {
         let off = *sel.place.get(&fl::FrameKey::Instr(*iid)).expect("no place for instr");
@@ -159,7 +159,7 @@ pub fn via(sel: &mut Selection, pointer: Value, dp: &Mem) -> LOperand {
                 off,
                 Index::Y,
                 true,
-            ).owned(crate::lir::Owner { key: format!("i{}", iid.0), incoming: false, word: 0 }));
+            ).owned(crate::lir::Owner { key: format!("i{}", iid.0).into(), incoming: false, word: 0 }));
         }
     }
 
@@ -438,14 +438,14 @@ mod tests {
 
     fn mnemonics(s: &Selection) -> Vec<String> {
         s.out.unit.items.iter().filter_map(|i| match i {
-            LItem::Instr(ii) => Some(ii.mnemonic.clone()),
+            LItem::Instr(ii) => Some(ii.mnemonic.to_string()),
             _ => None,
         }).collect()
     }
 
     fn operands(s: &Selection) -> Vec<Option<String>> {
         s.out.unit.items.iter().filter_map(|i| match i {
-            LItem::Instr(ii) => Some(ii.operand.clone()),
+            LItem::Instr(ii) => Some(ii.operand.as_deref().map(str::to_string)),
             _ => None,
         }).collect()
     }

@@ -108,7 +108,7 @@ impl Peephole {
                     && n1.mnemonic == "xba"
                     && n2.mnemonic == "and"
                     && n2.m16
-                    && matches!(n2.op(), Some(LOperand::Imm(ref k)) if k.expr == "$00FF")
+                    && matches!(n2.op(), Some(LOperand::Imm(k)) if k.expr == "$00FF")
                 {
                     if let Some(op) = in_.op() {
                         if let Some(high) = self.plus_one(&op) {
@@ -147,7 +147,7 @@ impl Peephole {
                 let mask: u64 = 0xFFFF & !((1u64 << lsr) - 1);
                 let and = LInstr::new_full(
                     "and",
-                    Some(format!("#${:04X}", mask)),
+                    Some(format!("#${:04X}", mask).into()),
                     in_.comment.clone(),
                     true,
                     in_.x16,
@@ -574,11 +574,11 @@ mod tests {
     use crate::lir::{Builder, DirectiveKind, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, true, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, true, true, false)
     }
 
     fn ins8(mn: &str, op: Option<&str>) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, false, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, false, true, false)
     }
 
     fn label(name: &str) -> LLabel {
@@ -699,7 +699,7 @@ mod tests {
         ]);
         Peephole::new().run(&mut f);
         let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
-        assert!(!mnems.contains(&"cmp".to_string()));
+        assert!(!mnems.contains(&"cmp".into()));
     }
 
     /// indexOpsAbove: LDA x / LDX #k / CMP #0 → LDX #k / LDA x ; CMP #0 is then dropped.
@@ -721,6 +721,6 @@ mod tests {
         let ldx_pos = mnems.iter().position(|m| m == "ldx").unwrap();
         let lda_pos = mnems.iter().position(|m| m == "lda").unwrap();
         assert!(ldx_pos < lda_pos, "ldx should come before lda: {mnems:?}");
-        assert!(!mnems.contains(&"cmp".to_string()));
+        assert!(!mnems.contains(&"cmp".into()));
     }
 }

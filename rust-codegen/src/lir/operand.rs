@@ -5,6 +5,8 @@
 //! the ca65 text, [`LOperand::parse`] reads it back; for every operand dampf writes the two
 //! agree. Anything else stays [`Raw`](LOperand::Raw).
 
+use crate::lir::Name;
+
 /// The symbol every frame place is written with.
 pub const FRAME: &str = "dampf_frame";
 
@@ -16,9 +18,9 @@ pub struct Acc;
 /// place of a φ (`incoming = true`), or byte `word` of a frame slot. `key` identifies the MIR
 /// object; two owners are equal iff `key`, `incoming` and `word` match exactly. Not part of
 /// `LOperand` equality (two memory places at the same address are the same operand).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Owner {
-    pub key: String,
+    pub key: Name,
     pub incoming: bool,
     pub word: i32,
 }
@@ -105,7 +107,7 @@ impl std::hash::Hash for Imm {
 #[derive(Debug, Clone)]
 pub struct Mem {
     pub width: Width,
-    pub base: String,
+    pub base: Name,
     pub offset: i32,
     pub index: Index,
     pub indirect: bool,
@@ -113,7 +115,7 @@ pub struct Mem {
 }
 
 impl Mem {
-    pub fn new(width: Width, base: impl Into<String>, offset: i32, index: Index, indirect: bool) -> Self {
+    pub fn new(width: Width, base: impl Into<Name>, offset: i32, index: Index, indirect: bool) -> Self {
         Self { width, base: base.into(), offset, index, indirect, owner: None }
     }
 
@@ -122,8 +124,8 @@ impl Mem {
 
     /// The same operand k bytes further on.
     pub fn plus(&self, k: i32) -> Self {
-        let owner = self.owner.as_ref().map(|o| Owner { key: o.key.clone(), incoming: o.incoming, word: o.word + k });
-        Self { width: self.width, base: self.base.clone(), offset: self.offset + k, index: self.index, indirect: self.indirect, owner }
+        let owner = self.owner.as_ref().map(|o| Owner { word: o.word + k, ..*o });
+        Self { width: self.width, base: self.base, offset: self.offset + k, index: self.index, indirect: self.indirect, owner }
     }
 
     /// The same address indexed by another register.
@@ -133,7 +135,7 @@ impl Mem {
 
     /// Whether the base is [`FRAME`] (or an interrupt context's absolute one `dampf_frame_*`).
     pub fn frame(&self) -> bool {
-        self.base == FRAME || self.base.starts_with(&format!("{FRAME}_"))
+        self.base.strip_prefix(FRAME).is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
     }
 
     /// The direct frame place this operand is, or -1 if it is not directly a frame place.
@@ -149,7 +151,7 @@ impl Mem {
         let place = if self.offset != 0 || self.frame() {
             format!("{}+{}", self.base, self.offset)
         } else {
-            self.base.clone()
+            self.base.to_string()
         };
         if self.indirect {
             format!("[{}]{}", place, self.index.suffix())
@@ -308,7 +310,7 @@ fn parse_mem(text: &str) -> Option<Mem> {
         Index::None
     };
 
-    Some(Mem { width, base: sym.to_string(), offset, index, indirect: false, owner: None })
+    Some(Mem { width, base: Name::new(sym), offset, index, indirect: false, owner: None })
 }
 
 fn parse_indirect(text: &str) -> Option<Mem> {
@@ -344,7 +346,7 @@ fn parse_indirect(text: &str) -> Option<Mem> {
         else if tail == ",y" { Index::Y }
         else { return None; };
 
-    Some(Mem { width: Width::None, base: sym.to_string(), offset, index, indirect: true, owner: None })
+    Some(Mem { width: Width::None, base: Name::new(sym), offset, index, indirect: true, owner: None })
 }
 
 fn byte_is_sym_start(b: &u8) -> bool {
@@ -432,7 +434,7 @@ mod tests {
     #[test]
     fn mem_plus_moves_owner_word() {
         let m = Mem::new(Width::Dp, "dampf_frame", 0, Index::None, false)
-            .owned(Owner { key: "v".to_string(), incoming: false, word: 0 });
+            .owned(Owner { key: "v".into(), incoming: false, word: 0 });
         let m2 = m.plus(2);
         assert_eq!(m2.offset, 2);
         assert_eq!(m2.owner.as_ref().unwrap().word, 2);
@@ -447,7 +449,7 @@ mod tests {
     #[test]
     fn eq_ignores_owner() {
         let a = Mem::new(Width::Dp, "dampf_frame", 0, Index::None, false);
-        let b = a.clone().owned(Owner { key: "k".to_string(), incoming: false, word: 0 });
+        let b = a.clone().owned(Owner { key: "k".into(), incoming: false, word: 0 });
         assert_eq!(a, b);
     }
 

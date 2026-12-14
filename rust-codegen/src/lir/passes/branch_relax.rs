@@ -181,7 +181,7 @@ mod tests {
     use crate::lir::{Builder, DirectiveKind, LBlock, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>, relaxable: bool) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, true, true, relaxable)
+        LInstr::new_full(mn, op.map(Into::into), None, true, true, relaxable)
     }
     fn label(name: &str) -> LLabel { LLabel { name: name.to_string(), text: format!("{name}:") } }
     fn proc(name: &str) -> LDirective {

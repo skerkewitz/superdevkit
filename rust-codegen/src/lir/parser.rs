@@ -56,7 +56,7 @@ fn follow_edges(f: &mut LFunction) {
         let mut m16 = start == 16;
         for item in &mut f.blocks[block].items {
             let LItem::Instr(i) = item else { continue };
-            i.m16 = m16;
+            *i = i.with_m16(m16);
             if widths::is_width(i) {
                 m16 = i.mnemonic == "rep";
             }
@@ -233,18 +233,8 @@ fn parse_instr(body: &str, m16: bool) -> Result<LInstr, String> {
     if !mnemonic.chars().all(|c| c.is_ascii_alphabetic()) {
         return Err(format!("not an instruction: {body}"));
     }
-    Ok(LInstr {
-        mnemonic,
-        operand,
-        comment,
-        m16,
-        // Java LInstr defaults x16 to true via the 4-arg constructor (dampf's code runs with
-        // 16-bit index registers). The LParser never flips it either.
-        x16: true,
-        relaxable: false,
-        owner: None,
-        from_copy: false,
-    })
+    // (16-bit index registers, as dampf's code runs; Java's LParser never flips it either)
+    Ok(LInstr::new(mnemonic, operand.map(Into::into), comment.map(Into::into), m16))
 }
 
 /// Split off the trailing cycle column from a comment-and-cycles blob. Returns `(comment, cycles)`.

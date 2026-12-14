@@ -540,7 +540,7 @@ mod tests {
             blocks: vec![crate::lir::LBlock {
                 items: vec![
                     LItem::Label(LLabel { name: bname.clone(), text: format!("{bname}:") }),
-                    LItem::Instr(LInstr { mnemonic: "rts".into(), operand: None, comment: None, m16: true, x16: true, relaxable: false, owner: None, from_copy: false }),
+                    LItem::Instr(LInstr::new("rts", None, None, true)),
                 ],
             }],
         };
@@ -567,7 +567,7 @@ mod tests {
             blocks: vec![crate::lir::LBlock {
                 items: vec![
                     LItem::Label(LLabel { name: bname.clone(), text: format!("{bname}:") }),
-                    LItem::Instr(LInstr { mnemonic: "jmp".into(), operand: Some(bname.clone()), comment: None, m16: true, x16: true, relaxable: false, owner: None, from_copy: false }),
+                    LItem::Instr(LInstr::new("jmp", Some(bname.as_str().into()), None, true)),
                 ],
             }],
         };

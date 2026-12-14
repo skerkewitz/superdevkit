@@ -90,7 +90,7 @@ impl RedundantLoads {
                     continue;
                 }
                 if held && mn == "lda" && (flags & C) == 0 {
-                    let cmp = LInstr::new_full("cmp", Some("#$0000".to_string()), comment.clone(), true, match &out[k] { LItem::Instr(in_) => in_.x16, _ => true }, false);
+                    let cmp = LInstr::new_full("cmp", Some("#$0000".into()), comment.clone(), true, match &out[k] { LItem::Instr(in_) => in_.x16, _ => true }, false);
                     out[k] = LItem::Instr(cmp.clone());
                     changed += 1;
                     s = reg_contents::after(&cmp, &s);
@@ -213,7 +213,7 @@ impl RedundantLoads {
                 } else {
                     items.len()
                 };
-                let new = LInstr::new_full(load.mnemonic.clone(), Some(op.text()), None, load.m16, load.x16, false).with_owner(load.owner.clone());
+                let new = LInstr::new_full(load.mnemonic.clone(), Some(op.text().into()), None, load.m16, load.x16, false).with_owner(load.owner);
                 items.insert(at, LItem::Instr(new));
                 changed += 1;
             }
@@ -290,7 +290,7 @@ impl RedundantLoads {
                 for i in f.blocks[p].instrs() {
                     st = reg_contents::after(i, &st);
                 }
-                let loaded_in = LInstr::new_full("lda", Some(op.text()), None, true, load.x16, false);
+                let loaded_in = LInstr::new_full("lda", Some(op.text().into()), None, true, load.x16, false);
                 let mut loaded = reg_contents::after(&loaded_in, &st);
                 for i in f.blocks[h].instrs() {
                     st = reg_contents::after(i, &st);
@@ -322,7 +322,7 @@ impl RedundantLoads {
                 } else {
                     items.len()
                 };
-                let new = LInstr::new_full("lda", Some(op.text()), None, true, load.x16, false).with_owner(load.owner.clone());
+                let new = LInstr::new_full("lda", Some(op.text().into()), None, true, load.x16, false).with_owner(load.owner);
                 items.insert(at, LItem::Instr(new));
             }
             // remove load from b: find it by identity (first instruction)
@@ -556,7 +556,7 @@ mod tests {
     use crate::lir::{Builder, DirectiveKind, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, true, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, true, true, false)
     }
 
     fn function_from(items: Vec<LItem>) -> LFunction {
@@ -629,7 +629,7 @@ mod tests {
         RedundantLoads::new(false).run(&mut f);
         let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
         // Expect the final lda to become txa
-        assert!(mnems.contains(&"txa".to_string()), "got {mnems:?}");
+        assert!(mnems.contains(&"txa".into()), "got {mnems:?}");
     }
 
     #[test]
@@ -658,7 +658,7 @@ mod tests {
     }
 
     fn owner(key: &str) -> Option<crate::lir::Owner> {
-        Some(crate::lir::Owner { key: key.to_string(), incoming: false, word: 0 })
+        Some(crate::lir::Owner { key: key.into(), incoming: false, word: 0 })
     }
 
     /// The loads of A in the block `name`.

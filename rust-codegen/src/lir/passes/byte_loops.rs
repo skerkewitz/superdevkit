@@ -268,7 +268,7 @@ fn convert(
                             let lo = imm.value().unwrap_or(0) & 0xFF;
                             let narrowed = LInstr::new_full(
                                 in_.mnemonic.clone(),
-                                Some(format!("#${:02X}", lo)),
+                                Some(format!("#${:02X}", lo).into()),
                                 in_.comment.clone(),
                                 false,
                                 in_.x16,
@@ -316,7 +316,7 @@ fn convert(
             at,
             LItem::Instr(LInstr::new_full(
                 "sep",
-                Some("#$20".to_string()),
+                Some("#$20".into()),
                 None,
                 true,
                 last_x16,
@@ -337,7 +337,7 @@ fn convert(
         if block.instrs().is_empty() {
             block.items.push(LItem::Instr(LInstr::new_full(
                 "rep",
-                Some("#$20".to_string()),
+                Some("#$20".into()),
                 None,
                 false,
                 true,
@@ -353,7 +353,7 @@ fn convert(
                 first_pos,
                 LItem::Instr(LInstr::new_full(
                     "rep",
-                    Some("#$20".to_string()),
+                    Some("#$20".into()),
                     None,
                     false,
                     first_x16,
@@ -585,7 +585,7 @@ mod tests {
     use crate::lir::{Builder, LDirective, LLabel};
 
     fn ins(mn: &str, op: Option<&str>, m16: bool) -> LInstr {
-        LInstr::new_full(mn, op.map(str::to_string), None, m16, true, false)
+        LInstr::new_full(mn, op.map(Into::into), None, m16, true, false)
     }
 
     fn label(name: &str) -> LLabel {

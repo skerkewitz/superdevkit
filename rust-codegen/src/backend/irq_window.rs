@@ -147,7 +147,7 @@ fn has_registers(bank: i32) -> bool {
 fn writes_ppu(instr: &LInstr) -> bool {
     matches!(instr.mnemonic.as_str(),
         "sta" | "stx" | "sty" | "stz" | "inc" | "dec" | "asl" | "lsr" | "rol" | "ror" | "tsb" | "trb")
-        && matches!(instr.mode().as_str(), "long" | "long,x")
+        && matches!(instr.mode(), "long" | "long,x")
         && master_cycles::long_address(instr.operand.as_deref())
             .is_some_and(|a| has_registers(a >> 16) && (0x2100..=0x213F).contains(&(a & 0xFFFF)))
 }
