@@ -1,18 +1,16 @@
-//! LIR peephole passes — Rust ports of `dampf.lir.*` passes the code generator runs on the
-//! LIR between selection and printing. Slice-3d lands:
+//! The passes the code generator runs on the LIR between selection and printing — Rust ports of those
+//! in `dampf.lir`:
 //!
-//! - [`branch_relax`] — `BranchRelax`: shrinks jumps and conditional branches that reach.
-//! - [`redundant_loads`] — `RedundantLoads` + `RegContents`: removes loads of a value a register
-//!   already holds.
-//!
-//! Slice-3e adds:
-//!
-//! - [`local_labels`] — `LocalLabels`: renumbers a function's `@L...` labels 0, 1, 2, … in
-//!   the order they are defined.
-//! - [`high_byte_zero`] — `HighByteZero`: narrows 16-bit code between 8-bit code to 8 bits
-//!   where the high byte of A is known 0.
-//! - [`widths`] — `Widths`: places `REP`/`SEP` switches across the whole function via a
-//!   weighted min-cut.
+//! - [`redundant_loads`]: removes loads of a value a register already holds.
+//! - [`peephole`]: replaces short sequences by better ones.
+//! - [`byte_stretches`], [`byte_loops`]: keep A at 8 bits over a stretch or a loop of byte code.
+//! - [`widths`]: places the `REP`/`SEP` switches across the whole function with a weighted min-cut.
+//! - [`high_byte_zero`]: narrows 16-bit code between 8-bit code to 8 bits where the high byte of A is
+//!   known to be 0.
+//! - [`known_carry`]: drops `CLC` and `SEC` where the carry is known.
+//! - [`dead_stores`]: removes stores nothing reads and moves others to where they are needed.
+//! - [`branch_relax`]: shortens jumps and conditional branches that reach.
+//! - [`local_labels`]: renumbers a function's `@L...` labels 0, 1, 2, … in the order they are defined.
 
 pub mod branch_relax;
 pub mod byte_loops;

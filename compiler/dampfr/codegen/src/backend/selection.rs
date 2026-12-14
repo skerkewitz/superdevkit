@@ -1,23 +1,14 @@
-//! Rust port of `dampf.backend.Selection` (609 LOC Java) — the shared state of instruction
-//! selection: the places of values, the LIR being written, and what the registers hold while
-//! it is written. The per-kind selectors (`ArithSelection`, `BranchSelection`,
-//! `MemorySelection`, `CallSelection`, `SwitchSelection`) live elsewhere and read/write this
-//! state; this slice (3g) ports Selection and SelectionPlan with unit tests, and wires
-//! [`crate::backend::arith_selection::SelectionCtx`] to the new Selection. The sibling
-//! `BranchSelection`, `CallSelection`, the rest of `MemorySelection`, and `RegisterChoice`
-//! stay deferred — Selection exposes the state those selectors need as public fields.
+//! Rust port of `dampf.backend.Selection` — the shared state of instruction selection: the places of
+//! values, the LIR being written, and what the registers hold while it is written. The selectors by
+//! kind (`ArithSelection`, `BranchSelection`, `MemorySelection`, `CallSelection`, `SwitchSelection`)
+//! live in modules of their own and read and write this state.
 //!
-//! See [`crate::backend::selection_plan::SelectionPlan`] for the pre-pass that populates
+//! See [`crate::backend::selection_plan`] for the pre-pass that populates
 //! `forward`, `masked`, `clean`, `y_indexes`, and the X-counter sets.
 //!
-//! ## Caveats
-//!
-//! * `branch_difference` is a stub: it calls `panic!` so ArithSelection's `abds` path (the
-//!   only caller) is exercised in isolation only. Full implementation lands with
-//!   `BranchSelection` in slice 3h.
-//! * `operand`/`dest` assume the caller has populated `place` (and `incoming` for φ copies).
-//!   The real driver — `MirCodeGen.layout()` — builds those from `FrameLayout.offset` plus
-//!   the base of each function's frame. Tests populate `place` directly.
+//! `operand`/`dest` assume the caller has populated `place` (and `incoming` for φ copies):
+//! [`crate::backend::mir_codegen`] does so from `FrameLayout.offset` plus the base of each function's
+//! frame, tests populate `place` directly.
 
 use dampfr_frontend::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -746,7 +737,7 @@ impl Selection {
     }
 
     /// A = x - y of 16-bit values, with its N, V, Z and C as SBC sets them. Delegates to
-    /// [`crate::backend::branch_selection::difference`] (slice 3h).
+    /// [`crate::backend::branch_selection::difference`].
     pub fn branch_difference(&mut self, x: &Value, y: &Value) {
         crate::backend::branch_selection::difference(self, x, y);
     }

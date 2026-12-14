@@ -6,9 +6,8 @@
 //! and implications from a 16-bit high-byte read back to the instruction that would otherwise
 //! have gone to 8 bits.
 //!
-//! Prerequisites for byte-identical production output on real exec tests (not required for the
-//! unit tests this slice ships): `ByteStretches` and `ByteLoops` run before `Widths`, and
-//! `Weights::for_lir_blocks` supplies the real block weights. Both are deferred.
+//! `ByteStretches` and `ByteLoops` run before it, and [`crate::backend::mir_codegen`] gives it the
+//! weights of the blocks.
 //!
 //! See the Java docstring on `dampf.lir.Widths` for the full rules.
 

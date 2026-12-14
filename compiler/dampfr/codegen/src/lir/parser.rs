@@ -1,6 +1,6 @@
 //! Rust port of `dampf.lir.LParser`: reads LIR text into an [`LUnit`].
 //!
-//! Slice-3a: the parser strips and discards the trailing cycle column (the printer recomputes
+//! The parser strips and discards the trailing cycle column (the printer recomputes
 //! it from the opcode via `target::cycles65816` + `target::master_cycles`, matching Java's
 //! `LPrinter` byte-for-byte). The accumulator's width of an instruction follows `REP`/`SEP #$20`
 //! along the edges of its function's blocks, as the code runs; in the order of the text where no

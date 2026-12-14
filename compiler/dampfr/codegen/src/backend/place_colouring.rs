@@ -3,14 +3,14 @@
 //! ADR-6F8NBHZ6).
 //!
 //! The data types ([`Place`], [`Group`], [`Frame`], [`Access`], [`Analysis`]) and the two
-//! algorithms that only consult them ([`coalesce`], [`colour`]) landed in slice-3j.
-//! Slice-3l adds [`analyse`] — the entry point that walks post-selection LIR, resolves each
+//! algorithms that only consult them ([`coalesce`], [`colour`]) are apart from
+//! [`analyse`] — the entry point that walks post-selection LIR, resolves each
 //! frame operand to its owning [`Place`] (via [`OwnerLookup`], built from the MIR function's
 //! frame layout), coalesces LCopy-equivalent edges and builds the interference graph that
 //! [`crate::backend::register_choice`] consumes.
 //!
 //! The places of a mark ([`crate::lir::LMark`]) are one group. Java's `LCopy` is a pair of
-//! instructions here (see [`crate::lir::LInstr::from_copy`]).
+//! instructions here (both marked `from_copy`).
 
 use dampfr_mir::pass_limit::PassLimit;
 use crate::backend::frame_layout::{self, FrameKey, FrameLayout};
@@ -108,9 +108,7 @@ pub type ItemKey = usize;
 /// one, coalesced), the bitmap structure used by the liveness analysis, plus the per-item access
 /// map and per-block live-in sets used by [`register_choice`](crate::backend::register_choice).
 ///
-/// `access` and `live_in` carry the post-selection view a full `analyse(LFunction, tracked, Frame)`
-/// would compute. Until that entry point lands they are optional (empty by default); tests build
-/// them by hand.
+/// [`analyse`] computes it; tests build it by hand.
 #[derive(Debug, Default)]
 pub struct Analysis {
     pub group_of: HashMap<Place, usize>,
@@ -124,10 +122,7 @@ pub struct Analysis {
     /// The group and word an operand text names, when it names a frame place. Keyed by the ca65
     /// operand text (e.g. `"z:dampf_frame+0"`). Value is `(group_rep_index, word)`.
     ///
-    /// The Rust `LInstr` stores operands as text and `LInstr::op()` re-parses on demand, which
-    /// loses the `Owner` that Java carries. This map is the register-choice port's bridge: tests
-    /// fill it, and the production `analyse` entry point (when it lands) will fill it the same
-    /// way from the typed operand it just built.
+    /// For operands without an owner: those of tests, and those the selection did not give one.
     pub place_at_op: HashMap<Text, (usize, i32)>,
     /// Bytes live at the start of each block. Keyed by block index.
     pub live_in: HashMap<usize, BitSet>,

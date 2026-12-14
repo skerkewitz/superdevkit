@@ -2,20 +2,12 @@
 
 The crate of the command `dampfr`.
 
-Rust port of dampf's LIR, 65816 instruction selector and SNES ROM builder (Track D of the
-dampf → Rust port). Slice-1 shipped the LIR data model and a byte-identical LPrinter / LParser
-with a round-trip harness. Slice-2 added dampf's own assembler, linker and the SNES ROM builder,
-plus a very small MirCodeGen that only handles `store const to global` + `ret` — just enough to
-drive the first byte-identical `.sfc` for `fixtures/tiny.c`. Slice-3a ports the `target::cycles65816`
-+ `target::master_cycles` cost tables (so the LPrinter computes its cycle column from scratch,
-matching Java) and the `Weights` block-weighting utility. The selector-side pieces of the Java
-backend (MirCodeGen + Selection + RegisterChoice + FrameLayout + PlaceColouring + BranchSelection
-+ ArithSelection + MemorySelection + Timing.of()) wait for the dampfr-mir optimizer-pipeline slice
-that lands `Ranges` + `Narrow` + the other MIR passes the real selector consumes. See
-`JOURNAL.md` for the honest log. The notes of slices from 3t on are in `journal/`, one file per
-slice.
+The back half of dampfr, the Rust port of dampf: from MIR over the choice of instructions, registers and frames
+to the SNES ROM, with its assembler, linker and debug files. It writes the same files as dampf, byte for byte, for
+every example and every test of the two compilers. `JOURNAL.md` is the log of the port, `journal/` has the notes of
+its later slices, one file each.
 
-The dampf compiler has four tracks:
+dampfr has four parts; the journals call them tracks:
 
 - **Track A** — the frontend (preprocessor, parser, type check); crate at `compiler/dampfr/frontend/`.
 - **Track B** — the SNES emulator; crate at `compiler/dampfr/emu/`.
@@ -75,7 +67,7 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
 - `dampfrLirTextDiff` — for every `.s` sample in `compiler/dampfr/codegen/samples/`, runs
   `dampfr lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
   (which calls `dampf.lir.LParser` + `dampf.lir.LPrinter`), and diffs the output
-  byte-for-byte. Covers the cycle-column recomputation ported in slice-3a.
+  byte-for-byte. Covers the parser, the printer and its column of cycles.
 - `dampfrRomDiff` — for every `.c` file in `compiler/dampfr/codegen/fixtures/` (with `rom/` and `interrupts/`) and in
   `compiler/dampf/src/test/resources/exec/`, builds the file with both `dampfr compile`
   and `java dampf.Main build` and diffs the `.sfc` bytes. Where they differ it says whether
@@ -88,7 +80,7 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `java-side/ExampleDiff.java` does the work, and prints how long each compiler took (`-PexampleJobs=1` for times that mean something).
 - `dampfrLirDiff` — for every `.c` file of the same two folders, diffs the LIR of
   `dampfr lir-dump` with dampf's (`java-side/LirDump.java`), both from optimised MIR, as
-  dampf compiles. **This is the count that says how far the port is.**
+  dampf compiles. Where two ROMs differ, this shows the function and the line.
 - `dampfrLirRawMirDiff` — the same with the MIR optimizer off on both sides. dampf never generates
   that code; the task only keeps more shapes of MIR covered.
 - `dampfrLirRunDiff` — runs dampfr's code. For every exec test it puts the functions of
@@ -119,8 +111,7 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   of `check`.
 - `dampfrWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with
   `dampfr weights <file>` and with `java-side/WeightsDump.java` (which calls
-  `dampf.backend.Weights.of`) and diffs them byte-for-byte. Covers the `Weights` port
-  landed in slice-3a.
+  `dampf.backend.Weights.of`) and diffs them byte-for-byte.
 
 `dampfrLirTextDiff` and `dampfrRomDiff` are gated on `compiler/dampfr/codegen/known-passing.txt` (disjoint
 namespaces: `.s` sample names vs. `.c` test names). `dampfrWeightsDiff` uses its own gate at
@@ -133,63 +124,27 @@ namespaces: `.s` sample names vs. `.c` test names). `dampfrWeightsDiff` uses its
 fails the build; one not yet listed is reported informationally. All of them except
 `dampfrLirRawMirRunDiff` are wired into `check`, so `./gradlew build` catches drift.
 
-## Scope that is ported
+## Where each part of dampf is
 
-Slice-1:
+Every module names the Java class it follows in its first lines. In short:
 
-- `dampf.lir.LItem` / `LInstr` / `LLabel` / `LDirective` / `LSourceLine` / `LFunction` /
-  `LBlock` / `LUnit` → `src/lir/mod.rs`, `LInstr` in `src/lir/instr.rs` (read once when it is made and
-  shared by its copies) with the interned names of `src/lir/name.rs`
-- `dampf.lir.LPrinter` → `src/lir/printer.rs`
-- `dampf.lir.LParser` → `src/lir/parser.rs`
+| dampf | dampfr |
+|---|---|
+| `dampf.Compiler`, `dampf.Main` | `src/program.rs`, `src/driver/`, `src/main.rs` |
+| `dampf.backend` | `src/backend/`, `src/codegen/` (modules, variables, prelude), `src/weights.rs`, `src/timing_report.rs` |
+| `dampf.lir` | `src/lir/`, its passes in `src/lir/passes/` |
+| `dampf.asm`, `dampf.AsmFunctions` | `src/asm/`, `src/asm_functions.rs` |
+| `dampf.snes.RomBuilder` | `src/rom/` |
+| `dampf.target` | `src/target/`, `src/snes.rs`, `src/backend/contexts.rs` |
+| `dampf.emu.AsmCheck` | `src/asm_check/`, on the emulator in `compiler/dampfr/emu/` |
+| `dampf.util.PassLimit` | `compiler/dampfr/mir/src/pass_limit.rs` |
 
-Slice-2:
+Not ported:
 
-- `dampf.asm.Expr` → `src/asm/expr.rs`
-- `dampf.asm.ObjectFile` → `src/asm/obj.rs`
-- `dampf.target.Cycles65816` opcode table only → `src/asm/opcodes.rs` (slice-3a folds this
-  into `src/target/cycles65816.rs`)
-- `dampf.asm.Assembler` → `src/asm/assembler.rs`
-- `dampf.asm.Linker` → `src/asm/linker.rs`
-- `dampf.snes.RomBuilder.buildNative` + `pack` + `fixHeader` → `src/rom/mod.rs`
-  (runtime.s bundled via `include_str!`)
-- The assembly modules of a program → `src/codegen/mod.rs`, its globals → `src/codegen/globals.rs`
-  (slice-3t-rom; slice-2 had a tiny generator for `store const to global` there)
-- CLI `compile` subcommand → `src/main.rs`
-
-Slice-3v-asm (functions written in assembly, DAMPF_ASM):
-
-- `dampf.asm.AsmFunction` → `src/asm/asm_function.rs`
-- `dampf.AsmFunctions` → `src/asm_functions.rs`
-- `dampf.emu.AsmCheck` → `src/asm_check/`, and `Compiler.checkAsm` → `src/asm_check/of_program.rs`
-- `dampf.util.PassLimit` → `compiler/dampfr/mir/src/pass_limit.rs`
-- `dampf.backend.MirCodeGen.asmFrames` → `src/codegen/asm_frames.rs`
-- `java-side/AsmPrograms.java` gives `LirDump` what `dampf.Compiler` takes from the assembly
-
-Slice-3a:
-
-- `dampf.target.Cycles65816` (full table + cycles/length/mode/opcode/name/flags) →
-  `src/target/cycles65816.rs`
-- `dampf.target.MasterCycles` (speed, speeds, accesses, cost, of, Range, Accesses, Code) →
-  `src/target/master_cycles.rs`
-- The `SnesTarget` constants the cost model needs (DATA_BANK, WRMPYA, WRMPYB, RDMPY) →
-  `src/target/snes_target.rs`
-- `dampf.backend.Weights` (of/estimated/estimate) → `src/weights.rs`
-- `LPrinter` now recomputes the cycle column from the opcode via these tables (matches Java,
-  not the slice-1 pass-through)
-- CLI `weights` subcommand + `java-side/WeightsDump.java` driver + Gradle `dampfrWeightsDiff`
-
-## Scope deferred to later slices
-
-- `dampf.backend.MirCodeGen` + `Selection` + `SelectionPlan` + `RegisterChoice` +
-  `ArithSelection` + `BranchSelection` + `CallSelection` + `MemorySelection` +
-  `SwitchSelection` + `FrameLayout` + `PlaceColouring` + `Timing.of()` (whole-function bounds).
-  These consume a post-optimizer MIR (with `Ranges` + `Narrow` + the other MIR passes) that
-  dampfr-mir does not produce yet; the coordinator is scheduling a separate dampfr-mir
-  optimizer-pipeline slice to land that first.
-- `dampf.lir` passes (`Peephole`, `LLayout`, `BranchRelax`, `Widths`, …) — only land when
-  the selector needs them to byte-identify.
-- The SPC700 in `dampfr-emu`, which the check of an assembly function needs if the function starts it.
+- `dampf.lir.LVerifier`, dampf's check of its own LIR before it is printed.
+- `NaiveCodeGen`, dampf's first code generator (`--backend`), and the options `--block-counts` and `--assembler`.
+- The SPC700 in `dampfr-emu`: a function in assembly that starts the sound processor cannot be checked against its
+  C body.
 
 ## Build
 

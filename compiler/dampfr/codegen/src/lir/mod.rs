@@ -1,11 +1,9 @@
 //! Rust port of `dampf.lir`: the LIR data model, its text parser (`parser`) and its text
-//! printer (`printer`). Matches `dampf.lir.LPrinter`'s output byte-for-byte: slice-3a plugs the
-//! `target::cycles65816` + `target::master_cycles` tables into the printer so the cycle column is
-//! computed from the opcode (as Java does, not passed through as opaque text).
+//! printer (`printer`), whose output is `dampf.lir.LPrinter`'s byte for byte.
 //!
 //! [`LMark`] (a copy without code) exists from selection until the places have their addresses;
 //! [`LFunction::drop_marks`] takes it out before the LIR passes, so no printed line maps to it.
-//! Java's `LCopy` is not modelled: a φ copy is a pair of instructions, see [`LInstr::from_copy`].
+//! Java's `LCopy` is not modelled: a φ copy is a pair of instructions, both marked `from_copy`.
 
 pub mod block_moves;
 mod instr;

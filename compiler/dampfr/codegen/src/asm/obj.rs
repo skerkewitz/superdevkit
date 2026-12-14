@@ -1,6 +1,6 @@
 //! The `ObjectFile` produced by the assembler and consumed by the linker. Ported from
-//! `dampf.asm.ObjectFile` (~100 Java LOC). Keeps only what the slice-2 pipeline needs for a
-//! byte-identical `.sfc`: sections with bytes and fixups, symbols, imports/exports, and the
+//! `dampf.asm.ObjectFile` (~100 Java LOC). Keeps only what a byte-identical
+//! `.sfc` needs: sections with bytes and fixups, symbols, imports/exports, and the
 //! `.proc` list. The lines, files and procedures are for the debug file ([`crate::asm::dbg_writer`]);
 //! the ROM's bytes do not need them.
 //!

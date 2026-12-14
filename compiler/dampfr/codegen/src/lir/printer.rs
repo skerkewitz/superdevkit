@@ -1,7 +1,7 @@
 //! Rust port of `dampf.lir.LPrinter`: the LIR text, as ca65 source with aligned operands,
 //! comments, and the master cycles of every instruction in a column on the right.
 //!
-//! Slice-3a: the cycle column is computed from the opcode via `target::cycles65816` +
+//! The cycle column is computed from the opcode via `target::cycles65816` +
 //! `target::master_cycles`, matching Java's `LPrinter`. A conditional branch prints
 //! `not-taken/taken`; an instruction the cycle table does not know prints `?`. The code is in
 //! FastROM by default (same as Java's one-arg `print(unit)`); the longer entry point

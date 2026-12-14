@@ -6,7 +6,7 @@
 //! [`compare_and_branch`] translates a `Cmp`-feeding-`Branch` pair into flags + a jump pair.
 //! Helpers (`difference`, `signed_value`, `eq_flags`, `ordered_flags`, `carry_flags`,
 //! `signed_flags`, `jump_on`, `jump_to`, `inverse`) are public within the crate so the
-//! driver (and, later, SwitchSelection) can call them.
+//! driver and SwitchSelection can call them.
 //!
 //! The `biased` field on [`Selection`] controls whether 16-bit signed comparisons go through
 //! the biased (x ^ $8000) form or by subtraction; `MirCodeGen` picks the cheaper form per
@@ -422,10 +422,7 @@ pub fn jump_on(
 
 // ---------------------------------------------------------------- Selection::branch_difference wiring
 //
-// `Selection::branch_difference` was a `panic!` stub in slice-3g. Wire the real path now so
-// `ArithSelection::abds` can be exercised end-to-end.
-//
-// This small hook mirrors the Java approach where `Selection.branchDifference` delegates to
+// For `ArithSelection::abds`. This small hook mirrors the Java approach where `Selection.branchDifference` delegates to
 // `BranchSelection.difference`.
 
 pub fn branch_difference(sel: &mut Selection, x: &Value, y: &Value) {
