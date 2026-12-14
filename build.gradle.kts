@@ -137,6 +137,28 @@ subprojects {
     }
 }
 
+// The gates below run both compilers on a hundred programs or more, each program in a process of its own.
+// Java's start is most of that time, so these short runs use only the first of the JVM's two compilers and
+// the simplest garbage collector: a quarter of the processor time for the same output.
+val javaForOneProgram = listOf("java", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
+
+/** What work makes of each item, in their order; as many at once as there are processors. */
+fun <T, R> inParallel(items: List<T>, work: (T) -> R): List<R> {
+    val workers = java.util.concurrent.Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors())
+    try {
+        return items.map { workers.submit(java.util.concurrent.Callable { work(it) }) }.map { it.get() }
+    } finally {
+        workers.shutdownNow()
+    }
+}
+
+/** Runs a program whose output goes to the file out; its exit code and what it wrote to standard error. */
+fun runInto(out: File, command: List<String>): Pair<Int, String> {
+    val process = ProcessBuilder(command).redirectOutput(out).start()
+    val errors = process.errorStream.readBytes().toString(Charsets.UTF_8)
+    return process.waitFor() to errors
+}
+
 // compiler/dampfr/mir/: the Rust port of dampf's MIR text printer and interpreter (Track C). Two diff
 // harnesses cross-check dampfr against Java on every exec test — `dampfrMirTextDiff`
 // compares the MIR text (`dampf.tools.Mir` vs `dampfr-mir mir`), `dampfrMirRunDiff` compares the
@@ -154,6 +176,7 @@ fun registerDampfrMirDiff(
     outputDirName: String,
     descriptionText: String,
     knownPassingFileName: String = "known-passing.txt",
+    java: List<String> = javaForOneProgram,
 ) = tasks.register(taskName) {
     group = "verification"
     description = descriptionText
@@ -212,26 +235,20 @@ fun registerDampfrMirDiff(
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
-        for (c in tests) {
+        val kitInclude = rootProject.file("lib/include").absolutePath
+        val runs = inParallel(tests) { c ->
+            val name = c.nameWithoutExtension
+            runInto(outDir.resolve("$name.dampfr.txt"),
+                listOf(dampfrBin.absolutePath, dampfrSubcommand, "-I", kitInclude, c.absolutePath)) to
+                runInto(outDir.resolve("$name.java.txt"), java +
+                    listOf("-cp", "${javaSideDir.absolutePath}${File.pathSeparator}$cp", javaDriver, c.absolutePath, kitInclude))
+        }
+        for ((c, ran) in tests.zip(runs)) {
             val name = c.nameWithoutExtension
             val dampfrOut = outDir.resolve("$name.dampfr.txt")
             val javaOut = outDir.resolve("$name.java.txt")
-
-            fun run(cmd: List<String>, out: java.io.File): Pair<Int, String> {
-                val err = ByteArrayOutputStream()
-                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(out).start()
-                p.errorStream.copyTo(err)
-                return p.waitFor() to err.toString(Charsets.UTF_8)
-            }
-
-            val (rc, rerr) = run(
-                listOf(dampfrBin.absolutePath, dampfrSubcommand, "-I", rootProject.file("lib/include").absolutePath, c.absolutePath),
-                dampfrOut,
-            )
-            val (jc, jerr) = run(
-                listOf("java", "-cp", "${javaSideDir.absolutePath}${File.pathSeparator}$cp", javaDriver, c.absolutePath, rootProject.file("lib/include").absolutePath),
-                javaOut,
-            )
+            val (rc, rerr) = ran.first
+            val (jc, jerr) = ran.second
 
             when {
                 // Both sides skip (exit 2): this test is outside the current slice; silently skip.
@@ -317,6 +334,9 @@ val dampfrMirRunDiff = registerDampfrMirDiff(
     // for a hardware interrupt (interrupts.c, context_copies.c) exit 2 on both sides; they
     // stay listed in `known-passing.txt` (text/opt/ranges) but not here.
     knownPassingFileName = "run-known-passing.txt",
+    // (the three that wait for an interrupt run to the interpreter's limit, which both of the JVM's
+    // compilers reach in a quarter of the time the first alone takes)
+    java = listOf("java", "-XX:+UseSerialGC"),
 )
 
 // Post-optimizer MIR text. Compares `dampf.tools.Mir -O` (via MirOptText) against
@@ -449,32 +469,26 @@ tasks.register("dampfrFrontendDiff") {
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
-        for (c in tests) {
+        val runs = inParallel(tests) { c ->
+            val name = c.nameWithoutExtension
+            runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "ast-dump", "-I", kitInclude, c.absolutePath)) to
+                runInto(outDir.resolve("$name.java.txt"), javaForOneProgram +
+                    listOf("-cp", "${javaSideDir.absolutePath}${File.pathSeparator}$cp", "AstDump", c.absolutePath, kitInclude))
+        }
+        for ((c, ran) in tests.zip(runs)) {
             val name = c.nameWithoutExtension
             val dampfrOut = outDir.resolve("$name.dampfr.txt")
             val javaOut = outDir.resolve("$name.java.txt")
-
-            fun capture(cmd: List<String>): Pair<Int, String> {
-                val err = ByteArrayOutputStream()
-                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(dampfrOut).start()
-                p.errorStream.copyTo(err)
-                return p.waitFor() to err.toString(Charsets.UTF_8)
-            }
-
-            val (rc, rerr) = capture(listOf(dampfrBin.absolutePath, "ast-dump", "-I", kitInclude, c.absolutePath))
+            val (rc, rerr) = ran.first
+            val (jrc, jerr) = ran.second
             if (rc != 0) {
                 val msg = "dampfr-frontend exit $rc: ${rerr.lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
                 continue
             }
 
-            val javaErr = ByteArrayOutputStream()
-            val jp = ProcessBuilder("java", "-cp", "${javaSideDir.absolutePath}${File.pathSeparator}$cp", "AstDump", c.absolutePath, kitInclude)
-                .redirectErrorStream(false).redirectOutput(javaOut).start()
-            jp.errorStream.copyTo(javaErr)
-            val jrc = jp.waitFor()
             if (jrc != 0) {
-                val msg = "java AstDump exit $jrc: ${javaErr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
+                val msg = "java AstDump exit $jrc: ${jerr.lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
                 continue
             }
@@ -865,45 +879,40 @@ val dampfrRomDiff = tasks.register("dampfrRomDiff") {
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
-        for (c in testFiles) {
+        val kitInclude = rootProject.file("lib/include").absolutePath
+        val runs = inParallel(testFiles) { c ->
             val name = c.nameWithoutExtension
             // a folder each, fresh: both write the assembly of every module next to the ROM
+            val (dampfrDir, javaDir) = listOf("dampfr", "java").map { outDir.resolve("$it-$name") }.onEach {
+                it.deleteRecursively()
+                it.mkdirs()
+            }
+            runInto(dampfrDir.resolve("output.txt"), listOf(dampfrBin.absolutePath, "compile", "-I", kitInclude, c.absolutePath,
+                "-o", dampfrDir.resolve("$name.sfc").absolutePath, "--entry", "test_main")) to
+                runInto(javaDir.resolve("output.txt"), javaForOneProgram + listOf("-cp", cp, "dampf.Main", "build",
+                    "-o", javaDir.resolve("$name.sfc").absolutePath, "--entry", "test_main", "-I", kitInclude, c.absolutePath))
+        }
+        for ((c, ran) in testFiles.zip(runs)) {
+            val name = c.nameWithoutExtension
             val dampfrDir = outDir.resolve("dampfr-$name")
             val javaDir = outDir.resolve("java-$name")
-            for (dir in listOf(dampfrDir, javaDir)) {
-                dir.deleteRecursively()
-                dir.mkdirs()
-            }
             val dampfrOut = dampfrDir.resolve("$name.sfc")
             val javaOut = javaDir.resolve("$name.sfc")
-
-            // Call dampfr compile.
-            val rerr = ByteArrayOutputStream()
-            val rp = ProcessBuilder(dampfrBin.absolutePath, "compile", "-I", rootProject.file("lib/include").absolutePath, c.absolutePath,
-                "-o", dampfrOut.absolutePath, "--entry", "test_main")
-                .redirectErrorStream(false).start()
-            rp.errorStream.copyTo(rerr)
-            val rc = rp.waitFor()
+            val (rc, rerr) = ran.first
+            val (jc, jerr) = ran.second
             if (rc == 2) {
-                skipped += name to (rerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: "")
+                skipped += name to (rerr.lines().firstOrNull()?.take(200) ?: "")
                 if (name in known) {
-                    failedKnown += name to "dampfr skipped (${rerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""})"
+                    failedKnown += name to "dampfr skipped (${rerr.lines().firstOrNull()?.take(200) ?: ""})"
                 }
             } else if (rc != 0) {
-                val msg = "dampfr exit $rc: ${rerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
+                val msg = "dampfr exit $rc: ${rerr.lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
                 continue
             }
 
-            // Call Java dampf. Same entry name (test_main).
-            val jerr = ByteArrayOutputStream()
-            val jp = ProcessBuilder("java", "-cp", cp, "dampf.Main", "build", "-o", javaOut.absolutePath,
-                    "--entry", "test_main", "-I", rootProject.file("lib/include").absolutePath, c.absolutePath)
-                .redirectErrorStream(false).start()
-            jp.errorStream.copyTo(jerr)
-            val jc = jp.waitFor()
             if (jc != 0) {
-                val msg = "dampf build exit $jc: ${jerr.toString(Charsets.UTF_8).lines().firstOrNull()?.take(200) ?: ""}"
+                val msg = "dampf build exit $jc: ${jerr.lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
                 continue
             }
@@ -1046,23 +1055,18 @@ val dampfrWeightsDiff = tasks.register("dampfrWeightsDiff") {
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
-        for (c in execTests) {
+        val runs = inParallel(execTests) { c ->
+            val name = c.nameWithoutExtension
+            runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "weights", c.absolutePath)) to
+                runInto(outDir.resolve("$name.java.txt"), javaForOneProgram +
+                    listOf("-cp", runCp, "dampf.backend.WeightsDump", c.absolutePath))
+        }
+        for ((c, ran) in execTests.zip(runs)) {
             val name = c.nameWithoutExtension
             val dampfrOut = outDir.resolve("$name.dampfr.txt")
             val javaOut = outDir.resolve("$name.java.txt")
-
-            fun run(cmd: List<String>, out: java.io.File): Pair<Int, String> {
-                val err = ByteArrayOutputStream()
-                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(out).start()
-                p.errorStream.copyTo(err)
-                return p.waitFor() to err.toString(Charsets.UTF_8)
-            }
-
-            val (rc, rerr) = run(listOf(dampfrBin.absolutePath, "weights", c.absolutePath), dampfrOut)
-            val (jc, jerr) = run(
-                listOf("java", "-cp", runCp, "dampf.backend.WeightsDump", c.absolutePath),
-                javaOut,
-            )
+            val (rc, rerr) = ran.first
+            val (jc, jerr) = ran.second
 
             // Either side skipping counts as skipped; a known-passing test cannot skip.
             if (rc == 2 || jc == 2) {
@@ -1186,23 +1190,18 @@ val dampfrFrameLayoutDiff = tasks.register("dampfrFrameLayoutDiff") {
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
-        for (c in execTests) {
+        val runs = inParallel(execTests) { c ->
+            val name = c.nameWithoutExtension
+            runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "frame-layout", c.absolutePath)) to
+                runInto(outDir.resolve("$name.java.txt"), javaForOneProgram +
+                    listOf("-cp", runCp, "dampf.backend.FrameLayoutDump", c.absolutePath))
+        }
+        for ((c, ran) in execTests.zip(runs)) {
             val name = c.nameWithoutExtension
             val dampfrOut = outDir.resolve("$name.dampfr.txt")
             val javaOut = outDir.resolve("$name.java.txt")
-
-            fun run(cmd: List<String>, out: java.io.File): Pair<Int, String> {
-                val err = ByteArrayOutputStream()
-                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(out).start()
-                p.errorStream.copyTo(err)
-                return p.waitFor() to err.toString(Charsets.UTF_8)
-            }
-
-            val (rc, rerr) = run(listOf(dampfrBin.absolutePath, "frame-layout", c.absolutePath), dampfrOut)
-            val (jc, jerr) = run(
-                listOf("java", "-cp", runCp, "dampf.backend.FrameLayoutDump", c.absolutePath),
-                javaOut,
-            )
+            val (rc, rerr) = ran.first
+            val (jc, jerr) = ran.second
 
             if (rc == 2 || jc == 2) {
                 skipped += name
@@ -1325,36 +1324,32 @@ val dampfrTimingDiff = tasks.register("dampfrTimingDiff") {
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
-        for (c in execTests) {
+        val runs = inParallel(execTests) { c ->
+            val name = c.nameWithoutExtension
+            val bundle = outDir.resolve("$name.bundle.txt")   // (dampfr reads what Java writes here)
+            val java = runInto(outDir.resolve("$name.java.txt"), javaForOneProgram +
+                listOf("-cp", runCp, "dampf.backend.TimingDump", c.absolutePath, "--bundle", bundle.absolutePath,
+                    rootProject.file("lib/include").absolutePath))
+            java to if (java.first != 0 || !bundle.exists()) null
+                else runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "timing", bundle.absolutePath))
+        }
+        for ((c, ran) in execTests.zip(runs)) {
             val name = c.nameWithoutExtension
             val dampfrOut = outDir.resolve("$name.dampfr.txt")
             val javaOut = outDir.resolve("$name.java.txt")
-            val bundle = outDir.resolve("$name.bundle.txt")
-
-            fun run(cmd: List<String>, out: java.io.File): Pair<Int, String> {
-                val err = ByteArrayOutputStream()
-                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(out).start()
-                p.errorStream.copyTo(err)
-                return p.waitFor() to err.toString(Charsets.UTF_8)
-            }
-
-            val (jc, jerr) = run(
-                listOf("java", "-cp", runCp, "dampf.backend.TimingDump", c.absolutePath, "--bundle", bundle.absolutePath,
-                    rootProject.file("lib/include").absolutePath),
-                javaOut,
-            )
+            val (jc, jerr) = ran.first
             if (jc == 2) {
                 skipped += name
                 if (name in known) failedKnown += name to "dampf TimingDump skipped (${jerr.lines().firstOrNull()?.take(200) ?: ""})"
                 continue
             }
-            if (jc != 0 || !bundle.exists()) {
+            val dampfrRan = ran.second
+            if (dampfrRan == null) {
                 val msg = "dampf TimingDump exit $jc: ${jerr.lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
                 continue
             }
-
-            val (rc, rerr) = run(listOf(dampfrBin.absolutePath, "timing", bundle.absolutePath), dampfrOut)
+            val (rc, rerr) = dampfrRan
             if (rc != 0) {
                 val msg = "dampfr exit $rc: ${rerr.lines().firstOrNull()?.take(200) ?: ""}"
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
@@ -1480,23 +1475,20 @@ fun registerDampfrLirDiff(
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
-        for (c in cTests) {
+        val kitInclude = rootProject.file("lib/include").absolutePath
+        val runs = inParallel(cTests) { c ->
+            val name = c.nameWithoutExtension
+            runInto(outDir.resolve("$name.java.txt"), javaForOneProgram + listOf("-Ddampf.include=${ownHeaders.absolutePath}",
+                "-cp", runCp, "dampf.backend.LirDump") + flags + listOf(c.absolutePath, kitInclude)) to
+                runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "lir-dump",
+                    "--headers-dir", ownHeaders.absolutePath, "-I", kitInclude) + flags + c.absolutePath)
+        }
+        for ((c, ran) in cTests.zip(runs)) {
             val name = c.nameWithoutExtension
             val dampfrOut = outDir.resolve("$name.dampfr.txt")
             val javaOut = outDir.resolve("$name.java.txt")
-
-            fun run(cmd: List<String>, out: java.io.File): Pair<Int, String> {
-                val err = ByteArrayOutputStream()
-                val p = ProcessBuilder(cmd).redirectErrorStream(false).redirectOutput(out).start()
-                p.errorStream.copyTo(err)
-                return p.waitFor() to err.toString(Charsets.UTF_8)
-            }
-
-            val (jc, jerr) = run(
-                listOf("java", "-Ddampf.include=${ownHeaders.absolutePath}", "-cp", runCp, "dampf.backend.LirDump") + flags
-                    + listOf(c.absolutePath, rootProject.file("lib/include").absolutePath),
-                javaOut,
-            )
+            val (jc, jerr) = ran.first
+            val (rc, rerr) = ran.second
             if (jc == 2) {
                 skipped += name
                 if (name in known) failedKnown += name to "dampf LirDump skipped (${jerr.lines().firstOrNull()?.take(200) ?: ""})"
@@ -1507,9 +1499,6 @@ fun registerDampfrLirDiff(
                 if (name in known) failedKnown += name to msg else failedOther += name to msg
                 continue
             }
-
-            val (rc, rerr) = run(listOf(dampfrBin.absolutePath, "lir-dump", "--headers-dir", ownHeaders.absolutePath,
-                "-I", rootProject.file("lib/include").absolutePath) + flags + c.absolutePath, dampfrOut)
             if (rc == 2) {
                 skipped += name
                 if (name in known) failedKnown += name to "dampfr skipped (${rerr.lines().firstOrNull()?.take(200) ?: ""})"
@@ -1754,13 +1743,11 @@ val dampfrRefusedDiff = tasks.register("dampfrRefusedDiff") {
             folder.resolve("dampfr.txt").writeText(dampfr)
             return dampfr to exit
         }
-        val workers = java.util.concurrent.Executors.newFixedThreadPool(4)
-        val builds = cases.map { it.split('\t') }.map { it to workers.submit(java.util.concurrent.Callable { build(it) }) }
-        workers.shutdown()
-        for ((fields, result) in builds) {
+        val indexed = cases.map { it.split('\t') }
+        for ((fields, result) in indexed.zip(inParallel(indexed) { build(it) })) {
             val (n, name) = fields
             val folder = results.resolve(n)
-            val (dampfr, exit) = result.get()
+            val (dampfr, exit) = result
             val dampf = folder.resolve("dampf.txt").readText().removeSuffix("\n")
             fun line(text: String) = text.lineSequence().first().split(':').take(2)
             val instead = expected.remove(name)
@@ -1792,23 +1779,24 @@ val dampfrRefusedDiff = tasks.register("dampfrRefusedDiff") {
                 .replace(Regex("(:\\d+):\\d+: (?:error|parse|check): "), "$1: ").replace(Regex("(\\.c:\\d+):\\d+$"), "$1")
         }
         val files = refused.listFiles { f -> f.name.endsWith(".c") }!!.sortedBy { it.name }
-        // the timing report, which is there if the program is refused for its time
-        fun report(compiler: String): String {
-            val file = out.resolve("$compiler.timing.txt")
-            return if (file.exists()) file.readText().also { file.delete() } else "none"
-        }
-        val wrong = files.mapNotNull { c ->
-            listOf("dampf", "dampfr").forEach { report(it) }
-            val dampf = refusal("java", "-cp", cp, "dampf.Main", "build", "-o", out.resolve("dampf.sfc").absolutePath,
-                "--entry", "test_main", "-I", kit, c.absolutePath)
+        val wrong = inParallel(files) { c ->
+            val folder = results.resolve(c.nameWithoutExtension)
+            folder.mkdirs()
+            // the timing report, which is there if the program is refused for its time
+            fun report(compiler: String): String {
+                val file = folder.resolve("$compiler.timing.txt")
+                return if (file.exists()) file.readText().also { file.delete() } else "none"
+            }
+            val dampf = refusal(*javaForOneProgram.toTypedArray(), "-cp", cp, "dampf.Main", "build",
+                "-o", folder.resolve("dampf.sfc").absolutePath, "--entry", "test_main", "-I", kit, c.absolutePath)
             val dampfReport = report("dampf")
             val dampfr = listOf("compile", "build").associateWith { command ->
-                refusal(dampfrBin, command, "-I", kit, "--entry", "test_main", "-o", out.resolve("dampfr.sfc").absolutePath, c.absolutePath)
+                refusal(dampfrBin, command, "-I", kit, "--entry", "test_main", "-o", folder.resolve("dampfr.sfc").absolutePath, c.absolutePath)
                     .let { if (report("dampfr") == dampfReport) it else "$it (and another timing report)" }
             }
             if (dampf != "compiled" && dampfr.values.all { it == dampf }) null
             else "${c.name}\n      dampf: $dampf" + dampfr.map { (command, text) -> "\n      dampfr $command: $text" }.joinToString("")
-        }
+        }.filterNotNull()
         println()
         println("dampfrRefusedDiff: ${cases.size - differ.size} of ${cases.size} programs as in dampf; " +
             counts.entries.joinToString { "${it.value} ${it.key}" })
@@ -1848,15 +1836,16 @@ val dampfrArgumentsDiff = tasks.register("dampfrArgumentsDiff") {
             .joinToString(File.pathSeparator) { it.absolutePath }
         val out = layout.buildDirectory.dir("dampfrArgumentsDiff").get().asFile
         val kit = rootProject.file("lib/include").absolutePath
-        val compilers = listOf(listOf("java", "-cp", cp, "dampf.Main"),
+        val compilers = listOf(javaForOneProgram + listOf("-cp", cp, "dampf.Main"),
             listOf(dampfrWorkspace.file("target/release/dampfr").asFile.absolutePath))
 
-        // what a compiler prints for the case, its exit code and its ROM
-        fun result(compiler: List<String>, case: String): Pair<String, ByteArray?> {
+        // what a compiler prints for the case, its exit code and its ROM; both compilers get the same
+        // folder, one after the other, because its path can be in what they print
+        fun result(compiler: List<String>, case: String, folder: File): Pair<String, ByteArray?> {
             val (variables, arguments) = case.split(" ").partition { it.matches(Regex("[A-Z_]+=.*")) }
-            out.deleteRecursively()
-            out.mkdirs()
-            val rom = out.resolve("out.sfc")
+            folder.deleteRecursively()
+            folder.mkdirs()
+            val rom = folder.resolve("out.sfc")
             val process = ProcessBuilder(compiler + listOf("build", "-I", kit, "--entry", "test_main", "-o", rom.absolutePath) + arguments)
                 .directory(cases.parentFile).redirectErrorStream(true)
             process.environment().keys.removeAll { it.startsWith("DAMPF_") }
@@ -1867,8 +1856,10 @@ val dampfrArgumentsDiff = tasks.register("dampfrArgumentsDiff") {
             return "$text\nexit ${running.waitFor()}" to rom.takeIf { it.exists() }?.readBytes()
         }
         val lines = cases.readLines().filter { it.isNotBlank() && !it.startsWith("#") }
-        val wrong = lines.mapNotNull { case ->
-            val (dampf, dampfr) = compilers.map { result(it, case) }
+        out.deleteRecursively()
+        val results = inParallel(lines.withIndex().toList()) { (i, case) -> compilers.map { result(it, case, out.resolve("${i + 1}")) } }
+        val wrong = lines.zip(results).mapNotNull { (case, both) ->
+            val (dampf, dampfr) = both
             when {
                 dampf.first != dampfr.first -> "$case\n--- dampf:\n${dampf.first}\n--- dampfr:\n${dampfr.first}"
                 !(dampf.second contentEquals dampfr.second) -> "$case\n    another ROM"
