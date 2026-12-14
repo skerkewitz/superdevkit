@@ -80,7 +80,7 @@ public final class ExampleDiff {
 
     private static boolean report(List<Outcome> outcomes, List<String> known) {
         List<String> same = outcomes.stream().filter(o -> o.kind() == Kind.SAME).map(Outcome::name).toList();
-        System.out.printf("%nrustExamplesDiff: %d examples, %d with the same ROM byte for byte.%n", outcomes.size(), same.size());
+        System.out.printf("%ndampfrExamplesDiff: %d examples, %d with the same ROM byte for byte.%n", outcomes.size(), same.size());
         System.out.printf(Locale.ROOT, "  %-24s %8s %8s%n", "", "dampf", "dampfr");
         for (Outcome o : outcomes) {
             System.out.printf(Locale.ROOT, "  %-24s %7.1fs %7.1fs  %s%n", o.name(), o.dampfSeconds(), o.dampfrSeconds(), switch (o.kind()) {
