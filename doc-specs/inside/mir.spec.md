@@ -5,8 +5,8 @@ sources:
   - docs/adr/*.md
   - docs/architecture.md
   - docs/testing.md
-  - compiler/src/main/java/dampf/mir/*.java
-  - compiler/src/test/java/dampf/mir/MirTextTest.java
+  - compiler/dampf/src/main/java/dampf/mir/*.java
+  - compiler/dampf/src/test/java/dampf/mir/MirTextTest.java
 audience: Readers who want to read dampf's MIR, with `dampf mir`, or work on a pass
 ---
 

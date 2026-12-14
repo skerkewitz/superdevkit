@@ -1,20 +1,20 @@
 ---
 title: The C subset
 sources:
-  - compiler/src/main/resources/dampf/include/string.h
+  - compiler/dampf/src/main/resources/dampf/include/string.h
   - docs/ADR.md
   - docs/adr/*.md
   - docs/subset.md
-  - compiler/src/main/resources/dampf/include/stdint.h
-  - compiler/src/main/resources/dampf/include/dampf.h
-  - compiler/src/main/java/dampf/frontend/AstBuilder.java
-  - compiler/src/main/java/dampf/frontend/Preprocessor.java
-  - compiler/src/main/java/dampf/frontend/pp/*.java
-  - compiler/src/test/resources/exec/pointer_to_int.c
-  - compiler/src/main/java/dampf/check/CallGraph.java
-  - compiler/src/main/java/dampf/check/ContextCopies.java
-  - compiler/src/test/java/dampf/frontend/*.java
-  - compiler/src/test/resources/warnings/overflow.c
+  - compiler/dampf/src/main/resources/dampf/include/stdint.h
+  - compiler/dampf/src/main/resources/dampf/include/dampf.h
+  - compiler/dampf/src/main/java/dampf/frontend/AstBuilder.java
+  - compiler/dampf/src/main/java/dampf/frontend/Preprocessor.java
+  - compiler/dampf/src/main/java/dampf/frontend/pp/*.java
+  - compiler/dampf/src/test/resources/exec/pointer_to_int.c
+  - compiler/dampf/src/main/java/dampf/check/CallGraph.java
+  - compiler/dampf/src/main/java/dampf/check/ContextCopies.java
+  - compiler/dampf/src/test/java/dampf/frontend/*.java
+  - compiler/dampf/src/test/resources/warnings/overflow.c
 audience: Users who need to know whether a construct is accepted, and what it means
 ---
 

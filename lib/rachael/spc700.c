@@ -1,6 +1,6 @@
 /*
  * Rachael's SPC700, the SNES's sound CPU (ADR-6G3QXFJ0): all 256 opcodes, cycle by cycle, a port
- * of dampf's (compiler/src/main/java/dampf/emu/Spc700.java). Every bus call is one cycle: a read,
+ * of dampf's (compiler/dampf/src/main/java/dampf/emu/Spc700.java). Every bus call is one cycle: a read,
  * a write or an idle cycle, in the order the chip makes them, dummy reads included (a read of a
  * timer's counter clears it, so they matter). Checked against the SingleStepTests SPC700 suite and
  * against dampf's SPC700 on random states (RachaelSpc700Test).

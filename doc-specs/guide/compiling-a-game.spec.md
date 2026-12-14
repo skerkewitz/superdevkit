@@ -1,18 +1,18 @@
 ---
 title: Compiling a game
 sources:
-  - compiler/src/main/java/dampf/ConfigFile.java
+  - compiler/dampf/src/main/java/dampf/ConfigFile.java
   - cli/src/main/java/superdevkit/project/Build.java
   - examples/ertuep/superdevkit.toml
   - examples/ertuep/README.md
   - docs/adr/6F3CJW9N-options-can-be-kept-in-an-argument-file-given-by.md
   - README.md
-  - compiler/src/main/java/dampf/Main.java
-  - compiler/src/main/java/dampf/Compiler.java
-  - compiler/src/main/java/dampf/emu/ExampleProfile.java
+  - compiler/dampf/src/main/java/dampf/Main.java
+  - compiler/dampf/src/main/java/dampf/Compiler.java
+  - compiler/dampf/src/main/java/dampf/emu/ExampleProfile.java
   - reference/README.md
   - lib/snes/README.md
-  - compiler/src/main/resources/dampf/include/dampf.h
+  - compiler/dampf/src/main/resources/dampf/include/dampf.h
 audience: Users moving from one example file to the many files of a real game, and users of `superdevkit build snes` who call dampf on their game themselves
 ---
 

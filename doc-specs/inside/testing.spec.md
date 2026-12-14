@@ -5,21 +5,21 @@ sources:
   - docs/timing.md
   - dev/README.md
   - README.md
-  - compiler/build.gradle.kts
+  - compiler/dampf/build.gradle.kts
   - .github/workflows/build.yml
   - tools/web_check/README.md
   - docs/adr/6FD2DGP0-*.md
   - docs/adr/6FD1Y6W2-*.md
-  - compiler/src/test/java/dampf/ExamplesTest.java
-  - compiler/src/test/java/dampf/exec/*.java
-  - compiler/src/test/java/dampf/emu/*.java
-  - compiler/src/test/java/dampf/lib/*.java
-  - compiler/src/test/java/dampf/frontend/pp/*.java
-  - compiler/src/test/java/dampf/PublishedDataTest.java
-  - compiler/src/test/java/dampf/IrqCheckTest.java
-  - compiler/src/test/java/dampf/ModesPictureTest.java
-  - compiler/src/test/java/dampf/AsmDeclarationTest.java
-  - compiler/src/test/java/dampf/MusicCheckTest.java
+  - compiler/dampf/src/test/java/dampf/ExamplesTest.java
+  - compiler/dampf/src/test/java/dampf/exec/*.java
+  - compiler/dampf/src/test/java/dampf/emu/*.java
+  - compiler/dampf/src/test/java/dampf/lib/*.java
+  - compiler/dampf/src/test/java/dampf/frontend/pp/*.java
+  - compiler/dampf/src/test/java/dampf/PublishedDataTest.java
+  - compiler/dampf/src/test/java/dampf/IrqCheckTest.java
+  - compiler/dampf/src/test/java/dampf/ModesPictureTest.java
+  - compiler/dampf/src/test/java/dampf/AsmDeclarationTest.java
+  - compiler/dampf/src/test/java/dampf/MusicCheckTest.java
 audience: Contributors, and users who want to know why they can trust dampf's output
 ---
 
@@ -45,14 +45,14 @@ test layers, what each catches, and how to run them.
 4. **Running the tests** – the Gradle calls with their properties, as a table. That the test
    classes run in parallel JVMs, and what that asks of a test that writes files. The build of
    every pull request on GitHub Actions, and what it leaves out.
-5. **Adding an execution test** – what a test program in `compiler/src/test/resources/exec/` looks like
+5. **Adding an execution test** – what a test program in `compiler/dampf/src/test/resources/exec/` looks like
    and what makes it pass.
 6. **When something hangs** – from `docs/testing.md`.
 
 ## Pay attention to
 
-- The properties exactly as `compiler/build.gradle.kts` reads them.
-- Every test class the page names exists under `compiler/src/test` or `cli/src/test`.
+- The properties exactly as `compiler/dampf/build.gradle.kts` reads them.
+- Every test class the page names exists under `compiler/dampf/src/test` or `cli/src/test`.
 
 ## Out of scope
 

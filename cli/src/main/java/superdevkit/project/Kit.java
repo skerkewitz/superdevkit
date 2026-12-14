@@ -8,7 +8,7 @@ import java.nio.file.Path;
  * superdevkit.toml names with {@code kit} (working on the kit and a game at once; the kit's own
  * examples name the repository), else the installation this command runs from, whose version
  * must be the one {@code superdevkit} asks for. A kit folder has the library (lib/) and dampf's
- * headers (include/ in an installation, compiler/src/main/resources/dampf/include in the
+ * headers (include/ in an installation, compiler/dampf/src/main/resources/dampf/include in the
  * repository).
  */
 public record Kit(Path home) {
@@ -78,6 +78,6 @@ public record Kit(Path home) {
     public Path dampfInclude() {
         Path installed = home.resolve("include");
         return Files.isRegularFile(installed.resolve("stdint.h")) ? installed
-                : home.resolve("compiler/src/main/resources/dampf/include");
+                : home.resolve("compiler/dampf/src/main/resources/dampf/include");
     }
 }

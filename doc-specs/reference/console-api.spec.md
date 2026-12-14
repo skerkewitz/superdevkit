@@ -37,9 +37,9 @@ sources:
   - docs/adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md
   - cli/src/main/java/superdevkit/project/Project.java
   - cli/src/main/java/superdevkit/project/Build.java
-  - compiler/src/test/java/dampf/lib/LibApiTest.java
-  - compiler/src/test/java/dampf/lib/LibCostTest.java
-  - compiler/src/test/java/dampf/lib/LibNamesTest.java
+  - compiler/dampf/src/test/java/dampf/lib/LibApiTest.java
+  - compiler/dampf/src/test/java/dampf/lib/LibCostTest.java
+  - compiler/dampf/src/test/java/dampf/lib/LibNamesTest.java
   - examples/hello/src/*.c
   - examples/mode7/src/*.c
   - dev/irq_check/src/*.c

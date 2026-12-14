@@ -17,12 +17,12 @@ cd "$(dirname "$0")/.."
 COUNT=${1:-5000}
 JOBS=${JOBS:-$(( $(nproc) / 2 ))}
 [ "$JOBS" -ge 1 ] || JOBS=1
-./gradlew -q :compiler:soakClasspath
-CP=$(cat compiler/build/soak/classpath.txt)
+./gradlew -q :dampf:soakClasspath
+CP=$(cat compiler/dampf/build/soak/classpath.txt)
 OUT=$(pwd)/build/soak
 rm -rf "$OUT"
 mkdir -p "$OUT"
-JAVA="java -Xmx2g ${JAVA_OPTS:--XX:+UseSerialGC} -Ddampf.include=compiler/src/main/resources/dampf/include -cp $CP dampf.exec.RandomSoak"
+JAVA="java -Xmx2g ${JAVA_OPTS:--XX:+UseSerialGC} -Ddampf.include=compiler/dampf/src/main/resources/dampf/include -cp $CP dampf.exec.RandomSoak"
 SHARE=$(( (COUNT + JOBS - 1) / JOBS ))
 for gen in loop counting copy random; do
     first=${2:-$($JAVA first $gen)}

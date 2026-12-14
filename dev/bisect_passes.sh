@@ -9,8 +9,8 @@
 # succeeds with no pass and fails with all of them, finds the smallest n at which it fails, and
 # names the n-th application: the pass and the function it broke. For example:
 #
-#   dev/bisect_passes.sh ./gradlew :compiler:test --tests dampf.exec.ExecutionTest -Pexec=loops
-#   dev/bisect_passes.sh ./gradlew :compiler:test --tests dampf.exec.RandomProgramTest -PrandomSeed=1234 -Prandom=1
+#   dev/bisect_passes.sh ./gradlew :dampf:test --tests dampf.exec.ExecutionTest -Pexec=loops
+#   dev/bisect_passes.sh ./gradlew :dampf:test --tests dampf.exec.RandomProgramTest -PrandomSeed=1234 -Prandom=1
 #   dev/bisect_passes.sh sh -c 'dampf build --entry test_main -o /tmp/t.sfc t.c && ./check_rom.sh /tmp/t.sfc'
 #
 # A test command should run one program: the limit counts per program, so with several the

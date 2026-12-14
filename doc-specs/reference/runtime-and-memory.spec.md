@@ -4,13 +4,13 @@ sources:
   - docs/ADR.md
   - docs/adr/*.md
   - docs/memory-map.md
-  - compiler/src/main/resources/dampf/snes/runtime.s
-  - compiler/src/main/java/dampf/snes/RomBuilder.java
-  - compiler/src/main/java/dampf/backend/FrameLayout.java
-  - compiler/src/main/java/dampf/backend/VariableBanks.java
+  - compiler/dampf/src/main/resources/dampf/snes/runtime.s
+  - compiler/dampf/src/main/java/dampf/snes/RomBuilder.java
+  - compiler/dampf/src/main/java/dampf/backend/FrameLayout.java
+  - compiler/dampf/src/main/java/dampf/backend/VariableBanks.java
   - README.md
-  - compiler/src/main/java/dampf/mir/PointerOffsets.java
-  - compiler/src/main/java/dampf/mir/PointerParams.java
+  - compiler/dampf/src/main/java/dampf/mir/PointerOffsets.java
+  - compiler/dampf/src/main/java/dampf/mir/PointerParams.java
   - docs/optimizations.md
   - lib/snes/README.md
   - docs/sound.md

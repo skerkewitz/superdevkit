@@ -6,14 +6,14 @@ import java.util.spi.ToolProvider
 // The superdevkit command (ADR-6F3CJZBY; docs/archive/superdevkit-transition.md, 7.4): init, build and run
 // come with M7. It builds the distribution: both launchers in bin/, the jars in java/, dampf's
 // headers in include/ (ADR-6F60Z9QJ), installed to the root's build/install/superdevkit.
-evaluationDependsOn(":compiler")   // its launcher and headers go into the distribution
+evaluationDependsOn(":dampf")   // its launcher and headers go into the distribution
 
 plugins {
     application
 }
 
 dependencies {
-    implementation(project(":compiler"))
+    implementation(project(":dampf"))
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -51,8 +51,8 @@ val sourceStamp = tasks.register<JavaExec>("sourceStamp") {
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass = "superdevkit.project.SourceStamp"
     args(rootProject.projectDir.path, out.get().asFile.path)
-    inputs.files(rootProject.files("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts", "compiler/build.gradle.kts"))
-    inputs.files(rootProject.fileTree("cli/src/main"), rootProject.fileTree("compiler/src/main"))
+    inputs.files(rootProject.files("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts", "compiler/dampf/build.gradle.kts"))
+    inputs.files(rootProject.fileTree("cli/src/main"), rootProject.fileTree("compiler/dampf/src/main"))
     outputs.file(out)
 }
 
@@ -60,8 +60,8 @@ distributions {
     main {
         distributionBaseName = "superdevkit"
         contents {
-            from(project(":compiler").tasks.named("startScripts")) { into("bin") }
-            from(project(":compiler").file("src/main/resources/dampf/include")) { into("include") }
+            from(project(":dampf").tasks.named("startScripts")) { into("bin") }
+            from(project(":dampf").file("src/main/resources/dampf/include")) { into("include") }
             // the kit, so that the installation is a superdevkit home with all a game needs
             // (ADR-6F60Z9QJ): the library, the tools, the examples, dev/replay.sh (a recording on the SNES side)
             from(rootProject.file("lib")) { into("lib") }

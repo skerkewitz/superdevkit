@@ -1,0 +1,12 @@
+# dampfr, the Rust compiler (ADR-6H7WYDFK): one workspace, so one Cargo.lock
+# and one target/. The command is target/release/dampfr.
+[workspace]
+resolver = "3"
+members = ["frontend", "mir", "codegen", "emu"]
+
+[profile.dev]
+opt-level = 0
+
+[profile.release]
+opt-level = 3
+lto = "thin"

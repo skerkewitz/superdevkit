@@ -1,0 +1,15 @@
+[package]
+name = "dampfr-emu"
+version = "0.1.0"
+edition = "2024"
+description = "Rust port of dampf's SNES emulator (compiler/dampf/src/main/java/dampf/emu)."
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "dampfr_emu"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dampfr-emu"
+path = "src/bin/dampfr_emu.rs"
