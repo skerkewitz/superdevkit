@@ -156,8 +156,8 @@ Later, bigger pieces (an ADR when decided):
 
 - **`superdevkit studio`, the next steps.** The studio is a Rust server in `server/` and a React app in
   `studio/` on one project folder (ADR-6HB88C5F): files as a tree, code in an editor with highlighting,
-  changes on disk shown at once. Next, in this order: building and running the game from the studio (the
-  build's output in a panel, the web build in a pane, Rachael's window from it); the BRR Lab and the Map Lab
+  changes on disk shown at once, the game built and run with the kit's command (its output in a panel,
+  errors linked to their lines, the web build in a tab). Next, in this order: the BRR Lab and the Map Lab
   as views of the app on the API, with the kit's converters instead of their own copies (the BRR Lab plays
   the bytes of `superdevkit sfx`, so what is heard is what the SNES plays); Krautrecker as a package, its
   editor in a tab; then the Pixel Lab and the explorer. Open: how the studio gets into the release, and

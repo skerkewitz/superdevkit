@@ -11,10 +11,15 @@ What it does so far:
   Markdown, saved with Ctrl+S; pictures as pictures, at three times their size;
 - new file, new folder, rename and delete;
 - what changes on disk (an agent, the build) appears at once: in the tree, and in an open file without
-  changes of its own; a file with changes says that the disk has another version and lets you choose.
+  changes of its own; a file with changes says that the disk has another version and lets you choose;
+- building and running the game: a target (the web, this machine's desktop, the SNES in Mesen), Build,
+  ▶ Run and ■ Stop. The output of the kit's command appears below the files, errors and warnings in their
+  colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
+  the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
+  Mesen. Stop ends the build, or the game it started.
 
-Next: building and running the game from the studio, then the labs, one by one (roadmap, "Explorer and
-tooling").
+The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
+the project's own game. Next: the labs, one by one (roadmap, "Explorer and tooling").
 
 ## Working on it
 
@@ -42,7 +47,9 @@ In Gradle, `studioWebCheck` runs `npm ci` when needed, the build and the tests; 
 | File | What it is |
 | --- | --- |
 | `src/main.tsx` | takes the token from the address and starts the app |
-| `src/App.tsx` | the window: tree, tabs, the actions on files, the changes on disk |
+| `src/App.tsx` | the window: tree, tabs, the actions on files, the changes on disk, building and running |
+| `src/Output.tsx` | the output of the last build or run |
+| `src/output.ts` | the places in a line of output, and how a line reads (error, warning) |
 | `src/Tree.tsx` | the tree of the project's files |
 | `src/Editor.tsx` | CodeMirror with the studio's colours |
 | `src/api.ts` | the client of the server's API |

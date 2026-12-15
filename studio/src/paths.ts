@@ -37,7 +37,9 @@ export function badName(name: string): string | null {
 export type FileKind =
   | { view: 'text'; language: Language }
   | { view: 'image' }
-  | { view: 'binary' };
+  | { view: 'binary' }
+  /** not a file: the game's web build, in a frame */
+  | { view: 'game' };
 
 export type Language = 'c' | 'asm' | 'json' | 'toml' | 'markdown' | 'plain';
 

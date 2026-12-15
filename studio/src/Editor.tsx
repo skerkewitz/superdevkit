@@ -18,6 +18,13 @@ import {
 import { tags } from '@lezer/highlight';
 import type { Language } from './paths';
 
+/** A place the editor goes to; a new `seq` goes there again. */
+export interface Goto {
+  line: number;
+  column?: number;
+  seq: number;
+}
+
 function languageSupport(language: Language): Extension {
   switch (language) {
     case 'c': return cpp();
@@ -29,17 +36,27 @@ function languageSupport(language: Language): Extension {
   }
 }
 
-/** The colours of the code, from the studio's palette (studio.css). */
+/**
+ * The colours of the code, from the studio's palette (studio.css). Keywords are pink and bold, as in
+ * Eclipse, and C's own types (void, int, unsigned) count as keywords; named types (uint16_t) are teal,
+ * functions blue, so that the three never look alike.
+ */
 const highlight = HighlightStyle.define([
-  { tag: [tags.keyword, tags.controlKeyword, tags.modifier], color: 'var(--primary)' },
-  { tag: [tags.typeName, tags.standard(tags.typeName)], color: 'var(--secondary)' },
-  { tag: [tags.string, tags.special(tags.string), tags.character], color: 'var(--success-bright)' },
-  { tag: [tags.number, tags.bool, tags.null], color: 'var(--warning)' },
+  {
+    tag: [tags.keyword, tags.controlKeyword, tags.modifier, tags.operatorKeyword, tags.definitionKeyword,
+      tags.moduleKeyword, tags.standard(tags.typeName)],
+    color: 'var(--code-keyword)',
+    fontWeight: 'bold',
+  },
+  { tag: [tags.typeName], color: 'var(--code-type)' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.definition(tags.variableName))], color: 'var(--code-function)' },
+  { tag: [tags.labelName], color: 'var(--code-function)' },
+  { tag: [tags.string, tags.special(tags.string), tags.character], color: 'var(--code-string)' },
+  { tag: [tags.number, tags.bool, tags.null], color: 'var(--code-number)' },
   { tag: [tags.comment, tags.lineComment, tags.blockComment], color: 'var(--text-muted)', fontStyle: 'italic' },
-  { tag: [tags.processingInstruction, tags.meta], color: 'var(--danger-text)' },
-  { tag: [tags.function(tags.variableName), tags.labelName], color: 'var(--secondary)' },
+  { tag: [tags.processingInstruction, tags.meta], color: 'var(--code-preprocessor)' },
   { tag: [tags.heading], color: 'var(--primary)', fontWeight: 'bold' },
-  { tag: [tags.propertyName], color: 'var(--secondary)' },
+  { tag: [tags.propertyName], color: 'var(--code-type)' },
 ]);
 
 const theme = EditorView.theme({
@@ -63,9 +80,10 @@ interface Props {
   language: Language;
   onChange: (text: string) => void;
   onSave: () => void;
+  goto?: Goto;
 }
 
-export function Editor({ text, revision, language, onChange, onSave }: Props) {
+export function Editor({ text, revision, language, onChange, onSave, goto }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // the latest callbacks, for the editor's listeners, which are made once
@@ -92,6 +110,17 @@ export function Editor({ text, revision, language, onChange, onSave }: Props) {
     return () => view.current?.destroy();
     // made again for another language or a file read again; typing changes `text` but not `revision`
   }, [language, revision]);
+
+  // to a place, when asked (also right after the editor was made)
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !goto) return;
+    const doc = v.state.doc;
+    const line = doc.line(Math.min(Math.max(goto.line, 1), doc.lines));
+    const at = Math.min(line.from + Math.max((goto.column ?? 1) - 1, 0), line.to);
+    v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) });
+    v.focus();
+  }, [goto?.seq, language, revision]);
 
   return <div className="editor" ref={host} />;
 }

@@ -1,11 +1,13 @@
 /**
- * The studio: the project's files on the left, the open files as tabs on the right. Everything goes
- * through the server's API; what changes on disk (an agent writing, the build) reaches the page by its
- * events, so the tree and the open files stay current.
+ * The studio: the project's files on the left, the open files as tabs on the right, the output of the
+ * last build or run below them; the game's web build is a tab too. Everything goes through the server's
+ * API; what changes on disk (an agent writing, the build) and what a job prints reach the page by its
+ * events, so the tree, the open files and the output stay current.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Api, ApiError, type ProjectInfo } from './api';
-import { Editor } from './Editor';
+import { Api, ApiError, type Job, type ProjectInfo } from './api';
+import { Editor, type Goto } from './Editor';
+import { Output } from './Output';
 import { badName, baseName, fileKind, isInside, join, parent, type FileKind } from './paths';
 import { Tree } from './Tree';
 
@@ -23,9 +25,23 @@ interface OpenFile {
   /** a picture, as an object URL */
   imageUrl?: string;
   size: number;
+  /** where the editor goes when it opens or this changes (a place in the build's output) */
+  goto?: Goto;
 }
 
 const decoder = new TextDecoder();
+
+/** The tab of the game's web build. */
+const GAME = ':game';
+
+/** The targets the studio offers, with the desktop's of this machine. */
+function targets(desktop: string): { id: string; label: string }[] {
+  return [
+    { id: 'web', label: 'Web (here)' },
+    { id: desktop, label: `Desktop (${desktop})` },
+    { id: 'snes', label: 'SNES (Mesen)' },
+  ];
+}
 
 export function App({ api }: { api: Api }) {
   const [project, setProject] = useState<ProjectInfo | null>(null);
@@ -35,6 +51,13 @@ export function App({ api }: { api: Api }) {
   const [active, setActive] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ path: string; dir: boolean }>({ path: '', dir: true });
   const [refresh, setRefresh] = useState({ count: 0, dirs: new Set<string>() as ReadonlySet<string> });
+  const [job, setJob] = useState<Job | null>(null);
+  const [outputOpen, setOutputOpen] = useState(false);
+  const [target, setTarget] = useState('web');
+  // rises with every web build that is shown, so the game's frame loads it anew
+  const [gameRun, setGameRun] = useState(0);
+  // the id of a web build that is to be shown when it ends well ("Run" on the web)
+  const showWhenBuilt = useRef<number | null>(null);
   // the tabs as they are now, for the listener of changes, which is made once
   const tabsNow = useRef(tabs);
   tabsNow.current = tabs;
@@ -43,6 +66,7 @@ export function App({ api }: { api: Api }) {
   const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
 
   useEffect(() => {
+    api.job().then(setJob).catch(() => {});
     api.project().then(setProject).catch((e) => {
       setError(e instanceof ApiError && e.status === 401
         ? 'The studio does not know this page: open the address superdevkit-studio printed.'
@@ -62,8 +86,15 @@ export function App({ api }: { api: Api }) {
     return { path, kind, text, saved: text, size: bytes.length };
   }, [api]);
 
-  // what changed on disk: the folders in the tree, and the open files
-  useEffect(() => api.watch((paths) => {
+  // what changed on disk (the folders in the tree, the open files), and what the job prints
+  const showGame = useCallback(() => {
+    setGameRun((n) => n + 1);
+    setTabs((old) => (old.some((t) => t.path === GAME) ? old
+      : [...old, { path: GAME, kind: { view: 'game' }, text: '', saved: '', revision: 0, onDisk: 'same', size: 0 }]));
+    setActive(GAME);
+  }, []);
+
+  const changed = useCallback((paths: string[]) => {
     const dirs = new Set<string>();
     for (const p of paths) {
       dirs.add(parent(p));
@@ -72,7 +103,7 @@ export function App({ api }: { api: Api }) {
     setRefresh((old) => ({ count: old.count + 1, dirs }));
     const everything = paths.includes('');
     for (const tab of tabsNow.current) {
-      if (!everything && !paths.includes(tab.path)) continue;
+      if (tab.kind.view === 'game' || (!everything && !paths.includes(tab.path))) continue;
       readFile(tab.path).then((fresh) => setTabs((now) => now.map((t) => {
         if (t.path !== tab.path) return t;
         if (fresh.kind.view === 'image') {
@@ -84,7 +115,42 @@ export function App({ api }: { api: Api }) {
         return { ...t, text: fresh.text, saved: fresh.saved, size: fresh.size, revision: t.revision + 1, onDisk: 'same' };
       }))).catch(() => setTabs((now) => now.map((t) => (t.path === tab.path ? { ...t, onDisk: 'removed' } : t))));
     }
-  }, setConnected), [api, readFile]);
+  }, [readFile]);
+
+  useEffect(() => api.watch({
+    change: changed,
+    jobStart: (started) => { setJob(started); setOutputOpen(true); },
+    jobLine: (id, line) => setJob((j) => (j && j.id === id ? { ...j, lines: [...j.lines, line] } : j)),
+    jobEnd: (id, exit, stopped) => {
+      setJob((j) => (j && j.id === id ? { ...j, running: false, exit, stopped } : j));
+      if (showWhenBuilt.current === id) {
+        showWhenBuilt.current = null;
+        if (exit === 0 && !stopped) showGame();
+      }
+    },
+    lost: () => { changed(['']); api.job().then(setJob).catch(() => {}); },
+    connected: setConnected,
+  }), [api, changed, showGame]);
+
+  const startJob = async (command: 'build' | 'run') => {
+    try {
+      // the web build runs here, in the Game tab; the kit's own run of the web serves a page of its own
+      const started = await api.startJob(target === 'web' ? 'build' : command, target);
+      setJob(started);
+      setOutputOpen(true);
+      if (command === 'run' && target === 'web') showWhenBuilt.current = started.id;
+    } catch (e) {
+      report(e);
+    }
+  };
+
+  const stopJob = async () => {
+    try {
+      await api.stopJob();
+    } catch (e) {
+      report(e);
+    }
+  };
 
   // a warning before the page closes with unsaved changes
   const dirty = tabs.some((t) => t.text !== t.saved);
@@ -95,12 +161,17 @@ export function App({ api }: { api: Api }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  const open = useCallback(async (path: string) => {
+  /** Opens a file in a tab, or shows its tab; with a line, the editor goes there. */
+  const open = useCallback(async (path: string, line?: number, column?: number) => {
     setActive(path);
-    if (tabs.some((t) => t.path === path)) return;
+    const goto = line === undefined ? undefined : { line, column, seq: Date.now() };
+    if (tabs.some((t) => t.path === path)) {
+      if (goto) setTabs((old) => old.map((t) => (t.path === path ? { ...t, goto } : t)));
+      return;
+    }
     try {
       const file = await readFile(path);
-      setTabs((old) => (old.some((t) => t.path === path) ? old : [...old, { ...file, revision: 0, onDisk: 'same' }]));
+      setTabs((old) => (old.some((t) => t.path === path) ? old : [...old, { ...file, revision: 0, onDisk: 'same', goto }]));
     } catch (e) {
       report(e);
     }
@@ -137,14 +208,14 @@ export function App({ api }: { api: Api }) {
   };
 
   // the folder new entries go into: the selected folder, or the folder of the selected file
-  const target = selected.dir ? selected.path : parent(selected.path);
+  const folder = selected.dir ? selected.path : parent(selected.path);
 
   const create = async (dir: boolean) => {
-    const name = window.prompt(`New ${dir ? 'folder' : 'file'} in ${target === '' ? project?.folder ?? 'the project' : target}:`);
+    const name = window.prompt(`New ${dir ? 'folder' : 'file'} in ${folder === '' ? project?.folder ?? 'the project' : folder}:`);
     if (name === null) return;
     const why = badName(name);
     if (why) return fail(why);
-    const path = join(target, name);
+    const path = join(folder, name);
     try {
       if (dir) {
         await api.makeDir(path);
@@ -199,12 +270,31 @@ export function App({ api }: { api: Api }) {
       <header className="topbar">
         <span className="brand">superdevkit studio</span>
         <span className="project">{project?.name ?? '…'}</span>
+        {project && (
+          <div className="run-controls">
+            <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Target" disabled={job?.running}>
+              {targets(project.desktop).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+            </select>
+            <button
+              onClick={() => void startJob('build')}
+              disabled={!project.superdevkit || job?.running}
+              title={project.superdevkit ? `superdevkit build ${target}` : 'The server found no superdevkit command'}
+            >Build</button>
+            <button
+              className="primary"
+              onClick={() => void startJob('run')}
+              disabled={!project.superdevkit || job?.running}
+              title={target === 'web' ? 'Build for the web and play it in the Game tab' : `superdevkit run ${target}`}
+            >▶ Run</button>
+            <button onClick={() => void stopJob()} disabled={!job?.running} title="Stop the build, or the game it started">■ Stop</button>
+          </div>
+        )}
         <span className={`status ${connected ? 'up' : 'down'}`} title={connected ? 'Changes on disk arrive' : 'No connection to the server'}>
           {connected ? '● live' : '○ offline'}
         </span>
       </header>
       {error && (
-        <div className="error" role="alert">
+        <div className="alert" role="alert">
           <span>{error}</span>
           <button onClick={() => setError(null)} aria-label="Dismiss">×</button>
         </div>
@@ -239,7 +329,7 @@ export function App({ api }: { api: Api }) {
                 onClick={() => setActive(t.path)}
                 title={t.path}
               >
-                <span>{baseName(t.path)}{t.text !== t.saved ? ' •' : ''}</span>
+                <span>{t.path === GAME ? '▶ Game' : baseName(t.path)}{t.text !== t.saved ? ' •' : ''}</span>
                 <button onClick={(e) => { e.stopPropagation(); close(t.path); }} aria-label={`Close ${t.path}`}>×</button>
               </div>
             ))}
@@ -259,12 +349,23 @@ export function App({ api }: { api: Api }) {
                   text={current.text}
                   revision={current.revision}
                   language={current.kind.language}
+                  goto={current.goto}
                   onChange={(text) => setTabs((old) => old.map((t) => (t.path === current.path ? { ...t, text } : t)))}
                   onSave={() => void save(current.path)}
                 />
               )}
               {current.kind.view === 'image' && (
                 <div className="image"><img src={current.imageUrl} alt={current.path} /></div>
+              )}
+              {current.kind.view === 'game' && (
+                <iframe
+                  key={gameRun}
+                  className="game"
+                  src={`/game/?run=${gameRun}`}
+                  title="The game's web build"
+                  allow="gamepad; autoplay; fullscreen"
+                  onLoad={(e) => e.currentTarget.focus()}
+                />
               )}
               {current.kind.view === 'binary' && (
                 <div className="empty">{current.path}: {current.size} bytes, not text. A lab for it comes later.</div>
@@ -273,6 +374,7 @@ export function App({ api }: { api: Api }) {
           ) : (
             <div className="empty">Choose a file on the left.</div>
           )}
+          <Output job={job} open={outputOpen} onToggle={() => setOutputOpen((o) => !o)} onPlace={(path, line, column) => void open(path, line, column)} />
         </section>
       </div>
     </div>

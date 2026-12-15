@@ -10,7 +10,11 @@
 //! | `PUT /api/files/<path>` | writes the body as the file, in one step (a new file, or over an old one) |
 //! | `DELETE /api/entries/<path>` | removes the file, or the folder with all it holds |
 //! | `POST /api/move` | `{"from", "to"}`: renames or moves; nothing may be at `to` |
-//! | `GET /api/events` | server-sent events: `change`, with the paths that changed on disk |
+//! | `GET /api/events` | server-sent events: `change`, with the paths that changed on disk; `job-start`, `job-line`, `job-end` |
+//! | `GET /api/jobs` | the current or last job (jobs.rs), with its output; `null` before the first |
+//! | `POST /api/jobs` | `{"command", "target", "debug"}`: starts `superdevkit build|run TARGET`; 409 while one runs |
+//! | `POST /api/jobs/stop` | stops the running job and what it started; 404 if none runs |
+//! | `GET /game/<path>` | the project's web build, `build/web` (no token: a page loads its own files) |
 //!
 //! An error answers with `{"error": "..."}` and 400 (a path that is no path), 403 (outside the
 //! project), 404, 409 (something is already there) or 500.
@@ -30,8 +34,9 @@ use serde::{Deserialize, Serialize};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
 
-use crate::AppState;
+use crate::jobs::{JobError, JobInfo, JobRequest};
 use crate::paths::{PathError, is_hidden};
+use crate::{AppState, ServerEvent};
 
 /// An error of the API, as its answer.
 pub struct ApiError(PathError);
@@ -67,10 +72,19 @@ type Result<T> = std::result::Result<T, ApiError>;
 pub struct ProjectInfo {
     name: String,
     folder: String,
+    /// this machine's desktop target, linux or win64
+    desktop: &'static str,
+    /// whether the kit's command was found, so that the game can be built
+    superdevkit: bool,
 }
 
 pub async fn project(State(state): State<AppState>) -> Json<ProjectInfo> {
-    Json(ProjectInfo { name: state.project.name(), folder: state.project.folder_name() })
+    Json(ProjectInfo {
+        name: state.project.name(),
+        folder: state.project.folder_name(),
+        desktop: crate::jobs::desktop_target(),
+        superdevkit: state.jobs.has_command(),
+    })
 }
 
 #[derive(Serialize)]
@@ -190,13 +204,56 @@ pub async fn rename(State(state): State<AppState>, Json(m): Json<Move>) -> Resul
 }
 
 pub async fn events(State(state): State<AppState>) -> Sse<impl Stream<Item = std::result::Result<Event, Infallible>>> {
-    let stream = BroadcastStream::new(state.changes.subscribe()).map(|paths| {
-        // a reader that fell behind lost some paths: "" tells it to read everything again
-        let paths = paths.unwrap_or_else(|_| vec![String::new()]);
-        Ok(Event::default().event("change").data(serde_json::to_string(&paths).expect("a list of strings")))
+    let stream = BroadcastStream::new(state.events.subscribe()).map(|event| {
+        // a reader that fell behind lost events: `lost` tells it to read the files and the job again
+        let event = event.unwrap_or_else(|_| ServerEvent::new("lost", &serde_json::Value::Null));
+        Ok(Event::default().event(event.name).data(event.data))
     });
     Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
 }
+
+pub async fn current_job(State(state): State<AppState>) -> Json<Option<JobInfo>> {
+    Json(state.jobs.current())
+}
+
+pub async fn start_job(State(state): State<AppState>, Json(request): Json<JobRequest>) -> Response {
+    match state.jobs.start(&request) {
+        Ok(job) => (StatusCode::ACCEPTED, Json(job)).into_response(),
+        Err(e) => {
+            let (status, why) = match e {
+                JobError::Invalid(why) => (StatusCode::BAD_REQUEST, why),
+                JobError::Busy => (StatusCode::CONFLICT, "a job is running: stop it first".to_string()),
+                JobError::NoCommand(why) => (StatusCode::SERVICE_UNAVAILABLE, why),
+            };
+            (status, Json(serde_json::json!({ "error": why }))).into_response()
+        }
+    }
+}
+
+pub async fn stop_job(State(state): State<AppState>) -> Result<StatusCode> {
+    if state.jobs.stop() { Ok(StatusCode::NO_CONTENT) } else { Err(PathError::NotFound.into()) }
+}
+
+/// The web build's page.
+pub async fn game_index(state: State<AppState>) -> Result<Response> {
+    game_file(state, Path(String::from("index.html"))).await
+}
+
+/// A file of the web build, `build/web/<path>`, never cached: a new build is there with a reload.
+pub async fn game_file(State(state): State<AppState>, Path(rel): Path<String>) -> Result<Response> {
+    let file = state.project.existing(&format!("{GAME}/{rel}")).map_err(|e| match e {
+        PathError::NotFound if rel == "index.html" => PathError::Io("no web build yet: build web first".into()),
+        e => e,
+    })?;
+    if file.real.is_dir() {
+        return Err(PathError::NotFound.into());
+    }
+    let bytes = std::fs::read(&file.real)?;
+    Ok(([(header::CONTENT_TYPE, content_type(&rel)), (header::CACHE_CONTROL, "no-store")], bytes).into_response())
+}
+
+/// Where the web build is, in the project.
+const GAME: &str = "build/web";
 
 /// The type a file is served with, by its extension.
 fn content_type(rel: &str) -> &'static str {
@@ -213,6 +270,7 @@ fn content_type(rel: &str) -> &'static str {
         "svg" => "image/svg+xml",
         "wav" => "audio/wav",
         "wasm" => "application/wasm",
+        "data" => "application/octet-stream",
         _ => "application/octet-stream",
     }
 }

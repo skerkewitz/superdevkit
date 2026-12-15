@@ -25,7 +25,7 @@ fn project() -> tempfile::TempDir {
 }
 
 fn state(dir: &Path) -> AppState {
-    AppState::new(Project::open(dir).unwrap(), TOKEN.into(), PORT)
+    AppState::new(Project::open(dir).unwrap(), TOKEN.into(), PORT, None)
 }
 
 /// A request as the studio's page sends it.
@@ -209,11 +209,13 @@ async fn the_pages_need_no_token_but_the_right_host() {
 async fn changes_on_disk_are_reported() {
     let dir = project();
     let state = state(dir.path());
-    let mut changes = state.changes.subscribe();
-    let _watcher = watch::start(Arc::clone(&state.project), state.changes.clone(), false).unwrap();
+    let mut events = state.events.subscribe();
+    let _watcher = watch::start(Arc::clone(&state.project), state.events.clone(), false).unwrap();
     std::fs::write(dir.path().join("src/main.c"), "int main(void) { return 2; }\n").unwrap();
     std::fs::write(dir.path().join(".git/config"), "[core]\n# changed\n").unwrap();
-    let paths = tokio::time::timeout(Duration::from_secs(5), changes.recv()).await.expect("an event").unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(5), events.recv()).await.expect("an event").unwrap();
+    assert_eq!(event.name, "change");
+    let paths: Vec<String> = serde_json::from_str(&event.data).unwrap();
     assert!(paths.contains(&"src/main.c".to_string()), "{paths:?}");
     assert!(paths.iter().all(|p| !p.starts_with(".git")), "{paths:?}");
 }
@@ -238,4 +240,22 @@ async fn without_the_host_check_the_token_alone_guards() {
     assert_eq!(response.status(), StatusCode::NO_CONTENT, "another Host and Origin, with the token");
     let response = app(state, None).oneshot(tunneled(None)).await.unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "still not without it");
+}
+
+#[tokio::test]
+async fn the_web_build_is_served_under_game() {
+    let dir = project();
+    let get = |uri: &str| Request::builder().uri(uri).header(header::HOST, format!("127.0.0.1:{PORT}")).body(Body::empty()).unwrap();
+    let response = app(state(dir.path()), None).oneshot(get("/game/")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR, "no web build yet");
+
+    std::fs::create_dir_all(dir.path().join("build/web")).unwrap();
+    std::fs::write(dir.path().join("build/web/index.html"), "<!DOCTYPE html><title>game</title>").unwrap();
+    std::fs::write(dir.path().join("build/web/index.wasm"), b"\0asm").unwrap();
+    let response = app(state(dir.path()), None).oneshot(get("/game/")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "no token needed: the page loads its own files");
+    let response = app(state(dir.path()), None).oneshot(get("/game/index.wasm")).await.unwrap();
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/wasm");
+    let response = app(state(dir.path()), None).oneshot(get("/game/../../superdevkit.toml")).await.unwrap();
+    assert_ne!(response.status(), StatusCode::OK);
 }

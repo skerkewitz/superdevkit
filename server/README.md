@@ -6,7 +6,7 @@ Cargo workspace of its own; the program is `superdevkit-studio`.
 
 ```
 cargo run -- path/to/game            # or, in the game's folder: cargo run --manifest-path .../server/Cargo.toml
-superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [PROJECT]
+superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [--superdevkit CMD] [PROJECT]
 ```
 
 It opens PROJECT, a folder with `superdevkit.toml` (the current one without), prints an address such as
@@ -14,6 +14,20 @@ It opens PROJECT, a folder with `superdevkit.toml` (the current one without), pr
 `BROWSER=true` none; from WSL, Windows' browser). Without `--web` it serves `studio/dist` of this
 repository, which `npm run build` in `studio/` makes. `--poll` asks the files for changes every second, for
 a folder where the system does not report them (under WSL, a Windows folder in `/mnt`).
+
+It builds and runs the game with the kit's own command, `superdevkit`: the one `--superdevkit` names, else
+the one `./gradlew installDist` put into this repository (`build/install/superdevkit/bin`), else
+`superdevkit` on the PATH. It prints which one it uses, or that it found none.
+
+## Building and running
+
+A job is `superdevkit build TARGET .` or `superdevkit run TARGET .` (`src/jobs.rs`), run in the project
+folder with the targets snes, linux, win64 and web; one at a time. What it prints goes to the open pages
+line by line, with the project folder's path taken out (`src/game.c:12:5`, not the path on this machine).
+The job has a process group of its own, so stopping it also ends what it started: the game's window,
+Mesen. `run web` is refused: the kit's own run of the web serves the page and opens a browser of its own,
+and the studio shows the web build itself, from `/game/`. It stays a process until the kit's command is
+Rust and the server can call it as a library.
 
 ## The project folder is the studio's world
 
@@ -40,20 +54,24 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 
 | Request | Does |
 | --- | --- |
-| `GET /api/project` | `{"name", "folder"}`: `name` of `superdevkit.toml`, and the folder's name |
+| `GET /api/project` | `{"name", "folder", "desktop", "superdevkit"}`: `name` of `superdevkit.toml`, the folder's name, this machine's desktop target (linux or win64), and whether the kit's command was found |
 | `GET /api/dirs`, `GET /api/dirs/<path>` | the folder's entries, `[{"name", "dir", "size"}]`, folders first |
 | `POST /api/dirs/<path>` | makes the folder; its parent must exist |
 | `GET /api/files/<path>` | the file's bytes |
 | `PUT /api/files/<path>` | the body becomes the file, written beside it and renamed over it, so no reader sees half of it |
 | `DELETE /api/entries/<path>` | removes the file, or the folder with all it holds (a link itself, not where it leads) |
 | `POST /api/move` | `{"from", "to"}`: renames or moves; nothing may be at `to` |
-| `GET /api/events` | server-sent events: `change`, a JSON list of the paths that changed on disk; `""` means read everything again |
+| `GET /api/events` | server-sent events: `change`, a JSON list of the paths that changed on disk; `job-start` (the job), `job-line` (`{"id", "line"}`), `job-end` (`{"id", "exit", "stopped"}`); `lost` when the page fell behind and should read files and job again |
+| `GET /api/jobs` | the current or last job, `{"id", "command", "target", "running", "exit", "stopped", "lines"}` (its last 5,000 lines); `null` before the first |
+| `POST /api/jobs` | `{"command": "build"\|"run", "target", "debug"}`: starts it; 409 while one runs, 503 without the kit's command |
+| `POST /api/jobs/stop` | stops the running job and what it started; 404 if none runs |
+| `GET /game/<path>` | the project's web build, `build/web` (`/game/` is its `index.html`), never cached; without the token, since the page loads its own files |
 
 Errors answer `{"error": "…"}` with 400 (not a path in the project), 401 (no token), 403 (outside the
 project, or another host or origin), 404, 409 (something is already there) or 500.
 
 ## Tests
 
-`cargo test` (in Gradle `studioServerTest`), and clippy with the rules of `Cargo.toml` (`studioServerClippy`;
+`cargo test` (in Gradle `studioServerTest`; the tests of the jobs use a shell script in place of the kit's command, so they run without the kit), and clippy with the rules of `Cargo.toml` (`studioServerClippy`;
 a warning fails the build with the Rust of `rust-toolchain.toml`, the same version as dampfr's). Both are part
 of `./gradlew build` and are skipped on a machine without Cargo, but not in CI.
