@@ -252,5 +252,8 @@ dealt with then.
 - **The format of the asset files and of saved event rows**, including how they are versioned.
 - **Dialogue and inventory**, the largest part of an RPG, come later and are not designed yet.
 - **The roguelike's generator** might later be shown and tuned in the studio.
+- **Which assets, and how they relate.** The list above (image, sprite, animation, actor, map,
+  trigger, spawn point) misses scenes, the flow between them, variables, save data, songs, sound
+  effects and more. [studio-assets.md](../studio-assets.md) goes through them.
 - **The decision itself** wants an ADR when the work starts: the asset model and behaviour
   compiled to C, the studio optional, the examples in two versions.
