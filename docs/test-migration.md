@@ -279,6 +279,10 @@ The download has to move to dampfr (a script, or the test itself) before the Jav
 | KrautreckerTest | 7 | Krautrecker's songs | kit |
 | BrrLabTest | 1 | the labs' Playwright tests | kit |
 
+Two of the command's converters already have a Rust port in the studio's server, held to the Java byte for
+byte: the sound converter (`server/sfx`, ADR-6HBDC88Z) and the level converter (`server/map`, ADR-6HBMHPER).
+SfxTest and MapToCTest have counterparts there for the command's rewrite.
+
 ## The gates
 
 Each gate compares with dampf, so each loses its reference with dampf. A gate goes in the pull request that
