@@ -1,0 +1,30 @@
+# superdevkit studio's server (server/README.md): the REST API on a project's files, and the
+# studio's pages from studio/. Its own workspace, beside dampfr's in compiler/dampfr.
+[package]
+name = "superdevkit-studio"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = "0.8.9"
+futures-util = "0.3.34"
+getrandom = "0.4.4"
+notify = "9.0.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["full"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+toml = "1.2.3"
+tower-http = { version = "0.7.1", features = ["fs"] }
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tempfile = "3.27.0"
+tower = { version = "0.5.3", features = ["util"] }
+
+[[bin]]
+name = "superdevkit-studio"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "forbid"

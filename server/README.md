@@ -1,0 +1,59 @@
+# server
+
+The server of superdevkit studio (ADR-6HB88C5F): a small web server on this machine that serves the
+studio's app ([studio/](../studio/README.md)) and a REST API on the files of one project folder. Rust, a
+Cargo workspace of its own; the program is `superdevkit-studio`.
+
+```
+cargo run -- path/to/game            # or, in the game's folder: cargo run --manifest-path .../server/Cargo.toml
+superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [PROJECT]
+```
+
+It opens PROJECT, a folder with `superdevkit.toml` (the current one without), prints an address such as
+`http://127.0.0.1:41234/?token=…` and opens it in the browser (`BROWSER` names another program,
+`BROWSER=true` none; from WSL, Windows' browser). Without `--web` it serves `studio/dist` of this
+repository, which `npm run build` in `studio/` makes. `--poll` asks the files for changes every second, for
+a folder where the system does not report them (under WSL, a Windows folder in `/mnt`).
+
+## The project folder is the studio's world
+
+Every path of the API is relative to the project folder and made of plain names: no `..`, no `.`, no
+empty names, no `\` or `:`. What a path names, after symbolic links, must lie in the folder; a link that
+leads out of it is refused, one that stays inside is followed. `.git` is neither listed, read nor written.
+`src/paths.rs` has the rules, and its tests and `tests/api.rs` try to get around them.
+
+## Who may talk to it
+
+Any page open in the same browser can send requests to 127.0.0.1, so (`src/guard.rs`):
+
+- the server listens on 127.0.0.1 only;
+- `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (against DNS rebinding);
+- an `Origin`, if the browser sends one, must be the server's own;
+- every request to `/api/` carries the token of the printed address, as `Authorization: Bearer <token>`,
+  or `?token=<token>` for EventSource, which cannot set headers.
+
+`--no-host-check` leaves out the checks of `Host` and `Origin`, for a browser that reaches the port through
+a tunnel or a proxy under another address, such as the browser of Orca's desktop app; the token alone
+guards the API then. A refused request is printed with the `Host` or `Origin` it had.
+
+## The API
+
+| Request | Does |
+| --- | --- |
+| `GET /api/project` | `{"name", "folder"}`: `name` of `superdevkit.toml`, and the folder's name |
+| `GET /api/dirs`, `GET /api/dirs/<path>` | the folder's entries, `[{"name", "dir", "size"}]`, folders first |
+| `POST /api/dirs/<path>` | makes the folder; its parent must exist |
+| `GET /api/files/<path>` | the file's bytes |
+| `PUT /api/files/<path>` | the body becomes the file, written beside it and renamed over it, so no reader sees half of it |
+| `DELETE /api/entries/<path>` | removes the file, or the folder with all it holds (a link itself, not where it leads) |
+| `POST /api/move` | `{"from", "to"}`: renames or moves; nothing may be at `to` |
+| `GET /api/events` | server-sent events: `change`, a JSON list of the paths that changed on disk; `""` means read everything again |
+
+Errors answer `{"error": "…"}` with 400 (not a path in the project), 401 (no token), 403 (outside the
+project, or another host or origin), 404, 409 (something is already there) or 500.
+
+## Tests
+
+`cargo test` (in Gradle `studioServerTest`), and clippy with the rules of `Cargo.toml` (`studioServerClippy`;
+a warning fails the build with the Rust of `rust-toolchain.toml`, the same version as dampfr's). Both are part
+of `./gradlew build` and are skipped on a machine without Cargo, but not in CI.
