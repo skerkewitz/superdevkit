@@ -15,7 +15,7 @@ import { Api, ApiError, type Job, type ProjectInfo } from './api';
 import { Editor, type Goto } from './Editor';
 import { Output } from './Output';
 import { SoundExplorer, SoundLab, useSound } from './SoundLab';
-import { badName, baseName, fileKind, isInside, join, parent, type FileKind } from './paths';
+import { badName, baseName, fileKind, imageType, isInside, join, parent, type FileKind } from './paths';
 import { effectFor, writeBank } from './sfx';
 import { Tree } from './Tree';
 
@@ -92,8 +92,7 @@ export function App({ api }: { api: Api }) {
     const bytes = await api.read(path);
     const kind = fileKind(path, bytes);
     if (kind.view === 'image') {
-      const type = path.toLowerCase().endsWith('.svg') ? 'image/svg+xml' : '';
-      const imageUrl = URL.createObjectURL(new Blob([bytes.slice()], type ? { type } : {}));
+      const imageUrl = URL.createObjectURL(new Blob([bytes.slice()], { type: imageType(path) }));
       return { path, kind, text: '', saved: '', imageUrl, size: bytes.length };
     }
     const text = kind.view === 'text' ? decoder.decode(bytes) : '';
