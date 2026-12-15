@@ -6,12 +6,13 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
-members = [".", "sfx"]
+members = [".", "json", "sfx", "map"]
 # cargo test and clippy in server/ cover both
-default-members = [".", "sfx"]
+default-members = [".", "json", "sfx", "map"]
 
 [dependencies]
 superdevkit-sfx = { path = "sfx" }
+superdevkit-map = { path = "map" }
 axum = "0.8.9"
 futures-util = "0.3.34"
 getrandom = "0.4.4"
@@ -30,6 +31,9 @@ tower = { version = "0.5.3", features = ["util"] }
 
 # the converter is slow without optimisation, and the BRR Lab waits for it
 [profile.dev.package.superdevkit-sfx]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
 opt-level = 3
 
 [[bin]]

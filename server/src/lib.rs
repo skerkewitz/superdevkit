@@ -2,12 +2,13 @@
 //! (`studio/`, a React app) and a REST API on the files of one project folder, the folder with the
 //! `superdevkit.toml` it was started in. It never reaches above that folder (paths.rs), and only the
 //! page it opened may talk to it (guard.rs). It builds and runs the game with the kit's command
-//! (jobs.rs), serves the web build under /game/, and converts sound effects for the BRR Lab
-//! (sound.rs). README.md says how to run it.
+//! (jobs.rs), serves the web build under /game/, converts sound effects for the BRR Lab (sound.rs)
+//! and levels for the Map Lab (maps.rs). README.md says how to run it.
 
 pub mod api;
 pub mod guard;
 pub mod jobs;
+pub mod maps;
 pub mod paths;
 pub mod sound;
 pub mod watch;
@@ -92,6 +93,8 @@ pub fn app(state: AppState, web: Option<PathBuf>) -> Router {
         .route("/jobs/stop", post(api::stop_job))
         .route("/sfx/sample", post(sound::sample))
         .route("/sfx/check", post(sound::check))
+        .route("/map/looks", post(maps::looks))
+        .route("/map/picture", get(maps::picture))
         .fallback(|| async { (StatusCode::NOT_FOUND, axum::Json(serde_json::json!({ "error": "no such request" }))) });
     let router = Router::new()
         .nest("/api", api)

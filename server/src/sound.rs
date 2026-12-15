@@ -61,11 +61,11 @@ impl Conversions {
     }
 }
 
-fn refuse(status: StatusCode, why: impl Into<String>) -> Response {
+pub(crate) fn refuse(status: StatusCode, why: impl Into<String>) -> Response {
     (status, Json(serde_json::json!({ "error": why.into() }))).into_response()
 }
 
-fn path_error(e: PathError) -> Response {
+pub(crate) fn path_error(e: PathError) -> Response {
     let status = match e {
         PathError::Invalid(_) | PathError::Root => StatusCode::BAD_REQUEST,
         PathError::Outside => StatusCode::FORBIDDEN,

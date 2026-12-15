@@ -6,6 +6,9 @@ name = "superdevkit-sfx"
 version = "0.1.0"
 edition = "2024"
 
+[dependencies]
+superdevkit-json = { path = "../json" }
+
 [[bin]]
 name = "superdevkit-sfx"
 path = "src/main.rs"

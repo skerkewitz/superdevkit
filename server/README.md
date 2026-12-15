@@ -3,7 +3,8 @@
 The server of superdevkit studio (ADR-6HB88C5F): a small web server on this machine that serves the
 studio's app ([studio/](../studio/README.md)) and a REST API on the files of one project folder. Rust, a
 Cargo workspace of its own; the program is `superdevkit-studio`. The workspace also holds the kit's sound
-converter in Rust ([sfx/](sfx/README.md)), which the BRR Lab uses.
+converter in Rust ([sfx/](sfx/README.md)), which the BRR Lab uses, its level converter ([map/](map/README.md)),
+which the Map Lab uses, and the JSON reader both share (`json/`).
 
 ```
 cargo run -- path/to/game            # or, in the game's folder: cargo run --manifest-path .../server/Cargo.toml
@@ -40,6 +41,16 @@ S-DSP plays it at 32 kHz. Conversions are kept by file, length, time and setting
 converts only what changed. A sample's file must lie in the project, as every path of the API. With songs of
 Krautrecker's in the project, the build checks the room their driver leaves; the studio checks the room next
 to the kit's driver and says so.
+
+## The Map Lab's looks
+
+The page chooses no look itself: `src/maps.rs` checks a level file (the text being edited, or the file's) as the
+build checks it, with the crate `superdevkit-map`, which gives the header and messages of `superdevkit map`
+(ADR-6HBMHPER), and answers with the look of every cell of every level the build takes: a block of a sheet,
+mirrored or not, or the 8 x 8 tiles of `tiles` and `edges`, which the game draws itself. A mistake that comes
+after the rows, such as an object of no type, keeps the looks. The pictures are read as the build reads them,
+and must lie in the project; `GET /api/map/picture` gives a picture's pixels, so the page draws a sheet in any
+palette.
 
 ## The project folder is the studio's world
 
@@ -79,6 +90,8 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 | `POST /api/jobs/stop` | stops the running job and what it started; 404 if none runs |
 | `POST /api/sfx/sample` | `{"file", "rate", "treble", "gain", "trim", "volume"}` (dB in steps of 0.5): the WAV converted, `{"source", "pitch", "rate", "bytes", "blocks", "frames", "clipped", "filters", "samples", "seconds", "snr", "input", "played"}`; 422 for a file that is no WAV the converter reads |
 | `POST /api/sfx/check` | `{"path", "text"}`: the `sfx.json` at `path`, or `text` in its place, checked as the build checks it: `{"read", "errors", "lines", "bytes", "space", "entries", "songs", "effects"}`, the errors with `path:line` |
+| `POST /api/map/looks` | `{"path", "text"}`: the level file at `path`, or `text` in its place, checked as the build checks it: `{"read", "errors", "name", "listed", "cell", "sheets", "looks", "levels"}`; `name` is its header's (the one in `[levels]`, else the file's), `listed` whether `[levels]` has it, `sheets` `[{"name", "file", "width", "height", "blocks", "palette"}]`, `looks` `[{"kind", "sheet", "palette", "block", "x", "y", "tiles"}]` (`x`, `y`: mirrored), `levels` `[{"width", "height", "cells"}]` with a number into `looks` a cell, or null for a level the build refuses; without `read`, no looks |
+| `GET /api/map/picture?path=` | a PNG of the project: `{"width", "height", "palette", "pixels"}`, the palette as `[r, g, b, a]` a colour (null when it has none), the pixels as base64, a byte a pixel when it has a palette, else four; 422 for a file that is no PNG the build reads |
 | `GET /game/<path>` | the project's web build, `build/web` (`/game/` is its `index.html`), never cached; without the token, since the page loads its own files |
 
 Errors answer `{"error": "…"}` with 400 (not a path in the project), 401 (no token), 403 (outside the
@@ -86,9 +99,9 @@ project, or another host or origin), 404, 409 (something is already there) or 50
 
 ## Tests
 
-`cargo test`, for the server and the sound converter (in Gradle `studioServerTest`; the tests of the jobs use
+`cargo test`, for the server and the converters (in Gradle `studioServerTest`; the tests of the jobs use
 a shell script in place of the kit's command, so they run without the kit), clippy with the rules of
 `Cargo.toml` (`studioServerClippy`; a warning fails the build with the Rust of `rust-toolchain.toml`, the
-same version as dampfr's), and `studioSfxDiff`, which compares the sound converter with the build's
-([sfx/](sfx/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
+same version as dampfr's), and `studioSfxDiff` and `studioMapDiff`, which compare the sound and level converters
+with the build's ([sfx/](sfx/README.md), [map/](map/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
 not in CI.

@@ -11,10 +11,12 @@ Lab; when the kit's command is Rust, the build will too.
 | `src/wav.rs` | WAV files, mixed to one channel of 24 bits | `Wav` |
 | `src/conversion.rs` | resampling, treble, trim, gain; the pitch and the frames; the tables from `tables.txt` | `Conversion` |
 | `src/brr.rs` | the BRR encoder and decoder | `Brr` |
-| `src/json.rs` | JSON whose values know their line | `superdevkit.Json` |
 | `src/bank.rs` | `sfx.json` read and checked, the active samples converted, the C and the header | `Sfx` |
 | `src/voice.rs` | one voice of the S-DSP, as the BRR Lab plays a sample | the lab's `voicePlay` |
 | `src/main.rs` | `superdevkit-sfx sfx.json NAME out_dir`, as `superdevkit sfx` | `Main.sfx` |
+
+The JSON reader, whose values know their line (`superdevkit.Json`), is the crate `superdevkit-json`
+(`../json`), which the level converter uses too.
 
 ## How it is held to the Java
 

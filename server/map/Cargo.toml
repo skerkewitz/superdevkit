@@ -1,0 +1,21 @@
+# The kit's level converter in Rust (server/map/README.md): a level file (*.map.json) to the C header
+# of macros, as `superdevkit map` does in Java (cli/src/main/java/superdevkit/map), byte for byte. The
+# studio's server uses it for the Map Lab; the program superdevkit-map is the command line of the same.
+[package]
+name = "superdevkit-map"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+superdevkit-json = { path = "../json" }
+miniz_oxide = "0.8"
+
+[[bin]]
+name = "superdevkit-map"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dev-dependencies]
+tempfile = "3.27.0"

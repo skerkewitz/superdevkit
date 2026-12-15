@@ -117,6 +117,29 @@ impl Project {
         Some(sfx.trim_start_matches("./").to_owned())
     }
 
+    /// The level files of `[levels] maps`, relative to the project folder, each with the name of its
+    /// header: its `name`, else the file's name without ".map.json" (Project.java).
+    pub fn map_files(&self) -> Vec<(String, String)> {
+        let table = self.table();
+        let Some(maps) = table.get("levels").and_then(|l| l.get("maps")).and_then(|m| m.as_array()) else {
+            return vec![];
+        };
+        maps.iter()
+            .filter_map(|m| {
+                let file = m.as_str().or_else(|| m.get("map")?.as_str())?;
+                let file = file.trim_start_matches("./").to_owned();
+                let name = match m.get("name").and_then(|n| n.as_str()) {
+                    Some(n) => n.to_owned(),
+                    None => {
+                        let last = file.rsplit('/').next().unwrap_or(&file);
+                        last.strip_suffix(".map.json").unwrap_or(last).to_owned()
+                    }
+                };
+                Some((file, name))
+            })
+            .collect()
+    }
+
     /// Whether the game has songs of Krautrecker's (`music` of `[sound]` with a zip), whose driver plays the
     /// effects in the room the songs leave.
     pub fn has_songs(&self) -> bool {
