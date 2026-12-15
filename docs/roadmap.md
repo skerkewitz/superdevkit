@@ -154,18 +154,14 @@ Open, in order of likely value:
 
 Later, bigger pieces (an ADR when decided):
 
-- **`superdevkit studio`.** The CLI serves the labs (BRR Lab first, later graphics, tilemaps,
-  sprites) from a small local server (the JDK's own, no dependencies) and opens them in a
-  browser window in app mode (`--app=` of Chrome and Edge). A REST API reads and writes the
-  files of the game's folder, so uploading and downloading go away, and it runs the kit's own
-  conversions: the lab plays the BRR bytes of `superdevkit sfx` instead of its own JavaScript
-  encoder, so what is heard is what the SNES plays. A lab only edits the files the CLI reads,
-  so a human in the lab and an agent in the files work on the same source; changes on disk
-  reach the open page by server-sent events. Needed from the start: listen on `127.0.0.1`
-  only, a random token in the opened URL, every path confined to the project folder. The labs
-  stay usable as plain pages. Under WSL the browser is started through `wslview` or `cmd.exe
-  /c start`. Tauri is the step after if a native app is wanted; the explorer could share the
-  server.
+- **`superdevkit studio`, the next steps.** The studio is a Rust server in `server/` and a React app in
+  `studio/` on one project folder (ADR-6HB88C5F): files as a tree, code in an editor with highlighting,
+  changes on disk shown at once. Next, in this order: building and running the game from the studio (the
+  build's output in a panel, the web build in a pane, Rachael's window from it); the BRR Lab and the Map Lab
+  as views of the app on the API, with the kit's converters instead of their own copies (the BRR Lab plays
+  the bytes of `superdevkit sfx`, so what is heard is what the SNES plays); Krautrecker as a package, its
+  editor in a tab; then the Pixel Lab and the explorer. Open: how the studio gets into the release, and
+  the browser window in app mode (`--app=` of Chrome and Edge).
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y), and the build brings them into the games
   (ADR-6H6C4G77). One sheet serves several places, with palettes of the level file (ADR-6H6H47N1).

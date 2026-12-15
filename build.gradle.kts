@@ -16,6 +16,9 @@ allprojects {
 // dampfr, the Rust compiler: its tests, and the tasks dampfr...Diff that compare it with dampf
 apply(from = "compiler/dampfr/gates.gradle.kts")
 
+// superdevkit studio: the server's tests and clippy, the page's build and tests
+apply(from = "server/studio.gradle.kts")
+
 // Both launchers find the installation's folder, the jars in java/ (lib/ is the kit's library in a
 // release, ADR-6F60Z9QJ), and the release's own Java in jre/ before any Java of the machine.
 subprojects {

@@ -1,7 +1,8 @@
 # The build of every pull request (ADR-6FB9QJ3R): ./gradlew build on Linux, with the tools the
 # tests call: the runner's cc (the desktop library's tests), python3 and node, and clang (the
 # tests' reference on the PC) and cc65 from Ubuntu (BackendOutputTest
-# builds every ROM with ca65 and ld65 too), and the Rust that dampfr pins. Mesen, raylib and
+# builds every ROM with ca65 and ld65 too), the Rust that dampfr and the studio's server pin, and Node 24
+# for the studio's app. Mesen, raylib and
 # Playwright are not there, and the tests that need them skip. A second job checks dampfr on Windows
 # (ADR-6HBAH9FZ): its path rules, and every example built with both compilers through superdevkit build
 # snes, every file compared (DampfrBuildTest). Pushes to develop and main are not built again:
@@ -31,10 +32,16 @@ jobs:
           java-version: 25
       - uses: gradle/actions/setup-gradle@v5
       - run: sudo apt-get update -q && sudo apt-get install -y -q cc65 clang
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
       - run: cc --version | head -1 && clang --version | head -1 && python3 --version && node --version && ca65 --version
       - name: The Rust of compiler/dampfr/rust-toolchain.toml
         run: rustup toolchain install && cargo --version && cargo clippy --version
         working-directory: compiler/dampfr
+      - name: The Rust of server/rust-toolchain.toml (the studio's server)
+        run: rustup toolchain install && cargo --version
+        working-directory: server
       - run: ./gradlew build
       - if: failure()
         uses: actions/upload-artifact@v4
