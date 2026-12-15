@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks a Linux release zip the way a user gets it: unpacks it into a folder with a space in its
-# name and builds an example for the SNES and the desktop with what the zip holds. JAVA_HOME points
+# name and builds an example for the SNES and the desktop with what the zip holds; for the SNES also
+# with compiler = "dampfr", which must write what dampf writes (ADR-6HB5FPXW). JAVA_HOME points
 # nowhere, so a launcher that does not take the zip's own Java fails. Windows: check_release.ps1.
 #
 #   dev/check_release.sh build/release/superdevkit-<version>-linux-x64.zip
@@ -19,6 +20,7 @@ unset EMCC
 version=$(cat "$home/VERSION")
 [[ $("$home/bin/superdevkit" --version) == "superdevkit $version" ]] || { echo "superdevkit: wrong version" >&2; exit 1; }
 [[ $("$home/bin/dampf" --version) == *"$version"* ]] || { echo "dampf: wrong version" >&2; exit 1; }
+[[ $("$home/bin/dampfr" --version) == "dampfr $version" ]] || { echo "dampfr: wrong version" >&2; exit 1; }
 [[ -f "$home/raylib/web/include/raylib.h" ]] || { echo "no raylib for the web" >&2; exit 1; }
 
 cd "$dir"
@@ -26,6 +28,19 @@ cd "$dir"
 cd hello
 "$home/bin/superdevkit" build snes
 [[ -s build/snes/hello.sfc ]] || { echo "no ROM" >&2; exit 1; }
+# dampfr: the same ROM and files beside it; the labels in any order, the debug file without the times
+mv build/snes build/snes-dampf
+sed -i '1i compiler = "dampfr"' superdevkit.toml
+"$home/bin/superdevkit" build snes
+for f in build/snes-dampf/*; do
+    n=$(basename "$f")
+    case $n in
+        *.lbl) cmp <(sort "$f") <(sort "build/snes/$n") ;;
+        *.dbg) cmp <(sed 's/,mtime=0x[0-9A-F]*//' "$f") <(sed 's/,mtime=0x[0-9A-F]*//' "build/snes/$n") ;;
+        *) cmp "$f" "build/snes/$n" ;;
+    esac || { echo "dampfr wrote another $n than dampf" >&2; exit 1; }
+done
+sed -i '1d' superdevkit.toml
 log=$("$home/bin/superdevkit" build linux)
 echo "$log"
 [[ -x build/linux/hello ]] || { echo "no desktop program" >&2; exit 1; }

@@ -51,6 +51,7 @@ class ProjectTest {
                 """);
         assertEquals("game", p.name());
         assertEquals(16, p.sram());
+        assertEquals("dampf", p.compiler());
         assertEquals(List.of(new Project.Graphic(Png2Snes.Mode.TILES, "a/sheet.png", "sheet", 1),
                 new Project.Graphic(Png2Snes.Mode.TILES, "a/boss.png", "boss_gfx", 1),
                 new Project.Graphic(Png2Snes.Mode.PALETTE, "a/pal.png", "pal", 1),
@@ -77,6 +78,26 @@ class ProjectTest {
         assertTrue(error(base + "[sound]\nmusic = [\"a/1.ogg\"]\n").contains("no C name"));
         assertTrue(error(base + "[sound]\nvoices = 2\n").contains("unknown key 'voices'"));
         assertTrue(error("name = \"g g\"\n").contains("'name'"));
+        assertEquals("superdevkit.toml: 'compiler' is \"dampf\" or \"dampfr\", the compiler of the SNES build, not \"gcc\"",
+                error("compiler = \"gcc\"\n" + base));
+        assertTrue(error("compiler = 1\n" + base).contains("'compiler' is a string"));
+    }
+
+    @Test
+    void dampfrIsTheInstallationsElseTheRepositorysAndNotYetOnWindows() throws Exception {
+        Kit repository = new Kit(Path.of("").toAbsolutePath());
+        Path installation = Files.createDirectories(tmp.resolve("installation/bin"));
+        Path built = repository.home().resolve("compiler/dampfr/target/release/dampfr");
+        String none = assertThrows(Build.Failure.class, () -> new Kit(tmp).dampfr(tmp.resolve("installation"), "Linux")).getMessage();
+        assertEquals("no dampfr at " + installation.resolve("dampfr")
+                + ": it is built with Cargo (./gradlew installDist in the kit's repository, with Rust installed)", none);
+        if (Files.isRegularFile(built)) {
+            assertEquals(built, repository.dampfr(tmp.resolve("installation"), "Linux"));
+        }
+        Files.writeString(installation.resolve("dampfr"), "");
+        assertEquals(installation.resolve("dampfr"), repository.dampfr(tmp.resolve("installation"), "Linux"));
+        assertTrue(assertThrows(Build.Failure.class, () -> repository.dampfr(tmp.resolve("installation"), "Windows 11")).getMessage()
+                .startsWith("compiler = \"dampfr\" does not work on Windows yet"));
     }
 
     private static String run(String... args) {
@@ -403,8 +424,8 @@ class ProjectTest {
 
         String args = Files.readString(tmp.resolve("build/snes/g.args"));
         String snesC = kit.lib().resolve("snes/snes.c").toAbsolutePath().normalize().toString();
-        assertTrue(args.contains("-D SETUP_LINES=0\n") && args.contains("\n--lib " + snesC + "\n")
-                && args.contains("\n" + tmp.resolve("src/g.c").toAbsolutePath().normalize() + "\n"), args);
+        assertTrue(args.contains("-D SETUP_LINES=0\n") && args.contains("\n--lib \"" + snesC + "\"\n")
+                && args.contains("\n\"" + tmp.resolve("src/g.c").toAbsolutePath().normalize() + "\"\n"), args);
         // compile_commands.json: the game's file with the define, nothing of lib/snes
         String commands = Files.readString(tmp.resolve("build/compile_commands.json"));
         assertTrue(commands.contains("g.c\", \"arguments\"") && commands.contains("\"-DSETUP_LINES=0\""), commands);

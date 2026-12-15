@@ -2,6 +2,7 @@ package superdevkit.project;
 
 import dampf.Compiler;
 import dampf.ConfigFile;
+import dampf.frontend.SystemHeaders;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -304,9 +305,13 @@ public final class Build {
         for (String s : p.sources()) {
             needs.add(p.path(s));
         }
-        return new Step("dampf", line.toString(), needs, out -> {
+        return new Step(p.compiler(), line.toString(), needs, out -> {
             Files.createDirectories(rom.getParent());
-            writeArgs(p, kit, rom);
+            Path args = writeArgs(p, kit, rom);
+            if (p.compiler().equals(Project.DAMPFR)) {
+                dampfr(kit.dampfr(), args, rom, out);
+                return;
+            }
             try {
                 Compiler.Result r = Compiler.compile(dampfOptions(p, kit, rom));
                 r.warnings().forEach(w -> out.println("    " + w));
@@ -317,16 +322,49 @@ public final class Build {
     }
 
     /**
+     * dampfr as a program of its own (ADR-6HB5FPXW), with the argument file and the headers dampf
+     * in this Java has: it writes the files dampf writes. Its warnings are printed as dampf's are,
+     * its errors are the step's failure; "wrote ..." and the note on the subset are left out, as
+     * they are for dampf here.
+     */
+    static void dampfr(Path program, Path args, Path rom, PrintStream out) throws Failure, IOException {
+        Process process = new ProcessBuilder(program.toString(), "build", "@" + args, "--headers-dir",
+                SystemHeaders.directory().toString(), "-o", rom.toString()).redirectErrorStream(true).start();
+        process.getOutputStream().close();
+        String text = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        int status;
+        try {
+            status = process.waitFor();
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new Failure("interrupted");
+        }
+        List<String> lines = text.lines().toList();
+        if (status == 0) {
+            lines.stream().filter(l -> !l.startsWith("wrote ")).forEach(l -> out.println("    " + l));
+        } else if (status == 1) {
+            throw new Failure(String.join("\n", lines.stream().filter(l -> !l.equals(SUBSET_NOTE)).toList()));
+        } else {
+            throw new Failure(program + " ended with status " + status + (text.isBlank() ? "" : ":\n" + text.strip()));
+        }
+    }
+
+    /** What dampf build and dampfr build print after an error of the C subset. */
+    private static final String SUBSET_NOTE = "note: dampf accepts a subset of C: docs/subset.md";
+
+    /**
      * build/snes/NAME.args: what the build compiles, as an argument file for dampf (ADR-6F3CJW9N),
      * so dampf can be called with options of one's own: {@code dampf build @build/snes/NAME.args
-     * -o other.sfc --backend naive} (dev/bench_examples.sh does). Absolute paths.
+     * -o other.sfc --backend naive} (dev/bench_examples.sh does). Absolute paths, in quotes; dampfr
+     * builds from it (ADR-6HB5FPXW).
      */
-    private static void writeArgs(Project p, Kit kit, Path rom) throws Failure, IOException {
+    private static Path writeArgs(Project p, Kit kit, Path rom) throws Failure, IOException {
         Compiler.Options o = dampfOptions(p, kit, rom);
         StringBuilder s = new StringBuilder("# What superdevkit build snes compiles, for dampf (written by every build):\n"
                 + "#   dampf build @build/snes/" + p.name() + ".args -o out.sfc [more options]\n");
         for (Path i : o.includeDirs()) {
-            s.append("-I ").append(i.toAbsolutePath().normalize()).append('\n');
+            s.append("-I ").append(quoted(i)).append('\n');
         }
         for (String d : o.defines()) {
             s.append("-D ").append(d).append('\n');
@@ -336,9 +374,20 @@ public final class Build {
             s.append("--sram ").append(o.sram()).append('\n');
         }
         for (Path f : o.sources()) {
-            s.append(o.library().contains(f) ? "--lib " : "").append(f.toAbsolutePath().normalize()).append('\n');
+            s.append(o.library().contains(f) ? "--lib " : "").append(quoted(f)).append('\n');
         }
-        Files.writeString(rom.resolveSibling(p.name() + ".args"), s.toString(), StandardCharsets.UTF_8);
+        Path file = rom.resolveSibling(p.name() + ".args");
+        Files.writeString(file, s.toString(), StandardCharsets.UTF_8);
+        return file;
+    }
+
+    /** A path for an argument file: absolute, in quotes, so that a blank in it stays (ConfigFile). */
+    private static String quoted(Path path) throws Failure {
+        String s = path.toAbsolutePath().normalize().toString();
+        if (s.contains("\"")) {
+            throw new Failure("a path with a quote in it cannot go into an argument file: " + s);
+        }
+        return '"' + s + '"';
     }
 
     /**

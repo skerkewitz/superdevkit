@@ -4,7 +4,9 @@ The crate of the command `dampfr`.
 
 The code generator of dampfr, the Rust port of dampf: from MIR over the choice of instructions, registers and
 frames to assembly. The crate `dampfr-asm` (`compiler/dampfr/asm/`) makes the SNES ROM of that. dampfr writes the same files as dampf, byte for byte, for
-every example and every test of the two compilers. `JOURNAL.md` is the log of the port, `journal/` has the notes of
+every example and every test of the two compilers. A game builds with it through `superdevkit build snes` when its
+`superdevkit.toml` says `compiler = "dampfr"` (ADR-6HB5FPXW): the command calls `dampfr build` with the argument file
+it writes. `JOURNAL.md` is the log of the port, `journal/` has the notes of
 its later slices, one file each.
 
 dampfr has four parts; the journals call them tracks:

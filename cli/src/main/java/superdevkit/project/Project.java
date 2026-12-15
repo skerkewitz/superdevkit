@@ -16,6 +16,7 @@ import superdevkit.gfx.Png2Snes;
  * name = "catchme"              # the program: build/snes/catchme.sfc, build/linux/catchme, ...
  * superdevkit = "0.6"           # the kit's version it needs (two or three numbers), or
  * kit = "../.."                 # a superdevkit folder (working on the kit and a game at once)
+ * compiler = "dampfr"          # the SNES build's compiler: "dampf" (if not given) or "dampfr", dampf in Rust
  * sram = 8                      # bytes of battery-backed save RAM (sdevkit_sram), 0 to 32768
  * sources = ["src"]             # the game's C files and folders, for every target
  * include = ["src"]             # its header folders; the sources' folders if not given
@@ -46,7 +47,7 @@ import superdevkit.gfx.Png2Snes;
  * A picture's C name is its file name without ".png" unless {@code name} gives one, a level file's
  * its file name without ".map.json", a track's its file name without the extension. Paths are relative to the folder of superdevkit.toml.
  */
-public record Project(Path dir, String name, String version, String kit, int sram, List<String> sources,
+public record Project(Path dir, String name, String version, String kit, String compiler, int sram, List<String> sources,
                       List<String> include, List<Graphic> graphics, List<LevelFile> maps, String sfx, List<Track> music, List<String> before,
                       Map<String, List<String>> defines) {
 
@@ -61,6 +62,10 @@ public record Project(Path dir, String name, String version, String kit, int sra
 
     public static final String FILE = "superdevkit.toml";
 
+    /** The compilers of the SNES build (ADR-6HB5FPXW): dampf in the command's Java, or dampfr, a program of its own. */
+    public static final String DAMPF = "dampf";
+    public static final String DAMPFR = "dampfr";
+
     /** One picture to convert: how, the PNG, its C name, and for mode 7 its first CGRAM colour. */
     public record Graphic(Png2Snes.Mode mode, String png, String name, int first) {}
 
@@ -74,7 +79,7 @@ public record Project(Path dir, String name, String version, String kit, int sra
         }
     }
 
-    private static final Set<String> TOP = Set.of("name", "superdevkit", "kit", "sram", "sources", "include",
+    private static final Set<String> TOP = Set.of("name", "superdevkit", "kit", "compiler", "sram", "sources", "include",
             "graphics", "levels", "sound", "build", "snes", "desktop", "web");
     private static final Set<String> GRAPHICS = Set.of("tiles", "tiles2", "tiles8", "palette", "mode7");
     private static final Set<String> SOUND = Set.of("sfx", "music");
@@ -105,6 +110,10 @@ public record Project(Path dir, String name, String version, String kit, int sra
         }
         if (version != null && !version.matches("[0-9]+\\.[0-9]+(\\.[0-9]+)?")) {
             throw new Error(FILE + ": 'superdevkit' is a version of two or three numbers (\"" + major(dampf.Main.version()) + "\")");
+        }
+        String compiler = string(t, "compiler", DAMPF);
+        if (!compiler.equals(DAMPF) && !compiler.equals(DAMPFR)) {
+            throw new Error(FILE + ": 'compiler' is \"dampf\" or \"dampfr\", the compiler of the SNES build, not \"" + compiler + "\"");
         }
         long sram = number(t, "sram", 0);
         if (sram < 0 || sram > 32768) {
@@ -228,7 +237,7 @@ public record Project(Path dir, String name, String version, String kit, int sra
             }
             names.add(x.name());
         }
-        return new Project(dir, name, version, kit, (int) sram, List.copyOf(sources),
+        return new Project(dir, name, version, kit, compiler, (int) sram, List.copyOf(sources),
                 include == null ? null : List.copyOf(include), List.copyOf(graphics), List.copyOf(maps), sfx, List.copyOf(music), List.copyOf(before), Map.copyOf(defines));
     }
 
