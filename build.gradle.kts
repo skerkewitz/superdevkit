@@ -672,7 +672,7 @@ val dampfrLirTextDiff = tasks.register("dampfrLirTextDiff") {
         if (cargoStatus != 0) {
             throw GradleException("cargo build --release failed (exit $cargoStatus)")
         }
-        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr")
+        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr-dump")
         if (!dampfrBin.canExecute()) {
             throw GradleException("dampfr binary not found at $dampfrBin")
         }
@@ -991,7 +991,7 @@ val dampfrRomDiff = tasks.register("dampfrRomDiff") {
 }
 
 // dampfrWeightsDiff: for every .c in the exec corpus, dump the block weights from both sides
-// (dampf.backend.Weights.of via the WeightsDump driver, and dampfr weights <file.c>) and
+// (dampf.backend.Weights.of via the WeightsDump driver, and dampfr-dump weights <file.c>) and
 // diff them byte-for-byte. Gated by compiler/dampfr/codegen/weights-known-passing.txt (separate from
 // dampfrLirTextDiff / dampfrRomDiff gates to keep disjoint namespaces). A listed test that
 // mismatches fails the build; a newly-matching test is reported informationally.
@@ -1015,7 +1015,7 @@ val dampfrWeightsDiff = tasks.register("dampfrWeightsDiff") {
         if (cargoStatus != 0) {
             throw GradleException("cargo build --release failed (exit $cargoStatus)")
         }
-        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr")
+        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr-dump")
         if (!dampfrBin.canExecute()) {
             throw GradleException("dampfr binary not found at $dampfrBin")
         }
@@ -1055,11 +1055,12 @@ val dampfrWeightsDiff = tasks.register("dampfrWeightsDiff") {
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
+        val kitInclude = rootProject.file("lib/include").absolutePath
         val runs = inParallel(execTests) { c ->
             val name = c.nameWithoutExtension
-            runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "weights", c.absolutePath)) to
+            runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "weights", "-I", kitInclude, c.absolutePath)) to
                 runInto(outDir.resolve("$name.java.txt"), javaForOneProgram +
-                    listOf("-cp", runCp, "dampf.backend.WeightsDump", c.absolutePath))
+                    listOf("-cp", runCp, "dampf.backend.WeightsDump", c.absolutePath, kitInclude))
         }
         for ((c, ran) in execTests.zip(runs)) {
             val name = c.nameWithoutExtension
@@ -1126,7 +1127,7 @@ val dampfrWeightsDiff = tasks.register("dampfrWeightsDiff") {
 }
 
 // dampfrFrameLayoutDiff: for every .c in the exec corpus, dump the FrameLayout decisions from both
-// sides (dampf.backend.FrameLayout via the FrameLayoutDump driver, and dampfr frame-layout
+// sides (dampf.backend.FrameLayout via the FrameLayoutDump driver, and dampfr-dump frame-layout
 // <file.c>) and diff them byte-for-byte. Gated by compiler/dampfr/codegen/frame-layout-known-passing.txt
 // (separate from the other codegen gates to keep disjoint namespaces). A listed test that
 // mismatches fails the build; a newly-matching test is reported informationally.
@@ -1150,7 +1151,7 @@ val dampfrFrameLayoutDiff = tasks.register("dampfrFrameLayoutDiff") {
         if (cargoStatus != 0) {
             throw GradleException("cargo build --release failed (exit $cargoStatus)")
         }
-        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr")
+        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr-dump")
         if (!dampfrBin.canExecute()) {
             throw GradleException("dampfr binary not found at $dampfrBin")
         }
@@ -1190,11 +1191,12 @@ val dampfrFrameLayoutDiff = tasks.register("dampfrFrameLayoutDiff") {
         val failedOther = mutableListOf<Pair<String, String>>()
         val newlyPassing = mutableListOf<String>()
 
+        val kitInclude = rootProject.file("lib/include").absolutePath
         val runs = inParallel(execTests) { c ->
             val name = c.nameWithoutExtension
-            runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "frame-layout", c.absolutePath)) to
+            runInto(outDir.resolve("$name.dampfr.txt"), listOf(dampfrBin.absolutePath, "frame-layout", "-I", kitInclude, c.absolutePath)) to
                 runInto(outDir.resolve("$name.java.txt"), javaForOneProgram +
-                    listOf("-cp", runCp, "dampf.backend.FrameLayoutDump", c.absolutePath))
+                    listOf("-cp", runCp, "dampf.backend.FrameLayoutDump", c.absolutePath, kitInclude))
         }
         for ((c, ran) in execTests.zip(runs)) {
             val name = c.nameWithoutExtension
@@ -1261,7 +1263,7 @@ val dampfrFrameLayoutDiff = tasks.register("dampfrFrameLayoutDiff") {
 
 // dampfrTimingDiff: Java TimingDump runs the full MirCodeGen pipeline, dumps Timing.of bounds to
 // stdout, and writes a bundle file (MIR + LIR + loopBounds/order sidecar) that dampfr reads.
-// `dampfr timing <bundle>` computes dampfr's Timing.of bounds from the same inputs and
+// `dampfr-dump timing <bundle>` computes dampfr's Timing.of bounds from the same inputs and
 // writes to stdout; a byte-for-byte match proves the Rust port of Timing.of agrees with Java
 // on Java's own post-selection LIR. Gated by compiler/dampfr/codegen/timing-known-passing.txt.
 val dampfrCodegenTimingKnownPassing = dampfrCodegenDir.file("timing-known-passing.txt").asFile
@@ -1284,7 +1286,7 @@ val dampfrTimingDiff = tasks.register("dampfrTimingDiff") {
         if (cargoStatus != 0) {
             throw GradleException("cargo build --release failed (exit $cargoStatus)")
         }
-        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr")
+        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr-dump")
         if (!dampfrBin.canExecute()) {
             throw GradleException("dampfr binary not found at $dampfrBin")
         }
@@ -1393,7 +1395,7 @@ val dampfrTimingDiff = tasks.register("dampfrTimingDiff") {
 }
 
 // dampfrLirDiff and dampfrLirRawMirDiff: for every exec test and every compiler/dampfr/codegen/fixtures/*.c, run
-// Java's LirDump (frontend + MIR + MirCodeGen → LPrinter) and `dampfr lir-dump`, and
+// Java's LirDump (frontend + MIR + MirCodeGen → LPrinter) and `dampfr-dump lir-dump`, and
 // diff the LIR text byte-for-byte. Each is gated by a list of its own: a `.c` name in it is a test
 // whose LIR from dampfr must match Java's; the rest of the corpus is reported informationally.
 //
@@ -1434,7 +1436,7 @@ fun registerDampfrLirDiff(
         if (cargoStatus != 0) {
             throw GradleException("cargo build --release failed (exit $cargoStatus)")
         }
-        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr")
+        val dampfrBin = dampfrWorkspace.asFile.resolve("target/release/dampfr-dump")
         if (!dampfrBin.canExecute()) {
             throw GradleException("dampfr binary not found at $dampfrBin")
         }
@@ -1558,7 +1560,7 @@ val dampfrLirRawMirDiff = registerDampfrLirDiff(
 )
 
 // dampfrLirRunDiff: does dampfr's code compute the right values? For every exec test the functions of
-// dampf's ROM are replaced by those of `dampfr lir-dump`, the ROM is linked again and runs in
+// dampf's ROM are replaced by those of `dampfr-dump lir-dump`, the ROM is linked again and runs in
 // dampf's emulator, and the globals are compared with the PC's (clang), as ExecutionTest does.
 // java-side/LirRun.java does all of it and explains it. The same exchange with Java's LIR is the
 // control: if it fails, the harness is broken and the task fails. Gated by lir-run-known-passing.txt.
@@ -1613,7 +1615,7 @@ fun registerDampfrLirRunDiff(taskName: String, descriptionText: String, raw: Boo
             "java", "-Ddampf.include=compiler/dampf/src/main/resources/dampf/include",
             "-cp", "$classesDir${File.pathSeparator}$cp", "dampf.exec.LirRun",
             *(if (raw) arrayOf("--raw-mir") else arrayOf()),
-            dampfrWorkspace.file("target/release/dampfr").asFile.absolutePath,
+            dampfrWorkspace.file("target/release/dampfr-dump").asFile.absolutePath,
             execDir.absolutePath, interruptFixtures.absolutePath, results.get().asFile.absolutePath,
             *(if (raw) arrayOf() else arrayOf(knownRight.absolutePath)))
     }
@@ -1980,7 +1982,7 @@ tasks.register("dampfrCoverage") {
             }
         }
         val testPrograms = log.readLines().mapNotNull { Regex("\"executable\":\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
-        val (dampfr, mir, frontend, emulator) = listOf("dampfr", "dampfr-mir", "dampfr-frontend", "dampfr-emu")
+        val (dampfr, dump, mir, frontend, emulator) = listOf("dampfr", "dampfr-dump", "dampfr-mir", "dampfr-frontend", "dampfr-emu")
             .map { work.resolve("target/debug/$it").path }
 
         // the programs of the gates, each with the folder it runs in and the variables it gets
@@ -1997,15 +1999,15 @@ tasks.register("dampfrCoverage") {
         for (c in execTests + fixtures) {
             build(listOf("compile", "-I", kit, c, "--entry", "test_main"))
             calls += listOf(listOf("lir-dump"), listOf("lir-dump", "--raw-mir")).map {
-                Call(listOf(dampfr) + it.take(1) + listOf("--headers-dir", headers, "-I", kit) + it.drop(1) + c) }
+                Call(listOf(dump) + it.take(1) + listOf("--headers-dir", headers, "-I", kit) + it.drop(1) + c) }
         }
         for (c in execTests) {
-            calls += listOf("weights", "frame-layout").map { Call(listOf(dampfr, it, c)) }
+            calls += listOf("weights", "frame-layout").map { Call(listOf(dump, it, "-I", kit, c)) }
             calls += listOf("mir", "run", "mir-opt", "ranges").map { Call(listOf(mir, it, "-I", kit, c)) }
             calls += Call(listOf(frontend, "ast-dump", "-I", kit, c))
         }
-        dampfrCodegenSamplesDir.listFiles { f -> f.name.endsWith(".s") }!!.forEach { calls += Call(listOf(dampfr, "lir-text", it.path)) }
-        fileTree(layout.buildDirectory.dir("dampfrTimingDiff")) { include("*.bundle.txt") }.forEach { calls += Call(listOf(dampfr, "timing", it.path)) }
+        dampfrCodegenSamplesDir.listFiles { f -> f.name.endsWith(".s") }!!.forEach { calls += Call(listOf(dump, "lir-text", it.path)) }
+        fileTree(layout.buildDirectory.dir("dampfrTimingDiff")) { include("*.bundle.txt") }.forEach { calls += Call(listOf(dump, "timing", it.path)) }
         examples.forEach { build(listOf("build", "@${it.path}")) }
         fun index(path: String) = layout.buildDirectory.file(path).get().asFile.readLines().map { it.split('\t').drop(2) }
         index("dampfrRefusedDiff/cases/index.txt").forEach { build(listOf("build", "-I", kit, "--headers-dir", headers, "--entry", "test_main") + it) }
@@ -2037,7 +2039,7 @@ tasks.register("dampfrCoverage") {
 
         val data = work.resolve("all.profdata").path
         output(profdata, "merge", "-sparse", "-o", data, *counts.listFiles()!!.map { it.path }.toTypedArray())
-        val objects = (testPrograms + listOf(mir, frontend, emulator)).distinct().filter { it != dampfr }.flatMap { listOf("-object", it) }
+        val objects = (testPrograms + listOf(dump, mir, frontend, emulator)).distinct().filter { it != dampfr }.flatMap { listOf("-object", it) }
         val arguments = arrayOf(dampfr, *objects.toTypedArray(), "-instr-profile=$data",
             "-ignore-filename-regex=/tests/|/tests\\.rs$|/rustc/|/\\.cargo/")
         val summary = report.resolve("summary.txt")

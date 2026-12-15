@@ -19,14 +19,22 @@ dampfr has four parts; the journals call them tracks:
 
 ```text
 dampfr build <arguments>            what `dampf build` does: a program of several files to a ROM
-dampfr lir-text <file.s>            parse the file as LIR, print it back
 dampfr compile <file.c> -o <sfc>    full pipeline: C → MIR → asm → link → ROM
                                     (--entry <name>: defaults to test_main); the
                                     assembly goes next to the ROM
 dampfr link <file.s>... -o <sfc>    assemble and link dampf's assembly to a ROM
-dampfr lir-dump <file.c>            print the LIR dampf's pipeline gives (optimised MIR);
+```
+
+A second program of the crate, `dampfr-dump`, prints what the tasks below compare with dampf of the steps in
+between. Nobody needs it to compile a game:
+
+```text
+dampfr-dump lir-text <file.s>       parse the file as LIR, print it back
+dampfr-dump lir-dump <file.c>       print the LIR dampf's pipeline gives (optimised MIR);
                                     --raw-mir: with the MIR optimizer off
-dampfr weights <file.c>             lower to MIR and dump Weights.of() per function
+dampfr-dump weights <file.c>        the weight of every block
+dampfr-dump frame-layout <file.c>   the frame of every function
+dampfr-dump timing <bundle.txt>     the bounds of the functions in a bundle java-side/TimingDump wrote
 ```
 
 The commands that read C take `-I dir` and `-D name[=value]` for the preprocessor, as dampf does.
@@ -65,7 +73,7 @@ its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h
 The repository's root `build.gradle.kts` registers, among others, these tasks:
 
 - `dampfrLirTextDiff` — for every `.s` sample in `compiler/dampfr/codegen/samples/`, runs
-  `dampfr lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
+  `dampfr-dump lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
   (which calls `dampf.lir.LParser` + `dampf.lir.LPrinter`), and diffs the output
   byte-for-byte. Covers the parser, the printer and its column of cycles.
 - `dampfrRomDiff` — for every `.c` file in `compiler/dampfr/codegen/fixtures/` (with `rom/` and `interrupts/`) and in
@@ -79,12 +87,12 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `check.txt` is played with both ROMs in dampf's emulator: a tick that differs fails the task.
   `java-side/ExampleDiff.java` does the work, and prints how long each compiler took (`-PexampleJobs=1` for times that mean something).
 - `dampfrLirDiff` — for every `.c` file of the same two folders, diffs the LIR of
-  `dampfr lir-dump` with dampf's (`java-side/LirDump.java`), both from optimised MIR, as
+  `dampfr-dump lir-dump` with dampf's (`java-side/LirDump.java`), both from optimised MIR, as
   dampf compiles. Where two ROMs differ, this shows the function and the line.
 - `dampfrLirRawMirDiff` — the same with the MIR optimizer off on both sides. dampf never generates
   that code; the task only keeps more shapes of MIR covered.
 - `dampfrLirRunDiff` — runs dampfr's code. For every exec test it puts the functions of
-  `dampfr lir-dump` (optimised MIR) into dampf's ROM, links it again, runs it in dampf's
+  `dampfr-dump lir-dump` (optimised MIR) into dampf's ROM, links it again, runs it in dampf's
   emulator and compares the globals with the PC's values (clang, as the execution tests do). The
   same exchange with Java's LIR is the control. `java-side/LirRun.java` does the work. The other
   tasks say whether code differs; **this one says whether it is wrong.** A program with interrupt
@@ -110,7 +118,7 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
 - `dampfrLirRawMirRunDiff` — the same with the MIR optimizer off. It only reports and is not part
   of `check`.
 - `dampfrWeightsDiff` — for every `.c` in the exec corpus, dumps the block weights with
-  `dampfr weights <file>` and with `java-side/WeightsDump.java` (which calls
+  `dampfr-dump weights <file>` and with `java-side/WeightsDump.java` (which calls
   `dampf.backend.Weights.of`) and diffs them byte-for-byte.
 
 `dampfrLirTextDiff` and `dampfrRomDiff` are gated on `compiler/dampfr/codegen/known-passing.txt` (disjoint
