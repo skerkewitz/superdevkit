@@ -7,6 +7,34 @@
 export interface ProjectInfo {
   name: string;
   folder: string;
+  /** this machine's desktop target: linux or win64 */
+  desktop: string;
+  /** whether the server found the kit's command, so that the game can be built */
+  superdevkit: boolean;
+}
+
+/** A build or a run of the game (server/src/jobs.rs). */
+export interface Job {
+  id: number;
+  command: 'build' | 'run';
+  target: string;
+  running: boolean;
+  /** the exit code; null while it runs or when a signal ended it */
+  exit: number | null;
+  stopped: boolean;
+  lines: string[];
+}
+
+/** What the server tells the page (GET /api/events). */
+export interface ServerEvents {
+  /** paths that changed on disk; "" means read everything again */
+  change: (paths: string[]) => void;
+  jobStart: (job: Job) => void;
+  jobLine: (id: number, line: string) => void;
+  jobEnd: (id: number, exit: number | null, stopped: boolean) => void;
+  /** the page fell behind and lost events: read the files and the job again */
+  lost: () => void;
+  connected: (up: boolean) => void;
 }
 
 export interface Entry {
@@ -101,12 +129,32 @@ export class Api {
     await this.request('POST', '/api/move', JSON.stringify({ from, to }), 'application/json');
   }
 
-  /** Calls `changed` with the paths that changed on disk ("" means: read everything again); returns the way to stop. */
-  watch(changed: (paths: string[]) => void, connected: (up: boolean) => void): () => void {
+  /** The current or last job, null before the first. */
+  async job(): Promise<Job | null> {
+    return (await this.request('GET', '/api/jobs')).json();
+  }
+
+  /** Starts `superdevkit build|run TARGET` in the project folder. */
+  async startJob(command: 'build' | 'run', target: string, debug = false): Promise<Job> {
+    return (await this.request('POST', '/api/jobs', JSON.stringify({ command, target, debug }), 'application/json')).json();
+  }
+
+  async stopJob(): Promise<void> {
+    await this.request('POST', '/api/jobs/stop');
+  }
+
+  /** Listens to the server's events; returns the way to stop. */
+  watch(on: ServerEvents): () => void {
     const source = new EventSource(`/api/events?token=${encodeURIComponent(this.token)}`);
-    source.addEventListener('change', (e) => changed(JSON.parse((e as MessageEvent<string>).data) as string[]));
-    source.onopen = () => connected(true);
-    source.onerror = () => connected(false);
+    const listen = <T>(name: string, handle: (data: T) => void) =>
+      source.addEventListener(name, (e) => handle(JSON.parse((e as MessageEvent<string>).data) as T));
+    listen<string[]>('change', on.change);
+    listen<Job>('job-start', on.jobStart);
+    listen<{ id: number; line: string }>('job-line', (d) => on.jobLine(d.id, d.line));
+    listen<{ id: number; exit: number | null; stopped: boolean }>('job-end', (d) => on.jobEnd(d.id, d.exit, d.stopped));
+    listen<null>('lost', on.lost);
+    source.onopen = () => on.connected(true);
+    source.onerror = () => on.connected(false);
     return () => source.close();
   }
 }

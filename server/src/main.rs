@@ -1,4 +1,4 @@
-//! `superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [PROJECT]`: starts the studio on the
+//! `superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [--superdevkit CMD] [PROJECT]`: starts the studio on the
 //! project folder PROJECT (the current one without), prints its address and opens it in the browser.
 
 use std::path::{Path, PathBuf};
@@ -6,7 +6,8 @@ use std::process::ExitCode;
 
 use superdevkit_studio::{Config, Studio};
 
-const USAGE: &str = "usage: superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [PROJECT]
+const USAGE: &str = "usage: superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check]
+                          [--superdevkit CMD] [PROJECT]
 
 Starts superdevkit studio on PROJECT, a folder with superdevkit.toml (the current one without), on
 127.0.0.1, and opens it in the browser. The studio sees that folder and what is below it, nothing above.
@@ -17,7 +18,10 @@ Starts superdevkit studio on PROJECT, a folder with superdevkit.toml (the curren
   --poll      ask the files for changes every second (a folder of Windows' under WSL)
   --no-host-check
               take requests for any Host and from any Origin, for a browser that reaches the
-              port through a tunnel or proxy (Orca's desktop app); the token still guards the API";
+              port through a tunnel or proxy (Orca's desktop app); the token still guards the API
+  --superdevkit CMD
+              the kit's command that builds and runs the game (the repository's
+              build/install/superdevkit/bin/superdevkit without, else superdevkit on the PATH)";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -33,6 +37,10 @@ async fn main() -> ExitCode {
         }
     };
     let (open, config) = config;
+    match &config.superdevkit {
+        Some(command) => println!("superdevkit studio: builds with {}", command.display()),
+        None => eprintln!("superdevkit-studio: no superdevkit command found (--superdevkit CMD): the studio cannot build"),
+    }
     let studio = match Studio::bind(config).await {
         Ok(studio) => studio,
         Err(e) => {
@@ -53,7 +61,7 @@ async fn main() -> ExitCode {
 
 /// The arguments: whether to open the browser, and the rest; None for --help.
 fn parse(args: Vec<String>) -> Result<Option<(bool, Config)>, String> {
-    let mut config = Config { project: PathBuf::from("."), web: None, port: 0, poll: false, check_host: true };
+    let mut config = Config { project: PathBuf::from("."), web: None, port: 0, poll: false, check_host: true, superdevkit: None };
     let mut open = true;
     let mut project = None;
     let mut args = args.into_iter();
@@ -68,6 +76,7 @@ fn parse(args: Vec<String>) -> Result<Option<(bool, Config)>, String> {
             "--no-open" => open = false,
             "--poll" => config.poll = true,
             "--no-host-check" => config.check_host = false,
+            "--superdevkit" => config.superdevkit = Some(PathBuf::from(args.next().ok_or("--superdevkit needs a command")?)),
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
             _ if project.is_none() => project = Some(PathBuf::from(arg)),
             _ => return Err(format!("one project folder only, not also {arg}")),
@@ -76,8 +85,10 @@ fn parse(args: Vec<String>) -> Result<Option<(bool, Config)>, String> {
     if let Some(project) = project {
         config.project = project;
     }
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    config.superdevkit = superdevkit_studio::jobs::find_command(config.superdevkit, &repository);
     if config.web.is_none() {
-        let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../studio/dist");
+        let built = repository.join("studio/dist");
         config.web = built.join("index.html").is_file().then_some(built);
     }
     Ok(Some((open, config)))

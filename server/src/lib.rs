@@ -1,10 +1,12 @@
 //! superdevkit studio's server: a small web server on 127.0.0.1 that serves the studio's pages
 //! (`studio/`, a React app) and a REST API on the files of one project folder, the folder with the
 //! `superdevkit.toml` it was started in. It never reaches above that folder (paths.rs), and only the
-//! page it opened may talk to it (guard.rs). README.md says how to run it.
+//! page it opened may talk to it (guard.rs). It builds and runs the game with the kit's command (jobs.rs)
+//! and serves the web build under /game/. README.md says how to run it.
 
 pub mod api;
 pub mod guard;
+pub mod jobs;
 pub mod paths;
 pub mod watch;
 
@@ -21,6 +23,19 @@ use tower_http::services::{ServeDir, ServeFile};
 
 pub use paths::Project;
 
+/// A server-sent event for the open pages: its name and its data as JSON.
+#[derive(Clone, Debug)]
+pub struct ServerEvent {
+    pub name: &'static str,
+    pub data: String,
+}
+
+impl ServerEvent {
+    pub fn new(name: &'static str, data: &impl serde::Serialize) -> ServerEvent {
+        ServerEvent { name, data: serde_json::to_string(data).expect("data as JSON") }
+    }
+}
+
 /// What the handlers share.
 #[derive(Clone)]
 pub struct AppState {
@@ -29,15 +44,21 @@ pub struct AppState {
     pub token: Arc<str>,
     /// the port the server listens on, for the check of `Host`
     pub port: u16,
-    /// the paths that changed on disk (watch.rs)
-    pub changes: broadcast::Sender<Vec<String>>,
+    /// what the open pages are told: the paths that changed on disk (watch.rs), the jobs (jobs.rs)
+    pub events: broadcast::Sender<ServerEvent>,
+    /// building and running the game
+    pub jobs: Arc<jobs::Jobs>,
     /// whether `Host` and `Origin` are checked (guard.rs); off, the token alone guards the API
     pub check_host: bool,
 }
 
 impl AppState {
-    pub fn new(project: Project, token: String, port: u16) -> AppState {
-        AppState { project: Arc::new(project), token: token.into(), port, changes: broadcast::channel(64).0, check_host: true }
+    /// The state of a server; `superdevkit` is the kit's command (jobs::find_command).
+    pub fn new(project: Project, token: String, port: u16, superdevkit: Option<PathBuf>) -> AppState {
+        // (a job prints quickly: room for its lines until a page has read them)
+        let events = broadcast::channel(1024).0;
+        let jobs = Arc::new(jobs::Jobs::new(superdevkit, project.root(), events.clone()));
+        AppState { project: Arc::new(project), token: token.into(), port, events, jobs, check_host: true }
     }
 }
 
@@ -55,8 +76,14 @@ pub fn app(state: AppState, web: Option<PathBuf>) -> Router {
         .route("/entries/{*path}", axum::routing::delete(api::delete))
         .route("/move", post(api::rename))
         .route("/events", get(api::events))
+        .route("/jobs", get(api::current_job).post(api::start_job))
+        .route("/jobs/stop", post(api::stop_job))
         .fallback(|| async { (StatusCode::NOT_FOUND, axum::Json(serde_json::json!({ "error": "no such request" }))) });
-    let router = Router::new().nest("/api", api);
+    let router = Router::new()
+        .nest("/api", api)
+        .route("/game", get(|| async { axum::response::Redirect::permanent("/game/") }))
+        .route("/game/", get(api::game_index))
+        .route("/game/{*path}", get(api::game_file));
     let router = match web {
         Some(dir) => {
             let index = dir.join("index.html");
@@ -84,6 +111,8 @@ pub struct Config {
     /// check `Host` and `Origin` (guard.rs); off for a browser that reaches the port through a
     /// tunnel or proxy under another address
     pub check_host: bool,
+    /// the kit's `superdevkit` command, None if none was found (jobs::find_command)
+    pub superdevkit: Option<PathBuf>,
 }
 
 /// A server, bound and ready: its address with the token, and the future that serves until the process ends.
@@ -104,9 +133,9 @@ impl Studio {
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let token = guard::new_token();
         let url = format!("http://127.0.0.1:{port}/?token={token}");
-        let mut state = AppState::new(project, token, port);
+        let mut state = AppState::new(project, token, port, config.superdevkit);
         state.check_host = config.check_host;
-        let watcher = watch::start(state.project.clone(), state.changes.clone(), config.poll)
+        let watcher = watch::start(state.project.clone(), state.events.clone(), config.poll)
             .map_err(|e| format!("watching {}: {e}", state.project.root().display()))?;
         let router = app(state, config.web);
         Ok(Studio { url, listener, router, _watcher: watcher })

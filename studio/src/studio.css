@@ -16,6 +16,7 @@
   --text: #e6e9ef;
   --text-muted: #9098a9;
   --text-faint: #5b6272;
+  --on-accent: #14161b;
   --primary: #ffd166;
   --primary-soft: #2c2a22;
   --secondary: #6ec8ff;
@@ -24,6 +25,13 @@
   --warning-soft: #5a3b16;
   --danger-text: #ff8f94;
   --danger-soft: #4a1f25;
+  /* the code (Editor.tsx): keywords in Eclipse's pink, made light for a dark ground */
+  --code-keyword: #f0729c;
+  --code-type: #5fe0d0;
+  --code-function: #6ec8ff;
+  --code-string: #7ee08a;
+  --code-number: #ffb86b;
+  --code-preprocessor: #c39bff;
   --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
   color-scheme: dark;
@@ -68,7 +76,7 @@ button:disabled { color: var(--text-faint); cursor: default; }
 .status.up { color: var(--success-bright); }
 .status.down { color: var(--text-muted); }
 
-.error {
+.alert {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -76,7 +84,7 @@ button:disabled { color: var(--text-faint); cursor: default; }
   background: var(--danger-soft);
   color: var(--danger-text);
 }
-.error button { margin-left: auto; }
+.alert button { margin-left: auto; }
 
 .main { display: flex; flex: 1; min-height: 0; }
 
@@ -141,3 +149,43 @@ button:disabled { color: var(--text-faint); cursor: default; }
 .image img { image-rendering: pixelated; zoom: 3; }   /* the SNES's pixels, big enough to see */
 .empty { margin: auto; color: var(--text-muted); padding: 24px; }
 code { font-family: var(--mono); }
+
+.run-controls { display: flex; gap: 6px; align-items: center; margin-left: 24px; }
+.run-controls select {
+  background: var(--control);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 4px;
+  font: inherit;
+}
+button.primary { background: var(--primary); color: var(--on-accent); border-color: var(--primary); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--primary); filter: brightness(1.1); }
+button.primary:disabled { background: var(--control); color: var(--text-faint); border-color: var(--border); }
+
+.game { flex: 1; border: none; background: #000; width: 100%; min-height: 0; }
+
+.output { display: flex; flex-direction: column; border-top: 1px solid var(--border); background: var(--sunken); }
+.output.open { height: 32%; min-height: 120px; }
+.output-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.output-bar:hover { background: var(--hover); }
+.output-toggle { width: 10px; }
+.job-status { margin-left: 8px; }
+.job-status.running { color: var(--secondary); }
+.job-status.ok { color: var(--success-bright); }
+.job-status.failed { color: var(--danger-text); }
+.output-body { flex: 1; overflow: auto; padding: 4px 10px 8px; font: 12px/1.45 var(--mono); }
+.output-line { white-space: pre-wrap; word-break: break-word; }
+.output-line.command { color: var(--text-muted); }
+.output-line.error { color: var(--danger-text); }
+.output-line.warning { color: var(--warning); }
+.output-line a { color: var(--secondary); }
