@@ -25,6 +25,10 @@ use dampfr_mir::analysis::Ranges;
 use dampfr_mir::mir::{BlockId, MType, Module, ParamId, SlotId};
 use dampfr_mir::pass_limit::PassLimit;
 
+/// The same allocator as dampfr's (ADR-6H93K8W0): the Gradle tasks run this program on every program.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const USAGE: &str = "usage: dampfr-dump lir-text <file.s> | lir-dump [--raw-mir] <file.c> | weights <file.c> | frame-layout <file.c> | timing <bundle.txt>";
 
 fn main() -> ExitCode {
