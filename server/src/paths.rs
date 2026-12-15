@@ -102,11 +102,31 @@ impl Project {
 
     /// The project's name: `name` of its `superdevkit.toml`, else the folder's name.
     pub fn name(&self) -> String {
-        std::fs::read_to_string(self.root.join(PROJECT_FILE))
-            .ok()
-            .and_then(|text| text.parse::<toml::Table>().ok())
-            .and_then(|table| table.get("name").and_then(|v| v.as_str()).map(str::to_owned))
-            .unwrap_or_else(|| self.folder_name())
+        self.table().get("name").and_then(|v| v.as_str()).map(str::to_owned).unwrap_or_else(|| self.folder_name())
+    }
+
+    /// The project file's table, empty when it cannot be read.
+    fn table(&self) -> toml::Table {
+        std::fs::read_to_string(self.root.join(PROJECT_FILE)).ok().and_then(|text| text.parse().ok()).unwrap_or_default()
+    }
+
+    /// The sound effects' file, `sfx` of the project file's `[sound]`, relative to the project folder.
+    pub fn sfx_file(&self) -> Option<String> {
+        let table = self.table();
+        let sfx = table.get("sound")?.get("sfx")?.as_str()?;
+        Some(sfx.trim_start_matches("./").to_owned())
+    }
+
+    /// Whether the game has songs of Krautrecker's (`music` of `[sound]` with a zip), whose driver plays the
+    /// effects in the room the songs leave.
+    pub fn has_songs(&self) -> bool {
+        let table = self.table();
+        let tracks = table.get("sound").and_then(|s| s.get("music")).and_then(|m| m.as_array());
+        tracks.is_some_and(|tracks| {
+            tracks.iter().any(|t| {
+                t.get("file").and_then(|f| f.as_str()).is_some_and(|f| f.to_lowercase().ends_with(".zip"))
+            })
+        })
     }
 
     /// The name of the project folder.

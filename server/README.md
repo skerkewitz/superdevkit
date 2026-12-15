@@ -2,7 +2,8 @@
 
 The server of superdevkit studio (ADR-6HB88C5F): a small web server on this machine that serves the
 studio's app ([studio/](../studio/README.md)) and a REST API on the files of one project folder. Rust, a
-Cargo workspace of its own; the program is `superdevkit-studio`.
+Cargo workspace of its own; the program is `superdevkit-studio`. The workspace also holds the kit's sound
+converter in Rust ([sfx/](sfx/README.md)), which the BRR Lab uses.
 
 ```
 cargo run -- path/to/game            # or, in the game's folder: cargo run --manifest-path .../server/Cargo.toml
@@ -29,6 +30,17 @@ Mesen. `run web` is refused: the kit's own run of the web serves the page and op
 and the studio shows the web build itself, from `/game/`. It stays a process until the kit's command is
 Rust and the server can call it as a library.
 
+## The BRR Lab's conversions
+
+The page converts nothing itself: `src/sound.rs` converts a sample with the settings the Lab shows, and
+checks a whole `sfx.json` (the text being edited, not only the file's) as the build checks it, with the
+crate `superdevkit-sfx`, which gives the bytes and messages of `superdevkit sfx` (ADR-6HBDC88Z). A sample
+comes back with its sizes and, as base64 of 16-bit samples, what went into the encoder and the voice as the
+S-DSP plays it at 32 kHz. Conversions are kept by file, length, time and settings, so a check after an edit
+converts only what changed. A sample's file must lie in the project, as every path of the API. With songs of
+Krautrecker's in the project, the build checks the room their driver leaves; the studio checks the room next
+to the kit's driver and says so.
+
 ## The project folder is the studio's world
 
 Every path of the API is relative to the project folder and made of plain names: no `..`, no `.`, no
@@ -54,7 +66,7 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 
 | Request | Does |
 | --- | --- |
-| `GET /api/project` | `{"name", "folder", "desktop", "superdevkit"}`: `name` of `superdevkit.toml`, the folder's name, this machine's desktop target (linux or win64), and whether the kit's command was found |
+| `GET /api/project` | `{"name", "folder", "desktop", "superdevkit", "sfx"}`: `name` of `superdevkit.toml`, the folder's name, this machine's desktop target (linux or win64), whether the kit's command was found, and the sound effects' file (`[sound] sfx`, or null) |
 | `GET /api/dirs`, `GET /api/dirs/<path>` | the folder's entries, `[{"name", "dir", "size"}]`, folders first |
 | `POST /api/dirs/<path>` | makes the folder; its parent must exist |
 | `GET /api/files/<path>` | the file's bytes |
@@ -65,6 +77,8 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 | `GET /api/jobs` | the current or last job, `{"id", "command", "target", "running", "exit", "stopped", "lines"}` (its last 5,000 lines); `null` before the first |
 | `POST /api/jobs` | `{"command": "build"\|"run", "target", "debug"}`: starts it; 409 while one runs, 503 without the kit's command |
 | `POST /api/jobs/stop` | stops the running job and what it started; 404 if none runs |
+| `POST /api/sfx/sample` | `{"file", "rate", "treble", "gain", "trim", "volume"}` (dB in steps of 0.5): the WAV converted, `{"source", "pitch", "rate", "bytes", "blocks", "frames", "clipped", "filters", "samples", "seconds", "snr", "input", "played"}`; 422 for a file that is no WAV the converter reads |
+| `POST /api/sfx/check` | `{"path", "text"}`: the `sfx.json` at `path`, or `text` in its place, checked as the build checks it: `{"read", "errors", "lines", "bytes", "space", "entries", "songs", "effects"}`, the errors with `path:line` |
 | `GET /game/<path>` | the project's web build, `build/web` (`/game/` is its `index.html`), never cached; without the token, since the page loads its own files |
 
 Errors answer `{"error": "…"}` with 400 (not a path in the project), 401 (no token), 403 (outside the
@@ -72,6 +86,9 @@ project, or another host or origin), 404, 409 (something is already there) or 50
 
 ## Tests
 
-`cargo test` (in Gradle `studioServerTest`; the tests of the jobs use a shell script in place of the kit's command, so they run without the kit), and clippy with the rules of `Cargo.toml` (`studioServerClippy`;
-a warning fails the build with the Rust of `rust-toolchain.toml`, the same version as dampfr's). Both are part
-of `./gradlew build` and are skipped on a machine without Cargo, but not in CI.
+`cargo test`, for the server and the sound converter (in Gradle `studioServerTest`; the tests of the jobs use
+a shell script in place of the kit's command, so they run without the kit), clippy with the rules of
+`Cargo.toml` (`studioServerClippy`; a warning fails the build with the Rust of `rust-toolchain.toml`, the
+same version as dampfr's), and `studioSfxDiff`, which compares the sound converter with the build's
+([sfx/](sfx/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
+not in CI.

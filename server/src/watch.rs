@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use notify::{Config, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, EventKind, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::ServerEvent;
@@ -26,6 +26,11 @@ pub fn start(project: Arc<Project>, events: broadcast::Sender<ServerEvent>, poll
         let project = project.clone();
         move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
+            // reading is no change (Linux reports a file opened and closed for reading; an open tab reads its
+            // file again on every change, so these would go on forever)
+            if matches!(event.kind, EventKind::Access(_)) {
+                return;
+            }
             let paths: Vec<String> = event
                 .paths
                 .iter()

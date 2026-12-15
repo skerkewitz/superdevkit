@@ -1,0 +1,11 @@
+{ "voices": 0, "extra": true,
+  "sounds": [
+    { "id": "jump", "priority": 300, "samples": [
+      { "file": "missing.wav", "active": true, "rate": 16000.5 },
+      { "file": 3, "treble": 19, "gain": -2.5, "trim": "yes", "volume": 128 } ] },
+    { "id": "jump", "samples": [ { "file": "bad.wav", "active": true } ] },
+    { "id": "9x", "samples": [ { "file": "short.wav", "active": true } ] },
+    { "samples": {} },
+    7,
+    { "id": "ok", "samples": [ 5 ] }
+  ] }

@@ -3,7 +3,7 @@
 //!
 //! | Request | Does |
 //! | --- | --- |
-//! | `GET /api/project` | `{"name", "folder"}`: the project's name and its folder's |
+//! | `GET /api/project` | `{"name", "folder", "desktop", "superdevkit", "sfx"}`: the project's name, its folder's, the desktop target, whether the game can be built, the sound effects' file |
 //! | `GET /api/dirs` and `GET /api/dirs/<path>` | the folder's entries, `[{"name", "dir", "size"}]`, folders first |
 //! | `POST /api/dirs/<path>` | makes the folder (its parent must exist) |
 //! | `GET /api/files/<path>` | the file's bytes |
@@ -14,6 +14,7 @@
 //! | `GET /api/jobs` | the current or last job (jobs.rs), with its output; `null` before the first |
 //! | `POST /api/jobs` | `{"command", "target", "debug"}`: starts `superdevkit build|run TARGET`; 409 while one runs |
 //! | `POST /api/jobs/stop` | stops the running job and what it started; 404 if none runs |
+//! | `POST /api/sfx/sample`, `POST /api/sfx/check` | the BRR Lab's conversions (sound.rs) |
 //! | `GET /game/<path>` | the project's web build, `build/web` (no token: a page loads its own files) |
 //!
 //! An error answers with `{"error": "..."}` and 400 (a path that is no path), 403 (outside the
@@ -76,6 +77,8 @@ pub struct ProjectInfo {
     desktop: &'static str,
     /// whether the kit's command was found, so that the game can be built
     superdevkit: bool,
+    /// the sound effects' file (`[sound] sfx`), for the BRR Lab
+    sfx: Option<String>,
 }
 
 pub async fn project(State(state): State<AppState>) -> Json<ProjectInfo> {
@@ -84,6 +87,7 @@ pub async fn project(State(state): State<AppState>) -> Json<ProjectInfo> {
         folder: state.project.folder_name(),
         desktop: crate::jobs::desktop_target(),
         superdevkit: state.jobs.has_command(),
+        sfx: state.project.sfx_file(),
     })
 }
 

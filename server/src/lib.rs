@@ -1,13 +1,15 @@
 //! superdevkit studio's server: a small web server on 127.0.0.1 that serves the studio's pages
 //! (`studio/`, a React app) and a REST API on the files of one project folder, the folder with the
 //! `superdevkit.toml` it was started in. It never reaches above that folder (paths.rs), and only the
-//! page it opened may talk to it (guard.rs). It builds and runs the game with the kit's command (jobs.rs)
-//! and serves the web build under /game/. README.md says how to run it.
+//! page it opened may talk to it (guard.rs). It builds and runs the game with the kit's command
+//! (jobs.rs), serves the web build under /game/, and converts sound effects for the BRR Lab
+//! (sound.rs). README.md says how to run it.
 
 pub mod api;
 pub mod guard;
 pub mod jobs;
 pub mod paths;
+pub mod sound;
 pub mod watch;
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -50,6 +52,8 @@ pub struct AppState {
     pub jobs: Arc<jobs::Jobs>,
     /// whether `Host` and `Origin` are checked (guard.rs); off, the token alone guards the API
     pub check_host: bool,
+    /// the samples the BRR Lab converted (sound.rs)
+    pub conversions: Arc<sound::Conversions>,
 }
 
 impl AppState {
@@ -58,7 +62,15 @@ impl AppState {
         // (a job prints quickly: room for its lines until a page has read them)
         let events = broadcast::channel(1024).0;
         let jobs = Arc::new(jobs::Jobs::new(superdevkit, project.root(), events.clone()));
-        AppState { project: Arc::new(project), token: token.into(), port, events, jobs, check_host: true }
+        AppState {
+            project: Arc::new(project),
+            token: token.into(),
+            port,
+            events,
+            jobs,
+            check_host: true,
+            conversions: Arc::default(),
+        }
     }
 }
 
@@ -78,6 +90,8 @@ pub fn app(state: AppState, web: Option<PathBuf>) -> Router {
         .route("/events", get(api::events))
         .route("/jobs", get(api::current_job).post(api::start_job))
         .route("/jobs/stop", post(api::stop_job))
+        .route("/sfx/sample", post(sound::sample))
+        .route("/sfx/check", post(sound::check))
         .fallback(|| async { (StatusCode::NOT_FOUND, axum::Json(serde_json::json!({ "error": "no such request" }))) });
     let router = Router::new()
         .nest("/api", api)

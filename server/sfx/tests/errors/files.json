@@ -1,0 +1,4 @@
+{ "voices": 1, "sounds": [
+  { "id": "a", "samples": [ { "file": "bad.wav", "active": true } ] },
+  { "id": "b", "samples": [ { "file": "missing.wav", "active": true } ] },
+  { "id": "c", "samples": [ { "file": "short.wav", "active": true } ] } ] }

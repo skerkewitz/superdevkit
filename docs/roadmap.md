@@ -157,11 +157,12 @@ Later, bigger pieces (an ADR when decided):
 - **`superdevkit studio`, the next steps.** The studio is a Rust server in `server/` and a React app in
   `studio/` on one project folder (ADR-6HB88C5F): files as a tree, code in an editor with highlighting,
   changes on disk shown at once, the game built and run with the kit's command (its output in a panel,
-  errors linked to their lines, the web build in a tab). Next, in this order: the BRR Lab and the Map Lab
-  as views of the app on the API, with the kit's converters instead of their own copies (the BRR Lab plays
-  the bytes of `superdevkit sfx`, so what is heard is what the SNES plays); Krautrecker as a package, its
-  editor in a tab; then the Pixel Lab and the explorer. Open: how the studio gets into the release, and
-  the browser window in app mode (`--app=` of Chrome and Edge).
+  errors linked to their lines, the web build in a tab), and the BRR Lab, which converts with the kit's
+  converter in Rust (ADR-6HBDC88Z), so what is heard is what the SNES plays. Next, in this order: the Map Lab
+  as a view of the app on the API, with the kit's converter instead of its own copy; Krautrecker as a
+  package, its editor in a tab; then the Pixel Lab and the explorer. Open: how the studio gets into the
+  release (until then `tools/brr_lab.html` stays), the room the songs of Krautrecker's leave for the effects
+  in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y), and the build brings them into the games
   (ADR-6H6C4G77). One sheet serves several places, with palettes of the level file (ADR-6H6H47N1).

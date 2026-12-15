@@ -45,7 +45,8 @@ Linux and Windows and as a page in the browser. The kit holds:
   [tools/map_lab.md](tools/map_lab.md));
 - **superdevkit studio**, in the making ([server](server/README.md), [studio](studio/README.md)): a
   game's project in one browser window, its files in a tree and its code in an editor, served by a
-  small local server that sees the project folder and nothing above it; the labs move into it;
+  small local server that sees the project folder and nothing above it; it builds and runs the game, and
+  the labs move into it, the BRR Lab first;
 - the **dampf explorer** ([explorer](explorer/README.md)): a local two-pane web view of C
   on the left and the assembly dampf writes on the right, like [Compiler
   Explorer](https://godbolt.org); run with `./gradlew :explorer:run`;
@@ -252,7 +253,7 @@ cli/           the superdevkit command: init, build, run, and the converters png
 lib/           the dev kit's library: the console API (include/), the SNES (snes/), Rachael, the
                desktop; see its README.md
 tools/         tools for game developers: brr_lab.html, pixel_lab.html, map_lab.html, web_check (the converters are in cli/)
-server/        superdevkit studio's server: the REST API on a project's files (Rust, a Cargo workspace of its own)
+server/        superdevkit studio's server: the REST API on a project's files, and the sound converter in Rust (a Cargo workspace of its own)
 studio/        superdevkit studio's app: the page in the browser (React, TypeScript, Vite)
 examples/      the dev kit's examples: test cases and the benchmark (each has its README.md)
 reference/     hand-written assembly of the examples' functions, the yardstick for dampf's code
