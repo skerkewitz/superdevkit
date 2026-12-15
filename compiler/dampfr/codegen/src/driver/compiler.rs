@@ -12,15 +12,7 @@ use dampfr_mir::pass_limit::PassLimit;
 pub fn compile(args: &Arguments) -> Result<Assembly, Failure> {
     let defaults = pp::Options::default();
     let headers_dir = args.headers_dir.as_ref().unwrap_or(&defaults.headers_dir);
-    let sources: Vec<Source> = args.sources.iter().map(|path| Source {
-        path: path.clone(),
-        options: pp::Options {
-            headers_dir: headers_dir.clone(),
-            include_dirs: args.include_dirs.clone(),
-            defines: args.defines_for(path),
-        },
-    }).collect();
-    let checked = front_end::program(&sources).map_err(Failure::Program)?;
+    let checked = front_end::program(&sources(args)).map_err(Failure::Program)?;
     let options = Options {
         entry: args.entry.clone(),
         fast_rom: args.fast_rom,
@@ -44,6 +36,20 @@ pub fn compile(args: &Arguments) -> Result<Assembly, Failure> {
     let mut assembly = program::compile(checked.program, &options, &debug_name, &write_report)?;
     assembly.warnings.splice(..0, checked.warnings.iter().map(|(pos, message)| format!("{pos}: warning: {message}")));
     Ok(assembly)
+}
+
+/// The source files with what their preprocessor gets.
+pub fn sources(args: &Arguments) -> Vec<Source> {
+    let defaults = pp::Options::default();
+    let headers_dir = args.headers_dir.as_ref().unwrap_or(&defaults.headers_dir);
+    args.sources.iter().map(|path| Source {
+        path: path.clone(),
+        options: pp::Options {
+            headers_dir: headers_dir.clone(),
+            include_dirs: args.include_dirs.clone(),
+            defines: args.defines_for(path),
+        },
+    }).collect()
 }
 
 /// Where an error is that concerns the command line and the program as a whole.

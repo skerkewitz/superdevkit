@@ -200,57 +200,7 @@ public final class Main {
             }
         }
         if (args[0].equals("check")) {
-            // every file on its own, so one unsupported construct does not hide the others
-            int ok = 0;
-            boolean hadSubsetViolation = false;
-            List<Parser.Result> passed = new ArrayList<>();
-            for (Path f : files) {
-                try {
-                    AstBuilder b = new AstBuilder(SystemHeaders.directory());
-                    Parser.Result parsed = Parser.parse(new Preprocessor(SystemHeaders.directory(), includes, o.definesFor(f)).run(f), f.toString());
-                    b.addFile(parsed);
-                    passed.add(parsed);
-                    ok++;
-                    System.err.println("ok      " + f);
-                    b.warnings().forEach(w -> System.err.println("        " + w));
-                } catch (CompileError e) {
-                    System.err.println("FAILS   " + e.diagnostics().getFirst());
-                    e.diagnostics().stream().skip(1).forEach(d -> System.err.println("        " + d));
-                    if (e.diagnostics().stream().anyMatch(Diagnostic::subsetViolation)) {
-                        hadSubsetViolation = true;
-                    }
-                }
-            }
-            System.err.printf("%d of %d file(s) pass the front end%n", ok, files.size());
-            // then what only the whole program shows: recursion, functions called but defined in
-            // none of the files, definitions in two files, the interrupt handlers' rules
-            boolean whole = true;
-            if (!passed.isEmpty()) {
-                try {
-                    AstBuilder b = new AstBuilder(SystemHeaders.directory());
-                    for (Parser.Result parsed : passed) {
-                        b.addFile(parsed);
-                    }
-                    dampf.ast.Program program = b.finish();
-                    dampf.check.CallGraph graph = dampf.check.CallGraph.of(program);
-                    graph.checkNoRecursion();
-                    dampf.ast.Function entryFunction = program.function(o.entry());
-                    if (entryFunction != null && entryFunction.isDefined()) {
-                        dampf.check.ContextCopies.of(program, entryFunction);
-                    }
-                    System.err.println("the " + passed.size() + " file(s) together: ok");
-                } catch (CompileError e) {
-                    whole = false;
-                    System.err.println("FAILS   " + e.diagnostics().getFirst() + "   (the " + passed.size() + " file(s) together)");
-                    if (e.diagnostics().stream().anyMatch(Diagnostic::subsetViolation)) {
-                        hadSubsetViolation = true;
-                    }
-                }
-            }
-            if (hadSubsetViolation) {
-                System.err.println("note: dampf accepts a subset of C: docs/subset.md");
-            }
-            System.exit(ok == files.size() && whole ? 0 : 1);
+            System.exit(check(files, includes, o, System.err));
         }
         int errors = 0;
         for (Path f : files) {
@@ -269,6 +219,64 @@ public final class Main {
         }
         System.err.printf("%d file(s), %d error(s)%n", files.size(), errors);
         System.exit(errors == 0 ? 0 : 1);
+    }
+
+    /**
+     * {@code dampf check}: the front end over every file on its own, then over those that pass,
+     * together. Prints to {@code err} what it finds and returns the exit code: 0 when all pass.
+     */
+    public static int check(List<Path> files, List<Path> includes, Compiler.Options o, java.io.PrintStream err) throws IOException {
+        // every file on its own, so one unsupported construct does not hide the others
+        int ok = 0;
+        boolean hadSubsetViolation = false;
+        List<Parser.Result> passed = new ArrayList<>();
+        for (Path f : files) {
+            try {
+                AstBuilder b = new AstBuilder(SystemHeaders.directory());
+                Parser.Result parsed = Parser.parse(new Preprocessor(SystemHeaders.directory(), includes, o.definesFor(f)).run(f), f.toString());
+                b.addFile(parsed);
+                passed.add(parsed);
+                ok++;
+                err.println("ok      " + f);
+                b.warnings().forEach(w -> err.println("        " + w));
+            } catch (CompileError e) {
+                err.println("FAILS   " + e.diagnostics().getFirst());
+                e.diagnostics().stream().skip(1).forEach(d -> err.println("        " + d));
+                if (e.diagnostics().stream().anyMatch(Diagnostic::subsetViolation)) {
+                    hadSubsetViolation = true;
+                }
+            }
+        }
+        err.printf("%d of %d file(s) pass the front end%n", ok, files.size());
+        // then what only the whole program shows: recursion, functions called but defined in
+        // none of the files, definitions in two files, the interrupt handlers' rules
+        boolean whole = true;
+        if (!passed.isEmpty()) {
+            try {
+                AstBuilder b = new AstBuilder(SystemHeaders.directory());
+                for (Parser.Result parsed : passed) {
+                    b.addFile(parsed);
+                }
+                dampf.ast.Program program = b.finish();
+                dampf.check.CallGraph graph = dampf.check.CallGraph.of(program);
+                graph.checkNoRecursion();
+                dampf.ast.Function entryFunction = program.function(o.entry());
+                if (entryFunction != null && entryFunction.isDefined()) {
+                    dampf.check.ContextCopies.of(program, entryFunction);
+                }
+                err.println("the " + passed.size() + " file(s) together: ok");
+            } catch (CompileError e) {
+                whole = false;
+                err.println("FAILS   " + e.diagnostics().getFirst() + "   (the " + passed.size() + " file(s) together)");
+                if (e.diagnostics().stream().anyMatch(Diagnostic::subsetViolation)) {
+                    hadSubsetViolation = true;
+                }
+            }
+        }
+        if (hadSubsetViolation) {
+            err.println("note: dampf accepts a subset of C: docs/subset.md");
+        }
+        return ok == files.size() && whole ? 0 : 1;
     }
 
     /** dampf's version, from {@code build.gradle.kts} (ADR-6F3CJT1P). */

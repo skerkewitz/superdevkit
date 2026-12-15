@@ -19,7 +19,9 @@ dampfr has four parts; the journals call them tracks:
 ## What it does
 
 ```text
+dampfr --version                    the kit's version, as `dampf --version` prints it
 dampfr build <arguments>            what `dampf build` does: a program of several files to a ROM
+dampfr check <arguments>            what `dampf check` does: the front end over each file, then all together
 dampfr compile <file.c> -o <sfc>    full pipeline: C → MIR → asm → link → ROM
                                     (--entry <name>: defaults to test_main); the
                                     assembly goes next to the ROM
@@ -104,7 +106,8 @@ its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h
   handlers also runs under `java-side/InterruptCheck.java`: an interrupt may not touch what the main
   code holds. `fixtures/interrupts/` is for that.
 - `dampfrRefusedDiff` — what dampf refuses or warns about, `dampfr build` does as well: the same
-  text, places included, and the same exit code. The cases are in `compiler/dampfr/codegen/fixtures/refused/`:
+  text, places included, and the same exit code; and `dampfr check` prints for every case what `dampf check`
+  prints. The cases are in `compiler/dampfr/codegen/fixtures/refused/`:
   `every-error.txt` has one for each place in dampf that gives an error or a warning, `java-tests.txt`
   the programs of Java's own tests. The `.c` files (handlers, budgets, the IRQ's window, assembly that
   does not do what its C body does) also go through `compile`, and their timing reports are compared.

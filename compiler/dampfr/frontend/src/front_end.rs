@@ -65,13 +65,7 @@ pub struct Checked {
 /// Every file is read, so that the errors of one do not hide those of the next; of each there is the
 /// first error of every top-level declaration.
 pub fn program(sources: &[Source]) -> Result<Checked, Vec<Error>> {
-    let files: Vec<Result<Vec<Tok>, Error>> = sources.iter().map(|s| {
-        let text = pp::preprocess(&s.path, &s.options).map_err(|e| {
-            let subset = e.outside_subset();
-            Error { pos: e.pos, msg: e.msg, subset }
-        })?;
-        lex::lex(&text, Arc::new(s.path.clone())).map_err(|e| Error::at(e.pos, e.msg))
-    }).collect();
+    let files: Vec<Result<Vec<Tok>, Error>> = sources.iter().map(tokens).collect();
     let mut struct_names = HashMap::default();
     loop {
         let headers = sources.first().map_or_else(String::new, |s| s.options.headers_dir.clone());
@@ -89,6 +83,24 @@ pub fn program(sources: &[Source]) -> Result<Checked, Vec<Error>> {
         calls::check_no_recursion(&program).map_err(|(pos, msg)| vec![Error { subset: true, ..Error::at(pos, msg) }])?;
         return Ok(Checked { program, warnings });
     }
+}
+
+/// One file on its own, as `dampf check` reads each before the files together: its warnings, or
+/// the first error of every top-level declaration. Nothing of the whole program is checked here.
+pub fn file(source: &Source) -> Result<Vec<Warning>, Vec<Error>> {
+    let toks = tokens(source).map_err(|e| vec![e])?;
+    let mut file = Files::new(HashMap::default(), Some(source.options.headers_dir.clone()));
+    file.add(toks).map_err(|errors| errors.into_iter().map(Error::from).collect::<Vec<_>>())?;
+    Ok(file.warnings())
+}
+
+/// The file preprocessed and cut into tokens.
+fn tokens(s: &Source) -> Result<Vec<Tok>, Error> {
+    let text = pp::preprocess(&s.path, &s.options).map_err(|e| {
+        let subset = e.outside_subset();
+        Error { pos: e.pos, msg: e.msg, subset }
+    })?;
+    lex::lex(&text, Arc::new(s.path.clone())).map_err(|e| Error::at(e.pos, e.msg))
 }
 
 /// Adds the files to `program`; stops where it finds a struct clash.

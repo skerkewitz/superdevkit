@@ -359,7 +359,8 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   its unit tests in a debug build, where Rust checks every calculation for an overflow (with
   dampfr's emulator against the SingleStepTests suites of the 65816 and the SPC700, from the files
   dampf's tests downloaded), and
-  `dampfrClippy` lets no warning of clippy through. The rules and the ones switched off are in
+  `dampfrClippy` lets no warning of clippy through; `dampfrVersion` checks that dampfr's version in
+  `compiler/dampfr/Cargo.toml` is the one of `build.gradle.kts`. The rules and the ones switched off are in
   `compiler/dampfr/Cargo.toml` (`unsafe` is forbidden), the Rust version CI uses in
   `compiler/dampfr/rust-toolchain.toml`. Without Cargo all tasks of dampfr are skipped; in CI that is an
   error.

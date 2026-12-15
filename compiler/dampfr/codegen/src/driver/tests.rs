@@ -179,3 +179,19 @@ fn paths_are_written_as_java_writes_them() {
     assert_eq!(paths::relative("/x/build/snes", "/x/src/a.c"), "../../src/a.c");
     assert_eq!(paths::relative("/x", "/x/a.c"), "a.c");
 }
+
+#[test]
+fn check_takes_the_arguments_of_build_without_the_rom() {
+    let f = Folder::with("check", &[("a.c", MAIN)]);
+    let check = |line: &str| arguments::read_for_check(&f.args(line));
+    let a = check("~/a.c -I ~/inc --entry start").unwrap_or_else(|e| panic!("{}", e.text()));
+    assert_eq!((a.sources, a.entry.as_str(), a.output.as_str()), (vec![f.path("a.c")], "start", ""));
+    // no file is no error: dampf checks none
+    assert!(check("").is_ok_and(|a| a.sources.is_empty()));
+    // the options dampfr has no code for change nothing in check, so they are taken, their values as dampf checks them
+    assert!(check("~/a.c --block-counts x --assembler ca65 --backend NAIVE").is_ok());
+    for (line, message) in [("~/a.c --assembler gas", "unknown assembler 'gas' (dampf or ca65)"), ("~/a.c --backend llvm", "unknown backend 'llvm' (mir or naive)")] {
+        let failure = check(line).expect_err(line);
+        assert_eq!((failure.exit_code(), failure.text().lines().next().unwrap()), (2, message), "{line}");
+    }
+}
