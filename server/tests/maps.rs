@@ -144,3 +144,34 @@ async fn a_picture_has_its_size_palette_and_pixels() {
     let (status, _) = send(&dir, get("/api/map/picture?path=assets/gone.png")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn the_level_files_are_found_with_their_names() {
+    let top = project();
+    let dir = top.path().join("game");
+    std::fs::create_dir_all(dir.join("levels/more")).unwrap();
+    std::fs::create_dir_all(dir.join("build/gen")).unwrap();
+    std::fs::create_dir_all(dir.join(".hidden")).unwrap();
+    for f in ["levels/more/caves-2.map.json", "build/gen/old.map.json", ".hidden/x.map.json", "assets/notes.json"] {
+        std::fs::write(dir.join(f), "{}").unwrap();
+    }
+    let (status, a) = send(&dir, get("/api/map/files")).await;
+    assert_eq!(status, StatusCode::OK, "{a}");
+    assert_eq!(
+        a,
+        serde_json::json!([
+            { "path": "assets/stage1.map.json", "name": "stage1", "listed": true },
+            { "path": "levels/more/caves-2.map.json", "name": "map", "listed": false },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn each_kind_has_a_look_for_the_list() {
+    let top = project();
+    let dir = top.path().join("game");
+    let (_, a) = send(&dir, post("/api/map/looks", serde_json::json!({ "path": "assets/stage1.map.json" }))).await;
+    let text = std::fs::read_to_string(dir.join("assets/stage1.map.json")).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(a["kinds"].as_array().unwrap().len(), doc["kinds"].as_array().unwrap().len());
+}

@@ -5,6 +5,7 @@
 //! | Request | Does |
 //! | --- | --- |
 //! | `POST /api/map/looks` | `{"path", "text"}`: the build's mistake in the level file at `path` (with `text`, in that text rather than the file's), its pictures, and the look of every cell of every level the build takes |
+//! | `GET /api/map/files` | every level file of the project (`*.map.json`, not in `build/` or a hidden folder), with the name of its header and whether `[levels]` lists it |
 //! | `GET /api/map/picture?path=` | a PNG of the project: its size, its palette when it has one, and its pixels (base64: a colour number a pixel, or red, green, blue and alpha) |
 
 use std::path::Path as FsPath;
@@ -74,6 +75,8 @@ pub struct LooksAnswer {
     looks: Vec<LookAnswer>,
     /// none for a level whose rows the build refuses
     levels: Vec<Option<LevelAnswer>>,
+    /// each kind as a cell of its own, for the list of kinds
+    kinds: Vec<LookAnswer>,
 }
 
 pub async fn looks(State(state): State<AppState>, Json(q): Json<LooksRequest>) -> Response {
@@ -95,18 +98,20 @@ pub async fn looks(State(state): State<AppState>, Json(q): Json<LooksRequest>) -
     }
 }
 
+/// The name of the header of the level file at `rel`, and whether `[levels]` lists it.
+fn name_of(listed: &[(String, String)], rel: &str) -> (String, bool) {
+    if let Some((_, n)) = listed.iter().find(|(f, _)| f == rel) {
+        return (n.clone(), true);
+    }
+    let last = rel.rsplit('/').next().unwrap_or(rel);
+    let stem = last.strip_suffix(".map.json").unwrap_or(last);
+    (if is_c_name(stem) { stem.to_owned() } else { "map".to_owned() }, false)
+}
+
 /// The level file `real` (at `rel` in the project) with the text `text`.
 fn looks_of(state: &AppState, real: &FsPath, rel: &str, text: &str) -> LooksAnswer {
     let project = state.project.root();
-    let listed = state.project.map_files().into_iter().find(|(f, _)| f == rel);
-    let name = match &listed {
-        Some((_, n)) => n.clone(),
-        None => {
-            let last = rel.rsplit('/').next().unwrap_or(rel);
-            let stem = last.strip_suffix(".map.json").unwrap_or(last);
-            if is_c_name(stem) { stem.to_owned() } else { "map".to_owned() }
-        }
-    };
+    let (name, listed) = name_of(&state.project.map_files(), rel);
     // the pictures' paths start at the folder of superdevkit.toml, which the messages name from the project's
     let root = root_of(real);
     let shown = state.project.relative(&root).unwrap_or_default();
@@ -116,16 +121,18 @@ fn looks_of(state: &AppState, real: &FsPath, rel: &str, text: &str) -> LooksAnsw
         read: c.looks.is_some(),
         errors: c.header.err().map(|f| f.0).into_iter().collect(),
         name,
-        listed: listed.is_some(),
+        listed,
         cell: 0,
         sheets: vec![],
         looks: vec![],
         levels: vec![],
+        kinds: vec![],
     };
     if let Some(l) = c.looks {
         a.cell = l.cell;
         a.sheets = l.sheets.into_iter().map(sheet).collect();
         a.looks = l.looks.into_iter().map(look).collect();
+        a.kinds = l.kinds.into_iter().map(look).collect();
         a.levels = l.levels.into_iter().map(|l| l.map(|l| LevelAnswer { width: l.width, height: l.height, cells: l.cells })).collect();
     }
     a
@@ -137,6 +144,53 @@ fn sheet(s: Sheet) -> SheetAnswer {
 
 fn look(l: CellLook) -> LookAnswer {
     LookAnswer { kind: l.kind, sheet: l.sheet, palette: l.palette, block: l.block, x: l.mirror_x, y: l.mirror_y, tiles: l.tiles }
+}
+
+#[derive(Serialize)]
+pub struct MapFile {
+    path: String,
+    /// the name of its header
+    name: String,
+    /// whether superdevkit.toml lists it under `[levels]`
+    listed: bool,
+}
+
+/// Folders where no level file is looked for: what the build makes, and packages.
+const SKIPPED: &[&str] = &["build", "node_modules", "target"];
+
+pub async fn files(State(state): State<AppState>) -> Response {
+    let work = tokio::task::spawn_blocking(move || {
+        let mut found = vec![];
+        level_files(state.project.root(), "", &mut found);
+        found.sort();
+        let listed = state.project.map_files();
+        found
+            .into_iter()
+            .map(|path| {
+                let (name, listed) = name_of(&listed, &path);
+                MapFile { path, name, listed }
+            })
+            .collect::<Vec<_>>()
+    });
+    match work.await {
+        Ok(f) => Json(f).into_response(),
+        Err(e) => refuse(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// The level files below `dir` (at `rel` in the project); not in hidden folders, nor through links.
+fn level_files(dir: &FsPath, rel: &str, found: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Ok(kind) = e.file_type() else { continue };
+        let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        if kind.is_dir() && !name.starts_with('.') && !SKIPPED.contains(&name.as_str()) {
+            level_files(&e.path(), &path, found);
+        } else if kind.is_file() && name.ends_with(".map.json") {
+            found.push(path);
+        }
+    }
 }
 
 #[derive(Deserialize)]

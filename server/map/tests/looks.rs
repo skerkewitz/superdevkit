@@ -114,6 +114,17 @@ fn a_tile_of_edges_joins_within_its_cell_and_the_same_kind_around() {
 }
 
 #[test]
+fn each_kind_has_a_look_of_its_own() {
+    let c = checked_text(&walls(r###"[" "]"###));
+    let kinds = c.looks.unwrap().kinds;
+    assert_eq!(kinds.len(), 3);
+    assert_eq!(kinds[0].sheet, None);
+    // a wall alone: no neighbour joins it
+    assert_eq!(kinds[1].tiles, Some(vec![Some(6), Some(12), Some(3), Some(9)]));
+    assert_eq!(kinds[2].tiles, Some(vec![Some(20), None, Some(22), Some(23)]));
+}
+
+#[test]
 fn tiles_are_drawn_as_written() {
     let c = checked_text(&walls(r###"["o"]"###));
     assert_eq!(tiles_at(&c, 0, 0).tiles, Some(vec![Some(20), None, Some(22), Some(23)]));

@@ -52,6 +52,52 @@ export interface BankCheck {
   effects: { index: number; bytes: number; pitch: number; frames: number; clipped: number }[];
 }
 
+/** How a cell looks (server/src/maps.rs): a block of a sheet, mirrored or not, or its 8 x 8 tiles; without a sheet the backdrop. */
+export interface MapLook {
+  kind: number;
+  sheet: string | null;
+  /** the kind's palette, before a level puts another in its place */
+  palette: string | null;
+  block: number | null;
+  /** mirrored left to right, top to bottom */
+  x: boolean;
+  y: boolean;
+  tiles: (number | null)[] | null;
+}
+
+/** A level file checked as the build checks it, with the look of every cell (POST /api/map/looks). */
+export interface MapLooks {
+  /** whether the file, its pictures and kinds could be read; if not, there are no looks */
+  read: boolean;
+  /** the build's mistake, "path, line N: ..."; empty when it would make the header */
+  errors: string[];
+  /** the name of its header, and whether superdevkit.toml lists it under [levels] */
+  name: string;
+  listed: boolean;
+  cell: number;
+  sheets: { name: string; file: string; width: number; height: number; blocks: number; palette: boolean }[];
+  looks: MapLook[];
+  /** a number into `looks` a cell; null for a level the build refuses */
+  levels: ({ width: number; height: number; cells: number[][] } | null)[];
+  /** each kind as a cell of its own */
+  kinds: MapLook[];
+}
+
+/** A level file of the project (GET /api/map/files). */
+export interface MapFile {
+  path: string;
+  name: string;
+  listed: boolean;
+}
+
+/** A picture's pixels (GET /api/map/picture): base64 of a colour a pixel with a palette, else of red, green, blue, alpha. */
+export interface MapPicture {
+  width: number;
+  height: number;
+  palette: [number, number, number, number][] | null;
+  pixels: string;
+}
+
 /** A build or a run of the game (server/src/jobs.rs). */
 export interface Job {
   id: number;
@@ -190,6 +236,21 @@ export class Api {
   /** Checks the sfx.json at `path`, with `text` rather than the file's when given. */
   async sfxCheck(path: string, text?: string): Promise<BankCheck> {
     return (await this.request('POST', '/api/sfx/check', JSON.stringify({ path, text }), 'application/json')).json();
+  }
+
+  /** The level files of the project. */
+  async mapFiles(): Promise<MapFile[]> {
+    return (await this.request('GET', '/api/map/files')).json();
+  }
+
+  /** Checks the level file at `path`, with `text` rather than the file's when given, and the looks of its cells. */
+  async mapLooks(path: string, text?: string): Promise<MapLooks> {
+    return (await this.request('POST', '/api/map/looks', JSON.stringify({ path, text }), 'application/json')).json();
+  }
+
+  /** A picture of the project as the build reads it. */
+  async mapPicture(path: string): Promise<MapPicture> {
+    return (await this.request('GET', `/api/map/picture?path=${encodeURIComponent(path)}`)).json();
   }
 
   /** Listens to the server's events; returns the way to stop. */
