@@ -6,7 +6,7 @@ Cargo workspace of its own; the program is `superdevkit-studio`.
 
 ```
 cargo run -- path/to/game            # or, in the game's folder: cargo run --manifest-path .../server/Cargo.toml
-superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [PROJECT]
+superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [PROJECT]
 ```
 
 It opens PROJECT, a folder with `superdevkit.toml` (the current one without), prints an address such as
@@ -31,6 +31,10 @@ Any page open in the same browser can send requests to 127.0.0.1, so (`src/guard
 - an `Origin`, if the browser sends one, must be the server's own;
 - every request to `/api/` carries the token of the printed address, as `Authorization: Bearer <token>`,
   or `?token=<token>` for EventSource, which cannot set headers.
+
+`--no-host-check` leaves out the checks of `Host` and `Origin`, for a browser that reaches the port through
+a tunnel or a proxy under another address, such as the browser of Orca's desktop app; the token alone
+guards the API then. A refused request is printed with the `Host` or `Origin` it had.
 
 ## The API
 

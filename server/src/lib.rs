@@ -31,11 +31,13 @@ pub struct AppState {
     pub port: u16,
     /// the paths that changed on disk (watch.rs)
     pub changes: broadcast::Sender<Vec<String>>,
+    /// whether `Host` and `Origin` are checked (guard.rs); off, the token alone guards the API
+    pub check_host: bool,
 }
 
 impl AppState {
     pub fn new(project: Project, token: String, port: u16) -> AppState {
-        AppState { project: Arc::new(project), token: token.into(), port, changes: broadcast::channel(64).0 }
+        AppState { project: Arc::new(project), token: token.into(), port, changes: broadcast::channel(64).0, check_host: true }
     }
 }
 
@@ -79,6 +81,9 @@ pub struct Config {
     pub port: u16,
     /// ask the files every second instead of being told of changes (watch.rs)
     pub poll: bool,
+    /// check `Host` and `Origin` (guard.rs); off for a browser that reaches the port through a
+    /// tunnel or proxy under another address
+    pub check_host: bool,
 }
 
 /// A server, bound and ready: its address with the token, and the future that serves until the process ends.
@@ -99,7 +104,8 @@ impl Studio {
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let token = guard::new_token();
         let url = format!("http://127.0.0.1:{port}/?token={token}");
-        let state = AppState::new(project, token, port);
+        let mut state = AppState::new(project, token, port);
+        state.check_host = config.check_host;
         let watcher = watch::start(state.project.clone(), state.changes.clone(), config.poll)
             .map_err(|e| format!("watching {}: {e}", state.project.root().display()))?;
         let router = app(state, config.web);

@@ -6,6 +6,9 @@
 //! - `Origin`, when the browser sends one, must be this server's: another site's page may not write.
 //! - Every request to `/api/` carries the token from the address the server printed, as
 //!   `Authorization: Bearer <token>` or, for EventSource, which cannot set headers, `?token=<token>`.
+//!
+//! `--no-host-check` leaves the first two out, for a browser that reaches the port through a tunnel or a
+//! proxy under another address (the browser of Orca's desktop app); the token alone guards the API then.
 
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
@@ -35,12 +38,14 @@ const WRONG_TOKEN: &str = "no or wrong token: open the address the studio printe
 fn allowed(state: &AppState, request: &Request) -> Result<(), &'static str> {
     let hosts = [format!("127.0.0.1:{}", state.port), format!("localhost:{}", state.port)];
     let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    if !hosts.iter().any(|h| h == host) {
+    if state.check_host && !hosts.iter().any(|h| h == host) {
+        eprintln!("superdevkit-studio: refused a request for Host {host:?} (this server is {}; --no-host-check allows any)", hosts[0]);
         return Err("not this server's Host");
     }
-    if let Some(origin) = request.headers().get(header::ORIGIN) {
+    if let Some(origin) = request.headers().get(header::ORIGIN).filter(|_| state.check_host) {
         let origin = origin.to_str().unwrap_or("");
         if !hosts.iter().any(|h| origin == format!("http://{h}")) {
+            eprintln!("superdevkit-studio: refused a request from Origin {origin:?} (--no-host-check allows any)");
             return Err("a page of another origin");
         }
     }

@@ -217,3 +217,25 @@ async fn changes_on_disk_are_reported() {
     assert!(paths.contains(&"src/main.c".to_string()), "{paths:?}");
     assert!(paths.iter().all(|p| !p.starts_with(".git")), "{paths:?}");
 }
+
+#[tokio::test]
+async fn without_the_host_check_the_token_alone_guards() {
+    let dir = project();
+    let mut state = state(dir.path());
+    state.check_host = false;
+    let tunneled = |token: Option<&str>| {
+        let mut builder = Request::builder()
+            .method("PUT")
+            .uri("/api/files/src/main.c")
+            .header(header::HOST, "127.0.0.1:54321")
+            .header(header::ORIGIN, "http://127.0.0.1:54321");
+        if let Some(token) = token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        builder.body(Body::from("int x;\n")).unwrap()
+    };
+    let response = app(state.clone(), None).oneshot(tunneled(Some(TOKEN))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT, "another Host and Origin, with the token");
+    let response = app(state, None).oneshot(tunneled(None)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "still not without it");
+}

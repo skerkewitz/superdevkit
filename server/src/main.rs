@@ -1,4 +1,4 @@
-//! `superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [PROJECT]`: starts the studio on the
+//! `superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [PROJECT]`: starts the studio on the
 //! project folder PROJECT (the current one without), prints its address and opens it in the browser.
 
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use superdevkit_studio::{Config, Studio};
 
-const USAGE: &str = "usage: superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [PROJECT]
+const USAGE: &str = "usage: superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [PROJECT]
 
 Starts superdevkit studio on PROJECT, a folder with superdevkit.toml (the current one without), on
 127.0.0.1, and opens it in the browser. The studio sees that folder and what is below it, nothing above.
@@ -14,7 +14,10 @@ Starts superdevkit studio on PROJECT, a folder with superdevkit.toml (the curren
   --port N    the port (any free one without)
   --web DIR   the studio's built pages (studio/dist of the repository without)
   --no-open   print the address only; BROWSER=<command> opens it with another program
-  --poll      ask the files for changes every second (a folder of Windows' under WSL)";
+  --poll      ask the files for changes every second (a folder of Windows' under WSL)
+  --no-host-check
+              take requests for any Host and from any Origin, for a browser that reaches the
+              port through a tunnel or proxy (Orca's desktop app); the token still guards the API";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -50,7 +53,7 @@ async fn main() -> ExitCode {
 
 /// The arguments: whether to open the browser, and the rest; None for --help.
 fn parse(args: Vec<String>) -> Result<Option<(bool, Config)>, String> {
-    let mut config = Config { project: PathBuf::from("."), web: None, port: 0, poll: false };
+    let mut config = Config { project: PathBuf::from("."), web: None, port: 0, poll: false, check_host: true };
     let mut open = true;
     let mut project = None;
     let mut args = args.into_iter();
@@ -64,6 +67,7 @@ fn parse(args: Vec<String>) -> Result<Option<(bool, Config)>, String> {
             "--web" => config.web = Some(PathBuf::from(args.next().ok_or("--web needs a folder")?)),
             "--no-open" => open = false,
             "--poll" => config.poll = true,
+            "--no-host-check" => config.check_host = false,
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
             _ if project.is_none() => project = Some(PathBuf::from(arg)),
             _ => return Err(format!("one project folder only, not also {arg}")),
