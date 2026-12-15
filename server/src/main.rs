@@ -1,0 +1,108 @@
+//! `superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [PROJECT]`: starts the studio on the
+//! project folder PROJECT (the current one without), prints its address and opens it in the browser.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use superdevkit_studio::{Config, Studio};
+
+const USAGE: &str = "usage: superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [PROJECT]
+
+Starts superdevkit studio on PROJECT, a folder with superdevkit.toml (the current one without), on
+127.0.0.1, and opens it in the browser. The studio sees that folder and what is below it, nothing above.
+
+  --port N    the port (any free one without)
+  --web DIR   the studio's built pages (studio/dist of the repository without)
+  --no-open   print the address only; BROWSER=<command> opens it with another program
+  --poll      ask the files for changes every second (a folder of Windows' under WSL)";
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let config = match parse(std::env::args().skip(1).collect()) {
+        Ok(Some(config)) => config,
+        Ok(None) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => {
+            eprintln!("superdevkit-studio: {e}\n\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let (open, config) = config;
+    let studio = match Studio::bind(config).await {
+        Ok(studio) => studio,
+        Err(e) => {
+            eprintln!("superdevkit-studio: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("superdevkit studio: {}  (Ctrl+C ends it)", studio.url);
+    if open {
+        open_browser(&studio.url);
+    }
+    if let Err(e) = studio.serve().await {
+        eprintln!("superdevkit-studio: {e}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// The arguments: whether to open the browser, and the rest; None for --help.
+fn parse(args: Vec<String>) -> Result<Option<(bool, Config)>, String> {
+    let mut config = Config { project: PathBuf::from("."), web: None, port: 0, poll: false };
+    let mut open = true;
+    let mut project = None;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--port" => {
+                let n = args.next().ok_or("--port needs a number")?;
+                config.port = n.parse().map_err(|_| format!("--port {n}: not a port"))?;
+            }
+            "--web" => config.web = Some(PathBuf::from(args.next().ok_or("--web needs a folder")?)),
+            "--no-open" => open = false,
+            "--poll" => config.poll = true,
+            _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
+            _ if project.is_none() => project = Some(PathBuf::from(arg)),
+            _ => return Err(format!("one project folder only, not also {arg}")),
+        }
+    }
+    if let Some(project) = project {
+        config.project = project;
+    }
+    if config.web.is_none() {
+        let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../studio/dist");
+        config.web = built.join("index.html").is_file().then_some(built);
+    }
+    Ok(Some((open, config)))
+}
+
+/// Opens the address: with BROWSER if set (`BROWSER=true` opens nothing), else the system's browser;
+/// from WSL, Windows' browser.
+fn open_browser(url: &str) {
+    let command: Vec<String> = if let Ok(browser) = std::env::var("BROWSER") {
+        vec![browser, url.into()]
+    } else if cfg!(windows) {
+        ["cmd", "/c", "start", "", url].map(String::from).into()
+    } else if is_wsl() {
+        ["cmd.exe", "/c", "start", "", url].map(String::from).into()
+    } else if cfg!(target_os = "macos") {
+        vec!["open".into(), url.into()]
+    } else {
+        vec!["xdg-open".into(), url.into()]
+    };
+    let mut process = std::process::Command::new(&command[0]);
+    process.args(&command[1..]);
+    if is_wsl() && command[0] == "cmd.exe" && Path::new("/mnt/c").is_dir() {
+        process.current_dir("/mnt/c"); // cmd.exe warns in a folder of WSL's
+    }
+    if let Err(e) = process.spawn() {
+        eprintln!("superdevkit-studio: could not open a browser ({}: {e}); open the address yourself", command[0]);
+    }
+}
+
+fn is_wsl() -> bool {
+    std::fs::read_to_string("/proc/version").is_ok_and(|v| v.to_lowercase().contains("microsoft"))
+}

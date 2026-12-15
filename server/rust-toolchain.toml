@@ -1,0 +1,9 @@
+# The Rust that builds the studio's server in CI, and on every machine with rustup, which fetches it by itself. A fixed
+# version, because every new Rust brings new rules for clippy, and they would fail a build in which nothing
+# changed. To move to a new one: raise the number, run `./gradlew studioServerClippy` and fix or allow what is new.
+# A Rust without rustup (a Linux distribution's) ignores this file; studioServerClippy then only prints its
+# warnings if the version is another one.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy"]

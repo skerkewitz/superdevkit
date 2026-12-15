@@ -142,6 +142,7 @@ document of its subject.
 | ADR-6H97WQEH | [The assembler, linker and ROM builder of dampfr are a crate of their own](adr/6H97WQEH-the-assembler-linker-and-rom-builder-of-dampfr-are.md) | Accepted; amends ADR-6H7WYDFK | 2026-12-14 |
 | ADR-6H9BENVV | [dampfr compiles the functions of a program on all processors, to the same result](adr/6H9BENVV-dampfr-compiles-the-functions-of-a-program-on-all.md) | Accepted | 2026-12-15 |
 | ADR-6H9CK2D1 | [Mutation testing of dampfr runs by hand, with cargo-mutants and a test against dampf's files](adr/6H9CK2D1-mutation-testing-of-dampfr-runs-by-hand-with-cargo.md) | Accepted | 2026-12-15 |
+| ADR-6HB88C5F | [superdevkit studio is a Rust server in server/ and a React app in studio/, on one project folder](adr/6HB88C5F-superdevkit-studio-is-a-rust-server-in-server-and.md) | Accepted | 2026-12-15 |
 
 ## Former numbers
 

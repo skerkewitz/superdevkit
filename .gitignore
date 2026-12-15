@@ -25,3 +25,7 @@ docs/superkit-findings.md
 apm_modules/
 .apm-local/
 .claude/skills/sker-*/
+
+# superdevkit studio: Cargo's output of the server, and the page Vite builds.
+server/target/
+studio/dist/
