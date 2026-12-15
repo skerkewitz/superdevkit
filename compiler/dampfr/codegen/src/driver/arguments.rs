@@ -43,6 +43,20 @@ fn not_ported(option: &str) -> Failure {
 
 /// The arguments after `build`.
 pub fn read(args: &[String]) -> Result<Arguments, Failure> {
+    let out = options(args, false)?;
+    if out.output.is_empty() || out.sources.is_empty() {
+        return Err(usage(None));
+    }
+    Ok(out)
+}
+
+/// The arguments after `check`: those of `build`, none of them required. The options of
+/// [`NOT_PORTED`] change nothing there, so dampfr takes them as dampf does.
+pub fn read_for_check(args: &[String]) -> Result<Arguments, Failure> {
+    options(args, true)
+}
+
+fn options(args: &[String], check: bool) -> Result<Arguments, Failure> {
     let args = argument_file::expand(args).map_err(|e| wrong(format!("dampf: {e}")))?;
     let mut out = Arguments {
         sources: vec![], library: vec![], headers_dir: None, include_dirs: vec![], defines: vec![],
@@ -54,6 +68,20 @@ pub fn read(args: &[String]) -> Result<Arguments, Failure> {
         let last = args.peek().is_none();
         let mut value = || args.next().unwrap_or_default();
         match a {
+            "--assembler" | "--backend" if check && !last => {
+                let (name, known, choices) = if a == "--assembler" {
+                    ("assembler", &["dampf", "ca65"][..], "dampf or ca65")
+                } else {
+                    ("backend", &["mir", "naive"][..], "mir or naive")
+                };
+                let value = value();
+                if !known.contains(&value.to_lowercase().as_str()) || a == "--assembler" && !known.contains(&value) {
+                    return Err(usage(Some(format!("unknown {name} '{value}' ({choices})"))));
+                }
+            }
+            "--block-counts" if check && !last => {
+                value();
+            }
             _ if NOT_PORTED.contains(&a) => return Err(not_ported(a)),
             "--slowrom" => out.fast_rom = false,
             "--sram" if !last => {
@@ -89,9 +117,6 @@ pub fn read(args: &[String]) -> Result<Arguments, Failure> {
             _ if a.starts_with("-D") => out.defines.push(a[2..].to_string()),
             _ => out.sources.extend(argument_file::sources(a).map_err(|e| wrong(format!("dampf: {e}")))?),
         }
-    }
-    if out.output.is_empty() || out.sources.is_empty() {
-        return Err(usage(None));
     }
     if let (None, Some(v)) = (out.pass_limit, std::env::var(pass_limit::ENV).ok().filter(|v| !v.trim().is_empty())) {
         // (a negative number is no limit)

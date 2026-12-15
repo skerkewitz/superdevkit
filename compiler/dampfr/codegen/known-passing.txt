@@ -5,6 +5,7 @@ arith32
 array_pointers
 array_sizes
 asm_functions
+asm_sound
 asm_variables
 bank_7f
 bank_7f_pointers

@@ -1,6 +1,6 @@
 [package]
 name = "dampfr-mir"
-version = "0.0.0"
+version.workspace = true
 edition = "2024"
 publish = false
 description = "Rust port of dampf's MIR interpreter (Track C of the dampf→Rust port)"

@@ -4,7 +4,9 @@ The crate of the command `dampfr`.
 
 The code generator of dampfr, the Rust port of dampf: from MIR over the choice of instructions, registers and
 frames to assembly. The crate `dampfr-asm` (`compiler/dampfr/asm/`) makes the SNES ROM of that. dampfr writes the same files as dampf, byte for byte, for
-every example and every test of the two compilers. `JOURNAL.md` is the log of the port, `journal/` has the notes of
+every example and every test of the two compilers. A game builds with it through `superdevkit build snes` when its
+`superdevkit.toml` says `compiler = "dampfr"` (ADR-6HB5FPXW): the command calls `dampfr build` with the argument file
+it writes. `JOURNAL.md` is the log of the port, `journal/` has the notes of
 its later slices, one file each.
 
 dampfr has four parts; the journals call them tracks:
@@ -19,7 +21,9 @@ dampfr has four parts; the journals call them tracks:
 ## What it does
 
 ```text
+dampfr --version                    the kit's version, as `dampf --version` prints it
 dampfr build <arguments>            what `dampf build` does: a program of several files to a ROM
+dampfr check <arguments>            what `dampf check` does: the front end over each file, then all together
 dampfr compile <file.c> -o <sfc>    full pipeline: C → MIR → asm → link → ROM
                                     (--entry <name>: defaults to test_main); the
                                     assembly goes next to the ROM
@@ -48,9 +52,9 @@ callees have, to the same files for any number of threads (`src/backend/in_paral
 `DAMPFR_THREADS=n` sets the number; with `--opt-limit` there is one.
 
 A function written in assembly (DAMPF_ASM, `--replace`) is checked as dampf checks it: its analysis, and
-after the ROM is written its run against its C body, in `dampfr-emu` (`src/asm_check/`). One that starts the
-sound processor cannot run there: "not ported". `src/program.rs` has the steps from the checked program to
-its assembly, for every command that compiles C.
+after the ROM is written its run against its C body, in `dampfr-emu` (`src/asm_check/`), with the SPC700 for
+one that starts the sound processor. `src/program.rs` has the steps from the checked program to its assembly,
+for every command that compiles C.
 
 `compile` and `build` write the timing report (`.timing.txt`) beside the ROM, as dampf does. They refuse a
 function over its DAMPF_BUDGET and an IRQ handler whose PPU writes come too late after its wait for the
@@ -104,7 +108,8 @@ its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h
   handlers also runs under `java-side/InterruptCheck.java`: an interrupt may not touch what the main
   code holds. `fixtures/interrupts/` is for that.
 - `dampfrRefusedDiff` — what dampf refuses or warns about, `dampfr build` does as well: the same
-  text, places included, and the same exit code. The cases are in `compiler/dampfr/codegen/fixtures/refused/`:
+  text, places included, and the same exit code; and `dampfr check` prints for every case what `dampf check`
+  prints. The cases are in `compiler/dampfr/codegen/fixtures/refused/`:
   `every-error.txt` has one for each place in dampf that gives an error or a warning, `java-tests.txt`
   the programs of Java's own tests. The `.c` files (handlers, budgets, the IRQ's window, assembly that
   does not do what its C body does) also go through `compile`, and their timing reports are compared.
@@ -117,7 +122,8 @@ its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h
   (`--replace`, `--opt-limit`, assembly against its C body) with both compilers: what they print, the
   exit code and the ROM must be the same.
 - `dampfrEmuDiff` — runs the ROMs `dampfrRomDiff` wrote with dampf in dampf's emulator and in `dampfr-emu`: they
-  must end at the same clock, with the same cycles, registers and RAM.
+  must end at the same clock, with the same cycles, registers, RAM and audio RAM. `fixtures/rom/asm_sound.c` starts
+  the sound processor.
 - `dampfrTimingDiff` — the best and worst case of every function of every exec test, computed by dampfr from
   dampf's code (`java-side/TimingDump.java`), so without dampfr's code generator.
 - `dampfrLirRawMirRunDiff` — the same with the MIR optimizer off. It only reports and is not part
@@ -154,8 +160,6 @@ Not ported:
 
 - `dampf.lir.LVerifier`, dampf's check of its own LIR before it is printed.
 - `NaiveCodeGen`, dampf's first code generator (`--backend`), and the options `--block-counts` and `--assembler`.
-- The SPC700 in `dampfr-emu`: a function in assembly that starts the sound processor cannot be checked against its
-  C body.
 
 ## Build
 

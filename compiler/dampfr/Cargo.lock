@@ -14,14 +14,14 @@ dependencies = [
 
 [[package]]
 name = "dampfr-asm"
-version = "0.0.0"
+version = "0.12.1"
 dependencies = [
  "dampfr-frontend",
 ]
 
 [[package]]
 name = "dampfr-codegen"
-version = "0.0.0"
+version = "0.12.1"
 dependencies = [
  "dampfr-asm",
  "dampfr-emu",
@@ -36,11 +36,11 @@ version = "0.1.0"
 
 [[package]]
 name = "dampfr-frontend"
-version = "0.0.0"
+version = "0.12.1"
 
 [[package]]
 name = "dampfr-mir"
-version = "0.0.0"
+version = "0.12.1"
 dependencies = [
  "dampfr-frontend",
 ]

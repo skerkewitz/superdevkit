@@ -1,7 +1,9 @@
 //! `dampfr build`: the command line of `dampf build`, from the arguments to the ROM and the
-//! files beside it. Port of the `build` half of `dampf.Main` and of `dampf.Compiler.compile`.
+//! files beside it. Port of the `build` half of `dampf.Main` and of `dampf.Compiler.compile`; and
+//! `dampfr check`, which runs only the front end, as `dampf check` does.
 //!
 //! - [`arguments`] reads the command line and the argument file (`@file`);
+//! - [`check`] is `check`;
 //! - [`compiler`] makes the program's assembly from its source files;
 //! - [`output`] assembles and links it and writes the files.
 //!
@@ -10,6 +12,7 @@
 
 mod argument_file;
 mod arguments;
+mod check;
 mod compiler;
 mod output;
 mod paths;
@@ -35,7 +38,10 @@ const USAGE: &str = "\
 usage: dampfr build @file ...   (or --config file: options from an argument file; a folder means its .c files)
        dampfr build [-I dir] [-D name[=value]] [--entry name] [--replace fn=file.s] [--slowrom] [--sram bytes] [--opt-limit n] [--headers-dir dir] -o out.sfc file.c ... [--lib file.c ...]
        (--lib: a library's file or folder, compiled without the -D defines;
-        --headers-dir dir: where the debug information says that stdint.h, string.h and dampf.h are)";
+        --headers-dir dir: where the debug information says that stdint.h, string.h and dampf.h are)
+       dampfr check [-I dir] [-D name[=value]] file.c ... [--lib file.c ...]";
+
+pub use check::check;
 
 /// Runs `build` with the arguments after it.
 pub fn build(args: &[String]) -> ExitCode {

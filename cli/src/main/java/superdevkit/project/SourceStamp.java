@@ -28,7 +28,9 @@ public final class SourceStamp {
 
     /** The files and folders of a repository whose sources the stamp covers. */
     static final List<String> SOURCES = List.of("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts",
-            "compiler/dampf/build.gradle.kts", "cli/src/main", "compiler/dampf/src/main");
+            "compiler/dampf/build.gradle.kts", "cli/src/main", "compiler/dampf/src/main", "compiler/dampfr");
+    /** What Cargo builds into, not a source. */
+    private static final String CARGO_TARGET = "compiler/dampfr/target/";
 
     /** Whether {@code home} is a repository of the kit, whose sources an installation is built from. */
     public static boolean isRepository(Path home) {
@@ -44,7 +46,8 @@ public final class SourceStamp {
                 files.add(s);
             } else if (Files.isDirectory(p)) {
                 try (Stream<Path> walk = Files.walk(p)) {
-                    walk.filter(Files::isRegularFile).forEach(f -> files.add(home.relativize(f).toString().replace('\\', '/')));
+                    walk.filter(Files::isRegularFile).map(f -> home.relativize(f).toString().replace('\\', '/'))
+                            .filter(f -> !f.startsWith(CARGO_TARGET)).forEach(files::add);
                 }
             }
         }

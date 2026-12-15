@@ -285,6 +285,32 @@ val dampfrTest = tasks.register("dampfrTest") {
     }
 }
 
+// dampfrVersion: dampfr prints the kit's version (`dampfr --version`) from compiler/dampfr/Cargo.toml, which must be
+// the one of build.gradle.kts. Cargo is not needed for that, so it runs without it too.
+val dampfrVersion = tasks.register("dampfrVersion") {
+    group = "verification"
+    description = "Checks that dampfr's version in compiler/dampfr/Cargo.toml is the kit's"
+    val manifest = dampfrWorkspace.file("Cargo.toml").asFile
+    val codegen = codegenDir.resolve("Cargo.toml")
+    val kit = project.version.toString()
+    inputs.files(manifest, codegen)
+    inputs.property("version", kit)
+    val stamp = layout.buildDirectory.file("dampfrVersion/ok.txt")
+    outputs.file(stamp)
+    doLast {
+        val workspace = Regex("""(?s)\[workspace\.package].*?\nversion = "([^"]*)"""").find(manifest.readText())?.groupValues?.get(1)
+        if (workspace != kit) {
+            throw GradleException("dampfrVersion: compiler/dampfr/Cargo.toml has version ${workspace ?: "(none)"} in [workspace.package], " +
+                "build.gradle.kts $kit: make them the same")
+        }
+        if (!codegen.readText().contains("\nversion.workspace = true")) {
+            throw GradleException("dampfrVersion: compiler/dampfr/codegen/Cargo.toml, the crate of dampfr, must take the workspace's version (version.workspace = true)")
+        }
+        stamp.get().asFile.writeText("$kit\n")
+        println("dampfrVersion: dampfr $kit, as the kit")
+    }
+}
+
 // dampfrClippy: Rust's own checker over the programs and the tests; a warning fails the build, as javac's do.
 // The rules are in compiler/dampfr/Cargo.toml. Every Rust brings new ones, so they count in the version of
 // compiler/dampfr/rust-toolchain.toml only, which CI uses; another Rust on this machine just prints its warnings.
@@ -640,7 +666,8 @@ val dampfrExamplesDiff = gate("dampfrExamplesDiff", "Builds every example with b
 }
 
 // dampfrRefusedDiff: what dampf refuses, dampfr refuses as well, and what dampf warns about, it
-// warns about: the whole output of `build` must be the same text, places included, and the exit code.
+// warns about: the whole output of `build` must be the same text, places included, and the exit code. So must
+// that of `check` for every case (where a file is no C, only the line of its first error).
 // The cases: compiler/dampfr/codegen/fixtures/refused (every error and warning of dampf in every-error.txt, the
 // programs of Java's tests of its errors in java-tests.txt, dampf's own faults, and programs that are a
 // file: interrupt handlers, budgets, the IRQ's window, assembly that does not do what its C body does),
@@ -685,7 +712,41 @@ val dampfrRefusedDiff = gate("dampfrRefusedDiff", "Checks that dampfr refuses th
             folder.resolve("dampfr.txt").writeText(dampfr)
             return dampfr to exit
         }
+        // `check` with the same arguments: the same lines and exit code as dampf check
+        fun check(fields: List<String>): Pair<String, Int> {
+            val process = ProcessBuilder(listOf(dampfrBin, "check", "-I", kit, "--headers-dir", headers, "--entry", "test_main") +
+                fields.drop(2)).redirectErrorStream(true).start()
+            val text = process.inputStream.bufferedReader().readText()
+            val exit = process.waitFor()
+            results.resolve(fields[0]).resolve("dampfr.check.txt").writeText(text)
+            return text to exit
+        }
         val indexed = cases.map { it.split('\t') }
+        val checkCounts = sortedMapOf<String, Int>()
+        val checkDiffer = mutableListOf<String>()
+        for ((fields, result) in indexed.zip(inParallel(indexed) { check(it) })) {
+            val folder = results.resolve(fields[0])
+            val (dampfr, exit) = result
+            val dampf = folder.resolve("dampf.check.txt").readText()
+            val dampfExit = folder.resolve("dampf.check.exit").readText()
+            val notC = folder.resolve("dampf.exit").readText() == "2"
+            // (where a file is no C, the errors are ANTLR's, several where dampfr has one: of them only the file and line
+            // of the first are compared, as for `build`, and the other lines, but for dampfr's note that the C is outside
+            // the subset, where dampf's parser has none)
+            fun places(text: String) = text.lines().filterNot { it.startsWith("note: ") || it.startsWith("        ") }
+                .map { it.replace(Regex("^(FAILS   [^:]*:\\d+):.*"), "$1") }
+            // (where dampf is wrong, expected-differences.txt has dampfr's first line of `build`, which is its first error
+            // in `check` too, unless dampf goes wrong only after the front end)
+            val instead = expected[fields[1]]
+            val first = dampfr.lineSequence().first().replace("$folder/", "")
+            val same = if (instead != null) dampfr == dampf || exit == 1 && first == "FAILS   $instead"
+                else exit.toString() == dampfExit && (if (notC) places(dampfr) == places(dampf) else dampfr == dampf)
+            checkCounts.merge(if (instead != null) "faults of dampf" else if (dampfExit == "0") "pass"
+                else if (notC) "fail, not C (lines only)" else "fail", 1, Int::plus)
+            if (!same) {
+                checkDiffer += "check: ${fields[1]} (${folder.name}/dampf.check.txt, dampfr.check.txt: exit $exit, dampf's $dampfExit)"
+            }
+        }
         for ((fields, result) in indexed.zip(inParallel(indexed) { build(it) })) {
             val (n, name) = fields
             val folder = results.resolve(n)
@@ -743,7 +804,10 @@ val dampfrRefusedDiff = gate("dampfrRefusedDiff", "Checks that dampfr refuses th
         println("dampfrRefusedDiff: ${cases.size - differ.size} of ${cases.size} programs as in dampf; " +
             counts.entries.joinToString { "${it.value} ${it.key}" })
         println("  and ${files.size - wrong.size} of ${files.size} files of fixtures/refused refused by compile and build as by dampf")
+        println("  check: ${cases.size - checkDiffer.size} of ${cases.size} programs as dampf check; " +
+            checkCounts.entries.joinToString { "${it.value} ${it.key}" })
         differ += wrong
+        differ += checkDiffer
         if (differ.isNotEmpty()) {
             println("  DIFFER (files in build/dampfrRefusedDiff/cases):")
             differ.take(30).forEach { println("    * $it") }
@@ -802,8 +866,8 @@ val dampfrArgumentsDiff = gate("dampfrArgumentsDiff", "Runs the command lines of
 }
 
 // dampfrEmuDiff: the ROMs dampf makes of the execution tests (dampfrRomDiff writes them), each run to its end in
-// dampf's emulator and in dampfr-emu: clock, cycles, registers, interrupts and all of RAM must be the
-// same. A program that starts the SPC700, which dampfr-emu does not have, counts as "sound" in both.
+// dampf's emulator and in dampfr-emu: clock, cycles, registers, interrupts, all of RAM and the audio RAM must
+// be the same.
 val dampfrEmuDiff = gate("dampfrEmuDiff", "Runs dampf's ROMs of the execution tests in both emulators and compares the state they end in") {
     val javaSide = dampfrWorkspace.file("emu/java-side/EmuState.java").asFile
     val roms = fileTree(layout.buildDirectory.dir("dampfrRomDiff")) { include("java-*/*.sfc"); exclude("**/*.linked.sfc") }
@@ -835,7 +899,7 @@ val dampfrEmuDiff = gate("dampfrEmuDiff", "Runs dampf's ROMs of the execution te
 subprojects {
     plugins.withId("java") {
         tasks.named("check") {
-            dependsOn(dampfrTest, dampfrClippy, dampfrFrontendDiff, dampfrPreprocessDiff,
+            dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrFrontendDiff, dampfrPreprocessDiff,
                 dampfrMirTextDiff, dampfrMirRunDiff, dampfrMirOptDiff, dampfrMirAnalysisDiff,
                 dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff, dampfrLirRunDiff,
                 dampfrWeightsDiff, dampfrFrameLayoutDiff, dampfrTimingDiff,

@@ -9,9 +9,8 @@
 //! random bytes, into which pointer parameters point. A, X and Y start with the same random values.
 //! After each call the result and all of RAM from $7E:2000 must be the same, and the assembly's cycles
 //! must lie within the bounds of its analysis. The frames, the scratch registers and the stack are not
-//! compared, nor are writes to I/O registers.
-//!
-//! Where Java runs the SPC700, because a function starts it, there is no check: [`Failure::NotPorted`].
+//! compared, nor are writes to I/O registers. The sound side keeps its state from one call to the next,
+//! as in Java: a function that starts the SPC700 finds it running in the calls after.
 
 mod inputs;
 mod java_random;
@@ -64,13 +63,10 @@ pub struct Function {
     pub worst: i64,
 }
 
+/// The assembly of the function with this index does something else than its C body, or breaks its
+/// bounds.
 #[derive(Debug, PartialEq)]
-pub enum Failure {
-    /// The assembly of the function with this index does something else than its C body, or breaks
-    /// its bounds.
-    Differs(usize, String),
-    NotPorted(String),
-}
+pub struct Failure(pub usize, pub String);
 
 /// Runs the check. `entry`: the CPU address of the program's entry, where the start-up ends;
 /// `scratch`: where the free part of bank $7F starts, at least [`SCRATCH`] bytes before its end.
@@ -85,11 +81,7 @@ pub fn run(rom: Vec<u8>, entry: u32, functions: &[Function], variables: &[Variab
     let (start, stack) = (snes.bus.wram.clone(), snes.cpu.s);
     let mut check = Check { snes, start, stack, entry, variables, scratch };
     functions.iter().enumerate().try_for_each(|(n, f)| check.function(f, 0x5EED_0000 + n as u64)
-        .map_err(|e| match e {
-            Wrong::Function(message) => Failure::Differs(n, message),
-            Wrong::SoundProcessor => Failure::NotPorted(format!(
-                "the check of the assembly of '{}' against its C body: they start the SPC700", f.name)),
-        }))
+        .map_err(|message| Failure(n, message)))
 }
 
 struct Check<'a> {
@@ -103,11 +95,6 @@ struct Check<'a> {
     scratch: usize,
 }
 
-enum Wrong {
-    Function(String),
-    SoundProcessor,
-}
-
 struct Outcome {
     result: u32,
     ram: Vec<u8>,
@@ -115,7 +102,7 @@ struct Outcome {
 }
 
 impl Check<'_> {
-    fn function(&mut self, f: &Function, seed: u64) -> Result<(), Wrong> {
+    fn function(&mut self, f: &Function, seed: u64) -> Result<(), String> {
         let mut random = JavaRandom::new(seed);
         // pointer parameters point into the middle of the free part of bank $7F
         let pointer_base = i64::from(SECOND_VARIABLE_BANK) << 16 | ((self.scratch + BANK_7F) / 2) as i64;
@@ -137,9 +124,9 @@ impl Check<'_> {
             let c = self.call(&c_memory, f.c, registers, f, "its C body", args)?;
             let asm = self.call(&asm_memory, f.asm, registers, f, "the assembly", args)?;
 
-            let differs = |c_does: String, asm_does: String| Err(Wrong::Function(format!(
+            let differs = |c_does: String, asm_does: String| Err(format!(
                 "the assembly does not compute what the C body of '{}' computes: {}, the C body {c_does}, the assembly {asm_does}",
-                f.name, self.input_text(f, args, &memory, k))));
+                f.name, self.input_text(f, args, &memory, k)));
             let (c_result, asm_result) = (c.result & mask, asm.result & mask);
             if c_result != asm_result {
                 return differs(format!("returns {}", number(c_result.into(), f.result_size)), number(asm_result.into(), f.result_size));
@@ -148,9 +135,9 @@ impl Check<'_> {
                 return differs(format!("leaves {} at ${:02X}", self.place_text(at), c.ram[at]), format!("at ${:02X}", asm.ram[at]));
             }
             if !(f.best..=f.worst).contains(&asm.cycles) {
-                return Err(Wrong::Function(format!("the assembly of '{}' took {} CPU cycles for {}, outside the bounds dampf \
+                return Err(format!("the assembly of '{}' took {} CPU cycles for {}, outside the bounds dampf \
                     computed from it ({}..{}); is a bound comment ('; dampf: at most N') too low?", f.name, asm.cycles,
-                    self.input_text(f, args, &memory, k), f.best, f.worst)));
+                    self.input_text(f, args, &memory, k), f.best, f.worst));
             }
         }
         Ok(())
@@ -172,7 +159,7 @@ impl Check<'_> {
     }
 
     /// Calls the function at `at` with `memory` as RAM.
-    fn call(&mut self, memory: &[u8], at: u32, registers: [u16; 3], f: &Function, what: &str, args: &[i64]) -> Result<Outcome, Wrong> {
+    fn call(&mut self, memory: &[u8], at: u32, registers: [u16; 3], f: &Function, what: &str, args: &[i64]) -> Result<Outcome, String> {
         let (entry, stack) = (self.entry, self.stack);
         let Snes { cpu, bus } = &mut self.snes;
         bus.wram.copy_from_slice(memory);
@@ -186,11 +173,9 @@ impl Check<'_> {
         (cpu.pbr, cpu.pc) = ((at >> 16) as u8, at as u16);
         let (cycles, limit) = (cpu.master, bus.master + CALL);
 
-        let wrong = |problem: String| Err(Wrong::Function(format!("{what} of '{}' {problem} for {}", f.name, args_text(f, args))));
-        match self.snes.resume(limit, |cpu| address(cpu.pbr, cpu.pc) == entry && cpu.s == stack) {
-            Stop::Done => {}
-            Stop::Limit => return wrong(format!("did not return within {} CPU cycles", CALL / 8)),
-            Stop::SoundProcessor => return Err(Wrong::SoundProcessor),
+        let wrong = |problem: String| Err(format!("{what} of '{}' {problem} for {}", f.name, args_text(f, args)));
+        if self.snes.resume(limit, |cpu| address(cpu.pbr, cpu.pc) == entry && cpu.s == stack) == Stop::Limit {
+            return wrong(format!("did not return within {} CPU cycles", CALL / 8));
         }
         let cpu = &self.snes.cpu;
         if cpu.m || cpu.xf || i32::from(cpu.dbr) != DATA_BANK || cpu.d != 0 {

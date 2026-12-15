@@ -17,7 +17,9 @@ work in parallel ([optimizations.md](optimizations.md#where-things-stand)). Next
 
 ## Versions
 
-The version is the dev kit's; it is in `build.gradle.kts`, and `dampf --version` prints it.
+The version is the dev kit's; it is in `build.gradle.kts`, and `dampf --version` prints it. dampfr's
+`--version` takes it from `compiler/dampfr/Cargo.toml`, which the build checks against `build.gradle.kts`
+(the task `dampfrVersion`).
 Milestone N is released as version 0.N.0; between milestones the last number rises for every
 change worth naming, features included. Every version before 1.0 is a pre-release: the subset,
 the command line and the files dampf writes may change from one to the next. What 1.0 needs is

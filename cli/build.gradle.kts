@@ -33,6 +33,9 @@ tasks.test {
     inputs.files(rootProject.fileTree("examples") { include("catchme/assets/**", "steinschlag/assets/**", "ertuep/assets/**", "*/superdevkit.toml") })
     inputs.files(rootProject.fileTree("tools/lab_test") { include("*.js", "package*.json") })
     dependsOn(tasks.installDist)   // BrrLabTest compares the labs with the installed superdevkit sfx and png
+    // DampfrBuildTest builds the examples with the kit's library through dampf and the dampfr Cargo built
+    inputs.files(rootProject.fileTree("compiler/dampfr/target/release") { include("dampfr") })
+    inputs.files(rootProject.fileTree("examples") { exclude("*/build/**") }, rootProject.fileTree("lib"))
     filter { isFailOnNoMatchingTests = false }   // `./gradlew test --tests X`: X may be the compiler's
     timeout.set(Duration.ofMinutes(10))
 }
@@ -54,14 +57,20 @@ val sourceStamp = tasks.register<JavaExec>("sourceStamp") {
     args(rootProject.projectDir.path, out.get().asFile.path)
     inputs.files(rootProject.files("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts", "compiler/dampf/build.gradle.kts"))
     inputs.files(rootProject.fileTree("cli/src/main"), rootProject.fileTree("compiler/dampf/src/main"))
+    inputs.files(rootProject.fileTree("compiler/dampfr") { exclude("target/**") })
     outputs.file(out)
 }
+
+val onWindows = System.getProperty("os.name").lowercase().startsWith("windows")
 
 distributions {
     main {
         distributionBaseName = "superdevkit"
         contents {
             from(project(":dampf").tasks.named("startScripts")) { into("bin") }
+            // dampfr, for a project with compiler = "dampfr" (ADR-6HB5FPXW), where Cargo built it; not on
+            // Windows yet, where its paths are not Windows's
+            if (!onWindows) from(rootProject.file("compiler/dampfr/target/release")) { into("bin"); include("dampfr") }
             from(project(":dampf").file("src/main/resources/dampf/include")) { into("include") }
             // the kit, so that the installation is a superdevkit home with all a game needs
             // (ADR-6F60Z9QJ): the library, the tools, the examples, dev/replay.sh (a recording on the SNES side)
@@ -98,6 +107,7 @@ distributions {
 }
 
 tasks.installDist {
+    if (!onWindows) dependsOn(":dampfrBuild")   // skipped without Cargo: then the installation has no dampfr
     destinationDir = rootProject.layout.buildDirectory.dir("install/superdevkit").get().asFile
     // Gradle recognises an earlier installation by its lib/ folder, which is java/ here, and would
     // refuse to install again: the folder is this task's alone, so it is emptied first
@@ -110,7 +120,7 @@ tasks.jar { archiveBaseName = "superdevkit" }
 // The release zip of the system this runs on (ADR-6F60Z9QJ): the installation, a Java runtime cut
 // down to the modules the jars use, and raylib for this system and the web. A runtime is cut on
 // the system it is for, so GitHub Actions builds each zip there (.github/workflows/release.yml).
-val releaseSystem = if (System.getProperty("os.name").lowercase().startsWith("windows")) "windows" else "linux"
+val releaseSystem = if (onWindows) "windows" else "linux"
 val releaseWork = layout.buildDirectory.dir("release")
 
 val releaseJre = tasks.register("releaseJre") {
@@ -162,5 +172,11 @@ tasks.register<Zip>("releaseZip") {
         from(resources.text.fromString(text)) { rename { "VERSION" } }
     }
     val arch = System.getProperty("os.arch")
-    doFirst { check(arch == "amd64") { "a release is for x64, this machine is $arch" } }
+    // dampfr is in the Linux zip; Windows follows when its paths are Windows's (ADR-6HB5FPXW)
+    val dampfr = rootProject.layout.buildDirectory.file("install/superdevkit/bin/dampfr").get().asFile
+    val needsDampfr = releaseSystem == "linux"
+    doFirst {
+        check(arch == "amd64") { "a release is for x64, this machine is $arch" }
+        check(!needsDampfr || dampfr.isFile) { "a release has dampfr, and Cargo did not build it: install Rust (rustup)" }
+    }
 }
