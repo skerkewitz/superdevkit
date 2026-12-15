@@ -33,6 +33,9 @@ tasks.test {
     inputs.files(rootProject.fileTree("examples") { include("catchme/assets/**", "steinschlag/assets/**", "ertuep/assets/**", "*/superdevkit.toml") })
     inputs.files(rootProject.fileTree("tools/lab_test") { include("*.js", "package*.json") })
     dependsOn(tasks.installDist)   // BrrLabTest compares the labs with the installed superdevkit sfx and png
+    // DampfrBuildTest builds the examples with the kit's library through dampf and the dampfr Cargo built
+    inputs.files(rootProject.fileTree("compiler/dampfr/target/release") { include("dampfr") })
+    inputs.files(rootProject.fileTree("examples") { exclude("*/build/**") }, rootProject.fileTree("lib"))
     filter { isFailOnNoMatchingTests = false }   // `./gradlew test --tests X`: X may be the compiler's
     timeout.set(Duration.ofMinutes(10))
 }
