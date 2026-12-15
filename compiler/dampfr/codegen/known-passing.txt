@@ -1,17 +1,5 @@
-# compiler/dampfr/codegen/known-passing.txt: names of entries that must match byte-for-byte on every CI run.
-#
-# This file is shared by two Gradle tasks with disjoint name spaces:
-#
-#   dampfrLirTextDiff — matches entries against `.s` files in compiler/dampfr/codegen/samples/. Round-trip
-#     parse+print of hand-crafted LIR text, byte-identical to dampf.lir.LParser/LPrinter.
-#
-#   dampfrRomDiff — matches entries against `.c` files in compiler/dampf/src/test/resources/exec/,
-#     compiler/dampfr/codegen/fixtures/ and compiler/dampfr/codegen/fixtures/rom/. Builds the file with dampfr
-#     and with Java dampf, as dampf ships it, and diffs the `.sfc` bytes. A test not listed here
-#     may differ in the code of its functions only, or be skipped.
-#
-# A listed name that fails is a regression and fails the build; a sample not yet listed is
-# reported informationally. Coverage grows without breaking CI.
+# The programs whose ROM and timing report must be dampf's byte for byte (dampfrRomDiff): the execution tests
+# (compiler/dampf/src/test/resources/exec), fixtures/*.c, fixtures/rom and fixtures/interrupts.
 address_of_locals
 arith32
 array_pointers
@@ -23,7 +11,6 @@ bank_7f_pointers
 banks
 bit_select
 bitops
-branches
 byte_loops
 c23_anon_struct
 c23_binary_literals
@@ -53,7 +40,6 @@ control
 copy_before_phi
 copy_loops
 copy_then_index
-data
 data_layout
 data_second_bank
 dead_loops
@@ -61,7 +47,6 @@ divide_known_sign
 eight_bit_stretches
 enum_objects
 enums
-equates_and_imports
 expression_types
 fixed_point
 flags_after
@@ -111,7 +96,6 @@ romdata
 shift_constant
 signed_compare
 sizeof_types
-source_lines
 split_words
 step_before_use
 string_h
@@ -120,14 +104,10 @@ switch_narrow
 switch_table
 tables
 tiny
-tiny_return
 typedef_struct_tag
 unstored
-widths
 wrap8
 x_counters
-# Identical since slices 3t-marks (#237) and 3t-small (#235).
-# Slice-3v-interrupts: 85 of 98.
 context_copies
 interrupt_anywhere
 interrupts

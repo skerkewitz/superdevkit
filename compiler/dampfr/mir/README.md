@@ -26,7 +26,7 @@ yet or the program has no `test_main`); `1` hard failure.
 
 ## Cross-check: `./gradlew dampfrMirTextDiff` and `dampfrMirRunDiff`
 
-The project's root `build.gradle.kts` registers two Gradle tasks:
+`compiler/dampfr/gates.gradle.kts` registers these Gradle tasks, among others:
 
 - `dampfrMirTextDiff` — for every `.c` file in `compiler/dampf/src/test/resources/exec/`, runs
   `dampfr-mir mir` and the Java-side driver `java-side/MirText.java` (which calls
@@ -35,10 +35,11 @@ The project's root `build.gradle.kts` registers two Gradle tasks:
   (which calls `dampf.mir.Lower` + `dampf.mir.Interpreter`), and diffs the final globals
   byte-for-byte.
 
-Both tasks are gated on `known-passing.txt`. A listed test must match or the task fails; a
-test not yet listed is reported but does not fail (so coverage can grow without breaking CI).
-A file either side cannot handle exits `2`; such files are counted as "skipped" rather than
-failed. Both tasks are wired into `check`, so `./gradlew build` catches drift.
+`dampfrMirTextDiff` is gated on `known-passing.txt`, `dampfrMirRunDiff` on `run-known-passing.txt`; the
+optimised MIR (`dampfrMirOptDiff`) and the analyses (`dampfrMirAnalysisDiff`) have lists of their own. A listed
+test must match or the task fails; a test not yet listed is reported but does not fail. A file either side cannot
+handle exits `2` and is listed as skipped, with the reason. All are part of `check`, so `./gradlew build` runs
+them.
 
 ## Scope that is ported
 

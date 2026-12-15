@@ -1,0 +1,7 @@
+# The samples in samples/ that both compilers must print alike after they read them (dampfrLirTextDiff).
+branches
+data
+equates_and_imports
+source_lines
+tiny_return
+widths

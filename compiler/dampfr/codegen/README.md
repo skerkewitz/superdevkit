@@ -71,7 +71,7 @@ its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h
 
 ## Cross-check: the Gradle tasks
 
-The repository's root `build.gradle.kts` registers, among others, these tasks:
+`compiler/dampfr/gates.gradle.kts` registers, among others, these tasks:
 
 - `dampfrLirTextDiff` — for every `.s` sample in `compiler/dampfr/codegen/samples/`, runs
   `dampfr-dump lir-text <file>` and the Java-side helper `java-side/LirRoundtrip.java`
@@ -122,16 +122,13 @@ The repository's root `build.gradle.kts` registers, among others, these tasks:
   `dampfr-dump weights <file>` and with `java-side/WeightsDump.java` (which calls
   `dampf.backend.Weights.of`) and diffs them byte-for-byte.
 
-`dampfrLirTextDiff` and `dampfrRomDiff` are gated on `compiler/dampfr/codegen/known-passing.txt` (disjoint
-namespaces: `.s` sample names vs. `.c` test names). `dampfrWeightsDiff` uses its own gate at
-`compiler/dampfr/codegen/weights-known-passing.txt`, `dampfrLirDiff` the one at
-`compiler/dampfr/codegen/lir-known-passing.txt` and `dampfrLirRawMirDiff` the one at
-`compiler/dampfr/codegen/lir-raw-mir-known-passing.txt`, `dampfrExamplesDiff` the one at
-`compiler/dampfr/codegen/examples-known-passing.txt` and `dampfrTimingDiff` the one at
-`compiler/dampfr/codegen/timing-known-passing.txt`. The tests that must compute the right values in
-`dampfrLirRunDiff` are in `compiler/dampfr/codegen/lir-run-known-passing.txt`. A listed entry that fails is a regression and
-fails the build; one not yet listed is reported informationally. All of them except
-`dampfrLirRawMirRunDiff` are wired into `check`, so `./gradlew build` catches drift.
+Each task has a list in this folder of the programs that must come out the same in both compilers:
+`known-passing.txt` (`dampfrRomDiff`), `lir-text-known-passing.txt`, `weights-known-passing.txt`,
+`frame-layout-known-passing.txt`, `timing-known-passing.txt`, `lir-known-passing.txt`, `lir-raw-mir-known-passing.txt`,
+`examples-known-passing.txt`, and `lir-run-known-passing.txt` for those whose code must compute the right values. A
+listed program that does not is a regression and fails the build; one not yet listed is only reported, and so is
+every program a task skips, with the reason. All tasks except `dampfrLirRawMirRunDiff` are part of `check`, so
+`./gradlew build` runs them.
 
 ## Where each part of dampf is
 
