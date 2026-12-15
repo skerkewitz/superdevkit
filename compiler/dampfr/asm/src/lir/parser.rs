@@ -1,12 +1,12 @@
 //! Rust port of `dampf.lir.LParser`: reads LIR text into an [`LUnit`].
 //!
-//! Slice-3a: the parser strips and discards the trailing cycle column (the printer recomputes
+//! The parser strips and discards the trailing cycle column (the printer recomputes
 //! it from the opcode via `target::cycles65816` + `target::master_cycles`, matching Java's
 //! `LPrinter` byte-for-byte). The accumulator's width of an instruction follows `REP`/`SEP #$20`
 //! along the edges of its function's blocks, as the code runs; in the order of the text where no
 //! way reaches a block.
 
-use crate::lir::passes::widths;
+use crate::lir::entry_widths::{entry_widths, is_width};
 use crate::lir::{
     Builder, Cycles, DirectiveKind, LDirective, LFunction, LInstr, LItem, LLabel, LSourceLine, LUnit,
 };
@@ -51,13 +51,13 @@ fn follow_edges(f: &mut LFunction) {
     if f.blocks.is_empty() {
         return;
     }
-    let Some(entry) = widths::entry_widths(f) else { return };
+    let Some(entry) = entry_widths(f) else { return };
     for (block, start) in entry {
         let mut m16 = start == 16;
         for item in &mut f.blocks[block].items {
             let LItem::Instr(i) = item else { continue };
             *i = i.with_m16(m16);
-            if widths::is_width(i) {
+            if is_width(i) {
                 m16 = i.mnemonic == "rep";
             }
         }
@@ -85,12 +85,12 @@ pub fn line(text: &str, m16: bool) -> Result<LItem, String> {
     }
     let body = text.trim();
     // An indented ';' comment (after whitespace) is a note.
-    if body.starts_with(';') {
+    if let Some(comment) = body.strip_prefix(';') {
         return Ok(LItem::directive(LDirective {
             kind: DirectiveKind::Note,
             label: None,
             args: Vec::new(),
-            comment: Some(body[1..].trim().to_string()),
+            comment: Some(comment.trim().to_string()),
             text: text.to_string(),
         }));
     }

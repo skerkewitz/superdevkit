@@ -1,18 +1,13 @@
-//! Rust port of `dampf.backend`: the MIR→LIR selector and the analyses it relies on.
+//! Rust port of `dampf.backend`: from MIR to LIR.
 //!
-//! Slice 3b landed the three allocation-side pieces that depend on `dampfr_mir::analysis`:
-//! * [`frame_layout`] — `FrameLayout`: which values live in zero-page vs the direct-page frame,
-//!   and which MIR instructions the selector folds or fuses. Uses `Ranges`.
-//! * [`timing`] — `Timing.of()` whole-function cycle bounds. Uses `Ranges` + `CountedLoops`.
-//! * [`place_colouring`] — `PlaceColouring`: colours the frame places on post-selection LIR.
-//!   Lands compiled + unit-tested; the selector that feeds it comes in a later slice.
-//!
-//! Slice 3c adds the floor-option selector + the LIR-building scaffolding so the rest can grow
-//! in slice-3d: a stripped [`mir_codegen`] that drives the MIR → LIR transformation for the
-//! shape `tiny.c` lowers to, an [`asm_writer`] that collects LIR items, [`line_costs`] to set
-//! the `[ n mc ]` sums on source-line headers, and two selector modules documented as empty
-//! stubs: [`arith_selection`] and [`memory_selection`] (the latter already carries the single
-//! store-const path `tiny.c` needs).
+//! * [`mir_codegen`] runs it all, function by function; [`visitor_driver`] walks the blocks of one.
+//! * The instructions are chosen in [`selection`] (the state they share), [`arith_selection`],
+//!   [`branch_selection`], [`call_selection`], [`memory_selection`] and [`switch_selection`], by what
+//!   [`selection_plan`] decided before. [`asm_writer`] collects them.
+//! * Where values live: [`frame_layout`] proposes a place in the frame, [`register_choice`] takes X or Y
+//!   instead where that is faster, [`place_colouring`] gives the rest their addresses, and
+//!   [`variable_banks`] and [`contexts`] place the variables and the frames of interrupts.
+//! * How long the code takes: [`timing`], [`module_timing`], [`line_costs`], [`top_lines`], [`irq_window`].
 
 pub mod arith_selection;
 pub mod asm_writer;
@@ -20,6 +15,7 @@ pub mod branch_selection;
 pub mod call_selection;
 pub mod contexts;
 pub mod frame_layout;
+pub mod in_parallel;
 pub mod irq_window;
 pub mod line_costs;
 pub mod memory_selection;

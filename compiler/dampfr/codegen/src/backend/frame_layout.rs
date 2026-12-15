@@ -23,7 +23,7 @@ struct BitSet {
 
 impl BitSet {
     fn with_len(n: usize) -> Self {
-        BitSet { bits: vec![0; (n + 63) / 64], len: n }
+        BitSet { bits: vec![0; n.div_ceil(64)], len: n }
     }
     fn set(&mut self, i: usize) {
         self.bits[i / 64] |= 1u64 << (i % 64);
@@ -811,10 +811,10 @@ mod tests {
     use super::*;
     use dampfr_frontend::source::SourcePos;
     use dampfr_mir::mir::{BranchHint, Instr, MType, Op, Value};
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     fn pos() -> SourcePos {
-        SourcePos { file: Rc::new("t.c".to_string()), line: 1, col: 1 }
+        SourcePos { file: Arc::new("t.c".to_string()), line: 1, col: 1 }
     }
 
     fn mk_fn(name: &str) -> Function {

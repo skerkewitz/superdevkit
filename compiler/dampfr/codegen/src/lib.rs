@@ -1,22 +1,30 @@
-//! Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Track D of the dampf→Rust port).
+//! The code generator of dampfr, the Rust port of dampf: from MIR to assembly, and the command `dampfr build`
+//! that ends in the SNES ROM. The program `dampfr` is a thin layer over it.
 //!
-//! Slice-3a adds the 65816 cycle table and master-cycle cost model (`target::cycles65816`,
-//! `target::master_cycles`) plus `Weights` (block weighting from `dampf.backend.Weights`). The LIR
-//! printer now computes its cycles column from the table, matching Java's `LPrinter` byte-for-byte.
-//! The selector-side pieces (MirCodeGen + Selection + RegisterChoice + FrameLayout +
-//! PlaceColouring + BranchSelection + ArithSelection + MemorySelection + Timing.of()) wait for
-//! the dampfr-mir optimizer-pipeline slice that lands Ranges + Narrow; see JOURNAL.md.
+//! * [`driver`]: `dampfr build`, the command line of `dampf build`.
+//! * [`program`]: the steps from a checked program to its assembly.
+//! * [`backend`]: the choice of instructions, the registers, the frames and the timing of the code.
+//! * [`lir`]: the passes that improve the code as a list of instructions.
+//! * [`codegen`]: the assembly modules of a program, with its variables and constant data.
+//! * [`asm_functions`], [`asm_check`]: the functions a program has in assembly, and their run against their C body.
+//! * [`timing_report`]: the report beside the ROM and the checks of budgets.
+//! * [`weights`]: how often a block runs.
+//!
+//! The list of instructions itself, the assembler, the linker, the ROM, the cycles of the 65816 and the memory
+//! of the SNES are in `dampfr-asm`; they have the same names here.
+//!
+//! Each module names the Java class it follows. README.md says how the two compilers are compared, and
+//! JOURNAL.md how the port went.
 
-pub mod asm;
+pub use dampfr_asm::{asm, rom, snes, target};
+
 pub mod asm_check;
 pub mod asm_functions;
 pub mod backend;
 pub mod codegen;
 pub mod driver;
 pub mod lir;
+pub mod one_file;
 pub mod program;
-pub mod rom;
-pub mod snes;
-pub mod target;
 pub mod timing_report;
 pub mod weights;

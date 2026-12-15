@@ -54,7 +54,8 @@ docs/history.md) and docs/architecture.md; the other docs are linked from the RE
   machine is in Claude's memory. Its `tools/snesbench` is the benchmark that compares compilers in
   Mesen headless (`Mesen.exe --testrunner` with a Lua script).
 - Code targets Java 25 (`options.release = 25`); the machine has JDK 27. javac runs with
-  `-Xlint:all -Werror`: a warning fails the build, in CI too.
+  `-Xlint:all -Werror`: a warning fails the build, in CI too. So does one of clippy in dampfr (rules in
+  `compiler/dampfr/Cargo.toml`, the Rust version in `compiler/dampfr/rust-toolchain.toml`).
 - dampf preprocesses with its own preprocessor (`dampf.frontend.pp`, a subset of C99's,
   ADR-6FD4GDN5) and its own `<stdint.h>`. Do not let host headers or host macros in.
 - The grammar files under `compiler/dampf/src/main/antlr` are vendored unchanged from grammars-v4; changes to

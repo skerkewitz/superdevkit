@@ -679,7 +679,7 @@ impl<'a> Assembler<'a> {
 // ------------------------------------------------------------------ helpers
 
 fn strip_trailing(s: &str) -> String {
-    s.trim_end_matches(|c: char| c == ' ' || c == '\t' || c == '\r').to_string()
+    s.trim_end_matches([' ', '\t', '\r']).to_string()
 }
 
 fn strip_comment(s: &str) -> String {

@@ -1,6 +1,6 @@
 //! Unit tests for [`register_choice`](super) — the Rust port of
 //! `dampf.backend.RegisterChoice`. The fixtures build an [`Analysis`] and [`LFunction`] by hand:
-//! slice-3j is standalone, so no `PlaceColouring::analyse` entry point is called here.
+//! `PlaceColouring::analyse` is not called here.
 
 use super::*;
 use crate::backend::place_colouring::{Access, BitSet, Group, Place, PlaceKey};
@@ -904,4 +904,29 @@ fn plans_apart_share_a_round_with_a_blank_line_in_each() {
     let n = run(&mut lf, &analyse, &|_: &Owner| true, &HashMap::default(), &[], no_shape(), &PassLimit::none());
     assert_eq!((n, mnemonics(&lf)), (2, ["ldx", "stx", "ldx", "stx", "rtl"].map(str::to_string).to_vec()));
     assert_eq!(rounds.get(), 3); // both at once, then nothing more for X, nothing for Y
+}
+
+// -------------------------- the worst case of the parts
+
+#[test]
+fn the_worst_case_is_not_asked_for_when_there_is_no_part_to_try() {
+    let mut lf = fn_from(vec![ins_frame("lda", "v", 0, 0), ins_frame("sta", "v", 0, 0), ins_i("rtl", None)]);
+    let worst = |_: &LFunction| -> i64 { panic!("nothing was changed") };
+    let n = run_parts(&mut lf, &|lf| analysis_one_group(lf, "v"), &|_| true, &HashMap::default(), Some(&worst), &[],
+        no_shape(), &PassLimit::none());
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn a_change_is_judged_by_the_last_one_that_stayed() {
+    let lf = fn_from(vec![ins_i("rtl", None)]);
+    let answers = std::cell::RefCell::new(vec![7, 9, 8, 10]); // from the last one on
+    let of = |_: &LFunction| answers.borrow_mut().pop().expect("one question each");
+    let mut worst = WorstCase { of: &of, now: None };
+    worst.before(&lf); // 10
+    assert!(!worst.grew(&lf)); // 8
+    worst.before(&lf); // known
+    assert!(worst.grew(&lf)); // 9: undone, 8 stays
+    assert!(!worst.grew(&lf)); // 7
+    assert!(answers.borrow().is_empty());
 }

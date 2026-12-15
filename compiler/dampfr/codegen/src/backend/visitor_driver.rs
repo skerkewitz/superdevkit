@@ -1,20 +1,15 @@
 //! Rust port of `dampf.backend.MirCodeGen.function(f, writer)` + its companion `instr(i, next)`
-//! dispatcher + `phiCopies` + `layoutOrder` + `rotateLoops` + `sourceLine`. Slice 3i grows the
-//! visitor driver out of the slice-3c floor so wrap8.c can take the same MIR → LIR path as the
-//! Java backend.
+//! dispatcher + `phiCopies` + `layoutOrder` + `rotateLoops` + `sourceLine`.
 //!
-//! The driver here is **standalone**: it takes a pre-configured [`Selection`] (places seeded,
-//! `rom` and `second_bank` populated, `abs_frame` and `interrupt` set) and writes LIR into
-//! `sel.out`. The surrounding `MirCodeGen.generate()` orchestration — `colourPlaces`,
-//! `RegisterChoice`, the LIR peephole pass pipeline (RedundantLoads, Peephole, Widths, …) —
-//! stays deferred to later slices.
+//! The driver takes a [`Selection`] that is set up (places seeded, `rom` and `second_bank` populated,
+//! `abs_frame` and `interrupt` set) and writes LIR into `sel.out`. What comes after — the registers, the
+//! places and the passes on the LIR — is [`crate::backend::mir_codegen`]'s.
 //!
-//! The dispatcher calls the existing selectors ([`arith_selection`], [`memory_selection`],
-//! [`branch_selection`], [`call_selection`]). [`SwitchSelection`] is still unported;
-//! [`Op::Switch`] fails loud with `unimplemented!`.
+//! The dispatcher calls [`arith_selection`], [`memory_selection`], [`branch_selection`],
+//! [`call_selection`] and [`crate::backend::switch_selection`].
 
 use dampfr_frontend::collections::{HashMap, HashSet};
-use std::cell::RefCell;
+use std::sync::Mutex;
 
 use dampfr_mir::loops as mir_loops;
 use dampfr_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, Value};
@@ -384,15 +379,16 @@ fn basename(path: &str) -> &str {
 
 /// The text of the C lines, for the comments: each file is read once for a module.
 #[derive(Default)]
-pub struct SourceLines(RefCell<HashMap<String, Vec<String>>>);
+pub struct SourceLines(Mutex<HashMap<String, Vec<String>>>);
 
 impl SourceLines {
     fn text(&self, file: &str, line: u32) -> String {
-        let mut files = self.0.borrow_mut();
+        let mut files = self.0.lock().expect("no thread panicked while it read a file");
         if !files.contains_key(file) {
             files.insert(file.to_string(), Self::read(file));
         }
-        files[file].get(line as usize - 1).cloned().unwrap_or_default()
+        // line 0: no line
+        (line as usize).checked_sub(1).and_then(|l| files[file].get(l)).cloned().unwrap_or_default()
     }
 
     /// The lines of a header of the kit or of a file; none if it cannot be read.
@@ -519,7 +515,7 @@ fn ptr_add(sel: &mut Selection, iid: InstrId) {
             // the bank word is in the sum's place already: it shares it with its base
             if let (LOperand::Mem(from), Some(to)) = (&base_hi, &dest_hi.owner) {
                 if let Some(from) = &from.owner {
-                    sel.out.mark(vec![MarkCopy { to: to.clone(), from: from.clone(), bytes: 2 }]);
+                    sel.out.mark(vec![MarkCopy { to: *to, from: *from, bytes: 2 }]);
                 }
             }
         } else {
@@ -616,7 +612,7 @@ mod tests {
     use dampfr_mir::mir::{BinOp, BranchHint, CastKind, Instr, Pred};
 
     fn pos() -> SourcePos {
-        SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)
+        SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1)
     }
 
     fn mk_module() -> Module {

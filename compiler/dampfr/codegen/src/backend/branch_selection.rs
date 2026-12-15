@@ -6,7 +6,7 @@
 //! [`compare_and_branch`] translates a `Cmp`-feeding-`Branch` pair into flags + a jump pair.
 //! Helpers (`difference`, `signed_value`, `eq_flags`, `ordered_flags`, `carry_flags`,
 //! `signed_flags`, `jump_on`, `jump_to`, `inverse`) are public within the crate so the
-//! driver (and, later, SwitchSelection) can call them.
+//! driver and SwitchSelection can call them.
 //!
 //! The `biased` field on [`Selection`] controls whether 16-bit signed comparisons go through
 //! the biased (x ^ $8000) form or by subtraction; `MirCodeGen` picks the cheaper form per
@@ -237,7 +237,7 @@ pub fn eq_flags(sel: &mut Selection, iid: InstrId, differ: Option<&str>) {
         let y_const_zero_word = match &instr.ops[1] {
             Value::Const { bits, .. } => {
                 let shift = (16 * w).min(63);
-                let word = (*bits as i64) >> shift & 0xFFFF;
+                let word = *bits >> shift & 0xFFFF;
                 word == 0
             }
             _ => false,
@@ -294,7 +294,7 @@ pub fn carry_flags(sel: &mut Selection, iid: InstrId) -> &'static str {
     if bias != 0 {
         if let Value::Const { bits, .. } = &y {
             let shift = (16 * top).min(63);
-            let word = ((*bits as i64) >> shift & 0xFFFF) ^ bias as i64;
+            let word = (*bits >> shift & 0xFFFF) ^ bias as i64;
             y_top = LOperand::Imm(imm(word));
         } else {
             let yt = sel.operand_of(&y, top);
@@ -422,10 +422,7 @@ pub fn jump_on(
 
 // ---------------------------------------------------------------- Selection::branch_difference wiring
 //
-// `Selection::branch_difference` was a `panic!` stub in slice-3g. Wire the real path now so
-// `ArithSelection::abds` can be exercised end-to-end.
-//
-// This small hook mirrors the Java approach where `Selection.branchDifference` delegates to
+// For `ArithSelection::abds`. This small hook mirrors the Java approach where `Selection.branchDifference` delegates to
 // `BranchSelection.difference`.
 
 pub fn branch_difference(sel: &mut Selection, x: &Value, y: &Value) {
@@ -443,7 +440,7 @@ mod tests {
     use dampfr_mir::mir::{BlockId, Instr};
 
     fn pos() -> SourcePos {
-        SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)
+        SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1)
     }
 
     fn fresh_fn(name: &str) -> Function {

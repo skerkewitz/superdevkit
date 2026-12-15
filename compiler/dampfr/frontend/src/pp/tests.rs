@@ -27,7 +27,7 @@ fn an_include_gives_line_markers_and_the_lexer_reads_them() {
     let text = preprocess(&g, &options).unwrap();
     assert!(text.contains(&format!("# 1 \"{FILES}/inc/h.h\" 1\n")), "{text}");
     assert!(text.contains("# 1 \"<dampf>/stdint.h\" 1\n"), "{text}");
-    let tokens = crate::lex::lex(&text, Rc::new(g.clone())).unwrap();
+    let tokens = crate::lex::lex(&text, Arc::new(g.clone())).unwrap();
     let place = |name: &str| {
         let t = tokens.iter().find(|t| t.kind == crate::lex::TokKind::Ident(name.into())).unwrap();
         t.pos.to_string()

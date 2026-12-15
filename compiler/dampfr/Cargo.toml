@@ -2,7 +2,7 @@
 # and one target/. The command is target/release/dampfr.
 [workspace]
 resolver = "3"
-members = ["frontend", "mir", "codegen", "emu"]
+members = ["frontend", "mir", "asm", "codegen", "emu"]
 
 [profile.dev]
 opt-level = 0
@@ -10,3 +10,20 @@ opt-level = 0
 [profile.release]
 opt-level = 3
 lto = "thin"
+
+# The rules for every crate (each has "lints.workspace = true"). `./gradlew check` runs clippy over the
+# programs and the tests (dampfrClippy), and a warning fails it.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# dampfr follows dampf's Java method by method, so that the two can be read side by side and a change to
+# one is found in the other. The rules allowed here are of style only and would pull them apart.
+[workspace.lints.clippy]
+collapsible_if = "allow"            # nested ifs as in Java, often with a comment on the inner one
+collapsible_match = "allow"         # the same for an if in a match
+manual_range_contains = "allow"     # x < 0 || x >= SIZE, as Java writes it
+match_like_matches_macro = "allow"  # a switch of Java stays a match with one case per line
+needless_range_loop = "allow"       # an index is a block's or an instruction's number, not only a place
+too_many_arguments = "allow"        # the fields of a Java object, passed one by one
+type_complexity = "allow"           # a tuple for what is a small record inside one Java class
+while_let_loop = "allow"            # while (true) with its exits in the body, as in Java

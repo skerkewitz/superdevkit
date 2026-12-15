@@ -6,7 +6,7 @@ use crate::program::{self, Error};
 
 /// The timing report of a program, and its warnings or the messages with their lines.
 fn compile(source: &str) -> (String, Result<Vec<String>, Vec<(u32, String)>>) {
-    let name = std::rc::Rc::new("t.c".to_string());
+    let name = std::sync::Arc::new("t.c".to_string());
     let path = std::env::temp_dir().join(format!("dampfr-timing-{}-{:?}.c", std::process::id(), std::thread::current().id()));
     std::fs::write(&path, source).unwrap();
     let text = dampfr_frontend::pp::preprocess(path.to_str().unwrap(), &Options::default());

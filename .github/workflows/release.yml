@@ -63,7 +63,10 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q libgl1-mesa-dev libx11-dev
       - name: The full build of a version
         if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/')
-        run: sudo apt-get install -y -q cc65 clang && ./gradlew build
+        run: |
+          sudo apt-get install -y -q cc65 clang
+          (cd compiler/dampfr && rustup toolchain install)
+          ./gradlew build
       - run: ./gradlew releaseZip
       - name: Check the zip (Linux)
         if: runner.os == 'Linux'

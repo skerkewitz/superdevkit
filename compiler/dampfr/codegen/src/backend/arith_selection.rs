@@ -1,15 +1,11 @@
 //! Instruction selection for arithmetic, shifts and casts — Rust port of
-//! `dampf.backend.ArithSelection` (587 LOC Java).
+//! `dampf.backend.ArithSelection`.
 //!
-//! The port is faithful to Java method-for-method. ArithSelection consumes the state the
-//! orchestrating [`SelectionCtx`] holds (ranges, place assignment, register-forward sets, A
-//! width), reads MIR operands via [`SelectionCtx::operand`] / [`SelectionCtx::dest`], and emits
-//! LIR via [`SelectionCtx::ins`] against that context. The full orchestration (`Selection`,
-//! `SelectionPlan`, `RegisterChoice`, `MirCodeGen` driver) is still slice-3e scope; slice-3d
-//! lands ArithSelection's own dispatch so the next slice can plug it in without re-porting.
-//!
-//! Unit-tested with a [`MockCtx`] that records emissions and answers `operand`/`dest` from a
-//! lookup table. No exec test green yet — see `compiler/dampfr/codegen/JOURNAL.md`.
+//! The port follows Java method for method. It reads what it needs of the function (ranges, places,
+//! values held in registers, A's width) from a [`SelectionCtx`], gets MIR operands with
+//! [`SelectionCtx::operand`] / [`SelectionCtx::dest`] and writes LIR with [`SelectionCtx::ins`]. The
+//! compiler's is [`crate::backend::selection::Selection`]; the unit tests have one of their own that
+//! records what is written.
 
 use crate::backend::selection::number_mem;
 use crate::lir::{Imm, Index, LOperand, Mem, Owner, Width};
@@ -70,8 +66,7 @@ pub fn stored<C: SelectionCtx>(x: InstrId, ctx: &C) -> bool {
 
 // -------------------------------------------------------------- SelectionCtx trait
 //
-// The orchestrator surface ArithSelection consumes. Slice-3e lands the real `Selection` that
-// implements this trait on top of SelectionPlan + FrameLayout + RegisterChoice.
+// What ArithSelection needs of `Selection`, as a trait, so that the unit tests can stand in for it.
 
 /// What ArithSelection reads and writes on the orchestrating `Selection`. Every method mirrors
 /// a field or method of `dampf.backend.Selection` it reaches.
@@ -731,12 +726,6 @@ mod tests {
                 ranges: HashMap::default(),
             }
         }
-        fn set_operand(&mut self, key: usize, word: usize, op: LOperand) {
-            self.operands.insert((key, word), op);
-        }
-        fn set_dest(&mut self, i: InstrId, word: usize, op: LOperand) {
-            self.dests.insert((i, word), op);
-        }
     }
 
     impl SelectionCtx for MockCtx {
@@ -799,7 +788,7 @@ mod tests {
         fn loop_bound(&mut self, _: &str, _: u32) {}
     }
 
-    fn pos() -> SourcePos { SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1) }
+    fn pos() -> SourcePos { SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1) }
 
     fn fresh_fn() -> Function {
         let mut f = Function::new("test".to_string(), MType::Void, Some(pos()));

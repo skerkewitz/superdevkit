@@ -6,18 +6,18 @@
 //!
 //! SSA built on the fly with Braun et al.'s algorithm ("Simple and Efficient Construction of
 //! Static Single Assignment Form", CC 2013). The Java `Lower` uses object identity; the Rust
-//! port uses `*const Variable` pointers (every variable is in an `Rc<Variable>` so the address
+//! port uses `*const Variable` pointers (every variable is in an `Arc<Variable>` so the address
 //! is stable) as the identity key.
 
 use crate::mir::*;
 use dampfr_frontend::ast::{self as a, Expr, Stmt, Type};
 use dampfr_frontend::source::SourcePos;
 use dampfr_frontend::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 type VarKey = *const a::Variable;
 
-fn key(v: &Rc<a::Variable>) -> VarKey { Rc::as_ptr(v) }
+fn key(v: &Arc<a::Variable>) -> VarKey { Arc::as_ptr(v) }
 
 /// What the label of a function's C body starts with when the function is written in assembly.
 pub const CHECK_PREFIX: &str = "_dampf_check";
@@ -43,7 +43,7 @@ pub fn lower_with_assembly(program: &a::Program, asm: &HashMap<String, i32>) -> 
         let size = sizes.of(&v.ty);
         let mut init = Vec::new();
         for (var, init_data) in &program.initial_values {
-            if !Rc::ptr_eq(var, v) { continue; }
+            if !Arc::ptr_eq(var, v) { continue; }
             for item in &init_data.items {
                 if let Some(addr) = &item.address {
                     init.push(Datum {
@@ -204,8 +204,8 @@ struct Lowerer<'a> {
     replaced_phis: HashMap<InstrId, Value>,
     /// break/continue stack: (break_to, continue_to) per enclosing loop/switch.
     targets: Vec<(BlockId, Option<BlockId>)>,
-    /// Map from Variable pointer back to Rc<Variable> so we can read its type.
-    var_rc: HashMap<VarKey, Rc<a::Variable>>,
+    /// Map from Variable pointer back to Arc<Variable> so we can read its type.
+    var_rc: HashMap<VarKey, Arc<a::Variable>>,
     /// Struct/enum size + struct field layout lookups, owned by the top-level `lower`.
     sizes: &'a TypeSizes<'a>,
     /// Struct field layouts (populated by the parser into `Program.struct_fields`). Used to
@@ -861,7 +861,6 @@ impl<'a> Lowerer<'a> {
                     if !matches!(hint, BranchHint::None) {
                         self.tag_last_branch(hint);
                     }
-                    return;
                 }
             }
             _ => {
@@ -1104,7 +1103,7 @@ impl<'a> Lowerer<'a> {
                         // `p - q` where both are pointers: lower both to i32 (PtrToInt),
                         // subtract, then divide by the pointee's size. Matches Java's
                         // `Expr.PointerDiff` which does `(l - r) / sizeof(*p)`.
-                        let l_expr = operands.get(0).expect("PointerDiff left");
+                        let l_expr = operands.first().expect("PointerDiff left");
                         let r_expr = operands.get(1).expect("PointerDiff right");
                         let l = self.value(l_expr).expect("PointerDiff left value");
                         let l_i = Instr { op: Op::Cast(CastKind::PtrToInt), ty: MType::I32,
@@ -1396,7 +1395,7 @@ impl<'a> Lowerer<'a> {
 
     /// DAMPF_RANGE(v, lo, hi): emit `cmp + Branch` pairs that lead to an `unreachable` block
     /// when `v` is outside `lo..hi`. Matches `dampf.mir.Lower.rangeHint`.
-    fn range_hint(&mut self, var: &Rc<a::Variable>, lo: i64, hi: i64, pos: SourcePos) {
+    fn range_hint(&mut self, var: &Arc<a::Variable>, lo: i64, hi: i64, pos: SourcePos) {
         let (bits, signed) = match &var.ty {
             Type::Int(it) => (it.bits, it.signed),
             Type::Enum { signed_values, .. } => ((self.sizes.of(&var.ty) * 8) as u8, *signed_values),
@@ -1457,7 +1456,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Load `var`'s current value (SSA read for an SSA variable, Load for an addressed one).
-    fn read_var_value(&mut self, var: &Rc<a::Variable>, pos: SourcePos) -> Value {
+    fn read_var_value(&mut self, var: &Arc<a::Variable>, pos: SourcePos) -> Value {
         if self.ssa.contains(&key(var)) {
             self.read(key(var), self.cur)
         } else {
@@ -1471,7 +1470,7 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    fn address_of_var(&self, var: &Rc<a::Variable>) -> Value {
+    fn address_of_var(&self, var: &Arc<a::Variable>) -> Value {
         if let Some(s) = self.slot_of.get(&key(var)) {
             Value::SlotAddr(*s)
         } else {

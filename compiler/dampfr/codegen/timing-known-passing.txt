@@ -1,5 +1,5 @@
 # compiler/dampfr/codegen/timing-known-passing.txt: exec tests whose dampfr Timing bounds (via the
-# `dampfr timing` CLI, fed from Java's post-selection LIR bundle) must match Java's
+# `dampfr-dump timing` CLI, fed from Java's post-selection LIR bundle) must match Java's
 # `dampf.backend.Timing.of` byte-for-byte (via dampfrTimingDiff).
 #
 # Each line names an exec test (file in compiler/dampf/src/test/resources/exec/<name>.c). A listed

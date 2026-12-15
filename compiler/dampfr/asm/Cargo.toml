@@ -1,0 +1,15 @@
+[package]
+name = "dampfr-asm"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "dampfr's assembler, linker and SNES ROM builder, and the list of instructions they work on"
+
+[dependencies]
+dampfr-frontend = { path = "../frontend" }
+
+[lib]
+path = "src/lib.rs"
+
+[lints]
+workspace = true

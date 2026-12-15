@@ -2,10 +2,10 @@
 //! also where only a prototype has been seen.
 
 use dampfr_frontend::ast::*;
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn parse(src: &str) -> Result<Program, String> {
-    let toks = dampfr_frontend::lex::lex(src, Rc::new("<test>".to_string())).unwrap();
+    let toks = dampfr_frontend::lex::lex(src, Arc::new("<test>".to_string())).unwrap();
     let mut prog = dampfr_frontend::parse::parse(toks).map_err(|e| e.msg)?;
     dampfr_frontend::check::check(&mut prog).map_err(|e| e.msg)?;
     Ok(prog)

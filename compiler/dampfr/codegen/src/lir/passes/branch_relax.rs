@@ -207,7 +207,7 @@ mod tests {
             LItem::Instr(ins("rtl", None, false)),
         ]);
         run(&mut f);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic).collect();
         assert_eq!(mnems, vec!["bra", "rtl"]);
     }
 
@@ -243,7 +243,7 @@ mod tests {
             LItem::Instr(ins("rtl", None, false)),
         ]);
         run(&mut f);
-        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic.clone()).collect();
+        let mnems: Vec<_> = f.instrs().iter().map(|i| i.mnemonic).collect();
         assert_eq!(mnems, vec!["beq", "rtl", "rtl"]);
         assert_eq!(f.instrs()[0].operand.as_deref(), Some("T"));
     }

@@ -4,10 +4,10 @@
 
 use dampfr_mir::mir::*;
 use dampfr_mir::{lower, optimizer, parser};
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn module(src: &str) -> Module {
-    let toks = dampfr_frontend::lex::lex(src, Rc::new("t.c".to_string())).expect("lex");
+    let toks = dampfr_frontend::lex::lex(src, Arc::new("t.c".to_string())).expect("lex");
     let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
     dampfr_frontend::check::check(&mut prog).expect("check");
     lower::lower(&prog)

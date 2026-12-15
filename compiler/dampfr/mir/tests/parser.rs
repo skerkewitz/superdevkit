@@ -3,11 +3,11 @@
 //! the printer and parser disagree on any format detail, this test flags it.
 
 use dampfr_mir::{parser, printer, verifier};
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn lower_from_c(path: &str) -> dampfr_mir::mir::Module {
     let src = dampfr_frontend::pp::preprocess(path, &dampfr_frontend::pp::Options::default()).unwrap_or_else(|e| panic!("{e}"));
-    let file = Rc::new(path.to_string());
+    let file = Arc::new(path.to_string());
     let toks = dampfr_frontend::lex::lex(&src, file).expect("lex");
     let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
     dampfr_frontend::check::check(&mut prog).expect("check");

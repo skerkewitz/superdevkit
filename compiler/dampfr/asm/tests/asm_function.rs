@@ -3,7 +3,7 @@
 //! those of `dampf.asm.AsmFunctionTest`.
 
 use dampfr_frontend::collections::HashSet;
-use dampfr_codegen::asm::asm_function::{self, Analysis, Param, SourceError, Spec};
+use dampfr_asm::asm::asm_function::{self, Analysis, Param, SourceError, Spec};
 
 const HEAD: &str = r#"        .p816
         .smart  off

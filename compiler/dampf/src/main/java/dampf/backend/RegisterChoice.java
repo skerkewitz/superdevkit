@@ -131,8 +131,9 @@ final class RegisterChoice {
             n += rounds(lf, tracked, frame, r, blockWeights, partBlockWeights, blockLoops, limit, null);
         }
         if (partWeights != null) {
+            WorstCase worstCase = new WorstCase(worst);
             for (Reg r : Reg.values()) {
-                n += rounds(lf, tracked, frame, r, partBlockWeights, blockWeights, blockLoops, limit, worst);
+                n += rounds(lf, tracked, frame, r, partBlockWeights, blockWeights, blockLoops, limit, worstCase);
             }
         }
         if (n > 0 && limit.allows() && dropFlagTransfers(lf)) {
@@ -152,14 +153,46 @@ final class RegisterChoice {
         returnsA = resultInA;
         Map<LBlock, Double> partBlockWeights = new IdentityHashMap<>(partWeights);
         List<java.util.Set<LBlock>> blockLoops = new ArrayList<>(loops);
+        WorstCase worstCase = new WorstCase(worst);
         int n = 0;
         for (Reg r : Reg.values()) {
-            n += rounds(lf, tracked, frame, r, partBlockWeights, null, blockLoops, limit, worst);
+            n += rounds(lf, tracked, frame, r, partBlockWeights, null, blockLoops, limit, worstCase);
         }
         if (n > 0 && limit.allows() && dropFlagTransfers(lf)) {
             limit.count("RegisterChoice flags", lf.name());
         }
         return n;
+    }
+
+    /**
+     * The worst case of the code as it is, which a change may not make larger. Finding it finishes a
+     * copy of the whole function, so it is found for the first change that is tried, if there is
+     * one, and then known for every register.
+     */
+    private static final class WorstCase {
+        private final java.util.function.ToLongFunction<LFunction> of;
+        private Long now;
+
+        WorstCase(java.util.function.ToLongFunction<LFunction> of) {
+            this.of = of;
+        }
+
+        /** Before a change of lf. */
+        void before(LFunction lf) {
+            if (now == null) {
+                now = of.applyAsLong(lf);
+            }
+        }
+
+        /** After it: whether the worst case grew. Then the change must be undone. */
+        boolean grew(LFunction lf) {
+            long changed = of.applyAsLong(lf);
+            if (changed > now) {
+                return true;
+            }
+            now = changed;
+            return false;
+        }
     }
 
     /**
@@ -169,9 +202,8 @@ final class RegisterChoice {
      */
     private static int rounds(LFunction lf, Predicate<LOperand.Owner> tracked, PlaceColouring.Frame frame, Reg r,
                               Map<LBlock, Double> blockWeights, Map<LBlock, Double> others, List<java.util.Set<LBlock>> blockLoops,
-                              dampf.util.PassLimit limit, java.util.function.ToLongFunction<LFunction> worst) {
+                              dampf.util.PassLimit limit, WorstCase worst) {
         boolean partsOnly = worst != null;
-        long worstNow = partsOnly ? worst.applyAsLong(lf) : 0;
         int n = 0;
         // the groups that went to r for part of a loop: their loads and stores on the ways in
         // and out still name them, and they are not judged for a part again (a part could
@@ -241,15 +273,13 @@ final class RegisterChoice {
             }
             Map<LItem, LBlock> origin = origins(lf, replace);
             List<LItem> before = new ArrayList<>(lf.items());
-            apply(lf, replace);
             if (partsOnly) {
-                long now = worst.applyAsLong(lf);
-                if (now > worstNow) {
-                    lf.rebuild(before);   // the worst case grew: as it was (the group is not judged again)
-                    n--;
-                } else {
-                    worstNow = now;
-                }
+                worst.before(lf);
+            }
+            apply(lf, replace);
+            if (partsOnly && worst.grew(lf)) {
+                lf.rebuild(before);   // as it was (the group is not judged again)
+                n--;
             }
             if (others != null) {
                 follow(lf, origin, others, new ArrayList<>());

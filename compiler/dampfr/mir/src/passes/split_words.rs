@@ -190,10 +190,7 @@ pub fn run(f: &mut Function) -> bool {
                     f.remove_from_block(u);
                 }
                 Op::Cmp(_) => {
-                    if !replaced.contains_key(&u) {
-                        let v = equality(f, u, &halves);
-                        replaced.insert(u, v);
-                    }
+                    replaced.entry(u).or_insert_with(|| equality(f, u, &halves));
                 }
                 Op::Cast(k) => {
                     let new_val = if *k == CastKind::Trunc && f.nodes[u.0].ty == MType::I16 {

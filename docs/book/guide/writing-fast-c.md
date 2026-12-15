@@ -43,7 +43,7 @@ average and more at worst: in Blubber Blasen, the loop over pairs of bubbles wit
 floating ones took 10 % less a call in play, but its worst case was 30 % larger. Choose by what
 counts for the function, its budget or its average.
 
-```c [compiler/src/test/resources/style/slow-index-list.c]
+```c [compiler/dampf/src/test/resources/style/slow-index-list.c]
 void pairs_by_counter(void)
 {
     uint8_t i, j;
@@ -91,7 +91,7 @@ register. The test file has the 12 balls of `slow-index-list`, with structs of 1
 pair loop over the used ones takes 127,542 master cycles with `uint16_t` offsets and 100,972
 with `uint8_t` ones. An array whose offsets do not fit a byte is better walked with a counter.
 
-```c [compiler/src/test/resources/style/slow-word-offsets.c]
+```c [compiler/dampf/src/test/resources/style/slow-word-offsets.c]
 void pairs_by_byte_offsets(void)
 {
     uint8_t list[BALLS], n = 0, li, lj, i;
@@ -143,7 +143,7 @@ into one, the first field. In the test file, `Two` holds `int16_t x[5]` and `int
 and 15,806 with one. In Blubber Blasen's [CPU partner](/glossary#cpu-partner), one array
 instead of two took 14 % off the function.
 
-```c [compiler/src/test/resources/style/slow-field-array-offset.c]
+```c [compiler/dampf/src/test/resources/style/slow-field-array-offset.c]
 void sum_two_fields(uint8_t k)
 {
     uint16_t s = 0;
@@ -170,7 +170,7 @@ the test file, `frames` is a `const` table of 4 rows of 64 bytes, and `select_ro
 `frame_row`, a pointer to the current row, and `frame_off`, the same row as its offset into
 `frames`. Reading through the pointer takes 438 master cycles, through the offset 388.
 
-```c [compiler/src/test/resources/style/slow-pointer-global.c]
+```c [compiler/dampf/src/test/resources/style/slow-pointer-global.c]
 void show_by_pointer(uint8_t slot, uint8_t tile)
 {
     shown[slot & 15] = frame_row[tile & (ROW - 1)];
@@ -186,7 +186,7 @@ void show_by_offset(uint8_t slot, uint8_t tile)
 variables calls a routine of the [runtime](/glossary#runtime); a product with a constant
 becomes shifts and adds. `va * vb` takes 894 master cycles, `va * 40` takes 204.
 
-```c [compiler/src/test/resources/style/slow-multiply-variable.c]
+```c [compiler/dampf/src/test/resources/style/slow-multiply-variable.c]
 uint16_t multiply_variables(void)
 {
     return (uint16_t)(va * vb);
@@ -202,7 +202,7 @@ uint16_t multiply_constant(void)
 variable calls the runtime too, while an unsigned division by a power of two is a shift.
 `va / vb` takes 5,442 master cycles, `va / 8` takes 112.
 
-```c [compiler/src/test/resources/style/slow-divide-variable.c]
+```c [compiler/dampf/src/test/resources/style/slow-divide-variable.c]
 uint16_t divide_variables(void)
 {
     return (uint16_t)(va / vb);
@@ -220,7 +220,7 @@ values, unless dampf knows that `v` is not negative from a comparison before it 
 `DAMPF_RANGE`. Where it does not know, the cast to `uint16_t` removes the correction. The signed
 form takes 624 master cycles, the unsigned one 112.
 
-```c [compiler/src/test/resources/style/slow-signed-divide.c]
+```c [compiler/dampf/src/test/resources/style/slow-signed-divide.c]
 int16_t divide_signed(void)
 {
     int16_t v = sv;
@@ -238,7 +238,7 @@ int16_t divide_unsigned(void)
 the shifts itself, and better than by hand: `(va << 5) + (va << 3)` takes 264 master cycles,
 `va * 40` takes 204.
 
-```c [compiler/src/test/resources/style/slow-hand-shifts.c]
+```c [compiler/dampf/src/test/resources/style/slow-hand-shifts.c]
 uint16_t times_40(void)
 {
     return (uint16_t)(va * 40);
@@ -254,7 +254,7 @@ uint16_t times_40_by_shifts(void)
 through memory and costs more than twice a 16-bit one: 594 master cycles against 212. Bit
 operations are the exception (`same-32-bit-bits`, under [No difference](#no-difference)).
 
-```c [compiler/src/test/resources/style/slow-32-bit.c]
+```c [compiler/dampf/src/test/resources/style/slow-32-bit.c]
 void add_32(void)
 {
     sum32 += step32;
@@ -273,7 +273,7 @@ says so and saves that test: 588 master cycles without the casts, 480 with them.
 range of `y` saves it too. Two `uint8_t` added stay 16-bit, because dampf sees that they
 cannot overflow.
 
-```c [compiler/src/test/resources/style/slow-compare-sum.c]
+```c [compiler/dampf/src/test/resources/style/slow-compare-sum.c]
 void compare_sum(void)
 {
     if (ship_y > enemy_y + 32) {
@@ -302,7 +302,7 @@ These forms are cheaper than the one you would write first. Use them in hot code
 398 master cycles. Two `uint16_t` (`va`, `vb`) call the runtime and take 894, unless dampf can
 prove that both are below 256.
 
-```c [compiler/src/test/resources/style/fast-multiply-bytes.c]
+```c [compiler/dampf/src/test/resources/style/fast-multiply-bytes.c]
 uint16_t multiply_bytes(void)
 {
     return (uint16_t)(ua * ub);
@@ -320,7 +320,7 @@ is reached without the struct's size in the index. Moving 32 objects takes 8,684
 with two arrays and 9,644 with an array of structs. The gain is small: keep the struct
 elsewhere.
 
-```c [compiler/src/test/resources/style/fast-array-per-field.c]
+```c [compiler/dampf/src/test/resources/style/fast-array-per-field.c]
 void move_array_of_structs(void)
 {
     uint16_t i;
@@ -351,7 +351,7 @@ with cases far apart, and in a loop whose counter dampf keeps in the X register,
 the cases one after the other in the order written, so put the common case first. A first
 `case 0` is tested before the table too, so the empty slots of an array of objects stay cheap.
 
-```c [compiler/src/test/resources/style/fast-switch-table.c]
+```c [compiler/dampf/src/test/resources/style/fast-switch-table.c]
 void dispatch_switch(uint8_t k)
 {
     switch (k) {
@@ -410,7 +410,7 @@ from ROM (`cls = classes[pal]`). In the test file, the two measured functions,
 functions below and store the result; with the tests they take 694 master cycles, with the
 tables 304. The block below is cut from the file to those two functions and the tables.
 
-```c [compiler/src/test/resources/style/fast-const-table.c]
+```c [compiler/dampf/src/test/resources/style/fast-const-table.c]
 static uint8_t class_by_chain(uint8_t kind, uint8_t pal)
 {
     if (kind == 0) {
@@ -460,7 +460,7 @@ says how many are in use. The worst case of the counted loop is 86,618 master cy
 the pointer walk 11,214. With a constant bound both forms cost the same (`same-pointer-walk`,
 under [No difference](#no-difference)).
 
-```c [compiler/src/test/resources/style/fast-pointer-walk-bound.c]
+```c [compiler/dampf/src/test/resources/style/fast-pointer-walk-bound.c]
 void nearest_by_index(int16_t px)
 {
     int16_t best = 0x7FFF;
@@ -520,12 +520,12 @@ Write whichever reads better; these pairs cost the same, within 5 %:
 
 ## How the rules are checked
 
-Each rule is one file in the repository's `compiler/src/test/resources/style/`, named after
-the rule. The file holds a pair of functions that compute the same thing in two ways, and a
-`test_main` that calls both. Its first comment names the rule and states the claim, the
+Each rule is one file in the repository's `compiler/dampf/src/test/resources/style/`, named
+after the rule. The file holds a pair of functions that compute the same thing in two ways, and
+a `test_main` that calls both. Its first comment names the rule and states the claim, the
 relation of the two functions' worst cases, as `slower`, `faster` or `same`:
 
-```c [compiler/src/test/resources/style/slow-hand-shifts.c]
+```c [compiler/dampf/src/test/resources/style/slow-hand-shifts.c]
 /* rule: slow-hand-shifts
  * claim: times_40_by_shifts slower times_40
  * Writing a multiplication by a constant as shifts by hand costs more than writing * 40: dampf
@@ -550,7 +550,7 @@ STYLE_GUIDE=update ./gradlew test --tests dampf.exec.StyleGuideTest
 
 which also puts the new date in it.
 
-To add a rule, write its file in `compiler/src/test/resources/style/` with the `rule:` and
+To add a rule, write its file in `compiler/dampf/src/test/resources/style/` with the `rule:` and
 `claim:` lines and a `test_main` that calls both functions, add the rule to its part of
 `lib/C_STYLE.md` as an entry that starts with its name in bold, `` **`slow-hand-shifts`** ``,
 and run the command above to add its row to the table.

@@ -45,7 +45,8 @@ compiled silently. Link [Writing C for dampf](/guide/writing-c) for the introduc
 5. **Memory** – no heap; all objects static.
 6. **Statements** – what is accepted and what is not (`goto`, labels, VLAs).
 7. **Expressions** – compound literals and designated initializers not accepted; struct
-   assignment accepted.
+   assignment accepted. The escapes a string may have (octal and hexadecimal numbers of one byte
+   included, with the messages), and that a character outside ASCII is its UTF-8 bytes.
 8. **Hardware access** – for platform code, not game code: pointers to `volatile` memory (one
    access each, in order, exact width; a `volatile` variable itself is rejected), and the cast
    from a pointer to an integer (the SNES address `bank << 16 | address`; on the PC another

@@ -5,10 +5,10 @@
 use dampfr_mir::mir::*;
 use dampfr_mir::printer::print;
 use dampfr_frontend::source::SourcePos;
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn pos(line: u32) -> SourcePos {
-    SourcePos::new(Rc::new("t.c".into()), line, 1)
+    SourcePos::new(Arc::new("t.c".into()), line, 1)
 }
 
 #[test]

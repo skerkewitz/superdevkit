@@ -177,7 +177,7 @@ fn verify_function(module: &Module, f: &Function, errors: &mut Vec<String>) {
                         let my_pos = index.get(iid).unwrap().1;
                         def_pos < my_pos
                     } else {
-                        dom.get(&use_block).map_or(false, |s| s.contains(&def_block))
+                        dom.get(&use_block).is_some_and(|s| s.contains(&def_block))
                     };
                     if !ok {
                         error(

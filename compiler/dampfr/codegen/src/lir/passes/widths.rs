@@ -6,14 +6,14 @@
 //! and implications from a 16-bit high-byte read back to the instruction that would otherwise
 //! have gone to 8 bits.
 //!
-//! Prerequisites for byte-identical production output on real exec tests (not required for the
-//! unit tests this slice ships): `ByteStretches` and `ByteLoops` run before `Widths`, and
-//! `Weights::for_lir_blocks` supplies the real block weights. Both are deferred.
+//! `ByteStretches` and `ByteLoops` run before it, and [`crate::backend::mir_codegen`] gives it the
+//! weights of the blocks.
 //!
 //! See the Java docstring on `dampf.lir.Widths` for the full rules.
 
 use dampfr_frontend::collections::HashMap;
 
+pub use crate::lir::entry_widths::{entry_widths, is_width};
 use crate::lir::passes::redundant_loads::{self, RedundantLoads};
 use crate::lir::{DirectiveKind, LBlock, LDirective, LFunction, LInstr, LItem, LOperand};
 use crate::target::cycles65816;
@@ -311,7 +311,7 @@ fn cost(i: &LInstr, m16: bool, code: &Code) -> i64 {
         (i.master(code).worst as i64) * SCALE
     } else {
         let as_ = LInstr::new_full(
-            i.mnemonic.clone(),
+            i.mnemonic,
             i.operand.clone(),
             None,
             m16,
@@ -477,7 +477,7 @@ fn rewrite_block(
             if let Some(v) = imm.value() {
                 out.push(LItem::directive(directive(DirectiveKind::A8, ".a8")));
                 out.push(LItem::Instr(LInstr::new_full(
-                    i.mnemonic.clone(),
+                    i.mnemonic,
                     Some(format!("#${:02X}", v & 0xFF).into()),
                     i.comment.clone(),
                     false,
@@ -519,39 +519,6 @@ fn directive(kind: DirectiveKind, name: &str) -> LDirective {
         comment: None,
         text: format!("        {name}"),
     }
-}
-
-pub fn is_width(i: &LInstr) -> bool {
-    (i.mnemonic == "rep" || i.mnemonic == "sep")
-        && matches!(i.op(), Some(LOperand::Imm(imm)) if imm.expr == "$20")
-}
-
-/// Width (16 or 8) at the start of each reachable block; `None` where two ways into a block disagree.
-pub fn entry_widths(f: &LFunction) -> Option<HashMap<usize, i32>> {
-    let mut entry: HashMap<usize, i32> = HashMap::default();
-    let mut work: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-    entry.insert(0, 16);
-    work.push_back(0);
-    let succ = f.successors();
-    while let Some(bi) = work.pop_front() {
-        let mut width = entry[&bi];
-        for i in f.blocks[bi].instrs() {
-            if is_width(i) {
-                width = if i.mnemonic == "rep" { 16 } else { 8 };
-            }
-        }
-        for &s in &succ[bi] {
-            match entry.get(&s).copied() {
-                None => {
-                    entry.insert(s, width);
-                    work.push_back(s);
-                }
-                Some(w) if w != width => return None,
-                _ => {}
-            }
-        }
-    }
-    Some(entry)
 }
 
 /// Whether every width-sensitive instruction runs in the width it was written for.
@@ -645,9 +612,7 @@ impl Graph {
         let mut level = vec![-1i32; self.nodes];
         let mut it = vec![-1i32; self.nodes];
         while self.bfs(&mut level) {
-            for i in 0..self.nodes {
-                it[i] = self.head[i];
-            }
+            it.copy_from_slice(&self.head[..self.nodes]);
             while self.dfs(0, Self::INF, &level, &mut it) > 0 {}
         }
         let mut side = vec![false; self.nodes];

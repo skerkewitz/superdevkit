@@ -297,7 +297,7 @@ mod tests {
     use dampfr_mir::mir::{BlockId, Function, Instr, MType, Op};
 
     fn pos() -> SourcePos {
-        SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)
+        SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1)
     }
 
     fn build(m: &Module) -> ModuleLayout {
@@ -318,7 +318,7 @@ mod tests {
         m.push_function(f);
         let ml = build(&m);
         assert_eq!(ml.bases.get("leaf"), Some(&0));
-        assert!(ml.callees.get("leaf").is_none());
+        assert!(!ml.callees.contains_key("leaf"));
     }
 
     #[test]
@@ -424,6 +424,6 @@ mod tests {
         m.push_function(f);
         let ml = build(&m);
         assert_eq!(ml.bases.get("f"), Some(&0));
-        assert!(ml.callees.get("f").is_none());
+        assert!(!ml.callees.contains_key("f"));
     }
 }

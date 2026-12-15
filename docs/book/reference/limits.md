@@ -1,7 +1,7 @@
 <!-- GENERATED from doc-specs/reference/limits.spec.md by /docs-gen. Do not edit; change the spec or its sources. -->
 # Limits
 
-superdevkit, and dampf with it, is at version 0.12.0: milestones M0 to M11 are concluded.
+superdevkit, and dampf with it, is at version 0.12.1: milestones M0 to M11 are concluded.
 dampf is the compiler of superdevkit, a [development kit](/glossary#dev-kit) for SNES games.
 The only open milestone is M12 for fine tuning; some items below belong to no milestone at all.
 They are on the [Roadmap](/inside/roadmap), which also has their state and their order; nothing
@@ -232,9 +232,9 @@ expect:
   day-to-day. The MIR backend does not emit C types yet: a MIR build shows no C symbols in
   Mesen.
 - **Speed.** The goal is that the game logic of a tick fits in 60 % of a frame. On the dev
-  kit's examples, measured on 2026-11-28, the work per tick, FastROM, averages 127,288
-  [master clocks](/glossary#master-clock) in Er-Tüp (a frame is 357,368), 248,627 in its
-  busiest 60 ticks, and 359,938 in Schach. Blubber Blasen has not reached the goal: on
+  kit's examples, measured on 2026-12-13, the work per tick, FastROM, averages 126,847
+  [master clocks](/glossary#master-clock) in Er-Tüp (a frame is 357,368), 249,337 in its
+  busiest 60 ticks, and 358,879 in Schach. Blubber Blasen has not reached the goal: on
   2026-11-27 a copy of it on the kit's console API, played in dampf's emulator, took 0.594
   frames of work per play tick alone and 0.932 with the [CPU partner](/glossary#cpu-partner),
   1.48 and 2.11 in its busiest tick. Until 2026-11-19 dampf was measured on the game's own

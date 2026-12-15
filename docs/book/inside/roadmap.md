@@ -13,7 +13,7 @@ also describes plans. What is not built yet, listed for users, is on
 
 ## Where dampf stands
 
-The kit is at version 0.12.0, and the milestones M0 to M11 are concluded (M11 as 0.12.0 on
+The kit is at version 0.12.1, and the milestones M0 to M11 are concluded (M11 as 0.12.0 on
 2026-12-06). A game is written once against the kit's [console API](/glossary#console-api), and
 the `superdevkit` command builds it for the SNES with dampf, as a program for Linux and Windows,
 and since 0.8.0 as a page in the browser, with the same picture on each, sound effects, music,

@@ -6,14 +6,12 @@
 //!   depth.
 //! * [`estimated`] — a region-flow estimate: a loop head runs [`TRIPS`] times per entry, a
 //!   branch's successors share the entry weight equally. For the parts of loops in
-//!   RegisterChoice (not yet ported).
+//!   [`crate::backend::register_choice`].
 //! * [`estimate`] — the raw per-block estimate without the profile override, as a `BlockId →
 //!   weight` map.
 //!
-//! The LIR-block weighting ([`for_lir_blocks`], [`lir_loops`]) is deferred until the selector
-//! lands and produces real LIR; those entry points are plumbed by the Rust `LFunction` already
-//! but are left out of this slice. They match Java's `Weights.of(LFunction, Map)` and
-//! `Weights.loops(MFunction, LFunction)` and will land alongside selection.
+//! The weights and loops of LIR blocks (Java's `Weights.of(LFunction, Map)` and
+//! `Weights.loops(MFunction, LFunction)`) are in [`crate::backend::mir_codegen`].
 
 use dampfr_mir::loops::{self, Loop};
 use dampfr_mir::mir::{BlockId, Function};
@@ -262,14 +260,14 @@ mod tests {
     use super::*;
     use dampfr_frontend::source::SourcePos;
     use dampfr_mir::mir::{BranchHint, Instr, MType, Op, Value};
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     fn mk_fn(name: &str) -> Function {
         Function::new(name.to_string(), MType::Void, None)
     }
 
     fn pos() -> SourcePos {
-        SourcePos { file: Rc::new("t.c".to_string()), line: 1, col: 1 }
+        SourcePos { file: Arc::new("t.c".to_string()), line: 1, col: 1 }
     }
 
     fn jump(target: BlockId) -> Instr {

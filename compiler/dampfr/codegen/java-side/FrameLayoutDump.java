@@ -2,7 +2,7 @@
  *
  * Reads one .c file, runs it through dampf's frontend + MIR lowering (no optimizer passes), and
  * prints dampf.backend.FrameLayout's decisions for every function. The format matches
- * `dampfr frame-layout <file.c>` byte-for-byte:
+ * `dampfr-dump frame-layout <file.c>` byte-for-byte:
  *
  *     func <name>
  *       size <size>

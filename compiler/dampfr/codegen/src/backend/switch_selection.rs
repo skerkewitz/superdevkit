@@ -266,7 +266,7 @@ pub fn chain(sel: &mut Selection, s_iid: InstrId, next: Option<BlockId>) {
             let op = sel.operand_of(&value, w);
             sel.ins("lda", Some(op));
             let shift = (16 * w).min(63);
-            let piece = (wrapped as i64) >> shift & 0xFFFF;
+            let piece = wrapped >> shift & 0xFFFF;
             sel.ins("cmp", Some(LOperand::Imm(sel_mod::imm(piece))));
             sel.ins_relax(
                 "bne",
@@ -384,7 +384,7 @@ pub fn table(
     // target. The first of equal cases wins, which matches Java's "walk backwards" rule.
     let mut entries: Vec<String> = vec![otherwise_label.clone(); t.size as usize];
     for c in (0..cases.len()).rev() {
-        let k = ((ty.wrap(cases[c]) as i64 - t.lo as i64) & 0xFFFF) as usize;
+        let k = ((ty.wrap(cases[c]) - t.lo as i64) & 0xFFFF) as usize;
         let target = targets[c];
         let target_name = sel.function.blocks[target.0].name.clone();
         let label = entry_of(target, &target_name);

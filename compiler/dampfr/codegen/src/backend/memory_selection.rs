@@ -3,18 +3,13 @@
 //!
 //! All of the Java file is ported here. The entry points `load`, `store`, and `copy` take a
 //! [`Selection`] plus the MIR instruction id and emit LIR. The helpers (`fixed_at`, `is_fixed`,
-//! `y_at`, `via`, `address`, MVN) are public within the crate so the `MirCodeGen` driver (and,
-//! eventually, the switch/call selectors) can call them.
-//!
-//! The legacy `store_i8_const_to_global` / `store_i16_const_to_global` entry points from the
-//! slice-3c floor remain for the stripped [`crate::backend::mir_codegen`] that still only
-//! handles the `tiny.c` shape; they share no code with the new path.
+//! `y_at`, `via`, `address`, MVN) are public within the crate so the `MirCodeGen` driver and the
+//! other selectors can call them.
 
 use dampfr_frontend::collections::HashSet;
 
 use dampfr_mir::mir::{InstrId, Op, Value};
 
-use crate::backend::asm_writer::AsmWriter;
 use crate::backend::frame_layout::{self as fl, Address};
 use crate::backend::selection::{self as sel_mod, imm, ptr_p, ptr_q, Selection};
 use crate::lir::{Index, LOperand, Mem, Raw, Width};
@@ -27,25 +22,6 @@ const MVN_THRESHOLD: i32 = 8;
 /// Instructions dampf uses with an absolute,Y operand (Java `ABS_Y`).
 fn abs_y() -> HashSet<&'static str> {
     HashSet::from_iter(["lda", "sta", "adc", "sbc", "and", "ora", "eor", "cmp"])
-}
-
-// ---------------------------------------------------------------- legacy (floor) entry points
-
-/// Emit the LIR for `store i8 @g, <imm>` — the single shape the stripped [`crate::backend::mir_codegen`]
-/// driver still emits for `tiny.c`. Kept until the full driver lands; not exercised by the new
-/// selector path.
-pub fn store_i8_const_to_global(w: &mut AsmWriter, symbol: &str, imm: i64) {
-    w.ins("sep", Some("#$20"), None);
-    w.a8();
-    w.ins("lda", Some(&format!("#${:02X}", (imm as i32) as u8)), None);
-    w.a16();
-    w.ins("sta", Some(symbol), None);
-}
-
-/// Emit the LIR for `store i16 @g, <imm>`. See [`store_i8_const_to_global`].
-pub fn store_i16_const_to_global(w: &mut AsmWriter, symbol: &str, imm: i64) {
-    w.ins("lda", Some(&format!("#${:04X}", (imm as i32) as u16)), None);
-    w.ins("sta", Some(symbol), None);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -88,7 +64,7 @@ pub fn fixed_at(sel: &mut Selection, a: &Address, k: i32, mnemonic: &str) -> Opt
 
     // In Java this is `sel.xHolds != null && !(sel.xHolds instanceof LOperand.Imm)` — a
     // non-immediate value is "committed" to X.
-    let x_holds_non_imm = sel.x_holds.as_ref().map_or(false, |o| !matches!(o, LOperand::Imm(_)));
+    let x_holds_non_imm = sel.x_holds.as_ref().is_some_and(|o| !matches!(o, LOperand::Imm(_)));
 
     if y_form
         && !sel_mod::same(Some(&index_op), sel.x_holds.as_ref())
@@ -317,7 +293,7 @@ pub fn store(sel: &mut Selection, iid: InstrId) {
 pub fn moves(sel: &Selection, dst: &Value, src: &Value, size: i32) -> bool {
     size >= MVN_THRESHOLD
         && bank_operand(sel, src).is_some()
-        && bank_operand(sel, dst) == Some(bank(snes::FRAME_BANK as i32))
+        && bank_operand(sel, dst) == Some(bank(snes::FRAME_BANK))
 }
 
 /// Select the LIR for a `copy` MIR instruction. Mirrors `MemorySelection.copy(Instr.Copy c)`.
@@ -395,7 +371,7 @@ fn bank_operand(sel: &Selection, v: &Value) -> Option<String> {
     match &base {
         Value::GlobalAddr(sym) if sel.rom.contains(sym) => Some(format!("#^{sym}")),
         Value::GlobalAddr(sym) => Some(bank(sel.bank_of(sym))),
-        Value::SlotAddr(_) => Some(bank(snes::FRAME_BANK as i32)),
+        Value::SlotAddr(_) => Some(bank(snes::FRAME_BANK)),
         _ => None,
     }
 }
@@ -417,7 +393,7 @@ mod tests {
     use crate::backend::frame_layout::FrameLayout;
 
     fn pos() -> SourcePos {
-        SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)
+        SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1)
     }
 
     fn fresh_fn(name: &str) -> Function {

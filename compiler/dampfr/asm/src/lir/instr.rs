@@ -1,12 +1,12 @@
 //! One 65816 instruction: [`LInstr`], Rust port of `dampf.lir.LInstr`.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::lir::{LOperand, Name, Owner};
 use crate::target::{cycles65816, master_cycles};
 
 /// A text that the copies of an instruction share.
-pub type Text = Rc<str>;
+pub type Text = Arc<str>;
 
 /// A 65816 instruction line. `m16` and `x16` carry the processor state that holds at the
 /// instruction (set by the parser or the code generator); `master()` computes the cycles from
@@ -16,7 +16,7 @@ pub type Text = Rc<str>;
 /// operand) is found out once, when it is made, and a copy of an instruction, of a block or of a
 /// whole function shares it.
 #[derive(Clone)]
-pub struct LInstr(Rc<Fields>);
+pub struct LInstr(Arc<Fields>);
 
 #[derive(Debug, Clone)]
 pub struct Fields {
@@ -25,19 +25,19 @@ pub struct Fields {
     pub comment: Option<Text>,
     pub m16: bool,
     pub x16: bool,
-    /// Marks a jump or branch whose form [`crate::lir::passes::branch_relax`] may choose (the code
+    /// Marks a jump or branch whose form `dampfr_codegen::lir::passes::branch_relax` may choose (the code
     /// generator writes the long form).
     pub relaxable: bool,
     /// The frame-place owner of this instruction's operand, if the selector attached one
     /// (`Mem::owner` or `Imm::owner`). Preserved through the LIR passes so
-    /// [`crate::backend::place_colouring::analyse`] can tell the operand's Place identity
+    /// `dampfr_codegen::backend::place_colouring::analyse` can tell the operand's Place identity
     /// apart from text-identical operands of other MIR values. Not part of structural equality
     /// (two instructions with identical text name the same memory cell at run time).
     pub owner: Option<Owner>,
     /// Marks the `lda` or `sta` half of the pair
-    /// [`crate::backend::selection::Selection::copy`] emits for a φ copy. The Rust LIR has no
+    /// `dampfr_codegen::backend::selection::Selection::copy` emits for a φ copy. The Rust LIR has no
     /// `LCopy` node (Java models these as a single expand-later item); this flag is the port's
-    /// bridge, so [`crate::backend::place_colouring::assign_places`] can make the pair a mark when
+    /// bridge, so `dampfr_codegen::backend::place_colouring::assign_places` can make the pair a mark when
     /// colouring placed the two sides at the same address. Cleared after `assign_places`
     /// runs; no LIR pass needs to preserve it.
     pub from_copy: bool,
@@ -63,7 +63,7 @@ impl std::fmt::Debug for LInstr {
 
 impl PartialEq for LInstr {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.0, &other.0)
             || self.mnemonic == other.mnemonic
                 && self.operand == other.operand
                 && self.comment == other.comment
@@ -93,7 +93,7 @@ impl LInstr {
         let op = operand.as_deref().map(|o| LOperand::parse(&mnemonic, o));
         let mode = cycles65816::mode(&mnemonic, operand.as_deref());
         let opcode = cycles65816::opcode(&mnemonic, mode);
-        Self(Rc::new(Fields {
+        Self(Arc::new(Fields {
             mnemonic, operand, comment, m16, x16, relaxable, owner: None, from_copy: false, op, mode, opcode,
             conditional_branch: opcode.is_some_and(cycles65816::is_conditional_branch),
         }))
@@ -101,7 +101,7 @@ impl LInstr {
 
     /// This instruction with `change` made to its fields, none of which may be the mnemonic or the operand.
     fn with(mut self, change: impl FnOnce(&mut Fields)) -> Self {
-        change(Rc::make_mut(&mut self.0));
+        change(Arc::make_mut(&mut self.0));
         self
     }
 
@@ -150,7 +150,7 @@ impl LInstr {
     /// Byte length of the encoded instruction; 0 if unknown.
     pub fn length(&self) -> u32 {
         match self.opcode() {
-            Some(op) => cycles65816::length(op, self.m16, self.x16) as u32,
+            Some(op) => cycles65816::length(op, self.m16, self.x16),
             None => 0,
         }
     }
@@ -238,7 +238,7 @@ impl LInstr {
     /// `switch` (its targets: [`LFunction::table_targets`]).
     pub fn is_table_jump(&self) -> bool {
         self.mnemonic == "jmp"
-            && self.operand.as_deref().map_or(false, |o| o.starts_with('(') && o.ends_with(",x)"))
+            && self.operand.as_deref().is_some_and(|o| o.starts_with('(') && o.ends_with(",x)"))
     }
 
     /// The label of the table a [`is_table_jump`](Self::is_table_jump) table jump reads, or `None`.

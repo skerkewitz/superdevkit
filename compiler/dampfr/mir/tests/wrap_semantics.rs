@@ -7,14 +7,14 @@ use dampfr_frontend::ast::{self as a, I16, I32, U8};
 use dampfr_frontend::source::SourcePos;
 use dampfr_mir::interpret::Interpreter;
 use dampfr_mir::lower::lower;
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn pos() -> SourcePos {
-    SourcePos::new(Rc::new("<test>".into()), 1, 1)
+    SourcePos::new(Arc::new("<test>".into()), 1, 1)
 }
 
-fn global(name: &str, ty: a::Type) -> Rc<a::Variable> {
-    Rc::new(a::Variable {
+fn global(name: &str, ty: a::Type) -> Arc<a::Variable> {
+    Arc::new(a::Variable {
         name: name.into(),
         label: format!("_{name}"),
         ty,
@@ -29,7 +29,7 @@ fn c(value: i64, ty: a::IntType) -> a::Expr {
     a::Expr::Const { value, ty, pos: pos() }
 }
 
-fn assign(target: &Rc<a::Variable>, value: a::Expr) -> a::Stmt {
+fn assign(target: &Arc<a::Variable>, value: a::Expr) -> a::Stmt {
     let v = a::Expr::Var { var: target.clone(), pos: pos() };
     let a = a::Expr::Assign {
         target: Box::new(v), value: Box::new(value), pos: pos(),
@@ -37,10 +37,10 @@ fn assign(target: &Rc<a::Variable>, value: a::Expr) -> a::Stmt {
     a::Stmt::Expr { expr: a, pos: pos() }
 }
 
-fn load_u8(interp: &Interpreter, g: &Rc<a::Variable>) -> u64 {
+fn load_u8(interp: &Interpreter, g: &Arc<a::Variable>) -> u64 {
     interp.load(interp.address_of(&g.label), 1) as u64
 }
-fn load_u16(interp: &Interpreter, g: &Rc<a::Variable>) -> u64 {
+fn load_u16(interp: &Interpreter, g: &Arc<a::Variable>) -> u64 {
     interp.load(interp.address_of(&g.label), 2) as u64
 }
 

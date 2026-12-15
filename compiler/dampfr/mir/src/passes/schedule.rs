@@ -137,7 +137,7 @@ fn loaded_value(
     bid: BlockId,
     uses: &HashMap<InstrId, usize>,
 ) -> Option<InstrId> {
-    let sop0 = f.nodes[store_iid.0].ops.get(0)?;
+    let sop0 = f.nodes[store_iid.0].ops.first()?;
     let sop1 = f.nodes[store_iid.0].ops.get(1)?;
     // Address must be a PtrAdd with non-constant offset and non-fixed base.
     let sum_in_a = if let Value::Instr(p) = sop0 {

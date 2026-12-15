@@ -5,8 +5,8 @@
 ## Download
 
 Pre-built for x64, Java and raylib in the zip:
-[Linux](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.0-linux-x64.zip),
-[Windows](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.0-windows-x64.zip),
+[Linux](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.1-linux-x64.zip),
+[Windows](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.1-windows-x64.zip),
 or pick from the [releases page](https://github.com/skerkewitz/superdevkit/releases/latest).
 A game for the SNES needs nothing more; for the desktop a C compiler (on Windows,
 Visual Studio with "Desktop development with C++"), for the web Emscripten's `emcc`. The book's
@@ -17,7 +17,7 @@ Visual Studio with "Desktop development with C++"), for the web Emscripten's `em
 Five steps from the download to a ROM running in an emulator:
 
 1. Unpack the zip and put its `bin/` on your `PATH`. On Linux, for a home in
-   `~/superdevkit-0.12.0`, add `export PATH="$HOME/superdevkit-0.12.0/bin:$PATH"` to `~/.bashrc`;
+   `~/superdevkit-0.12.1`, add `export PATH="$HOME/superdevkit-0.12.1/bin:$PATH"` to `~/.bashrc`;
    on Windows, the zip's `QUICKSTART.md` has the PowerShell line.
 2. `superdevkit init mygame` — a new folder, a copy of the `hello` example.
 3. `cd mygame`
@@ -53,7 +53,7 @@ Linux and Windows and as a page in the browser. The kit holds:
 - the **book** ([online](https://skerkewitz.github.io/superdevkit/book/) from version 0.9.1,
   [docs/book](docs/book)): the user guide and the reference.
 
-Status: version 0.12.0. Milestones
+Status: version 0.12.1. Milestones
 M0 to M11 are done: M6 is dampf's own assembler and
 linker; with M5 Blubber Blasen (the kit's first user, a game in its own repository) builds its
 ROM with the kit and plays its recordings with the PC's checksums; with M7 a game builds and runs
@@ -277,8 +277,9 @@ test/resources/exec/           execution test programs
 
 `compiler/dampfr` is dampf written in Rust ([ADR-6H7WYDFK](docs/adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md)),
 which no release brings yet: a Cargo workspace with the crates `frontend/`, `mir/`, `codegen/` (the
-command, `dampfr build ...`) and `emu/`, each with its README.md. `./gradlew build` compares it with
-dampf when Cargo is installed (the tasks `dampfr...Diff`).
+command, `dampfr build ...`), `asm/` (assembler, linker and ROM) and `emu/`, each with its README.md.
+`./gradlew build` compares it with dampf when Cargo is installed (the tasks `dampfr...Diff`), runs its
+unit tests and checks it with clippy ([docs/testing.md](docs/testing.md#supporting-pieces)).
 
 ## Trademarks
 

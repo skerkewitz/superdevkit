@@ -4,8 +4,8 @@
 use dampfr_frontend::ast::{Function, Init, InitItem, Interrupt, Program, Type, I32, U8};
 
 fn parse(src: &str) -> Program {
-    use std::rc::Rc;
-    let toks = dampfr_frontend::lex::lex(src, Rc::new("<test>".to_string())).unwrap();
+    use std::sync::Arc;
+    let toks = dampfr_frontend::lex::lex(src, Arc::new("<test>".to_string())).unwrap();
     let mut prog = dampfr_frontend::parse::parse(toks).unwrap();
     dampfr_frontend::check::check(&mut prog).unwrap();
     prog
