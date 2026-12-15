@@ -79,23 +79,20 @@ public record Kit(Path home) {
 
     /**
      * dampfr, for a project with compiler = "dampfr" (ADR-6HB5FPXW): the one of the installation this
-     * command runs from (bin/), else, in a repository of the kit, the one Cargo built. Not on Windows yet.
+     * command runs from (bin/), else, in a repository of the kit, the one Cargo built; dampfr.exe on Windows.
      */
     public Path dampfr() throws Build.Failure {
         return dampfr(installation(), System.getProperty("os.name"));
     }
 
     Path dampfr(Path installation, String system) throws Build.Failure {
-        if (system.toLowerCase(Locale.ROOT).startsWith("windows")) {
-            throw new Build.Failure("compiler = \"dampfr\" does not work on Windows yet: dampfr knows only the paths of Linux"
-                    + " so far; leave the line out of " + Project.FILE + " to build with dampf");
-        }
+        String program = system.toLowerCase(Locale.ROOT).startsWith("windows") ? "dampfr.exe" : "dampfr";
         List<Path> places = new ArrayList<>();
         if (installation != null) {
-            places.add(installation.resolve("bin/dampfr"));
+            places.add(installation.resolve("bin").resolve(program));
         }
         if (SourceStamp.isRepository(home)) {
-            places.add(home.resolve("compiler/dampfr/target/release/dampfr"));
+            places.add(home.resolve("compiler/dampfr/target/release").resolve(program));
         }
         for (Path p : places) {
             if (Files.isRegularFile(p)) {

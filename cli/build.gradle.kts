@@ -34,7 +34,7 @@ tasks.test {
     inputs.files(rootProject.fileTree("tools/lab_test") { include("*.js", "package*.json") })
     dependsOn(tasks.installDist)   // BrrLabTest compares the labs with the installed superdevkit sfx and png
     // DampfrBuildTest builds the examples with the kit's library through dampf and the dampfr Cargo built
-    inputs.files(rootProject.fileTree("compiler/dampfr/target/release") { include("dampfr") })
+    inputs.files(rootProject.fileTree("compiler/dampfr/target/release") { include("dampfr", "dampfr.exe") })
     inputs.files(rootProject.fileTree("examples") { exclude("*/build/**") }, rootProject.fileTree("lib"))
     filter { isFailOnNoMatchingTests = false }   // `./gradlew test --tests X`: X may be the compiler's
     timeout.set(Duration.ofMinutes(10))
@@ -68,9 +68,8 @@ distributions {
         distributionBaseName = "superdevkit"
         contents {
             from(project(":dampf").tasks.named("startScripts")) { into("bin") }
-            // dampfr, for a project with compiler = "dampfr" (ADR-6HB5FPXW), where Cargo built it; not on
-            // Windows yet, where its paths are not Windows's
-            if (!onWindows) from(rootProject.file("compiler/dampfr/target/release")) { into("bin"); include("dampfr") }
+            // dampfr, for a project with compiler = "dampfr" (ADR-6HB5FPXW), where Cargo built it
+            from(rootProject.file("compiler/dampfr/target/release")) { into("bin"); include("dampfr", "dampfr.exe") }
             from(project(":dampf").file("src/main/resources/dampf/include")) { into("include") }
             // the kit, so that the installation is a superdevkit home with all a game needs
             // (ADR-6F60Z9QJ): the library, the tools, the examples, dev/replay.sh (a recording on the SNES side)
@@ -107,7 +106,7 @@ distributions {
 }
 
 tasks.installDist {
-    if (!onWindows) dependsOn(":dampfrBuild")   // skipped without Cargo: then the installation has no dampfr
+    dependsOn(":dampfrBuild")   // skipped without Cargo: then the installation has no dampfr
     destinationDir = rootProject.layout.buildDirectory.dir("install/superdevkit").get().asFile
     // Gradle recognises an earlier installation by its lib/ folder, which is java/ here, and would
     // refuse to install again: the folder is this task's alone, so it is emptied first
@@ -172,11 +171,10 @@ tasks.register<Zip>("releaseZip") {
         from(resources.text.fromString(text)) { rename { "VERSION" } }
     }
     val arch = System.getProperty("os.arch")
-    // dampfr is in the Linux zip; Windows follows when its paths are Windows's (ADR-6HB5FPXW)
-    val dampfr = rootProject.layout.buildDirectory.file("install/superdevkit/bin/dampfr").get().asFile
-    val needsDampfr = releaseSystem == "linux"
+    // every zip has dampfr (ADR-6HB5FPXW, ADR-6HBAH9FZ)
+    val dampfr = rootProject.layout.buildDirectory.file("install/superdevkit/bin/" + if (onWindows) "dampfr.exe" else "dampfr").get().asFile
     doFirst {
         check(arch == "amd64") { "a release is for x64, this machine is $arch" }
-        check(!needsDampfr || dampfr.isFile) { "a release has dampfr, and Cargo did not build it: install Rust (rustup)" }
+        check(dampfr.isFile) { "a release has dampfr, and Cargo did not build it: install Rust (rustup)" }
     }
 }

@@ -138,7 +138,7 @@ impl Arguments {
 
     /// The folder of the ROM, absolute.
     pub fn output_folder(&self) -> String {
-        paths::parent(&paths::absolute(&self.output)).unwrap_or("/").to_string()
+        paths::parent(&paths::absolute(&self.output)).unwrap_or_else(|| "/".to_string())
     }
 
     /// The name of the ROM without `.sfc`, which the files beside it have too.

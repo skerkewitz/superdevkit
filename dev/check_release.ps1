@@ -1,5 +1,6 @@
 # Checks a Windows release zip the way a user gets it: unpacks it into a folder with a space in its
-# name and builds an example for the SNES and for Windows with what the zip holds. JAVA_HOME points
+# name and builds an example for the SNES and for Windows with what the zip holds; for the SNES also
+# with compiler = "dampfr", which must write what dampf writes (ADR-6HBAH9FZ). JAVA_HOME points
 # nowhere, so a launcher that does not take the zip's own Java fails. Without Emscripten on the
 # PATH the target web must say what to install. Linux: check_release.sh.
 #
@@ -39,6 +40,8 @@ try {
     if ((Invoke-Kit --version).Trim() -ne "superdevkit $version") { throw 'superdevkit: wrong version' }
     $dampf = Invoke-Tool (Join-Path $kitHome 'bin\dampf.bat') @('--version')
     if ($dampf.Status -ne 0 -or -not $dampf.Text.Contains($version)) { throw "dampf: wrong version: $($dampf.Text)" }
+    $dampfr = Invoke-Tool (Join-Path $kitHome 'bin\dampfr.exe') @('--version')
+    if ($dampfr.Status -ne 0 -or $dampfr.Text.Trim() -ne "dampfr $version") { throw "dampfr: wrong version: $($dampfr.Text)" }
     if (-not (Test-Path (Join-Path $kitHome 'raylib\web\include\raylib.h'))) { throw 'no raylib for the web' }
 
     Set-Location $dir
@@ -46,6 +49,24 @@ try {
     Set-Location (Join-Path $dir 'hello')
     Invoke-Kit build snes | Out-Null
     if ((Get-Item 'build\snes\hello.sfc').Length -eq 0) { throw 'no ROM' }
+    # dampfr: the same ROM and files beside it; the labels in any order, the debug file without the times
+    Rename-Item 'build\snes' 'snes-dampf'
+    $toml = Get-Content -Raw 'superdevkit.toml'
+    Set-Content -NoNewline -Path 'superdevkit.toml' -Value ("compiler = `"dampfr`"`n" + $toml)
+    Invoke-Kit build snes | Out-Null
+    foreach ($f in Get-ChildItem 'build\snes-dampf') {
+        $mine = Join-Path 'build\snes' $f.Name
+        if (-not (Test-Path $mine)) { throw "dampfr wrote no $($f.Name)" }
+        if ($f.Extension -eq '.lbl') {
+            $same = ((Get-Content $f.FullName | Sort-Object) -join "`n") -ceq ((Get-Content $mine | Sort-Object) -join "`n")
+        } elseif ($f.Extension -eq '.dbg') {
+            $same = ((Get-Content $f.FullName) -replace ',mtime=0x[0-9A-F]*', '' -join "`n") -ceq ((Get-Content $mine) -replace ',mtime=0x[0-9A-F]*', '' -join "`n")
+        } else {
+            $same = (Get-FileHash $f.FullName).Hash -eq (Get-FileHash $mine).Hash
+        }
+        if (-not $same) { throw "dampfr wrote another $($f.Name) than dampf" }
+    }
+    Set-Content -NoNewline -Path 'superdevkit.toml' -Value $toml
 
     $log = Invoke-Kit build win64
     if (-not (Test-Path 'build\win64\hello.exe')) { throw 'no Windows program' }

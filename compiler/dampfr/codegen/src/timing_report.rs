@@ -49,6 +49,12 @@ const FRAME: i64 = 262 * 1364;
 /// The CPU is halted for 40 master cycles per scanline for DRAM refresh (docs/timing.md).
 const DRAM_REFRESH_PER_FRAME: i64 = 262 * 40;
 
+/// What Java's `%n` writes: the report's rows end with it, its comments (a text block, `\n`) do not.
+#[cfg(windows)]
+const LINE_END: &str = "\r\n";
+#[cfg(not(windows))]
+const LINE_END: &str = "\n";
+
 const HEADING: &str = "\
 # dampf timing: best and worst case per function in master cycles (a CPU cycle is 6, 8
 # or 12 of them by the memory it reaches; a frame has 357,368), from entry to return,
@@ -63,6 +69,13 @@ const HEADING: &str = "\
 /// The report: every function's best and worst case, the most expensive first, the IRQ's window and the
 /// frame as a whole. `without_code`: the functions inlined at every call.
 pub fn text(timing: &ModuleTiming, limits: &[Limits], contexts: &Contexts, asm: &[AsmFunction], without_code: &HashSet<String>) -> String {
+    text_ending(timing, limits, contexts, asm, without_code, LINE_END)
+}
+
+/// [`text`] with `%n` as `nl`.
+fn text_ending(timing: &ModuleTiming, limits: &[Limits], contexts: &Contexts, asm: &[AsmFunction], without_code: &HashSet<String>,
+    nl: &str) -> String {
+    let row = |out: &mut String, first: &str, second: &str, rest: &str| row(out, first, second, rest, nl);
     let notes = notes(timing, contexts, asm, without_code);
     let mut out = HEADING.to_string();
     row(&mut out, "best", "worst", "function");
@@ -77,19 +90,18 @@ pub fn text(timing: &ModuleTiming, limits: &[Limits], contexts: &Contexts, asm: 
         }
     }
     if let Some((label, window)) = timing.irq_window.as_ref().filter(|(_, w)| w.waits) {
-        writeln!(out, "
-# The IRQ's window (ADR-6FRX1GYC, ADR-6FVWK4JE): master cycles from the end of the wait
-# for the horizontal blank to the end of the last PPU register write, and the room:
-# {WINDOW} less the HDMA the handler declares for its line (SDEVKIT_IRQ_HDMA).").unwrap();
+        write!(out, "{nl}# The IRQ's window (ADR-6FRX1GYC, ADR-6FVWK4JE): master cycles from the end of the wait{nl}\
+            # for the horizontal blank to the end of the last PPU register write, and the room:{nl}\
+            # {WINDOW} less the HDMA the handler declares for its line (SDEVKIT_IRQ_HDMA).{nl}").unwrap();
         let worst = window.worst.map_or("no write".to_string(), cycles);
         row(&mut out, &irq_window::room(hdma(limits, label)).to_string(), &worst, &format!("{label}   (after the wait; room, worst)"));
     }
-    frame(&mut out, timing);
+    frame(&mut out, timing, nl);
     out
 }
 
-fn row(out: &mut String, first: &str, second: &str, rest: &str) {
-    writeln!(out, "{first:>12} {second:>12}  {rest}").unwrap();
+fn row(out: &mut String, first: &str, second: &str, rest: &str, nl: &str) {
+    write!(out, "{first:>12} {second:>12}  {rest}{nl}").unwrap();
 }
 
 fn cycles(worst: i64) -> String {
@@ -119,7 +131,8 @@ fn hdma(limits: &[Limits], label: &str) -> LineHdma {
 /// [`DRAM_REFRESH_PER_FRAME`], and the NMI handler its worst case once; an IRQ runs as often as the game
 /// raises it, so its cost per invocation is shown, not subtracted. HDMA is set up at run time and is not
 /// accounted for here.
-fn frame(out: &mut String, timing: &ModuleTiming) {
+fn frame(out: &mut String, timing: &ModuleTiming, nl: &str) {
+    let row = |out: &mut String, first: &str, second: &str, rest: &str| row(out, first, second, rest, nl);
     let worst = |stub: &str| timing.bounds.get(stub).filter(|b| b.bounded()).map(|b| b.worst);
     out.push_str("\n# The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt\n\
         # handlers, out of the 357,368 master cycles a frame has.\n");

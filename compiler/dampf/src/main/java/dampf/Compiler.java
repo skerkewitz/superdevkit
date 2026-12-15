@@ -233,9 +233,12 @@ public final class Compiler {
         String fileName = o.output().getFileName().toString();
         String baseName = fileName.endsWith(".sfc") ? fileName.substring(0, fileName.length() - 4) : fileName;
         Map<String, AsmFunctions.Asm> asmFunctions = AsmFunctions.collect(program, o, entry);
-        // Debug file names are relative to the .dbg file, so Mesen finds the sources wherever the ROM is opened.
-        java.util.function.Function<String, String> debugName =
-                file -> outDir.relativize(Path.of(file).toAbsolutePath().normalize()).toString().replace('\\', '/');
+        // Debug file names are relative to the .dbg file, so Mesen finds the sources wherever the ROM is opened;
+        // a file on another drive than the ROM (Windows) has no relative way there and keeps its absolute path.
+        java.util.function.Function<String, String> debugName = file -> {
+            Path p = Path.of(file).toAbsolutePath().normalize();
+            return (p.getRoot().equals(outDir.getRoot()) ? outDir.relativize(p) : p).toString().replace('\\', '/');
+        };
         // interrupt handlers (DAMPF_INTERRUPT): the context of every function they reach, and a
         // copy of each function per context that reaches it (ADR-6FM9TXV4, ADR-6FQ4NSHE)
         dampf.check.ContextCopies.Result copies = dampf.check.ContextCopies.of(program, entry);

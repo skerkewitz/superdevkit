@@ -142,8 +142,9 @@ document of its subject.
 | ADR-6H97WQEH | [The assembler, linker and ROM builder of dampfr are a crate of their own](adr/6H97WQEH-the-assembler-linker-and-rom-builder-of-dampfr-are.md) | Accepted; amends ADR-6H7WYDFK | 2026-12-14 |
 | ADR-6H9BENVV | [dampfr compiles the functions of a program on all processors, to the same result](adr/6H9BENVV-dampfr-compiles-the-functions-of-a-program-on-all.md) | Accepted | 2026-12-15 |
 | ADR-6H9CK2D1 | [Mutation testing of dampfr runs by hand, with cargo-mutants and a test against dampf's files](adr/6H9CK2D1-mutation-testing-of-dampfr-runs-by-hand-with-cargo.md) | Accepted | 2026-12-15 |
-| ADR-6HB5FPXW | [A project may build for the SNES with dampfr, called as a program of its own](adr/6HB5FPXW-a-project-may-build-for-the-snes-with-dampfr.md) | Accepted | 2026-12-15 |
+| ADR-6HB5FPXW | [A project may build for the SNES with dampfr, called as a program of its own](adr/6HB5FPXW-a-project-may-build-for-the-snes-with-dampfr.md) | Accepted; amended by ADR-6HBAH9FZ | 2026-12-15 |
 | ADR-6HB88C5F | [superdevkit studio is a Rust server in server/ and a React app in studio/, on one project folder](adr/6HB88C5F-superdevkit-studio-is-a-rust-server-in-server-and.md) | Accepted | 2026-12-15 |
+| ADR-6HBAH9FZ | [dampfr follows the path rules of Java on the system it runs on, Windows included](adr/6HBAH9FZ-dampfr-follows-the-path-rules-of-java-on-the.md) | Accepted | 2026-12-15 |
 | ADR-6HBDC88Z | [The studio converts sound effects with a Rust port of the kit's converter, held to the Java byte for byte](adr/6HBDC88Z-the-studio-converts-sound-effects-with-a-rust-port.md) | Accepted | 2026-12-15 |
 
 ## Former numbers

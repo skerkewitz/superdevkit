@@ -62,8 +62,7 @@ jobs:
       - name: Libraries of the desktop build
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q libgl1-mesa-dev libx11-dev
-      - name: The pinned Rust, for dampfr in the zip (Linux; Windows follows, ADR-6HB5FPXW)
-        if: runner.os == 'Linux'
+      - name: The pinned Rust, for dampfr in the zip (ADR-6HB5FPXW; on Windows mimalloc builds with Visual Studio)
         working-directory: compiler/dampfr
         run: rustup toolchain install
       - name: The full build of a version

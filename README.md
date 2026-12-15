@@ -167,8 +167,9 @@ what it compiled.
 `compiler = "dampfr"` at the top of `superdevkit.toml` builds for the SNES with dampfr, dampf written in Rust, as a
 program of its own: the same ROM and files, in a fraction of the time
 ([ADR-6HB5FPXW](docs/adr/6HB5FPXW-a-project-may-build-for-the-snes-with-dampfr.md)). The command takes the
-installation's `bin/dampfr`, else in the kit's repository `compiler/dampfr/target/release/dampfr`. Linux only so far:
-on Windows the build says so.
+installation's `bin/dampfr` (`dampfr.exe` on Windows), else in the kit's repository `compiler/dampfr/target/release/`.
+On Windows dampfr writes paths by Java's rules there, as dampf does
+([ADR-6HBAH9FZ](docs/adr/6HBAH9FZ-dampfr-follows-the-path-rules-of-java-on-the.md)).
 
 A game with converters of its own names them in `superdevkit.toml`, and every build runs them first,
 in the game's folder; they may write files that `sources` lists:
@@ -288,7 +289,7 @@ test/resources/exec/           execution test programs
 ```
 
 `compiler/dampfr` is dampf written in Rust ([ADR-6H7WYDFK](docs/adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md)),
-which a game chooses with `compiler = "dampfr"` (see above) and the Linux zip holds: a Cargo workspace with the crates `frontend/`, `mir/`, `codegen/` (the
+which a game chooses with `compiler = "dampfr"` (see above) and both zips hold: a Cargo workspace with the crates `frontend/`, `mir/`, `codegen/` (the
 command, `dampfr build ...`), `asm/` (assembler, linker and ROM) and `emu/`, each with its README.md.
 `./gradlew build` compares it with dampf when Cargo is installed (the tasks `dampfr...Diff`), runs its
 unit tests and checks it with clippy ([docs/testing.md](docs/testing.md#supporting-pieces)).
