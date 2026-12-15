@@ -15,13 +15,18 @@ check both on every system; dampfr uses those of its host. Where dampf joins str
 include folder, `/` and the header's name as written: `C:\kit\lib\include/sdevkit/snes.h`), dampfr
 does the same, and the result is dampf's on both systems. Where dampf's own output depends on the
 system in a way that looks like a slip (the debug file writes `/` on Windows too; the timing report
-cuts a file name only at `/`), dampfr does what dampf does.
+cuts a file name only at `/`, and ends its rows with Java's `%n`, `\r\n` on Windows, but its comments
+with `\n`), dampfr does what dampf does.
 
 Windows has the same checks as Linux where they matter for a game: a job of the pull requests'
 build runs dampfr's path tests and `DampfrBuildTest` on Windows, every example built with both
 compilers through `superdevkit build snes`, every file compared. The Windows zip holds
 `bin/dampfr.exe`, and `dev/check_release.ps1` builds its example with both compilers and compares
 the files. `compiler = "dampfr"` is no longer refused on Windows.
+
+A file on another drive than the ROM has no way relative to it, and Java's `relativize` throws:
+dampf stopped there with that exception, as soon as a header or source was on another drive (a kit
+on `C:`, a game on `D:`). Now both compilers write that file's absolute path into the debug file.
 
 **Alternatives.**
 
@@ -31,6 +36,5 @@ the files. `compiler = "dampfr"` is no longer refused on Windows.
   (it keeps `/` inside a joined path on Windows, compares names with case, does not collapse
   doubled separators in its text), and it cannot be tested for Windows on Linux.
 
-**Consequences.** Where Java throws (relativizing between two drives: dampf stops with Java's
-exception), dampfr writes the absolute path instead. The Windows job adds a runner with Rust and
-Visual Studio (for mimalloc) to every pull request.
+**Consequences.** The Windows job adds a runner with Rust and Visual Studio (for mimalloc) to every
+pull request.
