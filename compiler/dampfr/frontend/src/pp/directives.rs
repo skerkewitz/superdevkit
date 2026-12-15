@@ -18,7 +18,8 @@ use super::lexer::{lex, lex_line, PUNCTUATORS};
 use super::token::{Kind, Macro, Macros, Token};
 use super::{condition, Error, Options, HEADERS};
 use crate::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use crate::paths;
+use std::path::Path;
 use std::sync::Arc;
 
 const MAX_DEPTH: u32 = 200;
@@ -29,7 +30,8 @@ pub struct Preprocess {
     search_dirs: Vec<String>,
     macros: Macros,
     /// The files with `#pragma once`.
-    once: HashSet<PathBuf>,
+    /// (Each by [`paths::key`], as dampf compares the paths with `equals`.)
+    once: HashSet<String>,
     out: Emitter,
 }
 
@@ -54,9 +56,9 @@ fn is_active(conds: &[Cond]) -> bool {
 
 impl Preprocess {
     pub fn new(options: &Options) -> Result<Preprocess, Error> {
-        let headers_dir = path_text(&options.headers_dir);
+        let headers_dir = paths::path(&options.headers_dir);
         let mut search_dirs = vec![headers_dir.clone()];
-        search_dirs.extend(options.include_dirs.iter().map(|d| path_text(d)));
+        search_dirs.extend(options.include_dirs.iter().map(|d| paths::path(d)));
         let mut p = Preprocess { headers_dir, search_dirs, macros: Macros::default(), once: HashSet::default(), out: Emitter::default() };
         for d in ["__STDC__ 1", "__STDC_VERSION__ 199901L", "__STDC_HOSTED__ 1", "__DAMPF__ 1"] {
             p.define_text(d, "<built-in>")?;
@@ -79,7 +81,7 @@ impl Preprocess {
     }
 
     pub fn run(mut self, source: &str) -> Result<String, Error> {
-        self.file(&path_text(source), 0, "")?;
+        self.file(&paths::path(source), 0, "")?;
         Ok(self.out.text())
     }
 
@@ -90,7 +92,7 @@ impl Preprocess {
     }
 
     fn file(&mut self, name: &str, depth: u32, flag: &str) -> Result<(), Error> {
-        let path = absolute(name);
+        let path = paths::key(name);
         if self.once.contains(&path) {
             return Ok(());
         }
@@ -130,7 +132,7 @@ impl Preprocess {
         Ok(())
     }
 
-    fn directive(&mut self, line: &[Token], newline: &Token, conds: &mut Vec<Cond>, path: &Path, depth: u32) -> Result<(), Error> {
+    fn directive(&mut self, line: &[Token], newline: &Token, conds: &mut Vec<Cond>, path: &str, depth: u32) -> Result<(), Error> {
         let active = is_active(conds);
         let [hash, d, rest @ ..] = line else {
             return Ok(()); // the null directive
@@ -180,7 +182,7 @@ impl Preprocess {
             "error" => return Err(Error::at(format!("#error {}", spell(rest)), hash)),
             "pragma" => {
                 if rest.first().is_some_and(|t| t.is_ident("once")) {
-                    self.once.insert(path.to_path_buf());
+                    self.once.insert(path.to_string());
                 } else {
                     self.out.pragma(hash.line, &spell(rest));
                 }
@@ -348,7 +350,7 @@ impl Preprocess {
     fn find(&self, header: &str, quoted: bool, at: &Token) -> Result<String, Error> {
         let exists = |path: &String| self.own_header(path).is_some() || Path::new(path).is_file();
         let mut candidates = Vec::new();
-        if Path::new(header).is_absolute() {
+        if paths::is_absolute(header) {
             candidates.push(header.to_string());
         } else {
             if quoted {
@@ -364,28 +366,6 @@ impl Preprocess {
 
 fn read(path: &str) -> Result<Vec<u8>, Error> {
     std::fs::read(path).map_err(|e| Error { pos: None, msg: format!("cannot read {path}: {e}") })
-}
-
-/// A path as Java's `Path.toString` gives it, which the markers show: one slash between two names,
-/// none at the end.
-fn path_text(path: &str) -> String {
-    let names: Vec<&str> = path.split('/').filter(|n| !n.is_empty()).collect();
-    format!("{}{}", if path.starts_with('/') { "/" } else { "" }, names.join("/"))
-}
-
-/// The absolute path without `.` and `..`, the same for every way to write it.
-fn absolute(path: &str) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in std::env::current_dir().unwrap_or_default().join(path).components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 fn macro_name<'a>(rest: &'a [Token], d: &Token) -> Result<&'a Token, Error> {

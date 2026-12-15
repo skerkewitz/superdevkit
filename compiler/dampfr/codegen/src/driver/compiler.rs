@@ -30,7 +30,8 @@ pub fn compile(args: &Arguments) -> Result<Assembly, Failure> {
     let folder = paths::normalized(&args.output_folder());
     let debug_name = |file: &str| match &args.headers_dir {
         None if file.starts_with(headers_dir.as_str()) => file.to_string(), // a header that is in no folder
-        _ => paths::relative(&folder, &paths::normalized(&paths::absolute(file))),
+        // with slashes on Windows too, as dampf writes them
+        _ => paths::relative(&folder, &paths::normalized(&paths::absolute(file))).replace('\\', "/"),
     };
     let write_report = |text: &str| output::write_timing(args, text);
     let mut assembly = program::compile(checked.program, &options, &debug_name, &write_report)?;

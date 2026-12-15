@@ -8,5 +8,6 @@ pub mod dump;
 pub mod front_end;
 pub mod lex;
 pub mod parse;
+pub mod paths;
 pub mod pp;
 pub mod source;

@@ -96,10 +96,11 @@ class DampfrBuildTest {
         assertEquals(names, names(snes), "the files of build/snes");
         assertTrue(names.stream().anyMatch(n -> n.endsWith(".sfc")) && names.stream().anyMatch(n -> n.endsWith(".dbg")), "" + names);
         for (String n : names) {
-            if (n.endsWith(".sfc")) {
-                assertTrue(java.util.Arrays.equals(Files.readAllBytes(withDampf.resolve(n)), Files.readAllBytes(snes.resolve(n))), n + " differs");
-            } else {
+            if (n.endsWith(".lbl") || n.endsWith(".dbg")) {
                 assertEquals(lines(withDampf.resolve(n)), lines(snes.resolve(n)), n);
+            } else {
+                // byte for byte, line ends included (the timing report's are the system's, dampf's %n)
+                assertTrue(java.util.Arrays.equals(Files.readAllBytes(withDampf.resolve(n)), Files.readAllBytes(snes.resolve(n))), n + " differs");
             }
         }
         delete(copy);

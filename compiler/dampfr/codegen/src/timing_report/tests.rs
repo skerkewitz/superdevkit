@@ -123,3 +123,19 @@ fn the_nmi_is_taken_from_the_frame() {
     assert!(report.ends_with(&format!("{:>12} {:>12}  for the game's code, before IRQ invocations and HDMA\n", 346_888 - nmi, "")), "{report}");
     assert!(report.contains("  dampf_mul16_soft\n"));
 }
+
+/// Java's `%n` ends the rows (on Windows `\r\n`), the comments' text has `\n`: the report on Windows is
+/// the one on Linux with `\r\n` after every row.
+#[test]
+fn the_rows_end_with_the_systems_line_end_and_the_comments_with_a_newline() {
+    use crate::backend::{module_timing::ModuleTiming, timing::Bound};
+    let mut timing = ModuleTiming::default();
+    timing.bounds.insert("test_main".to_string(), Bound { best: 10, worst: 20 });
+    timing.bounds.insert("dampf_nmi".to_string(), Bound { best: 100, worst: 200 });
+    let report = |nl| super::text_ending(&timing, &[], &Default::default(), &[], &Default::default(), nl);
+    let (unix, windows) = (report("\n"), report("\r\n"));
+    let expected: String = unix.split_inclusive('\n')
+        .map(|l| if l.starts_with('#') || l == "\n" { l.to_string() } else { l.replace('\n', "\r\n") }).collect();
+    assert_eq!(windows, expected);
+    assert!(windows.contains("test_main\r\n") && windows.contains("\n# The frame") && windows.contains("HDMA\r\n"), "{windows}");
+}

@@ -169,8 +169,8 @@ A game may build with dampfr (`compiler = "dampfr"`, ADR-6HB5FPXW). `DampfrBuild
 example through `superdevkit build snes` with dampf, then with dampfr into the same folder: the same
 output, and the same files in `build/snes` (the labels in any order, the debug file but for the time
 the assembly beside the ROM was written). A game with a warning and then with errors prints the same
-with both. Without dampfr built (no Cargo) it skips, in CI it fails. `dev/check_release.sh` does the
-same with the zip's `hello`.
+with both. Without dampfr built (no Cargo) it skips, in CI it fails; CI runs it on Windows too.
+`dev/check_release.sh` and `dev/check_release.ps1` do the same with the zip's `hello`.
 
 Where emcc runs, raylib was fetched for the web and Playwright is installed in
 [tools/web_check](../tools/web_check/README.md), each example is also built for the web and its
@@ -307,7 +307,9 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   request (ADR-6FB9QJ3R), with JDK 25 on Ubuntu, the
   runner's cc (the desktop library's tests), clang, python3 and node, and Ubuntu's cc65 (ca65 and ld65 for `BackendOutputTest`). Mesen, raylib, Emscripten and Playwright are not there: the execution
   tests run in dampf's emulator only, `ExamplesTest` plays the SNES only, and `DesktopIsolationTest`, the symbol check of WebAssembly
-  objects (`ProjectTest`) and the labs' browser tests skip. A pull request is merged only when this build passes.
+  objects (`ProjectTest`) and the labs' browser tests skip. A second job runs on Windows (ADR-6HBAH9FZ):
+  dampfr's path tests, whose Windows rules the Linux build checks too but here as the host's, and
+  `DampfrBuildTest`, every example with both compilers. A pull request is merged only when this build passes.
 - **Parallel test JVMs.** The compiler's test classes run in several JVMs at once, one per core
   and at most 4 (`maxParallelForks`; `-PtestForks=n` sets the number, 1 runs them one after
   the other). So a test class that writes files writes them where no other class does: into

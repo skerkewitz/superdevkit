@@ -84,7 +84,7 @@ class ProjectTest {
     }
 
     @Test
-    void dampfrIsTheInstallationsElseTheRepositorysAndNotYetOnWindows() throws Exception {
+    void dampfrIsTheInstallationsElseTheRepositorys() throws Exception {
         Kit repository = new Kit(Path.of("").toAbsolutePath());
         Path installation = Files.createDirectories(tmp.resolve("installation/bin"));
         Path built = repository.home().resolve("compiler/dampfr/target/release/dampfr");
@@ -96,8 +96,9 @@ class ProjectTest {
         }
         Files.writeString(installation.resolve("dampfr"), "");
         assertEquals(installation.resolve("dampfr"), repository.dampfr(tmp.resolve("installation"), "Linux"));
-        assertTrue(assertThrows(Build.Failure.class, () -> repository.dampfr(tmp.resolve("installation"), "Windows 11")).getMessage()
-                .startsWith("compiler = \"dampfr\" does not work on Windows yet"));
+        // on Windows its name ends with .exe
+        Files.writeString(installation.resolve("dampfr.exe"), "");
+        assertEquals(installation.resolve("dampfr.exe"), repository.dampfr(tmp.resolve("installation"), "Windows 11"));
     }
 
     private static String run(String... args) {

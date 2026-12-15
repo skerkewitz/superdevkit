@@ -37,6 +37,8 @@ without it). A test that includes the kit's headers needs `-I lib/include`.
 - `src/check.rs` — the types of operations, constant folding, and the check for recursion.
 - `src/dump.rs` — AST dump in the format that matches `compiler/dampfr/frontend/java-side/AstDump.java`.
 - `src/source.rs` — source positions.
+- `src/paths.rs` — paths as Java's `Path` writes them, by `UnixPath`'s rules or `WindowsPath`'s
+  (ADR-6HBAH9FZ): messages, markers, `__FILE__` and the debug file name files as dampf does on either system.
 - `src/main.rs` — CLI entry point.
 - `java-side/AstDump.java` — standalone Java helper that invokes dampf's own frontend and
   prints the same dump. Not part of `dampf.Main`; invoked only by the diff harness.

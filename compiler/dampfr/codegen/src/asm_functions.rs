@@ -4,7 +4,8 @@
 //! The check of the assembly against its C body is [`crate::asm_check`].
 
 use dampfr_frontend::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use dampfr_frontend::paths;
+use std::path::PathBuf;
 
 use dampfr_frontend::ast::{Function, Kind, Program, Type};
 use dampfr_frontend::source::SourcePos;
@@ -44,14 +45,15 @@ pub fn collect(
     let mut seen: HashSet<PathBuf> = HashSet::default();
     for f in program.functions.iter().filter(|f| f.body.is_some()) {
         let error = |message: String| SourceError { pos: f.definition_pos.clone(), message };
-        let in_folder = |file| Path::new(f.definition_pos.file.as_str()).parent().unwrap_or(Path::new("")).join(file);
-        let (path, hint) = match (replacements.get(&f.name), &f.asm_file) {
-            (Some(file), _) => (PathBuf::from(file), ""),
+        // as dampf shows it: the C file's folder resolved with the name, or the name as written
+        let in_folder = |file: &String| paths::parent(&f.definition_pos.file).map_or_else(|| file.clone(), |p| paths::in_folder(&p, file));
+        let (shown, hint) = match (replacements.get(&f.name), &f.asm_file) {
+            (Some(file), _) => (file.clone(), ""),
             (None, Some(file)) => (in_folder(file), " (DAMPF_ASM names it relative to the C file)"),
             (None, None) => continue,
         };
+        let path = PathBuf::from(&shown);
         check(f, entry)?;
-        let shown = path.display().to_string();
         if !path.is_file() {
             return Err(error(format!("the assembly of '{}', {shown}, does not exist{hint}", f.name)));
         }

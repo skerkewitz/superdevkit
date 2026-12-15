@@ -43,7 +43,7 @@ fn read(file: &str) -> Result<Vec<String>, String> {
     }
     let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let resolve = |value: &str| match paths::parent(file) {
-        Some(folder) if !value.starts_with('/') => paths::normalized(&format!("{folder}/{value}")),
+        Some(folder) if !paths::is_absolute(value) => paths::normalized(&paths::in_folder(&folder, value)),
         _ => value.to_string(),
     };
     let mut out = Vec::new();
@@ -108,6 +108,6 @@ pub fn sources(path: &str) -> Result<Vec<String>, String> {
     let mut files: Vec<String> = entries.flatten().filter(|e| e.path().is_file())
         .map(|e| paths::in_folder(&path, &e.file_name().to_string_lossy()))
         .filter(|f| f.ends_with(".c")).collect();
-    files.sort();
+    files.sort_by(|a, b| paths::compare(a, b));   // as Java sorts paths: on Windows without regard to case
     Ok(files)
 }

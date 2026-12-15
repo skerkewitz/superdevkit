@@ -331,7 +331,7 @@ impl Parser {
 
     /// Whether this place is in one of dampf's own headers, which may use C's own integer types.
     fn in_system_header(&self, pos: &SourcePos) -> bool {
-        self.system_headers.as_ref().is_none_or(|folder| std::path::Path::new(&*pos.file).starts_with(folder))
+        self.system_headers.as_ref().is_none_or(|folder| crate::paths::starts_with(&pos.file, folder))
     }
 
     // ---------- top ----------
