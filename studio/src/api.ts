@@ -11,6 +11,45 @@ export interface ProjectInfo {
   desktop: string;
   /** whether the server found the kit's command, so that the game can be built */
   superdevkit: boolean;
+  /** the sound effects' file (`[sound] sfx` of superdevkit.toml), null without */
+  sfx: string | null;
+}
+
+/** A sample converted by the kit's converter (POST /api/sfx/sample, server/src/sound.rs). */
+export interface SampleResult {
+  source: { rate: number; channels: number; bits: number; float: boolean; frames: number };
+  /** the DSP's pitch register, and the rate it plays at */
+  pitch: number;
+  rate: number;
+  bytes: number;
+  blocks: number;
+  /** how long the library lets the voice play */
+  frames: number;
+  clipped: number;
+  filters: number[];
+  samples: number;
+  seconds: number;
+  /** signal to error in dB; null when the BRR is exact */
+  snr: number | null;
+  /** base64 of 16-bit samples: what went into the encoder (at `rate`), the voice as the SNES plays it (32 kHz) */
+  input: string;
+  played: string;
+}
+
+/** A whole sfx.json checked as the build checks it (POST /api/sfx/check). */
+export interface BankCheck {
+  /** whether the file could be read; if not, nothing was converted */
+  read: boolean;
+  /** the build's messages, "path:line: ..."; empty when it would go on */
+  errors: string[];
+  /** what the build prints when it makes the C */
+  lines: string[];
+  bytes: number;
+  space: number;
+  entries: number;
+  /** the game has songs of Krautrecker's, which leave less room; only the build checks that */
+  songs: boolean;
+  effects: { index: number; bytes: number; pitch: number; frames: number; clipped: number }[];
 }
 
 /** A build or a run of the game (server/src/jobs.rs). */
@@ -141,6 +180,16 @@ export class Api {
 
   async stopJob(): Promise<void> {
     await this.request('POST', '/api/jobs/stop');
+  }
+
+  /** Converts a WAV file of the project with a sample's settings. */
+  async sfxSample(file: string, settings: { rate: number; treble: number; gain: number; trim: boolean; volume: number }): Promise<SampleResult> {
+    return (await this.request('POST', '/api/sfx/sample', JSON.stringify({ file, ...settings }), 'application/json')).json();
+  }
+
+  /** Checks the sfx.json at `path`, with `text` rather than the file's when given. */
+  async sfxCheck(path: string, text?: string): Promise<BankCheck> {
+    return (await this.request('POST', '/api/sfx/check', JSON.stringify({ path, text }), 'application/json')).json();
   }
 
   /** Listens to the server's events; returns the way to stop. */

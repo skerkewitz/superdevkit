@@ -2,12 +2,14 @@
  * The studio: the project's files on the left, the open files as tabs on the right, the output of the
  * last build or run below them; the game's web build is a tab too. Everything goes through the server's
  * API; what changes on disk (an agent writing, the build) and what a job prints reach the page by its
- * events, so the tree, the open files and the output stay current.
+ * events, so the tree, the open files and the output stay current. The project's sfx.json opens in the
+ * BRR Lab (SoundLab.tsx), a second view of its text.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Api, ApiError, type Job, type ProjectInfo } from './api';
 import { Editor, type Goto } from './Editor';
 import { Output } from './Output';
+import { SoundLab } from './SoundLab';
 import { badName, baseName, fileKind, isInside, join, parent, type FileKind } from './paths';
 import { Tree } from './Tree';
 
@@ -27,6 +29,8 @@ interface OpenFile {
   size: number;
   /** where the editor goes when it opens or this changes (a place in the build's output) */
   goto?: Goto;
+  /** sfx.json shown in the BRR Lab rather than as text */
+  lab?: boolean;
 }
 
 const decoder = new TextDecoder();
@@ -161,21 +165,25 @@ export function App({ api }: { api: Api }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  /** Opens a file in a tab, or shows its tab; with a line, the editor goes there. */
+  /**
+   * Opens a file in a tab, or shows its tab; with a line, the editor goes there (as text). The project's
+   * sfx.json opens in the BRR Lab.
+   */
   const open = useCallback(async (path: string, line?: number, column?: number) => {
     setActive(path);
     const goto = line === undefined ? undefined : { line, column, seq: Date.now() };
     if (tabs.some((t) => t.path === path)) {
-      if (goto) setTabs((old) => old.map((t) => (t.path === path ? { ...t, goto } : t)));
+      if (goto) setTabs((old) => old.map((t) => (t.path === path ? { ...t, goto, lab: false } : t)));
       return;
     }
     try {
       const file = await readFile(path);
-      setTabs((old) => (old.some((t) => t.path === path) ? old : [...old, { ...file, revision: 0, onDisk: 'same', goto }]));
+      const lab = !goto && path === project?.sfx && file.kind.view === 'text';
+      setTabs((old) => (old.some((t) => t.path === path) ? old : [...old, { ...file, revision: 0, onDisk: 'same', goto, lab }]));
     } catch (e) {
       report(e);
     }
-  }, [tabs, readFile, report]);
+  }, [tabs, readFile, report, project]);
 
   const close = (path: string) => {
     const tab = tabs.find((t) => t.path === path);
@@ -265,6 +273,22 @@ export function App({ api }: { api: Api }) {
 
   const current = useMemo(() => tabs.find((t) => t.path === active) ?? null, [tabs, active]);
 
+  const setLab = (path: string, lab: boolean) => setTabs((old) => old.map((t) => (t.path === path ? { ...t, lab } : t)));
+
+  /** Opens the project's sound effects in the BRR Lab. */
+  const openSound = () => {
+    const path = project?.sfx;
+    if (!path) return;
+    if (tabs.some((t) => t.path === path)) {
+      setLab(path, true);
+      setActive(path);
+    } else {
+      void open(path);
+    }
+  };
+
+  const setText = (path: string, text: string) => setTabs((old) => old.map((t) => (t.path === path ? { ...t, text } : t)));
+
   return (
     <div className="studio">
       <header className="topbar">
@@ -288,6 +312,14 @@ export function App({ api }: { api: Api }) {
             >▶ Run</button>
             <button onClick={() => void stopJob()} disabled={!job?.running} title="Stop the build, or the game it started">■ Stop</button>
           </div>
+        )}
+        {project && (
+          <button
+            className="sound-button"
+            onClick={openSound}
+            disabled={!project.sfx}
+            title={project.sfx ? `The BRR Lab: ${project.sfx}` : 'The project has no sound effects: [sound] sfx in superdevkit.toml'}
+          >♪ Sound</button>
         )}
         <span className={`status ${connected ? 'up' : 'down'}`} title={connected ? 'Changes on disk arrive' : 'No connection to the server'}>
           {connected ? '● live' : '○ offline'}
@@ -329,7 +361,7 @@ export function App({ api }: { api: Api }) {
                 onClick={() => setActive(t.path)}
                 title={t.path}
               >
-                <span>{t.path === GAME ? '▶ Game' : baseName(t.path)}{t.text !== t.saved ? ' •' : ''}</span>
+                <span>{t.path === GAME ? '▶ Game' : `${t.lab ? '♪ ' : ''}${baseName(t.path)}`}{t.text !== t.saved ? ' •' : ''}</span>
                 <button onClick={(e) => { e.stopPropagation(); close(t.path); }} aria-label={`Close ${t.path}`}>×</button>
               </div>
             ))}
@@ -343,14 +375,33 @@ export function App({ api }: { api: Api }) {
                     : <>The file was removed on disk. Saving writes it again.</>}
                 </div>
               )}
-              {current.kind.view === 'text' && (
+              {current.kind.view === 'text' && current.path === project?.sfx && (
+                <div className="view-switch">
+                  <button className={current.lab ? 'on' : ''} onClick={() => setLab(current.path, true)}>BRR Lab</button>
+                  <button className={current.lab ? '' : 'on'} onClick={() => setLab(current.path, false)}>Text</button>
+                </div>
+              )}
+              {current.kind.view === 'text' && current.lab && (
+                <SoundLab
+                  api={api}
+                  path={current.path}
+                  text={current.text}
+                  dirty={current.text !== current.saved}
+                  onChange={(text) => setText(current.path, text)}
+                  onSave={() => void save(current.path)}
+                  refresh={refresh}
+                  onPlace={(path, line) => void open(path, line)}
+                  onError={fail}
+                />
+              )}
+              {current.kind.view === 'text' && !current.lab && (
                 <Editor
                   key={current.path}
                   text={current.text}
                   revision={current.revision}
                   language={current.kind.language}
                   goto={current.goto}
-                  onChange={(text) => setTabs((old) => old.map((t) => (t.path === current.path ? { ...t, text } : t)))}
+                  onChange={(text) => setText(current.path, text)}
                   onSave={() => void save(current.path)}
                 />
               )}

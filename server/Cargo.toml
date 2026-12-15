@@ -5,7 +5,13 @@ name = "superdevkit-studio"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+members = [".", "sfx"]
+# cargo test and clippy in server/ cover both
+default-members = [".", "sfx"]
+
 [dependencies]
+superdevkit-sfx = { path = "sfx" }
 axum = "0.8.9"
 futures-util = "0.3.34"
 getrandom = "0.4.4"
@@ -21,6 +27,10 @@ tower-http = { version = "0.7.1", features = ["fs"] }
 http-body-util = "0.1.5"
 tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
+
+# the converter is slow without optimisation, and the BRR Lab waits for it
+[profile.dev.package.superdevkit-sfx]
+opt-level = 3
 
 [[bin]]
 name = "superdevkit-studio"

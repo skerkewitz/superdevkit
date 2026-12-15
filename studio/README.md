@@ -17,9 +17,16 @@ What it does so far:
   colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
   the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
   Mesen. Stop ends the build, or the game it started.
+- the BRR Lab: ♪ Sound opens the project's `sfx.json` (`[sound] sfx`) as the editor of its sound effects,
+  a second view of the file's tab beside its text. The effects with their sizes, the chosen effect's samples
+  with rate, treble, gain, trim and volume, each played as the original or as the SNES plays it, the wave of
+  both, the pads that play the effects as the game does (voices and priorities), the audio RAM they take.
+  The server converts with the kit's converter and checks the file as the build does: the errors link to
+  their lines. WAV files dropped on the Lab are copied into the folder of `sfx.json`; ones no effect uses are
+  listed to add. Changes on disk reach the Lab as they reach the editor.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
-the project's own game. Next: the labs, one by one (roadmap, "Explorer and tooling").
+the project's own game. Next: the Map Lab (roadmap, "`superdevkit studio`, the next steps").
 
 ## Working on it
 
@@ -52,6 +59,8 @@ In Gradle, `studioWebCheck` runs `npm ci` when needed, the build and the tests; 
 | `src/output.ts` | the places in a line of output, and how a line reads (error, warning) |
 | `src/Tree.tsx` | the tree of the project's files |
 | `src/Editor.tsx` | CodeMirror with the studio's colours |
+| `src/SoundLab.tsx` | the BRR Lab: effects, samples, sound, pads |
+| `src/sfx.ts` | sfx.json read and written in the kit's layout, and the lab's rules that need no converter |
 | `src/api.ts` | the client of the server's API |
 | `src/paths.ts` | paths in the project, and how a file is shown |
 | `src/studio.css` | the look; the colours are Krautrecker's, so the tracker fits in when it moves here |

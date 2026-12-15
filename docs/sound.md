@@ -92,6 +92,9 @@ free: the 32 kHz samples it plays (`blocks * 16 * 4096 / pitch`, rounded up) in 
 
 ## BRR Lab, the editor of the file
 
+The studio has the BRR Lab as a view of `sfx.json` ([studio/](../studio/README.md)): the same editor on
+the project's files, converting with the kit's converter in Rust, which gives the build's bytes
+(ADR-6HBDC88Z). The page described here is the one the release has:
 [`tools/brr_lab.html`](../tools/brr_lab.html) opens the folder `assets/sfx` and saves `sfx.json`
 back into it through the browser's File System Access API (Chrome and Edge); other browsers load
 the folder's files and offer the changed `sfx.json` as a download. With a folder open, WAV files

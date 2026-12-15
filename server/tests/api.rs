@@ -221,6 +221,20 @@ async fn changes_on_disk_are_reported() {
 }
 
 #[tokio::test]
+async fn reading_a_file_is_no_change() {
+    // (an open tab reads its file again on every change: reading must not count as one, or the two go on forever)
+    let dir = project();
+    let state = state(dir.path());
+    let mut events = state.events.subscribe();
+    let _watcher = watch::start(Arc::clone(&state.project), state.events.clone(), false).unwrap();
+    let (status, _) = send(dir.path(), request("GET", "/api/files/src/main.c", Body::empty())).await;
+    assert_eq!(status, StatusCode::OK);
+    let _ = std::fs::read(dir.path().join("src/main.c")).unwrap();
+    let event = tokio::time::timeout(Duration::from_millis(600), events.recv()).await;
+    assert!(event.is_err(), "reading made an event: {:?}", event.map(|e| e.map(|e| e.data)));
+}
+
+#[tokio::test]
 async fn without_the_host_check_the_token_alone_guards() {
     let dir = project();
     let mut state = state(dir.path());

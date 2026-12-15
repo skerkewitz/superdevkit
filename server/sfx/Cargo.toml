@@ -1,0 +1,18 @@
+# The kit's sound converter in Rust (server/sfx/README.md): sfx.json and WAV files to BRR, as
+# `superdevkit sfx` does in Java (cli/src/main/java/superdevkit/sfx), byte for byte. The studio's
+# server uses it for the BRR Lab; the program superdevkit-sfx is the command line of the same.
+[package]
+name = "superdevkit-sfx"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "superdevkit-sfx"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+
+[dev-dependencies]
+tempfile = "3.27.0"

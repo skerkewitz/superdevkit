@@ -640,6 +640,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "superdevkit-sfx"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "superdevkit-studio"
 version = "0.1.0"
 dependencies = [
@@ -650,6 +657,7 @@ dependencies = [
  "notify",
  "serde",
  "serde_json",
+ "superdevkit-sfx",
  "tempfile",
  "tokio",
  "tokio-stream",
