@@ -1056,8 +1056,11 @@ tasks.register("dampfrMutants") {
         val temporary = work.resolve("tmp").apply { deleteRecursively(); mkdirs() }
         report.deleteRecursively()
         report.mkdirs()
+        // (--minimum-test-timeout: cargo-mutants takes its limit from the run without a mutant, which tests only the
+        // mutated crate; each mutant runs the tests of the whole workspace, which take longer, more so with several
+        // jobs at once, and a limit of 20 s ended them as timeouts before they failed)
         val command = listOf(mutants.path, "mutants", "--dir", tree.path, "--output", report.path, "--jobs", jobs, "--no-times",
-            "--test-workspace=true", "--cargo-test-arg=--", "--cargo-test-arg=--include-ignored") + what
+            "--test-workspace=true", "--minimum-test-timeout=120", "--cargo-test-arg=--", "--cargo-test-arg=--include-ignored") + what
         val process = ProcessBuilder(command).directory(tree).redirectErrorStream(true)
         // (the copies of the tree go here, not to /tmp; the test finds dampf's files here)
         process.environment() += mapOf("TMPDIR" to temporary.path, "DAMPFR_REFERENCE" to reference.path, "CARGO_TERM_COLOR" to "never")
