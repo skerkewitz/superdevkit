@@ -16,17 +16,21 @@ package dampf.exec;
  *
  * Case n is in the folder n of the out folder: its files, dampf.txt (what dampf writes) and dampf.exit
  * (0 or 1 as dampf's; 2 for 1 where a file is no C, so that the text is ANTLR's; 3 where dampf itself
- * ends with an exception). index.txt has a line per case: n, its name and its source files, separated
+ * ends with an exception), and the same of `dampf check` in dampf.check.txt and dampf.check.exit. index.txt has a line per case: n, its name and its source files, separated
  * by tabs.
  */
 
 import dampf.Compiler;
+import dampf.Main;
 import dampf.frontend.CompileError;
 import dampf.frontend.Diagnostic;
 import dampf.frontend.Parser;
 import dampf.frontend.Preprocessor;
 import dampf.frontend.SystemHeaders;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -137,7 +141,23 @@ public final class RefusedDump {
         }
         Files.writeString(dir.resolve("dampf.txt"), text.toString());
         Files.writeString(dir.resolve("dampf.exit"), Integer.toString(exit));
+        check(dir, sources);
         index.add(dir.getFileName() + "\t" + name + "\t" + String.join("\t", sources.stream().map(Path::toString).toList()));
+    }
+
+    /** The case through {@code dampf check}, with the same arguments: dampf.check.txt and dampf.check.exit (3 for an exception). */
+    private void check(Path dir, List<Path> sources) throws IOException {
+        ByteArrayOutputStream text = new ByteArrayOutputStream();
+        PrintStream err = new PrintStream(text, true, StandardCharsets.UTF_8);
+        int exit;
+        try {
+            exit = Main.check(sources, includes, new Compiler.Options(sources, includes, List.of(), "test_main", null), err);
+        } catch (RuntimeException | StackOverflowError e) {
+            exit = 3;
+            err.println(e);
+        }
+        Files.writeString(dir.resolve("dampf.check.txt"), text.toString(StandardCharsets.UTF_8));
+        Files.writeString(dir.resolve("dampf.check.exit"), Integer.toString(exit));
     }
 
     /** Whether the grammar takes the file (or the preprocessor does not). */

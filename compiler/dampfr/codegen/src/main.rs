@@ -1,7 +1,9 @@
 //! `dampfr` CLI.
 //!
 //! ```text
+//! dampfr --version                   the kit's version, as `dampf --version` prints it
 //! dampfr build <arguments>            what `dampf build` does, see dampfr_codegen::driver
+//! dampfr check <arguments>            what `dampf check` does: the front end over the files
 //! dampfr compile <file.c> -o <out>    compile a C file to an SNES ROM (its assembly and timing beside it)
 //! dampfr link <file.s>... -o <out>    assemble and link dampf's assembly to an SNES ROM
 //! ```
@@ -28,8 +30,17 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    if args.len() == 2 && (args[1] == "--version" || args[1] == "version") {
+        // (the kit's version, as dampf prints it: compiler/dampfr/Cargo.toml has the one of build.gradle.kts,
+        // which the task dampfrVersion checks)
+        println!("dampfr {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     if args.get(1).is_some_and(|a| a == "build") {
         return dampfr_codegen::driver::build(&args[2..]);
+    }
+    if args.get(1).is_some_and(|a| a == "check") {
+        return dampfr_codegen::driver::check(&args[2..]);
     }
     let (options, args) = match pp::Options::from_args(args) {
         Ok(parsed) => parsed,
@@ -47,7 +58,9 @@ fn main() -> ExitCode {
         }
         None => {
             eprintln!("usage: dampfr <subcommand> [args]");
+            eprintln!("  --version                    the kit's version");
             eprintln!("  build <arguments>            compile a program as `dampf build` does");
+            eprintln!("  check <arguments>            the front end over the files, as `dampf check`");
             eprintln!("  compile <file.c> -o <sfc>    compile a C file to an SNES ROM");
             eprintln!("  link <file.s>... -o <sfc>    assemble and link dampf's assembly");
             ExitCode::from(1)

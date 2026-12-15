@@ -4,6 +4,11 @@
 resolver = "3"
 members = ["frontend", "mir", "asm", "codegen", "emu"]
 
+# The kit's version, which `dampfr --version` prints: the one of build.gradle.kts (ADR-6F3CJT1P). The
+# task dampfrVersion fails the build when the two differ.
+[workspace.package]
+version = "0.12.1"
+
 [profile.dev]
 opt-level = 0
 

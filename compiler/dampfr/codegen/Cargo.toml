@@ -1,6 +1,6 @@
 [package]
 name = "dampfr-codegen"
-version = "0.0.0"
+version.workspace = true
 edition = "2024"
 publish = false
 description = "Rust port of dampf's LIR passes and 65816 codegen (Track D of the dampf→Rust port)"
