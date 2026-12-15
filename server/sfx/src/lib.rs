@@ -6,6 +6,6 @@
 pub mod bank;
 pub mod brr;
 pub mod conversion;
-pub mod json;
+pub use superdevkit_json as json;
 pub mod voice;
 pub mod wav;

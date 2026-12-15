@@ -1,0 +1,25 @@
+{
+  "map_lab": 1, "cell": 16
+  "sheets": { "stage": "stage.png", "my wall": "stage.png" },
+  "palettes": { "night": ["#000000", "#f8c840"], "red sky": ["#ff0000"] },
+  "kinds": [
+    { "char": " ", "name": "open" },
+    { "char": "=", "name": "stone floor", "sheet": "stage", "solid": true, "weight": 3,
+      "auto": [ { "around": "??? -+? ???", "blocks": [4], "mirror": "x" }, { "around": "??? ?+? ???", "blocks": [5] } ] },
+    { "char": "B", "name": "bar", "sheet": "stage", "palette": "night", "blocks": [1, 2, 3], "solid": false },
+    { "char": "E", "name": "exit", "unique": true }
+  ],
+  "values": { "time left": [1, 255] },
+  "behind": { "speed": 0.5, "pictures": [
+    { "from": 0, "sheet": "my wall", "rows": ["0 1m", "2 3"] }, { "from": 2, "sheet": "stage", "rows": ["7m 7", "0 0"] } ] },
+  "objects": {
+    "wave": { "snap": 16, "count": [1, 2], "fields": { "enemy": { "big fly": {}, "none": {} }, "count": [1, 10] } },
+    "checkpoint": { "line": true }
+  },
+  "levels": [
+    { "name": "die Kneipe", "values": { "time left": 90 }, "rows": ["B E ", "B===", "B   "],
+      "objects": [ { "type": "wave", "x": 48, "y": 16, "enemy": "none", "count": 2 }, { "type": "checkpoint", "x": 8 },
+        { "type": "wave", "x": 16, "y": 32, "enemy": "big fly", "count": 10 } ] },
+    { "values": { "time left": 30 }, "palettes": { "my wall": "red sky" }, "rows": ["E="], "objects": [ { "type": "wave", "x": 0, "y": 0, "enemy": "none", "count": 1 } ] }
+  ]
+}
