@@ -802,8 +802,8 @@ val dampfrArgumentsDiff = gate("dampfrArgumentsDiff", "Runs the command lines of
 }
 
 // dampfrEmuDiff: the ROMs dampf makes of the execution tests (dampfrRomDiff writes them), each run to its end in
-// dampf's emulator and in dampfr-emu: clock, cycles, registers, interrupts and all of RAM must be the
-// same. A program that starts the SPC700, which dampfr-emu does not have, counts as "sound" in both.
+// dampf's emulator and in dampfr-emu: clock, cycles, registers, interrupts, all of RAM and the audio RAM must
+// be the same.
 val dampfrEmuDiff = gate("dampfrEmuDiff", "Runs dampf's ROMs of the execution tests in both emulators and compares the state they end in") {
     val javaSide = dampfrWorkspace.file("emu/java-side/EmuState.java").asFile
     val roms = fileTree(layout.buildDirectory.dir("dampfrRomDiff")) { include("java-*/*.sfc"); exclude("**/*.linked.sfc") }

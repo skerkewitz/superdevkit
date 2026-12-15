@@ -33,17 +33,18 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Runs a ROM until it writes $21FB: the clocks, the registers and the FNV-1a of its RAM.
+/// Runs a ROM until it writes $21FB: the clocks, the registers and the FNV-1a of its RAM and of the audio
+/// RAM.
 fn state(rom: Vec<u8>) -> String {
     let mut snes = Snes::new(rom);
     let end = match snes.run(LIMIT) {
         Stop::Done => "done",
         Stop::Limit => "limit",
-        Stop::SoundProcessor => return "sound".to_string(),
     };
     let (cpu, bus) = (&snes.cpu, &snes.bus);
-    let ram = bus.wram.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01B3));
+    let fnv = |bytes: &[u8]| bytes.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01B3));
+    let (ram, aram) = (fnv(&bus.wram), fnv(bus.apu.aram()));
     format!("{end} clock={} cycles={} master={} accesses={} interrupts={} a={:x} x={:x} y={:x} s={:x} d={:x} dbr={:x} \
-        pc={:x} p={:x} ram={ram:x}", bus.master, cpu.cycles, cpu.master, cpu.accesses, cpu.interrupts, cpu.a, cpu.x, cpu.y,
+        pc={:x} p={:x} ram={ram:x} aram={aram:x}", bus.master, cpu.cycles, cpu.master, cpu.accesses, cpu.interrupts, cpu.a, cpu.x, cpu.y,
         cpu.s, cpu.d, cpu.dbr, u32::from(cpu.pbr) << 16 | u32::from(cpu.pc), cpu.p())
 }

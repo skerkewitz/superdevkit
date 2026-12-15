@@ -1,10 +1,8 @@
 //! Just enough of a Super Nintendo to run dampf's programs. Port of `dampf.emu.Snes`, whose
 //! documentation says what is modelled: the 65816, a LoROM (or HiROM) cartridge, 128 KB of WRAM with
 //! its mirrors, the bus's timing in master cycles, the picture's timing with its interrupts, the
-//! multiplier and divider, and of DMA the time it takes. No picture and no sound.
-//!
-//! Of the sound side only the ports and the boot code are here ([`Apu`]): a program that starts the
-//! SPC700 ends [`Snes::resume`] and [`Snes::run`] with [`Stop::SoundProcessor`].
+//! multiplier and divider, of DMA the time it takes, and the sound side ([`Apu`]: the ports, the boot
+//! code, the SPC700 and its timers, the DSP's registers). No picture and no sound is made.
 
 use crate::apu::Apu;
 use crate::bus::{Bus, master_cycles};
@@ -29,8 +27,6 @@ pub enum Stop {
     Done,
     /// The master clock passed the limit.
     Limit,
-    /// The program started the SPC700, which is not ported: the run would not be dampf's from here.
-    SoundProcessor,
 }
 
 /// The console: the CPU and what it is connected to.
@@ -53,9 +49,6 @@ impl Snes {
                 return Stop::Done;
             }
             self.cpu.step(&mut self.bus);
-            if self.bus.apu.running {
-                return Stop::SoundProcessor;
-            }
         }
         Stop::Limit
     }
@@ -75,9 +68,6 @@ impl Snes {
                 self.cpu.interrupt(&mut self.bus, IRQ_VECTOR[mode]);
             }
             self.cpu.step(&mut self.bus);
-            if self.bus.apu.running {
-                return Stop::SoundProcessor;
-            }
         }
         Stop::Done
     }
@@ -90,7 +80,7 @@ pub struct SnesBus {
     pub wram: Vec<u8>,
     /// The cartridge's save RAM, as the LoROM header announces it (empty without), at $70:0000.
     sram: Vec<u8>,
-    apu: Apu,
+    pub apu: Apu,
     /// The program wrote $21FB.
     done: bool,
     fast_rom: bool,
@@ -258,7 +248,7 @@ impl SnesBus {
     fn read_io(&mut self, offset: u32) -> u8 {
         let vblank = self.scanline >= VBLANK_FIRST_LINE;
         match offset {
-            0x2140..=0x217F => self.apu.cpu_read(offset),
+            0x2140..=0x217F => self.apu.cpu_read(offset, self.master),
             0x2137 => {
                 self.latched_line = self.scanline; // SLHV: latch the counters
                 0
@@ -300,7 +290,7 @@ impl SnesBus {
     fn write_io(&mut self, offset: u32, value: u8) {
         let low = u32::from(value);
         match offset {
-            0x2140..=0x217F => self.apu.cpu_write(offset, value),
+            0x2140..=0x217F => self.apu.cpu_write(offset, value, self.master),
             0x21FB => self.done = true,
             0x4300..=0x437F => {
                 let das = &mut self.das[(offset >> 4) as usize & 7];
