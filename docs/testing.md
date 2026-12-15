@@ -363,8 +363,10 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   error.
 - **Reports on dampfr**, run by hand: `./gradlew dampfrCoverage` (which lines the unit tests and the
   programs of the `dampfr...Diff` tasks run; needs `llvm-profdata` and `llvm-cov`) and
-  `./gradlew dampfrCpd` (copied code; it names the files PMD cannot read). Both write to
-  `build/reports/`.
+  `./gradlew dampfrCpd` (copied code; it names the files PMD cannot read), and `./gradlew dampfrMutants`
+  (mutation testing with cargo-mutants, ADR-6H9CK2D1: which small changes of dampfr's code neither the unit
+  tests nor the comparison of 30 programs with dampf notice; the lines changed since `origin/develop`, or
+  `-PmutantsCrate=dampfr-mir`, or `-PmutantsFile=mir/src/passes/licm.rs`). All write to `build/reports/`.
 - **Reference assembly benchmarks:** hand-written versions of the examples' functions as the
   yardstick ([optimizations.md](optimizations.md), [reference/README.md](../reference/README.md)):
   Er-Tüp's `random16` and `sine`, linked with `--replace` into the build from MIR.
