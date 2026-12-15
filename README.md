@@ -99,6 +99,7 @@ working documents it is written from.
 - [docs/archive](docs/archive): finished plans and reviews, kept as they were (the way to LIR and to dampf's own assembler and linker, the status review of 2026-11-18, the compiler flaws measured on 2026-11-20 and fixed by 2026-11-21, the plan from dampf to superdevkit with its SNES, desktop and web targets, the survey of further tests, whose open steps are in the roadmap).
 - [docs/memory-map.md](docs/memory-map.md): where code, data, variables and pointers live.
 - [docs/testing.md](docs/testing.md): the test layers and how they work.
+- [docs/test-migration.md](docs/test-migration.md): every Java test, and what dampfr needs of it before dampf can go.
 - [docs/brainstorm](docs/brainstorm): summaries of brainstorming sessions, the options weighed before a decision.
 - [docs/roadmap.md](docs/roadmap.md): what comes next: the open milestones, the work without a milestone, ideas.
 - [docs/history.md](docs/history.md): what is done: the concluded milestones, the changes to the plan, the answered questions, the relation to Blubber Blasen.
