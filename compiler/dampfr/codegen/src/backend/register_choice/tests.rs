@@ -1,6 +1,6 @@
 //! Unit tests for [`register_choice`](super) — the Rust port of
 //! `dampf.backend.RegisterChoice`. The fixtures build an [`Analysis`] and [`LFunction`] by hand:
-//! slice-3j is standalone, so no `PlaceColouring::analyse` entry point is called here.
+//! `PlaceColouring::analyse` is not called here.
 
 use super::*;
 use crate::backend::place_colouring::{Access, BitSet, Group, Place, PlaceKey};

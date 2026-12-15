@@ -1,5 +1,5 @@
-//! Port of the `dampf.target.SnesTarget` constants that the cycle model needs. The rest of
-//! SnesTarget (Reach, variable(), inDirectPage(), …) is deferred until the selector lands.
+//! Port of the `dampf.target.SnesTarget` constants that the cycle model needs; the others are in
+//! [`crate::snes`].
 
 /// Data bank DBR for dampf's generated code (WRAM's first bank).
 pub const DATA_BANK: i32 = 0x7E;

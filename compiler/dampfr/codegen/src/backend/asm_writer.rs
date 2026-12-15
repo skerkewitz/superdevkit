@@ -3,11 +3,6 @@
 //! source-line headers, block labels) into an [`LUnit`]; follows the accumulator width through
 //! the code (`SEP #$20` / `REP #$20`) so every instruction carries the `m16` state that holds
 //! at it, which [`crate::lir::printer`] turns into aligned ca65 source.
-//!
-//! Slice-3c lands the minimum surface the floor-option tiny MirCodeGen needs: `ins`, `note`,
-//! `source_header`, `label`, `raw`, `blank`, `function` + `unit`. The richer parts of Java's
-//! AsmWriter — `insOp`, `copy`, `loopBound`, `unknownInstructions`, `append` — land in
-//! slice-3d when ArithSelection + BranchSelection + the LIR peephole passes they feed need them.
 
 use dampfr_frontend::collections::HashMap;
 

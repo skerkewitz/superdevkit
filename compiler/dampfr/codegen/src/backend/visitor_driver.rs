@@ -1,17 +1,12 @@
 //! Rust port of `dampf.backend.MirCodeGen.function(f, writer)` + its companion `instr(i, next)`
-//! dispatcher + `phiCopies` + `layoutOrder` + `rotateLoops` + `sourceLine`. Slice 3i grows the
-//! visitor driver out of the slice-3c floor so wrap8.c can take the same MIR → LIR path as the
-//! Java backend.
+//! dispatcher + `phiCopies` + `layoutOrder` + `rotateLoops` + `sourceLine`.
 //!
-//! The driver here is **standalone**: it takes a pre-configured [`Selection`] (places seeded,
-//! `rom` and `second_bank` populated, `abs_frame` and `interrupt` set) and writes LIR into
-//! `sel.out`. The surrounding `MirCodeGen.generate()` orchestration — `colourPlaces`,
-//! `RegisterChoice`, the LIR peephole pass pipeline (RedundantLoads, Peephole, Widths, …) —
-//! stays deferred to later slices.
+//! The driver takes a [`Selection`] that is set up (places seeded, `rom` and `second_bank` populated,
+//! `abs_frame` and `interrupt` set) and writes LIR into `sel.out`. What comes after — the registers, the
+//! places and the passes on the LIR — is [`crate::backend::mir_codegen`]'s.
 //!
-//! The dispatcher calls the existing selectors ([`arith_selection`], [`memory_selection`],
-//! [`branch_selection`], [`call_selection`]). [`SwitchSelection`] is still unported;
-//! [`Op::Switch`] fails loud with `unimplemented!`.
+//! The dispatcher calls [`arith_selection`], [`memory_selection`], [`branch_selection`],
+//! [`call_selection`] and [`crate::backend::switch_selection`].
 
 use dampfr_frontend::collections::{HashMap, HashSet};
 use std::cell::RefCell;

@@ -1,6 +1,5 @@
 //! MIR → LIR driver (Rust port of `dampf.backend.MirCodeGen.generate()`).
 //!
-//! Slice-3k wires the already-ported pieces into a working `generate()`-shaped pipeline:
 //! `drive_function` builds the post-selection LIR via [`visitor_driver`] + the selectors; the
 //! LIR passes are then applied in Java's order (RedundantLoads, Peephole, ByteStretches,
 //! ByteLoops, Widths, HighByteZero, KnownCarry, DeadStores.run, DeadStores.sink, BranchRelax),
@@ -14,9 +13,8 @@
 //! A function with a signed comparison of 16-bit values is selected twice, with the comparisons by
 //! subtraction and in the biased form; the form with the smaller worst case is placed.
 //!
-//! What this orchestration does **not** cover (deferred to later slices):
-//! * `banked` module segmentation, `prelude`, `globals`, `asmFrames`, `LVerifier`.
-//! * `SwitchSelection`, `VariableBanks`.
+//! The rest of Java's class is elsewhere: the prelude, the variables, the frames of assembly functions and
+//! the division into modules in [`crate::codegen`]. Its last step, `LVerifier`, is not ported.
 
 use dampfr_frontend::collections::{HashMap, HashSet};
 use std::rc::Rc;

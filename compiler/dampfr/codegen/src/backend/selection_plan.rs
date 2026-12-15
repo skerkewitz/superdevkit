@@ -408,10 +408,7 @@ pub fn find_y_indexes(sel: &mut Selection) {
 
 /// Choose loop values to keep in X: a counter φ compared with constants, used as array index,
 /// stepped by a constant.
-///
-/// Slice 3g note: a faithful but conservative port. The full Java algorithm has more edge
-/// cases (same-value entries into two chained loops); this port drops a loop as unsuitable
-/// where an edge case is ambiguous.
+/// Java's `findXCounters` says what a loop must be like.
 pub fn find_x_counters(sel: &mut Selection) {
     sel.x_resident.clear();
     sel.x_steps.clear();
