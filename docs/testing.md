@@ -368,13 +368,16 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   its unit tests in a debug build, where Rust checks every calculation for an overflow (with
   dampfr's emulator against the SingleStepTests suites of the 65816 and the SPC700, from the files
   dampf's tests downloaded), and
-  `dampfrClippy` lets no warning of clippy through; `dampfrVersion` checks that dampfr's version in
+  `dampfrClippy` lets no warning of clippy through; `dampfrOwnCoverage` fails when the share of a crate's
+  lines that these unit tests run, without the programs of the `dampfr...Diff` tasks, falls below its floor
+  in `compiler/dampfr/coverage-floors.txt` (ADR-6HBRXJ9A; it needs `llvm-profdata` and `llvm-cov`, which CI
+  installs with rustup's `llvm-tools`); `dampfrVersion` checks that dampfr's version in
   `compiler/dampfr/Cargo.toml` is the one of `build.gradle.kts`. The rules and the ones switched off are in
   `compiler/dampfr/Cargo.toml` (`unsafe` is forbidden), the Rust version CI uses in
   `compiler/dampfr/rust-toolchain.toml`. Without Cargo all tasks of dampfr are skipped; in CI that is an
   error.
 - **Reports on dampfr**, run by hand: `./gradlew dampfrCoverage` (which lines the unit tests and the
-  programs of the `dampfr...Diff` tasks run; needs `llvm-profdata` and `llvm-cov`) and
+  programs of the `dampfr...Diff` tasks run) and
   `./gradlew dampfrCpd` (copied code; it names the files PMD cannot read), and `./gradlew dampfrMutants`
   (mutation testing with cargo-mutants, ADR-6H9CK2D1: which small changes of dampfr's code neither the unit
   tests nor the comparison of 30 programs with dampf notice; the lines changed since `origin/develop`, or

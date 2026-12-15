@@ -36,8 +36,8 @@ jobs:
         with:
           node-version: 24
       - run: cc --version | head -1 && clang --version | head -1 && python3 --version && node --version && ca65 --version
-      - name: The Rust of compiler/dampfr/rust-toolchain.toml
-        run: rustup toolchain install && cargo --version && cargo clippy --version
+      - name: The Rust of compiler/dampfr/rust-toolchain.toml, with llvm-tools for dampfrOwnCoverage
+        run: rustup toolchain install && rustup component add llvm-tools && cargo --version && cargo clippy --version
         working-directory: compiler/dampfr
       - name: The Rust of server/rust-toolchain.toml (the studio's server)
         run: rustup toolchain install && cargo --version
