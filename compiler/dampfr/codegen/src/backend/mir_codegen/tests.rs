@@ -234,9 +234,8 @@ fn byte_parameters_are_zero_extended_and_wider_ones_not() {
 
 #[test]
 fn code_without_a_worst_case_is_never_better() {
-    assert_eq!(worst_or_max(|| Bound::new(10, 20)), 20);
-    assert_eq!(worst_or_max(Bound::unbounded), i64::MAX);
-    assert_eq!(worst_or_max(|| panic!("no bound for this code")), i64::MAX);
+    assert_eq!(worst_or_max(&Bound::new(10, 20)), 20);
+    assert_eq!(worst_or_max(&Bound::unbounded()), i64::MAX);
 }
 
 /// The operands of `function`'s instructions, `mnemonic operand` each, in the code dampf writes:

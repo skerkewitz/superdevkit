@@ -447,7 +447,7 @@ impl Unfinished {
             // where the widths make the function's worst case, with its calls, larger, it keeps its
             // switches as they were (ADR-6FXZQXQB)
             finish(&mut without, &PassLimit::none());
-            let worst = |lf: &LFunction| worst_or_max(|| bound(lf, &loop_bounds));
+            let worst = |lf: &LFunction| worst_or_max(&bound(lf, &loop_bounds));
             if worst(&lf) > worst(&without) {
                 lf = without;
             }
@@ -677,74 +677,16 @@ fn after_widths(
     limit.apply("SinkStores", function, || stores.sink(lf) > 0);
 }
 
-/// The worst case `bound` gives, `i64::MAX` where there is none or it panics (Java:
-/// `catch (RuntimeException e) { return Long.MAX_VALUE; }`).
-fn worst_or_max(bound: impl FnOnce() -> Bound) -> i64 {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(bound)) {
-        Ok(b) if b.bounded() => b.worst,
-        _ => i64::MAX,
-    }
+/// The worst case of `bound`, `i64::MAX` where there is none: code that has one is always better.
+fn worst_or_max(bound: &Bound) -> i64 {
+    if bound.bounded() { bound.worst } else { i64::MAX }
 }
 
 /// The worst case of `f` in master cycles with the code of `snapshot` finished as the pipeline
-/// finishes it (places coloured, LIR passes applied), calls counted as zero cycles. Returns
-/// `i64::MAX` where the function has no bounded worst case or a pass panics — matches Java's
-/// `MirCodeGen.worstOf` that uses `Long.MAX_VALUE` as "unbounded" so comparisons treat any
-/// bounded code as better.
-///
-/// Mirrors `dampf.backend.MirCodeGen.finishedWorst`.
+/// finishes it (places coloured, LIR passes applied), calls counted as zero cycles; `i64::MAX`
+/// where the function has none. Mirrors `dampf.backend.MirCodeGen.finishedWorst`.
 #[allow(clippy::too_many_arguments)]
 fn finished_worst<T, Z>(
-    snapshot: &LFunction,
-    f: &Function,
-    order: &[BlockId],
-    ranges: &Ranges,
-    loop_bounds: &HashMap<String, i64>,
-    code: &Code,
-    tracked_cb: &T,
-    lookup: &OwnerLookup,
-    start: i32,
-    result_in_a: bool,
-    zero_extended_fn: &Z,
-    argument_of: &HashMap<InstrId, CalleeParam>,
-    fn_name: &str,
-    mir_weights_early: &HashMap<String, f64>,
-    abs_frame: &str,
-) -> i64
-where
-    T: Fn(Name, bool) -> bool + std::panic::RefUnwindSafe,
-    Z: Fn(&Owner) -> bool + std::panic::RefUnwindSafe,
-{
-    // Catch panics (Java's `catch (RuntimeException e) { return Long.MAX_VALUE; }` in
-    // `MirCodeGen.worstOf` / `finishedWorst`). A pass that panics on the snapshot — e.g.
-    // `timing::of` on code that falls through its last block before BranchRelax runs —
-    // signals "unbounded" so the undo guard treats the plan as neutral (any bounded result
-    // beats it). The payload is dropped on purpose; this is the usual way to translate a
-    // panic to a sentinel across an FFI-like boundary.
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        finished_worst_inner(
-            snapshot,
-            f,
-            order,
-            ranges,
-            loop_bounds,
-            code,
-            tracked_cb,
-            lookup,
-            start,
-            result_in_a,
-            zero_extended_fn,
-            argument_of,
-            fn_name,
-            mir_weights_early,
-            abs_frame,
-        )
-    }));
-    result.unwrap_or(i64::MAX)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn finished_worst_inner<T, Z>(
     snapshot: &LFunction,
     f: &Function,
     order: &[BlockId],
@@ -793,8 +735,7 @@ where
     let worst_of = |lf: &mut LFunction| -> i64 {
         after_widths(lf, zero_extended_fn, &ds, &PassLimit::none(), fn_name);
         // every callee counts as zero cycles (Java's `callee -> new Timing.Bound(0, 0)`)
-        let bound: Bound = timing::of(f, lf, loop_bounds, order, ranges, code, &|_| Bound::zero());
-        if bound.bounded() { bound.worst } else { i64::MAX }
+        worst_or_max(&timing::of(f, lf, loop_bounds, order, ranges, code, &|_| Bound::zero()))
     };
     let worst = worst_of(&mut code_lf);
     if changed { worst.min(worst_of(&mut without)) } else { worst }
