@@ -272,6 +272,8 @@ fn content_type(rel: &str) -> &'static str {
         "gif" => "image/gif",
         "jpg" | "jpeg" => "image/jpeg",
         "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "webp" => "image/webp",
         "wav" => "audio/wav",
         "wasm" => "application/wasm",
         "data" => "application/octet-stream",
