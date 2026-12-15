@@ -356,7 +356,9 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   build) and CPD for copied code.
 - **dampfr's own checks**, part of `./gradlew build` next to the `dampfr...Diff` tasks (all of them in
   `compiler/dampfr/gates.gradle.kts`): `dampfrTest` runs
-  its unit tests in a debug build, where Rust checks every calculation for an overflow, and
+  its unit tests in a debug build, where Rust checks every calculation for an overflow (with
+  dampfr's emulator against the SingleStepTests suites of the 65816 and the SPC700, from the files
+  dampf's tests downloaded), and
   `dampfrClippy` lets no warning of clippy through; `dampfrVersion` checks that dampfr's version in
   `compiler/dampfr/Cargo.toml` is the one of `build.gradle.kts`. The rules and the ones switched off are in
   `compiler/dampfr/Cargo.toml` (`unsafe` is forbidden), the Rust version CI uses in
