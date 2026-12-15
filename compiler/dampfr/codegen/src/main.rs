@@ -27,6 +27,11 @@ use dampfr_codegen::rom::Interrupt;
 use dampfr_codegen::target::master_cycles::Code;
 use dampfr_mir::pass_limit::PassLimit;
 
+/// The compiler makes and drops millions of small objects. mimalloc is faster at that than the
+/// system's allocator (ADR-6H93K8W0).
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "build") {
