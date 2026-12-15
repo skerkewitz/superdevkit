@@ -53,15 +53,21 @@ public final class ExampleDiff {
     private final Path out;
     private final String dampfr;
     private final String headers;
+    /** The JVM's options for dampf. */
+    private final List<String> options;
 
-    private ExampleDiff(Path out, String dampfr, String headers) {
+    private ExampleDiff(Path out, String dampfr, String headers, boolean severalAtOnce) {
         this.out = out;
         this.dampfr = dampfr;
         this.headers = headers;
+        // one JVM uses several processors for its compilers and its garbage collector: of many at once each
+        // gets only the simple ones. One at a time is for the times, so there dampf runs as a user runs it.
+        options = severalAtOnce ? List.of("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC") : List.of();
     }
 
     public static void main(String[] args) throws Exception {
-        ExampleDiff diff = new ExampleDiff(Path.of(args[0]).toAbsolutePath(), args[1], args[2]);
+        int jobs = Integer.parseInt(args[4]);
+        ExampleDiff diff = new ExampleDiff(Path.of(args[0]).toAbsolutePath(), args[1], args[2], jobs > 1);
         List<String> known = Files.readAllLines(Path.of(args[3])).stream().map(String::strip)
                 .filter(l -> !l.isEmpty() && !l.startsWith("#")).toList();
         List<Path> examples;
@@ -69,7 +75,7 @@ public final class ExampleDiff {
             examples = s.filter(d -> Files.isRegularFile(d.resolve(Project.FILE))).sorted().toList();
         }
         List<Outcome> outcomes = new ArrayList<>();
-        try (var pool = Executors.newFixedThreadPool(Integer.parseInt(args[4]))) {
+        try (var pool = Executors.newFixedThreadPool(jobs)) {
             List<Future<Outcome>> running = examples.stream().map(e -> pool.submit(() -> diff.example(e))).toList();
             for (Future<Outcome> r : running) {
                 outcomes.add(r.get());
@@ -109,8 +115,11 @@ public final class ExampleDiff {
         Path dampfrDir = Files.createDirectories(out.resolve(name).resolve("dampfr"));
         String arguments = "@" + arguments(p, out.resolve(name).resolve(name + ".args"));
         String rom = name + ".sfc";
-        Built d = run(dampfDir, Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Ddampf.include=" + headers,
-                "-cp", System.getProperty("java.class.path"), "dampf.Main", "build", arguments, "-o", dampfDir.resolve(rom).toString());
+        List<String> dampf = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+        dampf.addAll(options);
+        dampf.addAll(List.of("-Ddampf.include=" + headers, "-cp", System.getProperty("java.class.path"), "dampf.Main", "build",
+                arguments, "-o", dampfDir.resolve(rom).toString()));
+        Built d = run(dampfDir, dampf.toArray(String[]::new));
         if (d.exit() != 0) {
             throw new IllegalStateException("dampf does not compile " + name + ": " + d.output());
         }
