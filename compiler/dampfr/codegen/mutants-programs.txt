@@ -1,6 +1,6 @@
 # The programs whose ROM and timing report must be dampf's in a run of ./gradlew dampfrMutants (codegen's test
 # against_dampf). Chosen by what they run of dampfr: these 30 run 96 % of the lines that all execution tests and
-# fixtures run, in a tenth of their time. Paths from the repository's top.
+# fixtures run, in a tenth of their time; asm_sound adds the SPC700 of the asm check. Paths from the repository's top.
 compiler/dampf/src/test/resources/exec/address_of_locals.c
 compiler/dampf/src/test/resources/exec/arith32.c
 compiler/dampf/src/test/resources/exec/array_pointers.c
@@ -28,6 +28,7 @@ compiler/dampf/src/test/resources/exec/string_h.c
 compiler/dampf/src/test/resources/exec/strings.c
 compiler/dampf/src/test/resources/exec/unstored.c
 compiler/dampfr/codegen/fixtures/interrupts/interrupt_anywhere.c
+compiler/dampfr/codegen/fixtures/rom/asm_sound.c
 compiler/dampfr/codegen/fixtures/rom/asm_variables.c
 compiler/dampfr/codegen/fixtures/rom/irq_window_calls.c
 compiler/dampfr/codegen/fixtures/rom/irq_window_fits.c

@@ -13,21 +13,29 @@ MIR interpreter (Track C) run independently. See `docs/roadmap.md`.
 
 ## State
 
-Complete except for the sound processor: every 65816 instruction, interrupts, and
-the SNES around the CPU as far as dampf's emulator has it (timing, H/V-IRQ, NMI,
-DMA, multiplication and division, the joypads). `dampfr` runs functions
-written in assembly against their C bodies in it.
+Complete: every 65816 instruction, interrupts, the SNES around the CPU as far as
+dampf's emulator has it (timing, H/V-IRQ, NMI, DMA, multiplication and division,
+the joypads), and the sound side: the boot code's protocol, the SPC700 with all
+256 opcodes cycle by cycle, its timers and I/O registers, the DSP's registers.
+`dampfr` runs functions written in assembly against their C bodies in it.
 
-The SPC700 is missing. `src/apu.rs` answers a program's upload to it as its boot
-code does; a program that starts code there stops with `Stop::SoundProcessor`.
+Not ported is what dampf's emulator gives the desktop's sound check
+(`Apu.uploadHash`, its message listener and `SoundLog`), which only
+`dampf.emu.ExampleCheck` uses.
 
 How it is checked:
 
 - `tests/single_step.rs` runs the SingleStepTests files that dampf's own test has
   downloaded to `~/.cache/dampf/65816-tests` (registers, memory and cycles of each
   test); without them it says so and passes.
-- `./gradlew dampfrEmuDiff` runs dampf's ROMs of all execution tests in both
-  emulators and compares clock, cycles, accesses, interrupts, registers and RAM.
+- `tests/spc700_single_step.rs` does the same for the SPC700 with the files of
+  dampf's `Spc700SingleStepTest` in `~/.cache/dampf/spc700-tests` (registers,
+  flags, memory and every bus cycle in order; 161,095 tests, all pass).
+- The unit tests of `src/apu.rs` are those of dampf's `ApuTest`: timers, the
+  boot code's registers, CONTROL, the DSP's registers and the boot ROM.
+- `./gradlew dampfrEmuDiff` runs dampf's ROMs of all execution tests and fixtures in both
+  emulators and compares clock, cycles, accesses, interrupts, registers, RAM and
+  audio RAM.
 
 ## Layout
 
@@ -37,7 +45,9 @@ How it is checked:
 - `src/cpu.rs` — `Cpu65816`, mirroring `dampf.emu.Cpu65816`.
 - `src/snes.rs` — `Snes`, mirroring `dampf.emu.Snes`: the memory map, the registers,
   the clock and what it triggers.
-- `src/apu.rs` — the four ports to the sound processor and its boot code's protocol.
+- `src/apu.rs` — the sound side, mirroring `dampf.emu.Apu`: the four ports, the boot code's
+  protocol, the audio RAM, the timers and I/O registers, and the SPC700 run up to the CPU's clock.
+- `src/spc700.rs` — `Spc700`, mirroring `dampf.emu.Spc700`, with the `SpcBus` trait.
 - `src/bin/dampfr_emu.rs` — the `dampfr-emu` CLI; `dampfr-emu state <rom>...` prints how a
   ROM ends, `java-side/EmuState.java` does the same in dampf's emulator.
 - `tests/` — integration tests.
@@ -64,4 +74,6 @@ Or from the repo root:
 - `compiler/dampf/src/main/java/dampf/emu/Cpu65816.java` — the authoritative CPU.
 - `compiler/dampf/src/main/java/dampf/emu/Bus.java` — the Bus interface.
 - `compiler/dampf/src/main/java/dampf/target/MasterCycles.java` — speed tables.
+- `compiler/dampf/src/main/java/dampf/emu/Spc700.java`, `Apu.java` — the sound side.
 - SingleStepTests 65816: https://github.com/SingleStepTests/65816
+- SingleStepTests SPC700: https://github.com/SingleStepTests/spc700

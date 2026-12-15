@@ -91,12 +91,9 @@ impl Check {
             return Err(Error::Program(self.functions[0].pos.clone(), format!("the check of the assembly functions needs \
                 {SCRATCH} bytes of bank $7F, which the variables take (DAMPF_ASM)")));
         }
-        super::run(image.rom, address("dampf_entry"), &functions, &variables, scratch).map_err(|e| match e {
-            Failure::Differs(n, message) => {
-                let f = &self.functions[n];
-                SourceError { pos: f.pos.clone(), message: format!("{message} ({}, DAMPF_ASM)", f.file) }.into()
-            }
-            Failure::NotPorted(what) => Error::NotPorted(what),
+        super::run(image.rom, address("dampf_entry"), &functions, &variables, scratch).map_err(|Failure(n, message)| {
+            let f = &self.functions[n];
+            SourceError { pos: f.pos.clone(), message: format!("{message} ({}, DAMPF_ASM)", f.file) }.into()
         })
     }
 }
