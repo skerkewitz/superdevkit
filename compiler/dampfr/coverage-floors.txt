@@ -2,9 +2,11 @@
 # `cargo test` alone, without the programs of the dampfr...Diff tasks (dampfrOwnCoverage, ADR-6HBRXJ9A). A pull
 # request that adds tests raises its crate's floor to what it reached, and none lowers one. The aim is at least
 # the share the gates' programs reach (dampfrCoverage on 2026-12-15): asm 90.9, codegen 96.1, emu 96.6,
-# frontend 97.8, mir 92.5.
+# frontend 97.8, mir 92.5. Left out until a build downloads them: the tests of the single-step suites of the 65816
+# and the SPC700 (`..._matches_the_suite`), which run only where the suites are in ~/.cache/dampf; with them emu
+# reached 84.0 on 2026-12-15.
 asm 89.2
 codegen 86.2
-emu 84.0
+emu 31.2
 frontend 75.3
 mir 64.1

@@ -31,8 +31,10 @@ something could not be settled from the code, the row says "unclear".
   | all | 37,510 | 78.9 % | 94.6 % |
 
   Since then, `dampfrOwnCoverage` holds each crate to a floor that starts at its share in the column "Own
-  tests", rounded down to a tenth (codegen 86.2 %, emu 84.0 %), and that only rises (ADR-6HBRXJ9A). The aim
-  is the last column.
+  tests", rounded down to a tenth (codegen 86.2 %), and that only rises (ADR-6HBRXJ9A). The aim is the last
+  column. emu's 84.1 % came from a machine that had the single-step suites of the 65816 and the SPC700 in its
+  cache, which no build downloads yet (batch 2): without their two tests it is 31.2 %, and all of dampfr
+  76.0 %. That is where emu's floor starts.
 
 - **The Java side.** 140 classes in `compiler/dampf/src/test/java` (128) and `cli/src/test/java` (12),
   21,213 lines, with 590 methods marked `@Test`, `@ParameterizedTest` or `@TestFactory`. Together they ran
