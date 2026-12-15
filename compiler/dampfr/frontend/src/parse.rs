@@ -12,7 +12,7 @@ use crate::check::{fold, promote_int};
 use crate::lex::{IntSuffix, Keyword, Text, Tok, TokKind};
 use crate::source::SourcePos;
 use crate::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 use value::{is_number, number, SizeDiffers, Value};
 
 #[derive(Debug)]
@@ -84,7 +84,7 @@ impl Files {
 /// innermost declaration hides the others.
 #[derive(Clone)]
 enum Named {
-    Var(Rc<Variable>),
+    Var(Arc<Variable>),
     /// An enumerator: a constant of type int, and the display name of its enum; without it while the
     /// enum is being defined.
     Enumerator(i64, Option<String>),
@@ -186,7 +186,7 @@ struct Parser {
     /// The labels of the functions every file sees (not `static`), by name.
     extern_functions: HashMap<String, String>,
     /// The variables every file sees, by name.
-    extern_globals: HashMap<String, Rc<Variable>>,
+    extern_globals: HashMap<String, Arc<Variable>>,
     /// The complete structs of all files, by the name their type has.
     all_structs: HashMap<String, Vec<(String, Type)>>,
     /// The name a file's struct type has instead of its tag: (file, tag) → name.
@@ -198,9 +198,9 @@ struct Parser {
     /// The program's objects of static storage so far (globals, static locals, the templates of
     /// automatic arrays and structs, string literals), in the order Java's AstBuilder makes them,
     /// which is their order in ROM and RAM.
-    globals: Vec<Rc<Variable>>,
+    globals: Vec<Arc<Variable>>,
     /// Their initial contents.
-    initial_values: Vec<(Rc<Variable>, Init)>,
+    initial_values: Vec<(Arc<Variable>, Init)>,
     /// Globals with a definition (not only `extern`), by label: the file and the place of the first.
     defined_globals: HashMap<String, (usize, SourcePos)>,
     /// Where each function, by its label, was called first.
@@ -211,7 +211,7 @@ struct Parser {
     /// Number of the next nameless object (a string literal, a hidden local).
     anonymous: u32,
     /// Locals of the function currently being parsed (accumulated for Function.locals).
-    current_locals: Vec<Rc<Variable>>,
+    current_locals: Vec<Arc<Variable>>,
     /// The function currently being parsed, as its label has it. Prefixes local-variable labels so
     /// MIR's slot names match Java's (`_funcname__localname`).
     current_function_name: Option<String>,
@@ -238,7 +238,7 @@ struct Parser {
     unevaluated: u32,
     /// The parameters and local variables that have to be read, and the labels of those that were read
     /// or written.
-    possibly_unused: Vec<Rc<Variable>>,
+    possibly_unused: Vec<Arc<Variable>>,
     /// Where a struct is copied that is not complete yet. Its definition may follow in the file.
     incomplete_copies: Vec<(Type, SourcePos)>,
     read: HashSet<String>,
@@ -1324,7 +1324,7 @@ impl Parser {
             Some(_) => return Err(error(&pos, format!("'{name}' is already declared as a function"))),
             None => {
                 let label = self.unique_label("_g_", &name);
-                let v = Rc::new(Variable {
+                let v = Arc::new(Variable {
                     name: name.clone(), label, ty, kind: Kind::Global, pos: pos.clone(),
                     read_only: object_const || constexpr, const_value: None,
                 });
@@ -1349,7 +1349,7 @@ impl Parser {
             if s.storage == Storage::Extern {
                 return Err(error(self.peek_pos(), "an extern declaration cannot have an initializer"));
             }
-            if self.initial_values.iter().any(|(v, _)| Rc::ptr_eq(v, &var)) {
+            if self.initial_values.iter().any(|(v, _)| Arc::ptr_eq(v, &var)) {
                 return Err(error(self.peek_pos(), format!("'{name}' is initialised twice")));
             }
             // Java fault i: nobody asks for the size behind an initializer, so `struct open x = { };` passes
@@ -1372,27 +1372,27 @@ impl Parser {
 
     /// Replaces an object of static storage by the same one with a completed type or a constexpr
     /// value, wherever it is known.
-    fn replace_global(&mut self, old: &Rc<Variable>, ty: Type, const_value: Option<i64>) -> Rc<Variable> {
-        let new = Rc::new(Variable {
+    fn replace_global(&mut self, old: &Arc<Variable>, ty: Type, const_value: Option<i64>) -> Arc<Variable> {
+        let new = Arc::new(Variable {
             name: old.name.clone(), label: old.label.clone(), ty, kind: old.kind, pos: old.pos.clone(),
             read_only: old.read_only, const_value,
         });
         for v in &mut self.globals {
-            if Rc::ptr_eq(v, old) { *v = new.clone(); }
+            if Arc::ptr_eq(v, old) { *v = new.clone(); }
         }
         for (v, _) in &mut self.initial_values {
-            if Rc::ptr_eq(v, old) { *v = new.clone(); }
+            if Arc::ptr_eq(v, old) { *v = new.clone(); }
         }
         for named in self.scopes.iter_mut().flat_map(|s| s.values_mut()) {
-            if matches!(named, Named::Var(v) if Rc::ptr_eq(v, old)) { *named = Named::Var(new.clone()); }
+            if matches!(named, Named::Var(v) if Arc::ptr_eq(v, old)) { *named = Named::Var(new.clone()); }
         }
-        if let Some(v) = self.extern_globals.get_mut(&new.name).filter(|v| Rc::ptr_eq(v, old)) { *v = new.clone(); }
+        if let Some(v) = self.extern_globals.get_mut(&new.name).filter(|v| Arc::ptr_eq(v, old)) { *v = new.clone(); }
         new
     }
 
     /// Reads the initializer of an object of static storage that is already in `globals`, and
     /// completes an array's size from it. Returns the variable as it is then.
-    fn static_init(&mut self, var: Rc<Variable>, constexpr: bool) -> Result<Rc<Variable>, ParseError> {
+    fn static_init(&mut self, var: Arc<Variable>, constexpr: bool) -> Result<Arc<Variable>, ParseError> {
         let pos = self.peek_pos().clone();
         let mut items = Vec::new();
         let length = self.initialize(&var.ty, 0, &mut items)?;
@@ -1686,7 +1686,7 @@ impl Parser {
             if self.scopes[1].contains_key(&name) {
                 return Err(error(&p.pos, format!("duplicate parameter '{name}'")));
             }
-            let var = Rc::new(Variable {
+            let var = Arc::new(Variable {
                 name: name.clone(), label, ty: p.ty, kind: Kind::Param, pos: p.pos, read_only: false, const_value: None,
             });
             self.declare(&name, Named::Var(var.clone()));
@@ -1820,7 +1820,7 @@ impl Parser {
             self.declare(&name, Named::Var(var));
             return Ok(());
         }
-        let assign = |var: &Rc<Variable>, value: Expr| Stmt::Expr {
+        let assign = |var: &Arc<Variable>, value: Expr| Stmt::Expr {
             expr: Expr::Assign {
                 target: Box::new(Expr::Var { var: var.clone(), pos: pos.clone() }),
                 value: Box::new(value),
@@ -1858,8 +1858,8 @@ impl Parser {
     }
 
     /// A new object of static storage that belongs to a function. It is not in scope yet.
-    fn static_object(&mut self, name: String, label: String, ty: Type, pos: &SourcePos, read_only: bool) -> Rc<Variable> {
-        let v = Rc::new(Variable {
+    fn static_object(&mut self, name: String, label: String, ty: Type, pos: &SourcePos, read_only: bool) -> Arc<Variable> {
+        let v = Arc::new(Variable {
             name, label, ty, kind: Kind::StaticLocal, pos: pos.clone(), read_only, const_value: None,
         });
         self.globals.push(v.clone());
@@ -1867,7 +1867,7 @@ impl Parser {
     }
 
     /// A new automatic variable of the current function, in scope from here on.
-    fn automatic(&mut self, name: &str, ty: Type, pos: &SourcePos, maybe_unused: bool) -> Rc<Variable> {
+    fn automatic(&mut self, name: &str, ty: Type, pos: &SourcePos, maybe_unused: bool) -> Arc<Variable> {
         let label = self.local_label("_l_", name);
         let v = self.hidden_local(name, label, ty, pos);
         self.declare(name, Named::Var(v.clone()));
@@ -1876,8 +1876,8 @@ impl Parser {
     }
 
     /// A new automatic variable of the current function that no name in the program stands for.
-    fn hidden_local(&mut self, name: &str, label: String, ty: Type, pos: &SourcePos) -> Rc<Variable> {
-        let v = Rc::new(Variable {
+    fn hidden_local(&mut self, name: &str, label: String, ty: Type, pos: &SourcePos) -> Arc<Variable> {
+        let v = Arc::new(Variable {
             name: name.to_string(), label, ty, kind: Kind::Local, pos: pos.clone(), read_only: false, const_value: None,
         });
         self.current_locals.push(v.clone());
@@ -2031,7 +2031,7 @@ impl Parser {
         let mut var = None;
         let bounds = self.arguments(|p, n| {
             if n > 0 {
-                let ty: &Rc<Variable> = var.as_ref().expect("the first argument");
+                let ty: &Arc<Variable> = var.as_ref().expect("the first argument");
                 let t = p.storage(&ty.ty).expect("a number");
                 return p.hint_constant(|k| match k {
                     None => Err("the bounds of DAMPF_RANGE must be constants".to_string()),
@@ -2311,14 +2311,14 @@ impl Parser {
 
     /// Creates the hidden global of a string literal. The name is the literal with its quotes
     /// (`"VERSION 1.4.0"`), matching AstBuilder.
-    fn string_object(&mut self, content: &Text, pos: &SourcePos) -> Rc<Variable> {
+    fn string_object(&mut self, content: &Text, pos: &SourcePos) -> Arc<Variable> {
         let bytes = &content.bytes;
         let ty = Type::Array { element: Box::new(Type::Int(I8)), length: bytes.len() as i32 + 1 };
         let n = self.anonymous;
         self.anonymous += 1;
         // `mir_label` strips `_g_` and prepends one `_`: `__str<n>` on the MIR side.
         let label = self.unique_label("_g_", &format!("_str{n}"));
-        let var = Rc::new(Variable {
+        let var = Arc::new(Variable {
             name: format!("\"{}\"", content.shown.replace('\n', "\\n")), label, ty, kind: Kind::Global,
             pos: pos.clone(), read_only: true, const_value: None,
         });

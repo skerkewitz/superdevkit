@@ -15,6 +15,7 @@ pub mod branch_selection;
 pub mod call_selection;
 pub mod contexts;
 pub mod frame_layout;
+pub mod in_parallel;
 pub mod irq_window;
 pub mod line_costs;
 pub mod memory_selection;

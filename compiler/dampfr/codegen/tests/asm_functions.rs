@@ -3,7 +3,7 @@
 
 use dampfr_frontend::collections::HashMap;
 use std::path::PathBuf;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use dampfr_frontend::ast::Program;
 use dampfr_codegen::asm_functions::{self, AsmFunction};
@@ -46,7 +46,7 @@ impl Files {
     }
 
     fn parse(&self, src: &str) -> Program {
-        let file = Rc::new(self.dir.join("p.c").display().to_string());
+        let file = Arc::new(self.dir.join("p.c").display().to_string());
         let tokens = dampfr_frontend::lex::lex(src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
         let mut program = dampfr_frontend::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
         dampfr_frontend::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));

@@ -43,6 +43,10 @@ The commands that read C take `-I dir` and `-D name[=value]` for the preprocesso
 Exit codes mirror `dampfr-mir`: `0` success; `2` skip (the program needs something that is not
 ported; `skip:` on stderr says what); `1` hard failure, also for a program dampf refuses.
 
+dampfr compiles the functions of a program on all processors, callees first where a function needs what its
+callees have, to the same files for any number of threads (`src/backend/in_parallel.rs`, ADR-6H9BENVV).
+`DAMPFR_THREADS=n` sets the number; with `--opt-limit` there is one.
+
 A function written in assembly (DAMPF_ASM, `--replace`) is checked as dampf checks it: its analysis, and
 after the ROM is written its run against its C body, in `dampfr-emu` (`src/asm_check/`). One that starts the
 sound processor cannot run there: "not ported". `src/program.rs` has the steps from the checked program to
@@ -127,7 +131,8 @@ Each task has a list in this folder of the programs that must come out the same 
 `frame-layout-known-passing.txt`, `timing-known-passing.txt`, `lir-known-passing.txt`, `lir-raw-mir-known-passing.txt`,
 `examples-known-passing.txt`, and `lir-run-known-passing.txt` for those whose code must compute the right values. A
 listed program that does not is a regression and fails the build; one not yet listed is only reported, and so is
-every program a task skips, with the reason. All tasks except `dampfrLirRawMirRunDiff` are part of `check`, so
+every program a task skips, with the reason. `mutants-programs.txt` is the short list that `./gradlew
+dampfrMutants` compares with dampf for each mutant (the test `tests/against_dampf.rs`). All tasks except `dampfrLirRawMirRunDiff` are part of `check`, so
 `./gradlew build` runs them.
 
 ## Where each part of dampf is

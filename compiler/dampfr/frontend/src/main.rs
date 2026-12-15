@@ -7,7 +7,7 @@
 use dampfr_frontend::pp::{self, Options};
 use std::env;
 use std::process::ExitCode;
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn main() -> ExitCode {
     let (options, args) = match Options::from_args(env::args().skip(1)) {
@@ -42,12 +42,12 @@ fn usage() -> ExitCode {
 }
 
 fn tokens(text: String, path: &str) -> Result<String, String> {
-    let toks = dampfr_frontend::lex::lex(&text, Rc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
+    let toks = dampfr_frontend::lex::lex(&text, Arc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
     Ok(toks.iter().map(|t| format!("{} {:?}\n", t.pos, t.kind)).collect())
 }
 
 fn ast_dump(text: String, path: &str) -> Result<String, String> {
-    let toks = dampfr_frontend::lex::lex(&text, Rc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
+    let toks = dampfr_frontend::lex::lex(&text, Arc::new(path.to_string())).map_err(|e| format!("{}: lex error: {}", e.pos, e.msg))?;
     let mut prog = dampfr_frontend::parse::parse(toks).map_err(|e| format!("{}: parse error: {}", e.pos, e.msg))?;
     dampfr_frontend::check::check(&mut prog).map_err(|e| format!("{}: check error: {}", e.pos, e.msg))?;
     Ok(dampfr_frontend::dump::dump(&prog))

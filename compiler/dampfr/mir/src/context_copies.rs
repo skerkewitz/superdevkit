@@ -9,8 +9,8 @@
 //! Direct port of `dampf.check.ContextCopies` (see `ContextCopies.java`). The in-memory
 //! shape of the Rust AST differs in two places:
 //!
-//!  - Locals are shared by `Rc<Variable>` identity rather than by `==` on a `Variable`
-//!    object. A HashMap keyed on the `Rc`'s pointer (`Rc::as_ptr`) stands in for Java's
+//!  - Locals are shared by `Arc<Variable>` identity rather than by `==` on a `Variable`
+//!    object. A HashMap keyed on the `Arc`'s pointer (`Arc::as_ptr`) stands in for Java's
 //!    `IdentityHashMap`.
 //!  - Calls carry their target by `label: Option<String>` instead of by a `Function`
 //!    reference. Rewriting a call means replacing that label with the copy's label.
@@ -26,7 +26,7 @@ use dampfr_frontend::calls::{self, Edge};
 use dampfr_frontend::source::SourcePos;
 use dampfr_frontend::collections::{HashMap, HashSet};
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The interrupt contexts of a program, by MIR label (`_on_irq`, `__irq_clamp`). Empty for a
 /// program without handlers. Mirror of `dampf.check.ContextCopies.Result.contexts` and of the
@@ -120,7 +120,7 @@ pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
     }
 
     // Now rewrite bodies. For each (orig, copy) pair, duplicate params/locals with new
-    // Rc<Variable> nodes, rewrite the body against the copy's variable map and the call
+    // Arc<Variable> nodes, rewrite the body against the copy's variable map and the call
     // version map. For originals owned by an interrupt context, their body is rewritten
     // in place using the context's version map (locals stay the same).
     let mut new_functions: Vec<Function> = Vec::with_capacity(copy_templates.len());
@@ -153,7 +153,7 @@ pub fn run(prog: &mut Program, entry: &str) -> Result<Contexts, Refused> {
         for orig_label in reach_set {
             if owner.get(orig_label).copied() != Some(kind) { continue; }
             let v = &version[&kind];
-            let empty_vars: HashMap<*const Variable, Rc<Variable>> = HashMap::default();
+            let empty_vars: HashMap<*const Variable, Arc<Variable>> = HashMap::default();
             if let Some(f) = prog.functions.iter_mut().find(|f| &f.label == orig_label) {
                 if let Some(b) = &f.body {
                     let new_body = rewrite_stmt(b, &empty_vars, v);
@@ -261,29 +261,29 @@ fn mir_strip(l: &str) -> &str {
     l.strip_prefix('_').unwrap_or(l)
 }
 
-/// Duplicates every parameter and local of `orig` as a new `Rc<Variable>` with a label
+/// Duplicates every parameter and local of `orig` as a new `Arc<Variable>` with a label
 /// prefixed `__<kind>_…` (uniqued). Globals and static locals are shared across contexts
 /// and are not touched by this function; see `rewrite_expr` for the Expr::Var case.
 fn duplicate_vars(
     orig: &Function,
     kind: Interrupt,
     labels: &mut HashSet<String>,
-) -> (Vec<Rc<Variable>>, Vec<Rc<Variable>>, HashMap<*const Variable, Rc<Variable>>) {
-    let mut map: HashMap<*const Variable, Rc<Variable>> = HashMap::default();
-    let params: Vec<Rc<Variable>> = orig.params.iter().map(|p| copy_var(p, kind, labels, &mut map)).collect();
-    let locals: Vec<Rc<Variable>> = orig.locals.iter().map(|v| copy_var(v, kind, labels, &mut map)).collect();
+) -> (Vec<Arc<Variable>>, Vec<Arc<Variable>>, HashMap<*const Variable, Arc<Variable>>) {
+    let mut map: HashMap<*const Variable, Arc<Variable>> = HashMap::default();
+    let params: Vec<Arc<Variable>> = orig.params.iter().map(|p| copy_var(p, kind, labels, &mut map)).collect();
+    let locals: Vec<Arc<Variable>> = orig.locals.iter().map(|v| copy_var(v, kind, labels, &mut map)).collect();
     (params, locals, map)
 }
 
 fn copy_var(
-    v: &Rc<Variable>,
+    v: &Arc<Variable>,
     kind: Interrupt,
     labels: &mut HashSet<String>,
-    map: &mut HashMap<*const Variable, Rc<Variable>>,
-) -> Rc<Variable> {
+    map: &mut HashMap<*const Variable, Arc<Variable>>,
+) -> Arc<Variable> {
     let base = format!("__{}_{}", kind.key(), mir_strip(&v.label));
     let label = unique(base, labels);
-    let n = Rc::new(Variable {
+    let n = Arc::new(Variable {
         name: v.name.clone(),
         label,
         ty: v.ty.clone(),
@@ -292,15 +292,15 @@ fn copy_var(
         read_only: v.read_only,
         const_value: v.const_value,
     });
-    map.insert(Rc::as_ptr(v), n.clone());
+    map.insert(Arc::as_ptr(v), n.clone());
     n
 }
 
 /// A body rewritten for one context: references to copied locals/params go to the new
-/// `Rc<Variable>` nodes, direct calls go to the context's version of the callee.
+/// `Arc<Variable>` nodes, direct calls go to the context's version of the callee.
 fn rewrite_stmt(
     s: &Stmt,
-    vars: &HashMap<*const Variable, Rc<Variable>>,
+    vars: &HashMap<*const Variable, Arc<Variable>>,
     calls: &HashMap<String, String>,
 ) -> Stmt {
     match s {
@@ -345,7 +345,7 @@ fn rewrite_stmt(
         Stmt::Continue { pos } => Stmt::Continue { pos: pos.clone() },
         Stmt::Case { value, pos } => Stmt::Case { value: *value, pos: pos.clone() },
         Stmt::Range { var, lo, hi, pos } => Stmt::Range {
-            var: var.as_ref().map(|v| vars.get(&Rc::as_ptr(v)).cloned().unwrap_or_else(|| v.clone())),
+            var: var.as_ref().map(|v| vars.get(&Arc::as_ptr(v)).cloned().unwrap_or_else(|| v.clone())),
             lo: *lo, hi: *hi, pos: pos.clone(),
         },
         Stmt::Unreachable { pos } => Stmt::Unreachable { pos: pos.clone() },
@@ -355,7 +355,7 @@ fn rewrite_stmt(
 
 fn rewrite_expr(
     e: &Expr,
-    vars: &HashMap<*const Variable, Rc<Variable>>,
+    vars: &HashMap<*const Variable, Arc<Variable>>,
     calls: &HashMap<String, String>,
 ) -> Expr {
     match e {
@@ -365,7 +365,7 @@ fn rewrite_expr(
             if matches!(var.kind, Kind::Global | Kind::StaticLocal) {
                 return Expr::Var { var: var.clone(), pos: pos.clone() };
             }
-            let v = vars.get(&Rc::as_ptr(var)).cloned().unwrap_or_else(|| var.clone());
+            let v = vars.get(&Arc::as_ptr(var)).cloned().unwrap_or_else(|| var.clone());
             Expr::Var { var: v, pos: pos.clone() }
         }
         Expr::Binary { op, left, right, ty, pos } => Expr::Binary {

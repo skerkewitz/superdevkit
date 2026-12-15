@@ -5,7 +5,7 @@
 
 use crate::source::SourcePos;
 use crate::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 // ---------- types ----------
 
@@ -174,7 +174,7 @@ pub enum Expr {
     /// An integer constant whose static type is an enum (its enumerator's owning enum).
     /// Dumped as `Const <value> : <enum display>`.
     EnumConst { value: i64, display: String, signed_values: bool, pos: SourcePos },
-    Var { var: Rc<Variable>, pos: SourcePos },
+    Var { var: Arc<Variable>, pos: SourcePos },
     Binary { op: BinOp, left: Box<Expr>, right: Box<Expr>, ty: IntType, pos: SourcePos },
     Unary { op: UnOp, operand: Box<Expr>, ty: IntType, pos: SourcePos },
     LogicalNot { operand: Box<Expr>, pos: SourcePos },
@@ -304,7 +304,7 @@ pub enum Stmt {
     /// `DAMPF_RANGE(v, lo, hi)`: a dampf intrinsic marking `v`'s bounds for the optimiser.
     /// Carries the variable reference and the literal range so MIR lowering can emit the
     /// cmp + unreachable hint Java emits. Dumped as one-line `UNSUPPORTED Stmt: Range`.
-    Range { var: Option<Rc<Variable>>, lo: i64, hi: i64, pos: SourcePos },
+    Range { var: Option<Arc<Variable>>, lo: i64, hi: i64, pos: SourcePos },
     /// C23 `unreachable()`: a promise this point is never reached. Dumps as one-line
     /// `UNSUPPORTED Stmt: Unreachable`.
     Unreachable { pos: SourcePos },
@@ -357,8 +357,8 @@ pub struct Function {
     pub pos: SourcePos,
     /// Where its definition is; `pos` without one.
     pub definition_pos: SourcePos,
-    pub params: Vec<Rc<Variable>>,
-    pub locals: Vec<Rc<Variable>>,
+    pub params: Vec<Arc<Variable>>,
+    pub locals: Vec<Arc<Variable>>,
     pub body: Option<Stmt>,
     /// The hardware interrupt this function handles, or `None` for an ordinary function.
     /// Set by the parser when it sees `[[dampf::interrupt(kind)]]` in front of the
@@ -384,11 +384,11 @@ pub struct LineHdma {
 
 #[derive(Debug, Default)]
 pub struct Program {
-    pub globals: Vec<Rc<Variable>>,
+    pub globals: Vec<Arc<Variable>>,
     /// Initial contents of a global, mirroring `dampf.ast.Init`: a list of scalar items at
     /// byte offsets; bytes not covered by any item are zero. A global without an entry here
     /// defaults to zero-filled.
-    pub initial_values: Vec<(Rc<Variable>, Init)>,
+    pub initial_values: Vec<(Arc<Variable>, Init)>,
     pub functions: Vec<Function>,
     /// Byte size of every struct the parser saw, keyed by its (anonymous or tagged) name.
     /// Needed by consumers that lower `Type::Struct` to a concrete layout (MIR globals, slot
@@ -422,7 +422,7 @@ pub struct InitItem {
     pub offset: i32,
     pub size: i32,
     pub value: i64,
-    pub address: Option<Rc<Variable>>,
+    pub address: Option<Arc<Variable>>,
     pub address_offset: i64,
 }
 
@@ -431,7 +431,7 @@ impl InitItem {
         Self { offset, size, value, address: None, address_offset: 0 }
     }
 
-    pub fn address(offset: i32, target: Rc<Variable>, target_offset: i64) -> Self {
+    pub fn address(offset: i32, target: Arc<Variable>, target_offset: i64) -> Self {
         Self { offset, size: 4, value: 0, address: Some(target), address_offset: target_offset }
     }
 }

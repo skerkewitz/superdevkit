@@ -814,7 +814,7 @@ mod tests {
     use dampfr_frontend::source::SourcePos;
     use dampfr_mir::mir::{BlockId, Instr};
 
-    fn pos() -> SourcePos { SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1) }
+    fn pos() -> SourcePos { SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1) }
 
     fn fresh_fn(name: &str) -> Function {
         let mut f = Function::new(name.to_string(), MType::I16, Some(pos()));

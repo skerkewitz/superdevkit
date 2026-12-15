@@ -19,7 +19,7 @@
 use crate::mir::*;
 use dampfr_frontend::source::SourcePos;
 use dampfr_frontend::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub fn parse(text: &str) -> Module {
     let mut p = Parser::new(text);
@@ -237,7 +237,7 @@ impl Parser {
                 self.error("an instruction before the first block");
             };
             let pos = position(&raw).unwrap_or_else(|| SourcePos {
-                file: Rc::new(String::new()),
+                file: Arc::new(String::new()),
                 line: 0,
                 col: 0,
             });
@@ -613,7 +613,7 @@ fn position(line: &str) -> Option<SourcePos> {
     let colon = comment.rfind(':')?;
     let line_no: u32 = comment[colon + 1..].parse().ok()?;
     Some(SourcePos {
-        file: Rc::new(comment[..colon].to_string()),
+        file: Arc::new(comment[..colon].to_string()),
         line: line_no,
         col: 1,
     })

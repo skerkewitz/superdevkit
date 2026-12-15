@@ -25,7 +25,7 @@ use dampfr_frontend::{check, lex, parse, pp};
 use dampfr_mir::{interpret::Interpreter, lower::lower, optimizer, printer::print as print_mir};
 use std::env;
 use std::process::ExitCode;
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn main() -> ExitCode {
     let (options, args) = match pp::Options::from_args(env::args().skip(1)) {
@@ -57,7 +57,7 @@ fn prepare(path: &str, options: &pp::Options) -> Prepared {
         Ok(text) => text,
         Err(e) => return Prepared::Skip(e.to_string()),
     };
-    let file = Rc::new(path.to_string());
+    let file = Arc::new(path.to_string());
     let toks = match lex::lex(&src, file) {
         Ok(t) => t,
         Err(e) => return Prepared::Skip(format!("{}: lex: {}", e.pos, e.msg)),

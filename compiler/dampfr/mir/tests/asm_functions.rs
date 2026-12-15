@@ -13,7 +13,7 @@ void test_main(void) { total = 1; g(); f(total, 2); total = total + f(3, 2); }
 ";
 
 fn lowered() -> Module {
-    let toks = dampfr_frontend::lex::lex(PROGRAM, std::rc::Rc::new("t.c".to_string())).unwrap();
+    let toks = dampfr_frontend::lex::lex(PROGRAM, std::sync::Arc::new("t.c".to_string())).unwrap();
     let mut prog = dampfr_frontend::parse::parse(toks).unwrap();
     dampfr_frontend::check::check(&mut prog).unwrap();
     let locals = HashMap::from_iter([("_f".to_string(), 6), ("_g".to_string(), 0)]);

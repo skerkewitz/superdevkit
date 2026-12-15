@@ -6,7 +6,7 @@ use crate::lir::LOperand;
 
 /// The module of `src` as code is made from it (the MIR optimizer left out), and its ranges.
 fn lower(src: &str) -> (Module, Vec<Ranges>) {
-    let file = std::rc::Rc::new("t.c".to_string());
+    let file = std::sync::Arc::new("t.c".to_string());
     let tokens = dampfr_frontend::lex::lex(src, file).unwrap_or_else(|e| panic!("lex: {}", e.msg));
     let mut program = dampfr_frontend::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
     dampfr_frontend::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));

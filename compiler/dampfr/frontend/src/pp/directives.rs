@@ -19,7 +19,7 @@ use super::token::{Kind, Macro, Macros, Token};
 use super::{condition, Error, Options, HEADERS};
 use crate::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 const MAX_DEPTH: u32 = 200;
 
@@ -72,7 +72,7 @@ impl Preprocess {
     }
 
     fn define_text(&mut self, text: &str, origin: &str) -> Result<(), Error> {
-        let file: Rc<str> = origin.into();
+        let file: Arc<str> = origin.into();
         // a "#define" at the same place, to report an empty definition at
         let directive = lex_line("define", &file, 1, 1)?.remove(0);
         self.define(&lex_line(text, &file, 1, 1)?, &directive)
@@ -94,7 +94,7 @@ impl Preprocess {
         if self.once.contains(&path) {
             return Ok(());
         }
-        let file: Rc<str> = name.into();
+        let file: Arc<str> = name.into();
         let tokens = match self.own_header(name) {
             Some(text) => lex(text, &file)?,
             None => lex(&String::from_utf8_lossy(&read(name)?), &file)?,
@@ -227,7 +227,7 @@ impl Preprocess {
                 return Err(Error::at("'#' is not followed by a macro parameter", t));
             }
         }
-        self.macros.insert(name.text.clone(), Rc::new(Macro { name: name.text.clone(), params, variadic, body }));
+        self.macros.insert(name.text.clone(), Arc::new(Macro { name: name.text.clone(), params, variadic, body }));
         Ok(())
     }
 
@@ -410,8 +410,8 @@ fn spell(ts: &[Token]) -> String {
 
 /// The parameters of a macro from the token after its "(" on: their names, whether the macro is
 /// variadic, and how many tokens they take with the ")".
-fn parameters(ts: &[Token], name: &Token) -> Result<(Vec<Rc<str>>, bool, usize), Error> {
-    let mut params: Vec<Rc<str>> = Vec::new();
+fn parameters(ts: &[Token], name: &Token) -> Result<(Vec<Arc<str>>, bool, usize), Error> {
+    let mut params: Vec<Arc<str>> = Vec::new();
     let is = |k: usize, punct: &str| ts.get(k).is_some_and(|t: &Token| t.is(punct));
     if is(0, ")") {
         return Ok((params, false, 1));

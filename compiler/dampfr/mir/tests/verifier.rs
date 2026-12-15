@@ -6,7 +6,7 @@ use dampfr_mir::mir::*;
 use dampfr_mir::verifier;
 
 fn pos() -> SourcePos {
-    SourcePos { file: std::rc::Rc::new("t.c".to_string()), line: 1, col: 1 }
+    SourcePos { file: std::sync::Arc::new("t.c".to_string()), line: 1, col: 1 }
 }
 
 fn ret_void(f: &mut Function, b: BlockId) {
@@ -188,7 +188,7 @@ fn verifier_accepts_lowered_exec_tests() {
     for t in &tests {
         let path = format!("../../dampf/src/test/resources/exec/{t}.c");
         let src = std::fs::read_to_string(&path).expect(&path);
-        let file = std::rc::Rc::new(path.clone());
+        let file = std::sync::Arc::new(path.clone());
         let toks = dampfr_frontend::lex::lex(&src, file).expect("lex");
         let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
         dampfr_frontend::check::check(&mut prog).expect("check");

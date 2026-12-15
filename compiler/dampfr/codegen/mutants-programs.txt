@@ -1,0 +1,33 @@
+# The programs whose ROM and timing report must be dampf's in a run of ./gradlew dampfrMutants (codegen's test
+# against_dampf). Chosen by what they run of dampfr: these 30 run 96 % of the lines that all execution tests and
+# fixtures run, in a tenth of their time. Paths from the repository's top.
+compiler/dampf/src/test/resources/exec/address_of_locals.c
+compiler/dampf/src/test/resources/exec/arith32.c
+compiler/dampf/src/test/resources/exec/array_pointers.c
+compiler/dampf/src/test/resources/exec/bit_select.c
+compiler/dampf/src/test/resources/exec/c23_embed.c
+compiler/dampf/src/test/resources/exec/c23_fallthrough.c
+compiler/dampf/src/test/resources/exec/c23_generic_dispatch.c
+compiler/dampf/src/test/resources/exec/c23_unreachable.c
+compiler/dampf/src/test/resources/exec/compare_sum.c
+compiler/dampf/src/test/resources/exec/compound_side_effects.c
+compiler/dampf/src/test/resources/exec/constant_expressions.c
+compiler/dampf/src/test/resources/exec/dead_loops.c
+compiler/dampf/src/test/resources/exec/enums.c
+compiler/dampf/src/test/resources/exec/expression_types.c
+compiler/dampf/src/test/resources/exec/hint_range.c
+compiler/dampf/src/test/resources/exec/licm_likely.c
+compiler/dampf/src/test/resources/exec/pointer_offsets.c
+compiler/dampf/src/test/resources/exec/pointer_to_array.c
+compiler/dampf/src/test/resources/exec/prototypes.c
+compiler/dampf/src/test/resources/exec/regress_store_at_blank_line.c
+compiler/dampf/src/test/resources/exec/regress_x_two_entries.c
+compiler/dampf/src/test/resources/exec/rom_copy_7f.c
+compiler/dampf/src/test/resources/exec/split_words.c
+compiler/dampf/src/test/resources/exec/string_h.c
+compiler/dampf/src/test/resources/exec/strings.c
+compiler/dampf/src/test/resources/exec/unstored.c
+compiler/dampfr/codegen/fixtures/interrupts/interrupt_anywhere.c
+compiler/dampfr/codegen/fixtures/rom/asm_variables.c
+compiler/dampfr/codegen/fixtures/rom/irq_window_calls.c
+compiler/dampfr/codegen/fixtures/rom/irq_window_fits.c

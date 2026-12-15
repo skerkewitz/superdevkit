@@ -1,12 +1,12 @@
 //! One 65816 instruction: [`LInstr`], Rust port of `dampf.lir.LInstr`.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::lir::{LOperand, Name, Owner};
 use crate::target::{cycles65816, master_cycles};
 
 /// A text that the copies of an instruction share.
-pub type Text = Rc<str>;
+pub type Text = Arc<str>;
 
 /// A 65816 instruction line. `m16` and `x16` carry the processor state that holds at the
 /// instruction (set by the parser or the code generator); `master()` computes the cycles from
@@ -16,7 +16,7 @@ pub type Text = Rc<str>;
 /// operand) is found out once, when it is made, and a copy of an instruction, of a block or of a
 /// whole function shares it.
 #[derive(Clone)]
-pub struct LInstr(Rc<Fields>);
+pub struct LInstr(Arc<Fields>);
 
 #[derive(Debug, Clone)]
 pub struct Fields {
@@ -63,7 +63,7 @@ impl std::fmt::Debug for LInstr {
 
 impl PartialEq for LInstr {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Arc::ptr_eq(&self.0, &other.0)
             || self.mnemonic == other.mnemonic
                 && self.operand == other.operand
                 && self.comment == other.comment
@@ -93,7 +93,7 @@ impl LInstr {
         let op = operand.as_deref().map(|o| LOperand::parse(&mnemonic, o));
         let mode = cycles65816::mode(&mnemonic, operand.as_deref());
         let opcode = cycles65816::opcode(&mnemonic, mode);
-        Self(Rc::new(Fields {
+        Self(Arc::new(Fields {
             mnemonic, operand, comment, m16, x16, relaxable, owner: None, from_copy: false, op, mode, opcode,
             conditional_branch: opcode.is_some_and(cycles65816::is_conditional_branch),
         }))
@@ -101,7 +101,7 @@ impl LInstr {
 
     /// This instruction with `change` made to its fields, none of which may be the mnemonic or the operand.
     fn with(mut self, change: impl FnOnce(&mut Fields)) -> Self {
-        change(Rc::make_mut(&mut self.0));
+        change(Arc::make_mut(&mut self.0));
         self
     }
 

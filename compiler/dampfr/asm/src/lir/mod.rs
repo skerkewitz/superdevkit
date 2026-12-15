@@ -17,7 +17,7 @@ pub mod place_check;
 pub mod printer;
 pub mod reg_contents;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use dampfr_frontend::collections::HashMap;
 
@@ -31,11 +31,11 @@ pub use operand::{Acc, Imm, Index, Label, LOperand, Mem, Owner, Raw, Width, FRAM
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LItem {
     Instr(LInstr),
-    Label(Rc<LLabel>),
-    Directive(Rc<LDirective>),
-    SourceLine(Rc<LSourceLine>),
+    Label(Arc<LLabel>),
+    Directive(Arc<LDirective>),
+    SourceLine(Arc<LSourceLine>),
     Function(Box<LFunction>),
-    Mark(Rc<LMark>),
+    Mark(Arc<LMark>),
 }
 
 // The passes copy blocks and functions all the time: a line is two words, and a copy of it shares what it says.
@@ -43,19 +43,19 @@ const _: () = assert!(size_of::<LItem>() == 16);
 
 impl LItem {
     pub fn label(l: LLabel) -> Self {
-        LItem::Label(Rc::new(l))
+        LItem::Label(Arc::new(l))
     }
 
     pub fn directive(d: LDirective) -> Self {
-        LItem::Directive(Rc::new(d))
+        LItem::Directive(Arc::new(d))
     }
 
     pub fn source_line(l: LSourceLine) -> Self {
-        LItem::SourceLine(Rc::new(l))
+        LItem::SourceLine(Arc::new(l))
     }
 
     pub fn mark(m: LMark) -> Self {
-        LItem::Mark(Rc::new(m))
+        LItem::Mark(Arc::new(m))
     }
 
     pub fn function(f: LFunction) -> Self {
@@ -252,8 +252,8 @@ pub struct Cycles {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LFunction {
-    pub proc: Rc<LDirective>,
-    pub endproc: Option<Rc<LDirective>>,
+    pub proc: Arc<LDirective>,
+    pub endproc: Option<Arc<LDirective>>,
     pub blocks: Vec<LBlock>,
 }
 

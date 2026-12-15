@@ -297,7 +297,7 @@ mod tests {
     use dampfr_mir::mir::{BlockId, Function, Instr, MType, Op};
 
     fn pos() -> SourcePos {
-        SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)
+        SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1)
     }
 
     fn build(m: &Module) -> ModuleLayout {

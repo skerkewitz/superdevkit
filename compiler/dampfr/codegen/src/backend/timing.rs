@@ -520,9 +520,9 @@ mod tests {
     use super::*;
     use dampfr_frontend::source::SourcePos;
     use dampfr_mir::mir::{Instr, MType, Op};
-    use std::rc::Rc;
+    use std::sync::Arc;
 
-    fn pos() -> SourcePos { SourcePos { file: Rc::new("t.c".to_string()), line: 1, col: 1 } }
+    fn pos() -> SourcePos { SourcePos { file: Arc::new("t.c".to_string()), line: 1, col: 1 } }
 
     #[test]
     fn empty_body_bound_is_finite() {
