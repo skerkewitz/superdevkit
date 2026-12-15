@@ -5,6 +5,7 @@ sources:
   - docs/ADR.md
   - docs/adr/*.md
   - README.md
+  - DAMPF.md
   - docs/roadmap.md
   - docs/history.md
   - docs/optimizations.md
@@ -28,7 +29,7 @@ built for the SNES with dampf, and for Linux, Windows and the web with the PC's 
 Rachael. Link [The superdevkit command](/reference/superdevkit) and [The web](/guide/the-web).
 
 1. **Why another C compiler** – the existing options for C on the SNES and why they were not
-   enough: the README's sentence on the compilers (Calypsi makes faster code than 816-tcc,
+   enough: `DAMPF.md`'s sentence on the compilers (Calypsi makes faster code than 816-tcc,
    PVSnesLib's compiler, and dampf's is faster than Calypsi's) and its table of the other ways,
    in prose or as a table; then the narrower problem dampf solves instead: fast SNES game code,
    not general C.
@@ -38,7 +39,7 @@ Rachael. Link [The superdevkit command](/reference/superdevkit) and [The web](/g
 3. **The PC build is the reference** – why the same source compiling with gcc matters: the game
    logic is tested on the PC, and dampf's result must match it bit for bit. Link
    [Writing C for dampf](/guide/writing-c).
-4. **Goals and non-goals** – both lists from the README, the goals with a sentence each.
+4. **Goals and non-goals** – both lists from `DAMPF.md`, the goals with a sentence each.
 5. **Where it stands** – what is done and what is not, from the README's status and the
    roadmap's milestones, with the latest frames-per-tick figure for Blubber Blasen against the
    naive code. Link [Roadmap](/inside/roadmap) and [Limits](/reference/limits).
@@ -47,7 +48,7 @@ Rachael. Link [The superdevkit command](/reference/superdevkit) and [The web](/g
 
 ## Pay attention to
 
-- The name: say in one sentence what *Dampf machen* means, as the README does.
+- The name: say in one sentence what *Dampf machen* means, as `DAMPF.md` does.
 - Blubber Blasen is the first user; name it, and say it is a game whose logic is C that also
   builds on the PC. Do not describe the game beyond that.
 - dampf builds a playable ROM of the game (the SNES platform layer); say so in *Where it

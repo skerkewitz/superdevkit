@@ -14,8 +14,8 @@ sources:
   - lib/desktop/main.c
   - lib/desktop/view.c
   - tools/web_check/README.md
-  - compiler/src/test/java/dampf/lib/SnesHardwareGuideTest.java
-  - compiler/src/test/java/dampf/lib/LibCostTest.java
+  - compiler/dampf/src/test/java/dampf/lib/SnesHardwareGuideTest.java
+  - compiler/dampf/src/test/java/dampf/lib/LibCostTest.java
 audience: Game programmers who write a game with the dev kit and test it on the desktop, on the web and in Mesen
 ---
 

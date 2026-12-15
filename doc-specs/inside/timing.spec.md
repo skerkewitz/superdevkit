@@ -2,17 +2,17 @@
 title: Exact timing
 sources:
   - docs/timing.md
-  - compiler/src/main/java/dampf/backend/Timing.java
-  - compiler/src/main/java/dampf/target/Cycles65816.java
-  - compiler/src/main/java/dampf/mir/CountedLoops.java
-  - compiler/src/main/java/dampf/backend/AsmWriter.java
-  - compiler/src/main/java/dampf/backend/IrqWindow.java
+  - compiler/dampf/src/main/java/dampf/backend/Timing.java
+  - compiler/dampf/src/main/java/dampf/target/Cycles65816.java
+  - compiler/dampf/src/main/java/dampf/mir/CountedLoops.java
+  - compiler/dampf/src/main/java/dampf/backend/AsmWriter.java
+  - compiler/dampf/src/main/java/dampf/backend/IrqWindow.java
   - dev/irq_check/src/*.c
-  - compiler/src/main/java/dampf/Compiler.java
-  - compiler/src/main/resources/dampf/include/dampf.h
-  - compiler/src/test/java/dampf/BudgetTest.java
-  - compiler/src/test/java/dampf/exec/Timing.java
-  - compiler/src/test/java/dampf/exec/ExamplesTimingTest.java
+  - compiler/dampf/src/main/java/dampf/Compiler.java
+  - compiler/dampf/src/main/resources/dampf/include/dampf.h
+  - compiler/dampf/src/test/java/dampf/BudgetTest.java
+  - compiler/dampf/src/test/java/dampf/exec/Timing.java
+  - compiler/dampf/src/test/java/dampf/exec/ExamplesTimingTest.java
 audience: Readers who want cycle-exact bounds for their code
 ---
 

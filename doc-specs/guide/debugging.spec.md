@@ -3,9 +3,9 @@ title: Debugging in Mesen
 sources:
   - README.md
   - docs/architecture.md
-  - compiler/src/main/java/dampf/backend/AsmWriter.java
+  - compiler/dampf/src/main/java/dampf/backend/AsmWriter.java
   - docs/testing.md
-  - compiler/src/test/resources/exec/calls.c
+  - compiler/dampf/src/test/resources/exec/calls.c
   - cli/src/main/java/superdevkit/project/Run.java
 audience: Users who want to step through their C code on the SNES
 ---
@@ -22,7 +22,7 @@ the generated assembly beside it.
    `superdevkit run snes` (`MESEN`), loading the debug file automatically, how Mesen finds the C
    sources (relative paths), opening from WSL.
 2. **Step through C** – what a breakpoint on a C line stops at and why there are fewer stops
-   than lines, with `compiler/src/test/resources/exec/calls.c` as the example. Name no Mesen
+   than lines, with `compiler/dampf/src/test/resources/exec/calls.c` as the example. Name no Mesen
    menu, key or command for it, since no source names them, and leave no TODO about them.
 3. **Read the assembly beside it** – what each C line looks like in the `.s` file: the source
    line, the processor state, a comment and the cycles per instruction. Show a short excerpt of

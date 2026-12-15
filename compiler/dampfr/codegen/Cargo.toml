@@ -1,0 +1,23 @@
+[package]
+name = "dampfr-codegen"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Track D of the dampf→Rust port)"
+
+[dependencies]
+dampfr-mir = { path = "../mir" }
+dampfr-frontend = { path = "../frontend" }
+dampfr-emu = { path = "../emu" }
+# the memory allocator of the command, see main.rs; without its features, which are for other uses
+mimalloc = { version = "0.1", default-features = false }
+
+[[bin]]
+name = "dampfr"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[lints]
+workspace = true

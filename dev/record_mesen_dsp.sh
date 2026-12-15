@@ -4,7 +4,7 @@
 # so the loop back is in it, and writes every DSP write with the driver's tick, "tick reg value".
 # Mesen calls the SPC700's callbacks only for a .spc, so this takes the song's export as
 # Krautrecker writes it (Export for SNES, with song.spc), not the stripped zip of the repository.
-#   dev/record_mesen_dsp.sh "Sprite Run.snes.zip" compiler/src/test/resources/rachael/sprite_run-mesen.txt
+#   dev/record_mesen_dsp.sh "Sprite Run.snes.zip" compiler/dampf/src/test/resources/rachael/sprite_run-mesen.txt
 # MESEN=<path> picks Mesen (default: MesenCE in .mesen/, dev/mesen.sh).
 set -e
 cd "$(dirname "$0")/.."

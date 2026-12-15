@@ -22,9 +22,9 @@ class SourceStampTest {
 
     private Path repository() throws Exception {
         Path home = tmp.resolve("kit");
-        Files.createDirectories(home.resolve("compiler/src/main/java/dampf"));
+        Files.createDirectories(home.resolve("compiler/dampf/src/main/java/dampf"));
         Files.createDirectories(home.resolve("cli/src/main/java/superdevkit"));
-        Files.writeString(home.resolve("compiler/src/main/java/dampf/Main.java"), "class Main {}\n");
+        Files.writeString(home.resolve("compiler/dampf/src/main/java/dampf/Main.java"), "class Main {}\n");
         Files.writeString(home.resolve("cli/src/main/java/superdevkit/Main.java"), "class Main {}\n");
         Files.writeString(home.resolve("build.gradle.kts"), "version = \"0.10.1\"\n");
         Files.createDirectories(home.resolve("lib"));
@@ -52,7 +52,7 @@ class SourceStampTest {
         Path home = repository();
         Path inst = installation(home);
         String before = SourceStamp.of(home);
-        Files.writeString(home.resolve("compiler/src/main/java/dampf/Main.java"), "class Main { int x; }\n");
+        Files.writeString(home.resolve("compiler/dampf/src/main/java/dampf/Main.java"), "class Main { int x; }\n");
         assertNotEquals(before, SourceStamp.of(home));
         Project.Error e = assertThrows(Project.Error.class, () -> Kit.checkInstalledFrom(home, inst));
         assertTrue(e.getMessage().contains("run ./gradlew installDist in " + home), e.getMessage());

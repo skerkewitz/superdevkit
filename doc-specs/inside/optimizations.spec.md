@@ -8,15 +8,15 @@ sources:
   - docs/optimizations-log.md
   - docs/subrange-types.md
   - docs/architecture.md
-  - compiler/src/main/java/dampf/Compiler.java
-  - compiler/src/main/java/dampf/mir/*.java
-  - compiler/src/main/java/dampf/backend/MirCodeGen.java
-  - compiler/src/main/java/dampf/backend/*Selection*.java
-  - compiler/src/main/java/dampf/backend/FrameLayout.java
-  - compiler/src/main/java/dampf/backend/PlaceColouring.java
-  - compiler/src/main/java/dampf/backend/RegisterChoice.java
-  - compiler/src/main/java/dampf/backend/Weights.java
-  - compiler/src/main/java/dampf/lir/*.java
+  - compiler/dampf/src/main/java/dampf/Compiler.java
+  - compiler/dampf/src/main/java/dampf/mir/*.java
+  - compiler/dampf/src/main/java/dampf/backend/MirCodeGen.java
+  - compiler/dampf/src/main/java/dampf/backend/*Selection*.java
+  - compiler/dampf/src/main/java/dampf/backend/FrameLayout.java
+  - compiler/dampf/src/main/java/dampf/backend/PlaceColouring.java
+  - compiler/dampf/src/main/java/dampf/backend/RegisterChoice.java
+  - compiler/dampf/src/main/java/dampf/backend/Weights.java
+  - compiler/dampf/src/main/java/dampf/lir/*.java
 audience: Readers who want to know why dampf's code is fast, or why a line compiled the way it did
 ---
 
@@ -52,7 +52,7 @@ latest overall figure against the naive code.
 
 - Take each pass and its order from `Optimizer.java` (which `Compiler` runs), and the code
   generator's steps and LIR passes from `MirCodeGen.java` and `Selection.java`, not from the
-  documents. Every pass the page names must exist in `compiler/src/main/java/dampf/` (`mir/`,
+  documents. Every pass the page names must exist in `compiler/dampf/src/main/java/dampf/` (`mir/`,
   `lir/`, `backend/`) and be run by the pipeline; where a document names a pass the code does
   not run, say it is not built or leave it out.
 - The current figures only as *Where things stand* in `docs/optimizations.md` gives them, with

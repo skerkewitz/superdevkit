@@ -3,12 +3,12 @@ title: The generated files
 sources:
   - README.md
   - docs/architecture.md
-  - compiler/src/main/java/dampf/Compiler.java
-  - compiler/src/main/java/dampf/snes/RomBuilder.java
-  - compiler/src/main/java/dampf/asm/DbgWriter.java
-  - compiler/src/main/java/dampf/backend/AsmWriter.java
-  - compiler/src/main/java/dampf/target/MasterCycles.java
-  - compiler/src/main/java/dampf/target/Cycles65816.java
+  - compiler/dampf/src/main/java/dampf/Compiler.java
+  - compiler/dampf/src/main/java/dampf/snes/RomBuilder.java
+  - compiler/dampf/src/main/java/dampf/asm/DbgWriter.java
+  - compiler/dampf/src/main/java/dampf/backend/AsmWriter.java
+  - compiler/dampf/src/main/java/dampf/target/MasterCycles.java
+  - compiler/dampf/src/main/java/dampf/target/Cycles65816.java
   - cli/src/main/java/superdevkit/project/Build.java
 audience: Users who open the files dampf writes next to the ROM
 ---
@@ -26,7 +26,7 @@ the same files for a game.
 2. **Reading the assembly** – the parts of one C line in the `.s` file: the source line header,
    the processor state, the instruction comments, the cycle counts (and "not taken/taken" for a
    branch), the sum for straight-line code. Show a real excerpt for a few lines of
-   `compiler/src/test/resources/exec/calls.c`.
+   `compiler/dampf/src/test/resources/exec/calls.c`.
 3. **Cycles** – what the numbers count (master cycles, each access at the speed of
    the memory it reaches), and what is not built
    yet (best and worst case per line with branches).
@@ -35,7 +35,7 @@ the same files for a game.
 
 ## Pay attention to
 
-- Build `compiler/src/test/resources/exec/calls.c` and take every excerpt from the files dampf writes; name the
+- Build `compiler/dampf/src/test/resources/exec/calls.c` and take every excerpt from the files dampf writes; name the
   backend that wrote them. Use the command of the README and of
   [Debugging in Mesen](/guide/debugging): `-o build/calls.sfc`, so the paths agree.
 - Before the first H2, one sentence on a game: `superdevkit build snes` writes the same files

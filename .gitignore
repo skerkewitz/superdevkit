@@ -1,6 +1,7 @@
 .gradle/
 build/
 *.class
+
 .idea/
 *.iml
 out/
@@ -12,6 +13,9 @@ tools/lab_test/playwright-report/
 docs/book/.vitepress/cache/
 docs/book/.vitepress/dist/
 __pycache__/
+
+# dampfr: Cargo's build output (compiled driver classes are *.class).
+compiler/dampfr/target/
 
 # The game's findings for the kit quote its code, which stays out of this repository (ADR-6F60Z819).
 docs/superkit-findings.md

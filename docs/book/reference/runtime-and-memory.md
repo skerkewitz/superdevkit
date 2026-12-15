@@ -275,21 +275,21 @@ RAM banks (copied to RAM at start-up), the header at `$80:FFC0` and the vectors 
 The rest of the bank is filled like the others.
 
 **Every function and every constant object** gets a segment of its own: `C_` and the function's
-name for code, `R_` and the object's name for constant data. A function that dampf has
-inlined at every call has no code of its own and no segment; it keeps its line in the timing
-report, marked `(inlined at every call, no code of its own)`. No segment is split over banks, so
-no function or constant object crosses a bank boundary. dampf packs the segments into banks,
+name for code, `R_` and the object's name for constant data. A function that dampf has inlined
+at every call has no code of its own and no segment; it keeps its line in the timing report,
+marked `(inlined at every call, no code of its own)`. No segment is split over banks, so no
+function or constant object crosses a bank boundary. dampf packs the segments into banks,
 largest first, each into the first bank with room. Its own linker knows the size of every
-segment after assembling and links once. With
-[`--assembler ca65`](/reference/command-line#assembler), [ld65](/glossary#ca65-and-ld65)
-cannot split a segment over banks either, and dampf links twice: once to measure every segment,
-then with a configuration that packs them in the same way. That configuration is written next
-to the ROM as `<name>.cfg`. For the execution test `compiler/src/test/resources/exec/calls.c`,
-built with `--entry test_main` and `--assembler ca65`, everything fits into bank `$80`, and only
+segment after assembling and links once. With [`--assembler
+ca65`](/reference/command-line#assembler), [ld65](/glossary#ca65-and-ld65) cannot split a
+segment over banks either, and dampf links twice: once to measure every segment, then with a
+configuration that packs them in the same way. That configuration is written next to the ROM as
+`<name>.cfg`. For the execution test `compiler/dampf/src/test/resources/exec/calls.c`, built
+with `--entry test_main` and `--assembler ca65`, everything fits into bank `$80`, and only
 `test_main` has a segment, because `add3`, `inc8` and `neg8` are inlined at every call:
 
 ```sh
-build/install/superdevkit/bin/dampf build --entry test_main --assembler ca65 -o build/calls.sfc compiler/src/test/resources/exec/calls.c
+build/install/superdevkit/bin/dampf build --entry test_main --assembler ca65 -o build/calls.sfc compiler/dampf/src/test/resources/exec/calls.c
 ```
 
 ```text [build/calls.cfg]

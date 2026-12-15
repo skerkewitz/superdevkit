@@ -4,9 +4,9 @@ sources:
   - README.md
   - cli/build.gradle.kts
   - lib/README.md
-  - compiler/src/main/java/dampf/Main.java
-  - compiler/src/main/java/dampf/ConfigFile.java
-  - compiler/src/main/java/dampf/frontend/Preprocessor.java
+  - compiler/dampf/src/main/java/dampf/Main.java
+  - compiler/dampf/src/main/java/dampf/ConfigFile.java
+  - compiler/dampf/src/main/java/dampf/frontend/Preprocessor.java
   - examples/hello/README.md
   - examples/hello/superdevkit.toml
   - examples/hello/src/hello.c

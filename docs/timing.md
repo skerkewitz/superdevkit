@@ -31,7 +31,8 @@ pointer `48-52`, the memory it reaches not being known) and every C line without
 it gets its sum (`[ 72 mc ]` for straight code, `[ 48-54 mc ]` when a conditional branch on the
 line is counted not taken for the best case and taken for the worst, `[ 258 mc + calls ]` when it
 calls a function); a line with a label inside it gets no sum, since a branch or jump reaching the
-label skips the instructions before it.
+label skips the instructions before it. A block move (`MVN`) shows the cycles of one byte; the sum of
+its line has them for every byte.
 
 ### Master cycles
 
@@ -71,7 +72,10 @@ CPU whatever it runs (level 3 below).
   Inside a block there are only forward branches over a few instructions and the code generator's
   small loops (shifts, copies), which it marks with their bound. A conditional branch costs 2 CPU
   cycles (12 master cycles from FastROM) when not taken, 3 (18) when taken. The jump table of a `switch` (`JMP (table,X)`) is a way out to every entry of
-  the table, each at the same cost.
+  the table, each at the same cost. A block move (`MVN`, a struct copy of 8 bytes and more) costs
+  its 7 CPU cycles once per byte: 46 master cycles a byte between variables, 44 out of constant
+  data in FastROM. The number of bytes is in A, and the analysis follows the constants in the
+  registers to the move (`BlockMoves`); where it is not known, the function is "unbounded".
 - **Across blocks** (level 2): the loops of the function, innermost first, each collapsed into
   one node: worst case = (rounds - 1) × the longest way round + the longest way out, best case =
   the shortest way out (no round). The rest is free of cycles: shortest and longest path to the

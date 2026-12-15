@@ -10,13 +10,13 @@ files Mesen needs.
 ## Set up Mesen
 
 Build the program with `dampf build`. This page uses
-`compiler/src/test/resources/exec/calls.c`, one of dampf's execution tests and a single C file
-that builds without the [kit](/glossary#dev-kit). The tests exist only in a checkout of the
-repository, so run the command from its top folder. The program's
-[entry function](/glossary#entry-function) is `test_main`:
+`compiler/dampf/src/test/resources/exec/calls.c`, one of dampf's execution tests and a single C
+file that builds without the [kit](/glossary#dev-kit). The tests exist only in a checkout of the
+repository, so run the command from its top folder. The program's [entry
+function](/glossary#entry-function) is `test_main`:
 
 ```sh
-build/install/superdevkit/bin/dampf build --entry test_main -o build/calls.sfc compiler/src/test/resources/exec/calls.c
+build/install/superdevkit/bin/dampf build --entry test_main -o build/calls.sfc compiler/dampf/src/test/resources/exec/calls.c
 ```
 
 Next to the ROM `calls.sfc`, dampf writes the generated assembly `calls.s` and the debug file
@@ -41,11 +41,12 @@ Open the ROM in Mesen with the `.dbg` file next to it. In the debugger's integra
 let Mesen load `.dbg` files automatically; then it reads the debug file every time you open
 the ROM.
 
-The debug file names the C sources relative to itself, as the path from the folder of the ROM
-to the source file. For the build above that is `../compiler/src/test/resources/exec/calls.c`;
-for a game it is the path from `build/snes/` to its `src/` folder, such as `../../src/hello.c`
-in `examples/hello`. Mesen finds the sources as long as they keep their place relative to the
-ROM, so move the ROM and the sources together or not at all.
+The debug file names the C sources relative to itself, as the path from the folder of the ROM to
+the source file. For the build above that is
+`../compiler/dampf/src/test/resources/exec/calls.c`; for a game it is the path from
+`build/snes/` to its `src/` folder, such as `../../src/hello.c` in `examples/hello`. Mesen finds
+the sources as long as they keep their place relative to the ROM, so move the ROM and the
+sources together or not at all.
 
 If you build in [WSL](/glossary#wsl) and run the Windows Mesen, open the ROM through
 `\\wsl.localhost\...`. The relative paths in the debug file then lead to the sources in the
@@ -86,7 +87,7 @@ This is line 30 of `calls.c` as the default build writes it:
 
 ```asm
 ; calls.c:30   small_result = inc8(-1);                                         [ 44 mc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 30
+        .dbg    line, "../compiler/dampf/src/test/resources/exec/calls.c", 30
                                     ; store i8 @_small_result, 0
         sep     #$20                ;                                                          18
         stz     _small_result       ;                                                          26

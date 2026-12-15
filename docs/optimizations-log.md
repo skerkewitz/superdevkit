@@ -2712,3 +2712,42 @@ Modes 0.993, Schach 0.992, Steinschlag 0.993, geometric mean 0.990; Blubber Blas
 tick with the CPU partner 292,600 to 289,705 (−1.0 %), solo 204,454 to 202,201 (−1.1 %), WRAM
 identical to `develop`'s build at the end of every tick of both runs, in its timing report 142
 worst cases smaller and none larger.
+
+## A store at a blank line went to every blank line (2026-12-13, on the examples)
+
+A correction, not an optimization. All blank lines of a listing were one object, and the register
+choice looks items up by object: a register stored at one blank line was stored at every blank line
+of the function, and dampf computed wrong results (`regress_store_at_blank_line`). Every blank line
+is an object of its own now. The same mix-up gave all of them one position, so choices with nothing
+in common counted as overlapping and waited for a later round; with the right positions some
+functions get other registers.
+
+| Example | Work per tick, before | After | Ratio |
+| --- | ---: | ---: | ---: |
+| Catchme | 45,545 | 45,504 | 0.999 |
+| Er-Tüp | 126,798 | 126,847 | 1.0004 |
+| Gruft | 129,117 | 128,265 | 0.993 |
+| modes | 52,977 | 52,809 | 0.997 |
+| Schach | 359,629 | 358,879 | 0.998 |
+
+The other seven examples' ROMs are the same byte for byte. Geometric mean of all twelve 0.999.
+Static worst cases: 35 smaller, 1046 the same, 5 larger: `setup_mode0` of modes, which runs on a
+change of mode (+6.2 %), and in Er-Tüp `autopilot` (+0.9 %), `ship_in_wall` (+0.7 %), `barrel` (+0.3 %) and
+`shots_update` (+0.2 %).
+
+## The moved loop test and a byte counter that steps first (2026-12-13, a wrong result fixed)
+
+`while (i != 0) { i--; s += w[i]; }` with a `uint8_t i` never ran. `Induction` makes the index
+`i - 1` a variable of its own and moves the loop's test to it (see "Affine values of a counter as
+variables"). It computed that index for the bound and for the start value in the counter's type:
+at the bound 0 a byte gives 255, not -1, and the moved test asked for an index of 256 or more. A
+start below the step had the same fault, so a loop that should run no round ran. The index is now
+computed in 16 bits in both places (`Affine.clone`), as the loop's own steps have it. The test
+moves as often as before.
+
+The examples' ROMs are the same byte for byte, and so is every program of `BackendOutputTest`: none
+had such a loop. In 150 random programs of counting loops (seeds 1 to 150) the old pass made 72
+wrong. The programs it had right take 0.05 % fewer cycles in all; the largest loss is 0.5 %
+(seed 58), the largest gain 1.6 %. A loss has one of two causes: the start value takes a 16-bit
+addition instead of an 8-bit one, once per loop, and where the index can be below 0 the moved test
+is a signed comparison. The unsigned one it was before is wrong for some values.

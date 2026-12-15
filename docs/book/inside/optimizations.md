@@ -130,7 +130,7 @@ optimization with a letter. The letters map to this page as follows:
 | J | Banks and placement | FastROM for all code and constant data, registers at constant addresses |
 | K | Peephole | A remembers every place it equals, `INC`/`DEC`, `STZ`, no `CMP #0`, `CPX #0` or `CPY #0` where the flags are set, `Peephole`, `KnownCarry` |
 | L | `switch` as jump table | `SwitchSelection`, where the table costs fewer cycles than the compares |
-| M | Copy and fill with `MVN`/`MVP` or DMA | Partly. A C struct assignment between two statically-banked addresses is `MVN`, a DMA-free block copy (ADR-6GHN6628); `examples/metasprite` 7.5 % faster. `MVP` and DMA copies not built. |
+| M | Copy and fill with `MVN`/`MVP` or DMA | Partly. A struct copy of 8 bytes and more between addresses whose banks are known is an `MVN`, a block copy without DMA, also out of constant data in ROM (ADR-6GHN6628); `examples/metasprite` 7.5 % faster. `MVP` and DMA copies not built. |
 | N | Values in X/Y | loop counters in X, a second index in Y, loop-invariant indexes in Y, an index through a pointer in Y, what A, X and Y hold across blocks, loads as transfers, `RegisterChoice` (also for part of a loop) |
 
 The optimizations not built yet (milestone M12) are on the [Roadmap](/inside/roadmap).
@@ -1681,19 +1681,19 @@ the end of the function needs to know which are rare, which block counts from a 
 
 Since 2026-11-19 the examples are the benchmark. `dev/bench_examples.sh` measures the work per
 tick of each, in master clocks without the main loop's waiting, and compares a change with a
-baseline on all of them. Code from MIR, FastROM, measured on 2026-11-28:
+baseline on all of them. Code from MIR, FastROM, measured on 2026-12-13:
 
 | Example | Work per tick, average | Busiest 60 ticks | In dampf's runtime |
 | --- | --- | --- | --- |
-| Er-Tüp | 127,288 | 248,627 | 1.1 % |
-| Schach | 359,938 | 507,249 | 1.2 % |
-| Steinschlag | 71,017 | 131,403 | 1.5 % |
+| Er-Tüp | 126,847 | 249,337 | 1.1 % |
+| Schach | 358,879 | 506,666 | 1.2 % |
+| Steinschlag | 71,081 | 131,681 | 1.5 % |
 | Mandelbrot | 74,389 | 87,262 | 62.9 % |
-| Catch Me | 45,526 | 142,665 | 20.5 % |
+| Catch Me | 45,504 | 142,622 | 20.5 % |
 | Hello | 79,854 | 80,856 | 50.3 % |
-| Mode 7 | 10,401 | 10,419 | 50.2 % |
-| Modes | 52,977 | 120,828 | 3.4 % |
-| Gruft | 127,110 | 399,048 | 7.5 % |
+| Mode 7 | 10,418 | 10,439 | 50.1 % |
+| Modes | 52,809 | 119,016 | 3.4 % |
+| Gruft | 128,265 | 420,197 | 7.4 % |
 
 Mandelbrot, Hello and Mode 7 spend half their work or more in the runtime, which neither code
 generator changes. The naive code generator was last compared on 2026-11-20, before the runtime

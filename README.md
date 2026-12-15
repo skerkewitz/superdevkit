@@ -5,8 +5,8 @@
 ## Download
 
 Pre-built for x64, Java and raylib in the zip:
-[Linux](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.0-linux-x64.zip),
-[Windows](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.0-windows-x64.zip),
+[Linux](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.1-linux-x64.zip),
+[Windows](https://github.com/skerkewitz/superdevkit/releases/latest/download/superdevkit-0.12.1-windows-x64.zip),
 or pick from the [releases page](https://github.com/skerkewitz/superdevkit/releases/latest).
 A game for the SNES needs nothing more; for the desktop a C compiler (on Windows,
 Visual Studio with "Desktop development with C++"), for the web Emscripten's `emcc`. The book's
@@ -17,7 +17,7 @@ Visual Studio with "Desktop development with C++"), for the web Emscripten's `em
 Five steps from the download to a ROM running in an emulator:
 
 1. Unpack the zip and put its `bin/` on your `PATH`. On Linux, for a home in
-   `~/superdevkit-0.12.0`, add `export PATH="$HOME/superdevkit-0.12.0/bin:$PATH"` to `~/.bashrc`;
+   `~/superdevkit-0.12.1`, add `export PATH="$HOME/superdevkit-0.12.1/bin:$PATH"` to `~/.bashrc`;
    on Windows, the zip's `QUICKSTART.md` has the PowerShell line.
 2. `superdevkit init mygame` — a new folder, a copy of the `hello` example.
 3. `cd mygame`
@@ -34,7 +34,7 @@ API, and runs on the Super Nintendo and, with the same picture pixel for pixel, 
 Linux and Windows and as a page in the browser. The kit holds:
 
 - **dampf**, the compiler: a subset of C to fast code for the WDC 65816, with the SNES as its one
-  target (see [dampf](#dampf) below);
+  target (see [DAMPF.md](DAMPF.md));
 - the **library** ([lib](lib/README.md)): the console API in C for the SNES, and
   [Rachael](lib/README.md#rachael), the SNES rebuilt in portable C, with a desktop frontend
   (a window, the keyboard and gamepads, recordings and replays) that also runs in the browser;
@@ -52,7 +52,7 @@ Linux and Windows and as a page in the browser. The kit holds:
 - the **book** ([online](https://skerkewitz.github.io/superdevkit/book/) from version 0.9.1,
   [docs/book](docs/book)): the user guide and the reference.
 
-Status: version 0.12.0. Milestones
+Status: version 0.12.1. Milestones
 M0 to M11 are done: M6 is dampf's own assembler and
 linker; with M5 Blubber Blasen (the kit's first user, a game in its own repository) builds its
 ROM with the kit and plays its recordings with the PC's checksums; with M7 a game builds and runs
@@ -74,68 +74,8 @@ lives in a folder of its own and names the home; the book's
 
 ## dampf
 
-![dampf](docs/assets/Dampf.jpg)
-
-The name: in German, *Dampf machen* ("make steam") means to get things moving fast. It also fits
-the steam factory of Blubber Blasen.
-
-dampf compiles all of Blubber Blasen and built a playable ROM of it, with the console API written
-in C in [lib/snes](lib/snes/README.md) (save RAM and sound effects came after the game left,
-[docs/sound.md](docs/sound.md)). During play the
-game took 0.79 frames per tick ([docs/optimizations.md](docs/optimizations.md#where-things-stand)). Since
-2026-11-19 the kit's own examples (`examples/`) are dampf's test cases and its benchmark
-(`dev/bench_examples.sh`), and the game's code is no longer in this repository
-([ADR-6F60Z819](docs/adr/6F60Z819-the-examples-replace-blubber-blasen-s-snapshot-as.md)). dampf computes a best and a
-worst case in master cycles for every function, and a function over its cycle budget
-(`DAMPF_BUDGET`) fails the build ([docs/timing.md](docs/timing.md)). The naive code generator,
-straight from the AST, stays as an independent reference (`--backend naive`): every test program
-is built with both and compared with the PC (clang).
-
-### Why
-
-The game's stage 3 needs a C compiler for the 65816 that makes fast code. Of the existing ones,
-Calypsi makes faster code than 816-tcc, PVSnesLib's compiler, and dampf's code is faster than
-Calypsi's. The other ways were no better:
-
-| Way | Result |
-| --- | --- |
-| llvm-mos | Good 6502 code, but no native 16-bit 65816 code generation. LLVM is a poor fit: it assumes many uniform registers and fixed-width values, while on the 65816 the operand width (8 or 16 bit) is processor state set by `REP`/`SEP`. |
-| Hand-written assembly for the whole game | Tried years ago and failed. Hand-written assembly for a few hot functions stays possible later, but should not be the plan. |
-
-We do not need a general C compiler. We need a compiler that makes SNES games fast. That is a much
-smaller and more focused problem, and it lets dampf make assumptions no general compiler can:
-
-- One CPU, one target. No portability layers.
-- A subset of C we define ourselves, and a checker that enforces it, so every assumption the
-  optimizer makes is guaranteed.
-- The whole program is always compiled at once, so every optimization sees everything (call
-  graph, all uses of every variable).
-- Hints in the source (as macros) give the compiler knowledge it cannot infer.
-- C is only the contract that keeps the same source compiling on the PC with gcc or clang. That is
-  what makes the code testable.
-
-### Goals and non-goals
-
-Goals:
-
-1. Fast 65816 code for SNES game logic: the game logic of Blubber Blasen's busiest scene fits in
-   at most 60 % of a frame.
-2. The same source compiles on the PC with gcc/clang and behaves **bit-identically** on both sides.
-3. Source-level debugging of the C code in Mesen.
-4. Readable output: the generated assembly is commented so a human can follow what each part is
-   meant to do.
-5. Correctness first: every optimization is checked automatically against a reference.
-6. Nothing to install for a SNES build. A release zip brings its own Java, and dampf preprocesses,
-   assembles and links with its own preprocessor, assembler and linker.
-
-Non-goals:
-
-- Full C, or C standard conformance beyond the subset.
-- Other CPUs or targets. The code keeps the 65816 core and the SNES target apart, but nothing is
-  built for a second target.
-- An own debugger. dampf uses Mesen.
-- Floating point.
-- Fast compilation. A game this size compiles in seconds either way.
+dampf is the compiler that turns C into fast SNES code. For the design rationale, goals and
+non-goals, see [DAMPF.md](DAMPF.md).
 
 ## Documents
 
@@ -240,7 +180,7 @@ dampf compiles a [subset of C](docs/subset.md); a build that uses something outs
 points here.
 
 ```bash
-dampf build --entry test_main -o build/calls.sfc compiler/src/test/resources/exec/calls.c   # one file, without the kit
+dampf build --entry test_main -o build/calls.sfc compiler/dampf/src/test/resources/exec/calls.c   # one file, without the kit
 superdevkit build snes examples/ertuep            # writes the argument file used below
 dampf check @examples/ertuep/build/snes/ertuep.args
 dampf build @examples/ertuep/build/snes/ertuep.args -o build/ertuep.sfc
@@ -295,7 +235,8 @@ for `./gradlew installDist` again, instead of compiling today's library and exam
 older dampf.
 
 ```
-compiler/      dampf, the compiler, with its emulator and the tests of the whole kit (Gradle subproject)
+compiler/      the two compilers: dampf/, the one the kit uses, with its emulator and the tests of the
+               whole kit (Gradle subproject), and dampfr/, the same compiler in Rust (see below)
 cli/           the superdevkit command: init, build, run, and the converters png and sfx (Gradle subproject)
 lib/           the dev kit's library: the console API (include/), the SNES (snes/), Rachael, the
                desktop; see its README.md
@@ -309,7 +250,7 @@ docs/          the working documents (see Documents); docs/book the user book (V
 doc-specs/     what each page of the book covers, and its sources
 ```
 
-Inside `compiler/src`:
+Inside `compiler/dampf/src`:
 
 ```
 main/antlr/dampf/parser/       C grammar from grammars-v4 (see its README.md)
@@ -332,6 +273,12 @@ main/resources/dampf/snes/     SNES runtime (start-up, header, vectors)
 test/java/dampf/               unit, execution, random, example and emulator tests; book source checks
 test/resources/exec/           execution test programs
 ```
+
+`compiler/dampfr` is dampf written in Rust ([ADR-6H7WYDFK](docs/adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md)),
+which no release brings yet: a Cargo workspace with the crates `frontend/`, `mir/`, `codegen/` (the
+command, `dampfr build ...`) and `emu/`, each with its README.md. `./gradlew build` compares it with
+dampf when Cargo is installed (the tasks `dampfr...Diff`), runs its unit tests and checks it with clippy
+([docs/testing.md](docs/testing.md#supporting-pieces)).
 
 ## Trademarks
 
