@@ -2,6 +2,9 @@ package superdevkit.project;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * The superdevkit folder a project builds with (ADR-6F3CJZBY and ADR-6F60Z9QJ): the one its
@@ -72,6 +75,35 @@ public record Kit(Path home) {
 
     public Path lib() {
         return home.resolve("lib");
+    }
+
+    /**
+     * dampfr, for a project with compiler = "dampfr" (ADR-6HB5FPXW): the one of the installation this
+     * command runs from (bin/), else, in a repository of the kit, the one Cargo built. Not on Windows yet.
+     */
+    public Path dampfr() throws Build.Failure {
+        return dampfr(installation(), System.getProperty("os.name"));
+    }
+
+    Path dampfr(Path installation, String system) throws Build.Failure {
+        if (system.toLowerCase(Locale.ROOT).startsWith("windows")) {
+            throw new Build.Failure("compiler = \"dampfr\" does not work on Windows yet: dampfr knows only the paths of Linux"
+                    + " so far; leave the line out of " + Project.FILE + " to build with dampf");
+        }
+        List<Path> places = new ArrayList<>();
+        if (installation != null) {
+            places.add(installation.resolve("bin/dampfr"));
+        }
+        if (SourceStamp.isRepository(home)) {
+            places.add(home.resolve("compiler/dampfr/target/release/dampfr"));
+        }
+        for (Path p : places) {
+            if (Files.isRegularFile(p)) {
+                return p;
+            }
+        }
+        throw new Build.Failure("no dampfr" + (places.isEmpty() ? "" : " at " + String.join(" or ", places.stream().map(Path::toString).toList()))
+                + ": it is built with Cargo (./gradlew installDist in the kit's repository, with Rust installed)");
     }
 
     /** dampf's headers (stdint.h, string.h, dampf.h), which the desktop compilers get too. */
