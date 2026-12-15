@@ -5,7 +5,7 @@ use dampfr_frontend::ast::Program;
 use dampfr_frontend::parse::ParseError;
 
 fn parse(src: &str) -> Result<Program, ParseError> {
-    let toks = dampfr_frontend::lex::lex(src, std::rc::Rc::new("t.c".to_string())).unwrap();
+    let toks = dampfr_frontend::lex::lex(src, std::sync::Arc::new("t.c".to_string())).unwrap();
     dampfr_frontend::parse::parse(toks)
 }
 

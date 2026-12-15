@@ -43,6 +43,10 @@ The commands that read C take `-I dir` and `-D name[=value]` for the preprocesso
 Exit codes mirror `dampfr-mir`: `0` success; `2` skip (the program needs something that is not
 ported; `skip:` on stderr says what); `1` hard failure, also for a program dampf refuses.
 
+dampfr compiles the functions of a program on all processors, callees first where a function needs what its
+callees have, to the same files for any number of threads (`src/backend/in_parallel.rs`, ADR-6H9BENVV).
+`DAMPFR_THREADS=n` sets the number; with `--opt-limit` there is one.
+
 A function written in assembly (DAMPF_ASM, `--replace`) is checked as dampf checks it: its analysis, and
 after the ROM is written its run against its C body, in `dampfr-emu` (`src/asm_check/`). One that starts the
 sound processor cannot run there: "not ported". `src/program.rs` has the steps from the checked program to

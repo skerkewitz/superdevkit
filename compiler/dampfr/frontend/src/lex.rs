@@ -5,7 +5,7 @@
 mod literal;
 
 use crate::source::SourcePos;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// A string literal: its characters, to show, and its bytes in C. A character is its UTF-8 bytes, as in
 /// gcc, an escape is one byte.
@@ -178,7 +178,7 @@ pub struct LexError {
 /// (`# 12 "file.c"`) say which file and line the text after them comes from, as Java's `SourceMap`
 /// reads them, and no token is made of them; `file` names the text before the first one. The column
 /// is that of the preprocessed text: a token after a macro's expansion on its line stands behind it.
-pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
+pub fn lex(src: &str, file: Arc<String>) -> Result<Vec<Tok>, LexError> {
     let mut file = file;
     let mut out: Vec<Tok> = Vec::new();
     let bytes = src.as_bytes();
@@ -215,7 +215,7 @@ pub fn lex(src: &str, file: Rc<String>) -> Result<Vec<Tok>, LexError> {
                 i += 1;
                 (line, col) = (at, 1);
                 if *file != name {
-                    file = Rc::new(name);
+                    file = Arc::new(name);
                 }
             }
             continue;
@@ -396,7 +396,7 @@ mod tests {
     use super::*;
 
     fn kinds(src: &str) -> Vec<TokKind> {
-        let toks = lex(src, Rc::new("<test>".into())).expect("lex ok");
+        let toks = lex(src, Arc::new("<test>".into())).expect("lex ok");
         toks.into_iter().map(|t| t.kind).collect()
     }
 

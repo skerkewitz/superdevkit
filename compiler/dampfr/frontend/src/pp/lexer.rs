@@ -9,7 +9,7 @@
 
 use super::token::{HideSet, Kind, Token};
 use super::Error;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The punctuators (C99 6.4.6) without the digraphs, longest first where one starts another.
 pub const PUNCTUATORS: &[&str] = &[
@@ -24,18 +24,18 @@ struct Lexer {
     s: Vec<char>,
     /// Line and column of every character of `s`, and of its end.
     at: Vec<(u32, u32)>,
-    file: Rc<str>,
+    file: Arc<str>,
     i: usize,
 }
 
 /// The tokens of a file; the last line ends in a `Newline` token even without a newline.
-pub fn lex(text: &str, file: &Rc<str>) -> Result<Vec<Token>, Error> {
+pub fn lex(text: &str, file: &Arc<str>) -> Result<Vec<Token>, Error> {
     Lexer::new(text, file).run()
 }
 
 /// The tokens of one line of text (a macro given on the command line, a pasted token), all at the
 /// given place.
-pub fn lex_line(text: &str, file: &Rc<str>, line: u32, col: u32) -> Result<Vec<Token>, Error> {
+pub fn lex_line(text: &str, file: &Arc<str>, line: u32, col: u32) -> Result<Vec<Token>, Error> {
     let mut out = lex(text, file)?;
     out.retain(|t| t.kind != Kind::Newline);
     for t in &mut out {
@@ -54,7 +54,7 @@ fn ident_part(c: char) -> bool {
 }
 
 impl Lexer {
-    fn new(text: &str, file: &Rc<str>) -> Lexer {
+    fn new(text: &str, file: &Arc<str>) -> Lexer {
         // phase 2: a backslash right before a newline joins the two lines; every character that
         // stays keeps its place in the file as written
         let chars: Vec<char> = text.chars().collect();

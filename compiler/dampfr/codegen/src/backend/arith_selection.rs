@@ -788,7 +788,7 @@ mod tests {
         fn loop_bound(&mut self, _: &str, _: u32) {}
     }
 
-    fn pos() -> SourcePos { SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1) }
+    fn pos() -> SourcePos { SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1) }
 
     fn fresh_fn() -> Function {
         let mut f = Function::new("test".to_string(), MType::Void, Some(pos()));

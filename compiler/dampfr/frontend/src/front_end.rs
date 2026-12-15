@@ -3,7 +3,7 @@
 
 use crate::collections::HashMap;
 use std::fmt;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::ast::Program;
 use crate::calls;
@@ -70,7 +70,7 @@ pub fn program(sources: &[Source]) -> Result<Checked, Vec<Error>> {
             let subset = e.outside_subset();
             Error { pos: e.pos, msg: e.msg, subset }
         })?;
-        lex::lex(&text, Rc::new(s.path.clone())).map_err(|e| Error::at(e.pos, e.msg))
+        lex::lex(&text, Arc::new(s.path.clone())).map_err(|e| Error::at(e.pos, e.msg))
     }).collect();
     let mut struct_names = HashMap::default();
     loop {

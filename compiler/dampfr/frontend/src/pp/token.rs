@@ -2,7 +2,7 @@
 
 use crate::collections::HashMap;
 use std::collections::BTreeSet;
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -20,30 +20,30 @@ pub enum Kind {
 
 /// The names of the macros a token may no longer expand (Prosser's hide set); `None` is the empty set.
 #[derive(Clone, Debug, Default)]
-pub struct HideSet(Option<Rc<BTreeSet<Rc<str>>>>);
+pub struct HideSet(Option<Arc<BTreeSet<Arc<str>>>>);
 
 impl HideSet {
     pub fn contains(&self, name: &str) -> bool {
         self.0.as_ref().is_some_and(|s| s.contains(name))
     }
 
-    pub fn with(&self, name: &Rc<str>) -> HideSet {
+    pub fn with(&self, name: &Arc<str>) -> HideSet {
         let mut s = self.0.as_deref().cloned().unwrap_or_default();
         s.insert(name.clone());
-        HideSet(Some(Rc::new(s)))
+        HideSet(Some(Arc::new(s)))
     }
 
     pub fn union(&self, other: &HideSet) -> HideSet {
         match (&self.0, &other.0) {
             (None, _) => other.clone(),
             (_, None) => self.clone(),
-            (Some(a), Some(b)) => HideSet(Some(Rc::new(a.union(b).cloned().collect()))),
+            (Some(a), Some(b)) => HideSet(Some(Arc::new(a.union(b).cloned().collect()))),
         }
     }
 
     pub fn intersection(&self, other: &HideSet) -> HideSet {
         match (&self.0, &other.0) {
-            (Some(a), Some(b)) => HideSet(Some(Rc::new(a.intersection(b).cloned().collect()))),
+            (Some(a), Some(b)) => HideSet(Some(Arc::new(a.intersection(b).cloned().collect()))),
             _ => HideSet(None),
         }
     }
@@ -56,9 +56,9 @@ impl HideSet {
 #[derive(Clone, Debug)]
 pub struct Token {
     pub kind: Kind,
-    pub text: Rc<str>,
+    pub text: Arc<str>,
     pub space: bool,
-    pub file: Rc<str>,
+    pub file: Arc<str>,
     pub line: u32,
     /// In UTF-16 units, as Java counts.
     pub col: u32,
@@ -89,8 +89,8 @@ impl Token {
 /// (`__VA_ARGS__` last for a variadic one) and its replacement list.
 #[derive(Debug)]
 pub struct Macro {
-    pub name: Rc<str>,
-    pub params: Option<Vec<Rc<str>>>,
+    pub name: Arc<str>,
+    pub params: Option<Vec<Arc<str>>>,
     pub variadic: bool,
     pub body: Vec<Token>,
 }
@@ -105,4 +105,4 @@ impl Macro {
     }
 }
 
-pub type Macros = HashMap<Rc<str>, Rc<Macro>>;
+pub type Macros = HashMap<Arc<str>, Arc<Macro>>;

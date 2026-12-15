@@ -9,7 +9,7 @@
 //! [`call_selection`] and [`crate::backend::switch_selection`].
 
 use dampfr_frontend::collections::{HashMap, HashSet};
-use std::cell::RefCell;
+use std::sync::Mutex;
 
 use dampfr_mir::loops as mir_loops;
 use dampfr_mir::mir::{BlockId, Function, InstrId, MType, Module, Op, Value};
@@ -379,11 +379,11 @@ fn basename(path: &str) -> &str {
 
 /// The text of the C lines, for the comments: each file is read once for a module.
 #[derive(Default)]
-pub struct SourceLines(RefCell<HashMap<String, Vec<String>>>);
+pub struct SourceLines(Mutex<HashMap<String, Vec<String>>>);
 
 impl SourceLines {
     fn text(&self, file: &str, line: u32) -> String {
-        let mut files = self.0.borrow_mut();
+        let mut files = self.0.lock().expect("no thread panicked while it read a file");
         if !files.contains_key(file) {
             files.insert(file.to_string(), Self::read(file));
         }
@@ -612,7 +612,7 @@ mod tests {
     use dampfr_mir::mir::{BinOp, BranchHint, CastKind, Instr, Pred};
 
     fn pos() -> SourcePos {
-        SourcePos::new(std::rc::Rc::new("t.c".to_string()), 1, 1)
+        SourcePos::new(std::sync::Arc::new("t.c".to_string()), 1, 1)
     }
 
     fn mk_module() -> Module {

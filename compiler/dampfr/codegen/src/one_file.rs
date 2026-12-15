@@ -2,7 +2,7 @@
 //! whole programs and reports every error as dampf does, has its own way ([`crate::driver`]).
 
 use std::process::ExitCode;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use dampfr_frontend::ast::Program;
 use dampfr_frontend::{check, lex, parse, pp};
@@ -18,7 +18,7 @@ pub fn lowered(path: &str, options: &pp::Options, entry: &str) -> Result<Lowered
 /// Preprocessor, lexer, parser and checker of one file, which must define `entry`.
 pub fn front_end(path: &str, options: &pp::Options, entry: &str) -> Result<Program, CompileError> {
     let src = pp::preprocess(path, options).map_err(|e| CompileError::Fail(e.to_string()))?;
-    let toks = lex::lex(&src, Rc::new(path.to_string())).map_err(|e| CompileError::Skip(format!("{}: lex: {}", e.pos, e.msg)))?;
+    let toks = lex::lex(&src, Arc::new(path.to_string())).map_err(|e| CompileError::Skip(format!("{}: lex: {}", e.pos, e.msg)))?;
     let mut prog = parse::parse(toks).map_err(|e| CompileError::Skip(format!("{}: parse: {}", e.pos, e.msg)))?;
     check::check(&mut prog).map_err(|e| CompileError::Skip(format!("{}: check: {}", e.pos, e.msg)))?;
     if !prog.functions.iter().any(|f| f.name == entry && f.body.is_some()) {

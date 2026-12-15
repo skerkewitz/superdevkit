@@ -260,14 +260,14 @@ mod tests {
     use super::*;
     use dampfr_frontend::source::SourcePos;
     use dampfr_mir::mir::{BranchHint, Instr, MType, Op, Value};
-    use std::rc::Rc;
+    use std::sync::Arc;
 
     fn mk_fn(name: &str) -> Function {
         Function::new(name.to_string(), MType::Void, None)
     }
 
     fn pos() -> SourcePos {
-        SourcePos { file: Rc::new("t.c".to_string()), line: 1, col: 1 }
+        SourcePos { file: Arc::new("t.c".to_string()), line: 1, col: 1 }
     }
 
     fn jump(target: BlockId) -> Instr {

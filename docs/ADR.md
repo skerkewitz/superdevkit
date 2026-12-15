@@ -137,6 +137,7 @@ document of its subject.
 | ADR-6H7WYDFK | [The Rust compiler is dampfr, and both compilers live in compiler/](adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md) | Accepted; amends ADR-6F3CJX8T, ADR-6F60Z9QJ; amended by ADR-6H97WQEH | 2026-12-14 |
 | ADR-6H93K8W0 | [dampfr takes its memory from mimalloc, its first dependency](adr/6H93K8W0-dampfr-takes-its-memory-from-mimalloc-its-first.md) | Accepted | 2026-12-14 |
 | ADR-6H97WQEH | [The assembler, linker and ROM builder of dampfr are a crate of their own](adr/6H97WQEH-the-assembler-linker-and-rom-builder-of-dampfr-are.md) | Accepted; amends ADR-6H7WYDFK | 2026-12-14 |
+| ADR-6H9BENVV | [dampfr compiles the functions of a program on all processors, to the same result](adr/6H9BENVV-dampfr-compiles-the-functions-of-a-program-on-all.md) | Accepted | 2026-12-15 |
 
 ## Former numbers
 

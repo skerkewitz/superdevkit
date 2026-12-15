@@ -1,10 +1,10 @@
 //! A negative byte constant is loaded with a high byte of 0. A callee takes the high byte of a
 //! byte parameter to be 0, so `#$FFFF` for an int8_t -1 gives it a wrong value.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 fn lir(src: &str) -> String {
-    let toks = dampfr_frontend::lex::lex(src, Rc::new("t.c".to_string())).expect("lex");
+    let toks = dampfr_frontend::lex::lex(src, Arc::new("t.c".to_string())).expect("lex");
     let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
     dampfr_frontend::check::check(&mut prog).expect("check");
     let speeds = dampfr_codegen::target::master_cycles::Code::fast();

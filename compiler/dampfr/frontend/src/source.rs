@@ -1,17 +1,17 @@
 //! Source positions. Matches Java's `dampf.frontend.SourcePos`.
 
 use std::fmt;
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourcePos {
-    pub file: Rc<String>,
+    pub file: Arc<String>,
     pub line: u32,
     pub col: u32,
 }
 
 impl SourcePos {
-    pub fn new(file: Rc<String>, line: u32, col: u32) -> Self {
+    pub fn new(file: Arc<String>, line: u32, col: u32) -> Self {
         Self { file, line, col }
     }
 }

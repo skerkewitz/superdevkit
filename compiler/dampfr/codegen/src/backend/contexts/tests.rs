@@ -27,7 +27,7 @@ fn a_contexts_frames_may_not_reach_the_first_page() {
 }
 
 fn program(src: &str) -> (Module, Contexts) {
-    let tokens = dampfr_frontend::lex::lex(src, std::rc::Rc::new("t.c".to_string())).unwrap_or_else(|e| panic!("lex: {}", e.msg));
+    let tokens = dampfr_frontend::lex::lex(src, std::sync::Arc::new("t.c".to_string())).unwrap_or_else(|e| panic!("lex: {}", e.msg));
     let mut program = dampfr_frontend::parse::parse(tokens).unwrap_or_else(|e| panic!("parse: {}", e.msg));
     dampfr_frontend::check::check(&mut program).unwrap_or_else(|e| panic!("check: {}", e.msg));
     let contexts = dampfr_mir::context_copies::run(&mut program, "test_main").expect("not refused");

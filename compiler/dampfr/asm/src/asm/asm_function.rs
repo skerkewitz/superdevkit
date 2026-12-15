@@ -31,7 +31,7 @@ use dampfr_frontend::source::SourcePos;
 use dampfr_frontend::collections::{HashMap, HashSet};
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The suffix of the symbol of an assembly function's own locals: `_<f>__locals`.
 pub const LOCALS: &str = "__locals";
@@ -133,7 +133,7 @@ pub fn assemble(file: &str, text: &str) -> Checked<ObjectFile> {
 }
 
 fn error(file: &str, line: usize, message: String) -> SourceError {
-    SourceError { pos: SourcePos::new(Rc::new(file.to_string()), line as u32, 1), message }
+    SourceError { pos: SourcePos::new(Arc::new(file.to_string()), line as u32, 1), message }
 }
 
 // ------------------------------------------------------------------ the state of the CPU

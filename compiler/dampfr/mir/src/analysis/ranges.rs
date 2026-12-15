@@ -12,7 +12,7 @@ use crate::mir::{
     BinOp, Block, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, Pred, Value,
 };
 use dampfr_frontend::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// Changes of one value before it is widened.
 pub const WIDEN_AFTER: u32 = 24;
@@ -157,7 +157,7 @@ pub struct Ranges {
     /// By the instruction's id.
     range: Vec<Option<Both>>,
     /// What holds in each block, by its id. A block that learns nothing shares its dominator's.
-    facts: Vec<Option<Rc<Facts>>>,
+    facts: Vec<Option<Arc<Facts>>>,
     /// Loop counters: Phi instr id → index into `loops_`.
     counters: HashMap<InstrId, usize>,
     /// What each counter's loop said in the last evaluation of the counter.
@@ -320,14 +320,14 @@ impl Ranges {
         self.facts = vec![None; f.blocks.len()];
         // first: what each block knows from the branch at the one entry predecessor
         for &b in rpo {
-            let mut facts = if b == f.entry() { Rc::default() } else { self.facts[idom[&b].0].clone().unwrap_or_default() };
+            let mut facts = if b == f.entry() { Arc::default() } else { self.facts[idom[&b].0].clone().unwrap_or_default() };
             // the edge from the one predecessor that is not a back edge: its condition holds in b
             let mut entries = f.blocks[b.0].preds.iter().filter(|&&p| p == b || !loops::dominates(b, p, idom));
             if let (Some(&p), None) = (entries.next(), entries.next()) {
                 if p != b {
                     if let Some(c) = condition(f, p, b) {
                         self.variable_conditions |= c.between_values(f);
-                        self.learn(f, &c, Rc::make_mut(&mut facts));
+                        self.learn(f, &c, Arc::make_mut(&mut facts));
                     }
                 }
             }

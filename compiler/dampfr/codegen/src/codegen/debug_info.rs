@@ -17,7 +17,7 @@ impl SourceFiles {
     pub fn rename(&mut self, f: &mut LFunction, name: &dyn Fn(&str) -> String) {
         for item in f.blocks.iter_mut().flat_map(|b| &mut b.items) {
             let LItem::Directive(d) = item else { continue };
-            let d = std::rc::Rc::make_mut(d);
+            let d = std::sync::Arc::make_mut(d);
             let [what, file, line] = d.args.as_mut_slice() else { continue };
             if d.kind != DirectiveKind::Dbg || what != "line" {
                 continue;

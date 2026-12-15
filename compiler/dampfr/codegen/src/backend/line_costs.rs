@@ -66,7 +66,7 @@ fn cost(ins: &LInstr, code: &Code, moved: Option<i64>) -> (u64, u64) {
 fn commit(blocks: &mut [LBlock], header: Option<(usize, usize)>, best: u64, worst: u64, labeled: bool, calls: bool) {
     let Some((b, i)) = header else { return; };
     let LItem::SourceLine(sl) = &mut blocks[b].items[i] else { return; };
-    *sl = std::rc::Rc::new(LSourceLine {
+    *sl = std::sync::Arc::new(LSourceLine {
         text: sl.text.clone(),
         cycles: if !labeled && worst > 0 && worst < UNBOUNDED as u64 {
             Some(Cycles { best: best as u32, worst: worst as u32, calls })

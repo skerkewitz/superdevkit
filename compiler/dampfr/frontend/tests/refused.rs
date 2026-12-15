@@ -2,12 +2,12 @@
 //! code that guessed a type or a size, or a panic. These are a few that need no Java to run; the gate
 //! `dampfrRefusedDiff` compares every error with Java's.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The error of a program: `main` is the body of `test_main`, `file` stands in front of it.
 fn refused(file: &str, main: &str) -> String {
     let src = format!("{file}\nvoid test_main(void) {{ {main} }}");
-    let toks = dampfr_frontend::lex::lex(&src, Rc::new("t.c".to_string())).unwrap();
+    let toks = dampfr_frontend::lex::lex(&src, Arc::new("t.c".to_string())).unwrap();
     let (pos, msg) = match dampfr_frontend::parse::parse(toks) {
         Err(e) => (e.pos, e.msg),
         Ok(mut prog) => match dampfr_frontend::check::check(&mut prog) {

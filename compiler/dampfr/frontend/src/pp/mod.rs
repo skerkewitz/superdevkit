@@ -20,7 +20,7 @@ mod token;
 
 use crate::source::SourcePos;
 use std::fmt;
-use std::rc::Rc;
+use std::sync::Arc;
 use token::Token;
 
 /// dampf's own headers, built into the binary: the files Java takes from its resources. The host's
@@ -101,7 +101,7 @@ pub struct Error {
 
 impl Error {
     fn at(msg: impl Into<String>, t: &Token) -> Error {
-        Error { pos: Some(SourcePos::new(Rc::new(t.file.to_string()), t.line, t.col)), msg: msg.into() }
+        Error { pos: Some(SourcePos::new(Arc::new(t.file.to_string()), t.line, t.col)), msg: msg.into() }
     }
 
     /// Whether the program uses something that dampf's subset of C leaves out, after which dampf
