@@ -183,7 +183,7 @@ pub fn run(
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, analyse, tracked, r, &mut block_weights, false, &mut block_loops, shape, None, limit);
+        n += rounds(lf, analyse, tracked, r, &mut block_weights, false, &mut block_loops, shape, &mut None, limit);
     }
     if n > 0 && limit.allows() && drop_flag_transfers(lf, shape) {
         limit.count("RegisterChoice flags", lf.name());
@@ -212,9 +212,10 @@ pub fn run_parts(
 ) -> usize {
     let mut block_weights: HashMap<usize, f64> = part_weights.clone();
     let mut block_loops: Vec<HashSet<usize>> = loops.to_vec();
+    let mut worst = worst.map(|of| WorstCase { of, now: None });
     let mut n = 0;
     for &r in &[Reg::X, Reg::Y] {
-        n += rounds(lf, analyse, tracked, r, &mut block_weights, true, &mut block_loops, shape, worst, limit);
+        n += rounds(lf, analyse, tracked, r, &mut block_weights, true, &mut block_loops, shape, &mut worst, limit);
     }
     if n > 0 && limit.allows() && drop_flag_transfers(lf, shape) {
         limit.count("RegisterChoice flags", lf.name());
@@ -222,12 +223,36 @@ pub fn run_parts(
     n
 }
 
+/// The worst case of the code as it is, which a change may not make larger. Finding it finishes a copy
+/// of the whole function, so it is found for the first change that is tried, if there is one, and
+/// then known for every register (Java's `RegisterChoice.WorstCase`).
+struct WorstCase<'a> {
+    of: &'a dyn Fn(&LFunction) -> i64,
+    now: Option<i64>,
+}
+
+impl WorstCase<'_> {
+    /// Before a change of `lf`.
+    fn before(&mut self, lf: &LFunction) {
+        self.now.get_or_insert_with(|| (self.of)(lf));
+    }
+
+    /// After it: whether the worst case grew. Then the change must be undone.
+    fn grew(&mut self, lf: &LFunction) -> bool {
+        let changed = (self.of)(lf);
+        if self.now.is_some_and(|now| changed > now) {
+            return true;
+        }
+        self.now = Some(changed);
+        false
+    }
+}
+
 /// One round of choosing for register `r` until nothing goes. The weights/loops maps are mutated
 /// to follow the new block structure after each `apply`. With `parts_only` the whole-function
 /// and whole-loop plans are skipped; each round tries one *part* of a loop (a subset of its
 /// blocks that leaves `r` alone), one group at a time, matching Java's `runParts` behaviour.
-/// With `worst = Some(f)`: after each apply, `worst(lf)` is compared to the previous worst case;
-/// a plan that makes it grow is reverted. Matches Java's undo in `rounds` when `partsOnly`.
+/// With `worst`: a plan that makes the worst case grow is reverted.
 fn rounds(
     lf: &mut LFunction,
     analyse: &dyn Fn(&LFunction) -> Analysis,
@@ -237,14 +262,10 @@ fn rounds(
     parts_only: bool,
     block_loops: &mut [HashSet<usize>],
     shape: ReturnShape,
-    worst: Option<&dyn Fn(&LFunction) -> i64>,
+    worst: &mut Option<WorstCase>,
     limit: &PassLimit,
 ) -> usize {
     let mut n = 0usize;
-    let mut worst_now: i64 = match worst {
-        Some(w) if parts_only => w(lf),
-        _ => 0,
-    };
     // Groups already taken as a part this phase: Java's `inPart`. A part plan whose replacements
     // are applied still names its group on the entry/exit loads/stores, so analysis sees it as
     // live; without this guard the group would be considered again every round and keep stealing
@@ -318,30 +339,20 @@ fn rounds(
         }
 
         let was_block = blocks_of_items(lf);
-        let before: Option<Vec<LItem>> = if parts_only && worst.is_some() {
-            Some(lf.items())
-        } else {
-            None
-        };
+        let before = worst.as_mut().map(|worst| {
+            worst.before(lf);
+            lf.items()
+        });
         let mut origin = apply(lf, &replace, &was_block);
-        // parts_only undo: if the finished code's worst case grew, revert. Matches Java's
-        // `rounds` block `if (partsOnly) { long now = worst.applyAsLong(lf); ... }` — `n--`
-        // cancels the `n += chosen` below since `chosen == 1` in parts-only mode.
-        let mut undone = 0usize;
-        if parts_only {
-            if let (Some(w), Some(before)) = (worst, before) {
-                let now = w(lf);
-                if now > worst_now {
-                    lf.rebuild(before);
-                    origin = was_block;
-                    undone = 1;
-                } else {
-                    worst_now = now;
-                }
-            }
+        // a plan that makes the finished code's worst case grow is undone; it does not count
+        // (there is one plan a round then)
+        if let (Some(worst), Some(before)) = (worst.as_mut(), before) && worst.grew(lf) {
+            lf.rebuild(before);
+            origin = was_block;
+            chosen = 0;
         }
         follow(lf, &origin, block_weights, block_loops);
-        n += chosen - undone;
+        n += chosen;
     }
 }
 
