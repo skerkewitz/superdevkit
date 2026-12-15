@@ -141,6 +141,7 @@ indexed_pointer
 induction_tests_moved
 inlined_everywhere
 licm_likely
+licm_loads
 locals
 loop_bounds
 loop_collapse

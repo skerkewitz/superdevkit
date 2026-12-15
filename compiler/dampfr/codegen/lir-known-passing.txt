@@ -108,6 +108,7 @@ context_copies
 expression_types
 interrupts
 licm_likely
+licm_loads
 mul_by_256
 names_in_scope
 pair_loops

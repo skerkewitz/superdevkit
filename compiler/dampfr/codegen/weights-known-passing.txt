@@ -76,6 +76,7 @@ induction_tests_moved
 inlined_everywhere
 inlined_outer_loop
 licm_likely
+licm_loads
 loop_bounds
 loop_collapse
 loop_test_moved
