@@ -1,6 +1,6 @@
 # The labs' tests
 
-Playwright tests of the two pages in `tools/`, in headless Chromium.
+Playwright tests of the pages in `tools/`, in headless Chromium.
 
 `brr_lab.spec.js` tests [`tools/brr_lab.html`](../brr_lab.html): opening a folder
 with and without `sfx.json`, loading files and copying them into the open folder, the cards
@@ -20,6 +20,16 @@ the outline, editing a colour, the snapshot and the view options, and saving and
 recipe. The last test saves the PNG, runs the installed `superdevkit png tiles` on it and compares
 the palette with the one the Lab shows.
 
+`map_lab.spec.js` tests [`tools/map_lab.html`](../map_lab.html) on the level files of
+`examples/catchme`, `examples/steinschlag` and `examples/ertuep`: every tile against the rule of `maze.c`, painting, filling, erasing, undo and
+redo, saving (only the changed row differs, unknown keys stay, a file changed on disk is not
+overwritten without asking), files with mistakes, and the download of a browser that cannot write
+into a folder, the kinds a level has once, the numbers per level, the layers (choosing, hiding,
+painting the one behind), the rules of auto-tiling, palettes, objects, and pictures changed on disk; new
+pictures, kinds, types of object, levels and files. A script error in the page fails the test. One test runs the installed
+`superdevkit map` on levels without any order in them and compares the look of every cell with the one the page draws. `SLOW_DISK=100 npx playwright test map_lab` makes
+the stand-in disk slow, which shows a test that does not wait.
+
 Once, to install Playwright and its browser (into `~/.cache/ms-playwright`):
 
 ```bash
@@ -28,5 +38,5 @@ npm ci
 npx playwright install --only-shell chromium
 ```
 
-Then `npx playwright test` here, or `./gradlew build` (`BrrLabTest` runs both, which skips with a message
+Then `npx playwright test` here, or `./gradlew build` (`BrrLabTest` runs them all, which skips with a message
 when Playwright is not installed, and installs the distribution first for the tests against the converters).

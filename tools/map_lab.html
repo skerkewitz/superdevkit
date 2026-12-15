@@ -1,0 +1,2060 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map Lab</title>
+<!--
+  Map Lab: the editor of a game's levels, its *.map.json files (tools/map_lab.md has the format).
+
+  Open the game's folder (where superdevkit.toml is): the page finds its level files and the
+  pictures they name. A level is a grid of cells, each of a kind ("wall", "crumb"); the kind says
+  how the cell looks, so one paints walls and sees the bevels and corners the game draws.
+  Over the cells lie the objects (waves, checkpoints), behind them the pictures of a second layer.
+
+  Saving: Chrome and Edge write the file back into the folder (File System Access API); other
+  browsers read the folder and offer the changed file as a download. The document is changed in
+  place: keys this page does not know are kept as they are.
+
+  Self-contained: no network, no libraries. Open the file in a browser.
+-->
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --line: #dddcd7;
+  --accent: #3157c8; --accent-text: #ffffff; --warn: #b4441c; --sel: #e8edfb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181b; --panel: #212226; --text: #ececee; --muted: #9c9ca3; --line: #34353b;
+    --accent: #7d9bf0; --accent-text: #0e1220; --warn: #f08a5d; --sel: #2a3150;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.bar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.bar h1 { font-size: 18px; margin: 0 8px 0 0; }
+.grow { flex: 1; }
+button, select, input[type=number], input[type=text] {
+  font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  border-radius: 8px; padding: 5px 10px;
+}
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button[aria-pressed=true] { background: var(--sel); border-color: var(--accent); }
+.note { color: var(--muted); font-size: 13px; }
+#errors { margin: 0; padding: 8px 14px 8px 32px; color: var(--warn); }
+#errors:empty { display: none; }
+#work { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px 1fr; }
+#work.ruled { grid-template-columns: 240px 1fr 260px; }
+#side { padding: 10px; display: flex; flex-direction: column; min-height: 0; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); }
+#kinds { list-style: none; margin: 0; padding: 0; overflow: auto; min-height: 160px; flex: 0 1 auto; }
+#layers, #types, #object, #values, #pictures { flex: none; }
+#layers { border-bottom: 1px solid var(--line); margin-bottom: 10px; padding-bottom: 4px; }
+#layers div { display: flex; gap: 6px; margin-bottom: 6px; }
+#layers [data-layer] { flex: 1; text-align: left; }
+#layers svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+#layers .eye { padding: 5px 7px; }
+#layers .eye[aria-pressed=false] { color: var(--muted); }
+#layers .eye[aria-pressed=true] .slash { display: none; }
+#pictures select, #pictures > button, #rules select, #rules > button { width: 100%; margin-bottom: 8px; }
+.sheet { position: relative; touch-action: none; cursor: crosshair; border: 1px solid var(--line); margin-bottom: 8px; }
+.sheet canvas { display: block; width: 100%; image-rendering: pixelated; }
+.sheet i { position: absolute; pointer-events: none; outline: 2px solid #fff; box-shadow: 0 0 0 3px #000a; }
+#rules { padding: 10px; overflow: auto; background: var(--panel); border-left: 1px solid var(--line); }
+#rules h2 { font-size: 15px; margin: 0 0 8px; }
+#rules p { margin: 0 0 8px; }
+#rules .blocks { position: sticky; top: -10px; z-index: 1; max-height: 50vh; overflow: auto; background: var(--panel); padding: 3px 3px 0; margin: 0 -3px; }
+.rule { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; cursor: pointer; }
+.rule.chosen { border-color: var(--accent); background: var(--sel); }
+.rule button { padding: 1px 7px; }
+.around { display: grid; grid-template-columns: repeat(3, 22px); gap: 2px; }
+.around button { width: 22px; height: 22px; padding: 0; border-radius: 3px; line-height: 1; }
+.around [data-is="+"] { background: #2f8f4e; color: #fff; }
+.around [data-is="-"] { background: #b3402e; color: #fff; }
+.variants { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; min-width: 100px; }
+.variants button { padding: 0; border-radius: 3px; }
+.variants canvas { display: block; width: 32px; height: 32px; image-rendering: pixelated; }
+.moves { display: flex; gap: 4px; width: 100%; }
+#rules details label { display: block; }
+#rules .field { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+#rules .field input:not([type=checkbox]), #rules .field select { width: 130px; margin: 0; min-width: 0; }
+#rules .field input[type=number] { width: 78px; }
+#rules .field.wide input { flex: 1; width: auto; }
+#rules section { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+#rules .choice { cursor: pointer; border: 1px solid transparent; border-radius: 8px; padding: 3px; }
+#rules .choice.chosen { border-color: var(--accent); background: var(--sel); }
+#rules .choice canvas { width: 32px; height: 32px; image-rendering: pixelated; object-fit: contain; flex: none; }
+#rules .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#rules .warn { color: var(--warn); font-size: 13px; }
+#rules .path { font-size: 13px; overflow-wrap: anywhere; }
+#side > button { flex: none; margin-top: 4px; }
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); min-width: 340px; padding: 18px; }
+dialog::backdrop { background: #0006; }
+dialog h2 { font-size: 17px; margin: 0 0 12px; }
+dialog label { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+dialog input, dialog select { width: 200px; }
+dialog div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#values label { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+#values input { width: 84px; }
+#types button { width: 100%; display: flex; justify-content: space-between; margin-bottom: 6px; }
+#object label { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+#object input, #object select { width: 118px; }
+#object:not(:empty), #values:not(:empty) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+#kinds button {
+  width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 6px;
+}
+#kinds canvas { width: 32px; height: 32px; image-rendering: pixelated; border: 1px solid var(--line); }
+.count { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.count.wrong { color: var(--warn); font-weight: 600; }
+#view { overflow: auto; padding: 16px; }
+#stage { position: relative; width: max-content; touch-action: none; cursor: crosshair; }
+#map { display: block; position: relative; }
+#stage canvas { image-rendering: pixelated; }
+#stage.greys { filter: grayscale(1); }
+.swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-bottom: 8px; }
+.swatches button { aspect-ratio: 1; padding: 0; border-radius: 4px; border: 1px solid var(--line); }
+.swatches button[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 1px; }
+.strip { display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin-bottom: 6px; border: 1px solid var(--line); }
+.strip i { flex: 1; }
+#rules .slot { padding: 8px 0 2px; }
+#rules .field input[type=range] { width: 150px; padding: 0; }
+#rules .field input[type=color] { width: 60px; height: 30px; padding: 2px; }
+#behind, #objects, #grid, #hover { position: absolute; left: 0; top: 0; pointer-events: none; }
+#objects.dim { opacity: .55; }
+#map.dim { opacity: .35; }
+#grid {
+  inset: 0;
+  background-image: linear-gradient(to right, #ffffff48 1px, transparent 1px),
+    linear-gradient(to bottom, #ffffff48 1px, transparent 1px);
+}
+#hover { outline: 2px solid #fff; box-shadow: 0 0 0 3px #000a; }
+#status { padding: 5px 14px; border-top: 1px solid var(--line); background: var(--panel); min-height: 30px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Map Lab</h1>
+  <button id="open" class="primary">Open game folder</button>
+  <input id="files" type="file" webkitdirectory multiple hidden>
+  <select id="file" aria-label="Level file" hidden></select>
+  <button id="newFile" hidden>New file</button>
+  <select id="level" aria-label="Level" hidden></select>
+  <button id="levels" disabled title="Name and size, a new one, a copy, delete">Level...</button>
+  <button id="save" disabled title="Ctrl+S">Save</button>
+  <span id="folder" class="note">Open the folder of a game, where its superdevkit.toml is.</span>
+  <span class="grow"></span>
+  <button id="paint" aria-pressed="true" title="B">Paint</button>
+  <button id="fill" aria-pressed="false" title="F">Fill</button>
+  <button id="undo" disabled title="Ctrl+Z">Undo</button>
+  <button id="redo" disabled title="Ctrl+Y or Ctrl+Shift+Z">Redo</button>
+  <button id="showRules" aria-pressed="false" title="R">Settings</button>
+  <button id="showSheets" aria-pressed="false" title="P">Pictures</button>
+  <button id="showColours" aria-pressed="false" title="C">Colours</button>
+  <button id="greys" aria-pressed="false" title="V: the brightness alone, to see whether what is in front stands out">Greys</button>
+  <button id="showGrid" aria-pressed="true" title="G">Grid</button>
+  <label class="note">Zoom
+    <select id="zoom"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>6</option></select>
+  </label>
+</div>
+<ul id="errors" role="alert"></ul>
+<div id="work">
+  <div id="side"><div id="layers" aria-label="Layers"></div><ul id="kinds" aria-label="Kinds of cell"></ul><div id="types"></div><div id="object"></div><div id="pictures"></div><button id="add" hidden></button><div id="values"></div></div>
+  <div id="view"><div id="stage" hidden>
+    <canvas id="behind"></canvas><canvas id="map"></canvas><canvas id="objects"></canvas><div id="grid"></div><div id="hover" hidden></div>
+  </div></div>
+  <div id="rules" aria-label="Settings" hidden></div>
+</div>
+<dialog id="ask"></dialog>
+<input id="picture" type="file" accept="image/png" multiple hidden>
+<div id="status" class="note">Left button: paint. Right button: erase. Middle button: take the kind under the pointer. Keys 1 to 9: choose a kind.</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const TILE = 8;
+
+/* ---- the document: reading, checking, writing ------------------------------------------------ */
+
+/* What is wrong with a level file, as a list of sentences; empty when it can be edited. sheetTiles
+   has the number of 8 x 8 tiles of each sheet that was loaded, sheetWidth its width in pixels. */
+function check(doc, sheetTiles, sheetWidth) {
+  const errors = [];
+  const isObject = x => x !== null && typeof x === "object" && !Array.isArray(x);
+  if (!isObject(doc)) return ["the file is not a JSON object"];
+  if (doc.map_lab !== 1) return ["\"map_lab\" is " + JSON.stringify(doc.map_lab) + ", this page knows version 1"];
+  if (!Number.isInteger(doc.cell) || doc.cell < TILE || doc.cell > 64 || doc.cell % TILE) {
+    return ["\"cell\" (pixels) has to be a multiple of 8, from 8 to 64"];
+  }
+  if (!Array.isArray(doc.kinds) || !doc.kinds.length) return ["\"kinds\" has to list at least one kind of cell"];
+  if (!Array.isArray(doc.levels) || !doc.levels.length) return ["\"levels\" has to list at least one level"];
+  /* A block is a piece of a sheet as large as a cell; they count from 0 in reading order. */
+  const block = (who, sheet, b) => {
+    if (!Object.hasOwn(sheetTiles, sheet)) errors.push(who + ": no sheet " + JSON.stringify(sheet));
+    else if (!Number.isInteger(b) || b < 0 || b >= Math.floor(sheetTiles[sheet] / perCell)) {
+      errors.push(who + ": the sheet " + sheet + " has no block " + JSON.stringify(b));
+    }
+  };
+  if (doc.palettes !== undefined && !isObject(doc.palettes)) return ["\"palettes\" has to be an object"];
+  for (const [name, list] of Object.entries(doc.palettes || {})) {
+    if (!name || Object.hasOwn(doc.sheets || {}, name)) errors.push("palette " + JSON.stringify(name) + ": it needs a name that no sheet has");
+    if (!Array.isArray(list) || !list.length || list.length > 16 || !list.every(c => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))) {
+      errors.push("palette " + name + " needs 1 to 16 colours such as \"#f8c840\"");
+    }
+  }
+  const palette = (who, name) => {
+    if (typeof name !== "string" || !Object.hasOwn(doc.palettes || {}, name) && !Object.hasOwn(doc.sheets || {}, name)) errors.push(who + ": no palette and no sheet " + JSON.stringify(name));
+  };
+  const perCell = (doc.cell / TILE) ** 2, chars = new Set(), names = new Set();
+  doc.kinds.forEach((k, i) => {
+    if (!isObject(k)) { errors.push("kind " + (i + 1) + " is not an object"); return; }
+    const who = "kind " + (k.name || i + 1);
+    if (typeof k.name !== "string" || !k.name) errors.push(who + " has no name");
+    else if (names.has(k.name)) errors.push(who + " is there twice");
+    names.add(k.name);
+    if (typeof k.char !== "string" || !/^[ -~]$/.test(k.char)) errors.push(who + ": \"char\" has to be one ASCII character");
+    else if (chars.has(k.char)) errors.push(who + ": the character '" + k.char + "' is taken");
+    chars.add(k.char);
+    if (k.unique !== undefined && typeof k.unique !== "boolean") errors.push(who + ": \"unique\" has to be true or false");
+    if (k.palette !== undefined) palette(who, k.palette);
+    const rules = ["tiles", "edges", "blocks", "auto"].filter(n => k[n] !== undefined);
+    if (k.joins !== undefined && (!Array.isArray(k.joins) || !k.joins.every(j => doc.kinds.some(o => o?.name === j)))) {
+      errors.push(who + ": \"joins\" has to list names of kinds");
+    }
+    if (!rules.length) return;
+    if (rules.length > 1) { errors.push(who + " has both \"" + rules.join("\" and \"") + "\""); return; }
+    if (!Object.hasOwn(sheetTiles, k.sheet)) { errors.push(who + ": no sheet " + JSON.stringify(k.sheet)); return; }
+    const room = sheetTiles[k.sheet], inSheet = t => Number.isInteger(t) && t >= 0 && t < room;
+    if (k.edges !== undefined) {
+      if (!inSheet(k.edges) || !inSheet(k.edges + 15)) errors.push(who + ": \"edges\" needs 16 tiles of the sheet, which has " + room);
+    } else if (k.blocks !== undefined) {
+      if (!Array.isArray(k.blocks) || ![1, 3].includes(k.blocks.length)) errors.push(who + ": \"blocks\" needs 1 block or 3 (top, middle, bottom)");
+      else k.blocks.forEach(b => block(who, k.sheet, b));
+    } else if (k.auto !== undefined) {
+      if (!Array.isArray(k.auto) || !k.auto.length) { errors.push(who + ": \"auto\" needs at least one rule"); return; }
+      k.auto.forEach((a, n) => {
+        const at = who + ", rule " + (n + 1);
+        if (!isObject(a) || !/^[-+?]{3} [-+?]\+[-+?] [-+?]{3}$/.test(a.around)) { errors.push(at + ": \"around\" needs three times three of + - ? with a + in the middle"); return; }
+        if (a.mirror !== undefined && !["x", "y", "xy"].includes(a.mirror)) errors.push(at + ": \"mirror\" has to be x, y or xy");
+        if (!Array.isArray(a.blocks) || !a.blocks.length) errors.push(at + ": \"blocks\" needs at least one block");
+        else a.blocks.forEach(b => block(at, k.sheet, b));
+      });
+    } else if (!Array.isArray(k.tiles) || k.tiles.length !== perCell) {
+      errors.push(who + ": \"tiles\" needs " + perCell + " entries");
+    } else if (!k.tiles.every(t => t === null || inSheet(t))) {
+      errors.push(who + ": a tile is not in the sheet, which has " + room);
+    }
+  });
+  if (doc.kinds[0].unique) errors.push("the first kind is what erasing leaves, it cannot be unique");
+  const values = doc.values === undefined ? {} : doc.values;
+  if (!isObject(values)) return [...errors, "\"values\" has to be an object"];
+  for (const [name, range] of Object.entries(values)) {
+    if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isInteger) || range[0] > range[1]) {
+      return [...errors, "value " + name + " needs its smallest and its largest number"];
+    }
+  }
+  if (doc.behind !== undefined) {
+    const b = doc.behind;
+    if (!isObject(b) || !(b.speed > 0 && b.speed <= 1) || !Array.isArray(b.pictures) || !b.pictures.length) {
+      return [...errors, "\"behind\" needs a speed above 0 and up to 1, and pictures"];
+    }
+    b.pictures.forEach((p, i) => {
+      const who = "picture " + (i + 1) + " behind";
+      if (!isObject(p) || !Array.isArray(p.rows) || !p.rows.length || !p.rows.every(r => typeof r === "string")) {
+        errors.push(who + ": \"rows\" has to be a list of texts"); return;
+      }
+      if (p.palette !== undefined) palette(who, p.palette);
+      if (!Number.isInteger(p.from) || (i ? p.from <= b.pictures[i - 1].from : p.from !== 0)) errors.push(who + ": \"from\" has to be 0 for the first, then rise");
+      const rows = p.rows.map(r => r.split(" "));
+      if (rows.some(r => r.length !== rows[0].length)) errors.push(who + ": its rows are not equally long");
+      rows.flat().forEach(c => { if (/^\d+m?$/.test(c)) block(who, p.sheet, parseInt(c)); else errors.push(who + ": " + JSON.stringify(c) + " is no block"); });
+    });
+  }
+  const pictureIn = (who, pic) => {
+    const [w, h] = pic.size || [1, 1];
+    if (pic.palette !== undefined && !Object.hasOwn(sheetTiles, pic.palette)) errors.push(who + ": its \"palette\" has to name a sheet, there is no " + JSON.stringify(pic.palette));
+    block(who, pic.sheet, pic.block);
+    block(who, pic.sheet, pic.block + (h - 1) * Math.floor(sheetWidth[pic.sheet] / doc.cell) + w - 1);
+  };
+  const types = doc.objects === undefined ? {} : doc.objects;
+  if (!isObject(types)) return [...errors, "\"objects\" has to be an object"];
+  const isRange = x => Array.isArray(x) && x.length === 2 && x.every(Number.isInteger) && x[0] <= x[1];
+  for (const [name, t] of Object.entries(types)) {
+    if (!isObject(t) || ![t.snap].flat().every(n => Number.isInteger(n) && n >= 1) || Array.isArray(t.snap) && t.snap.length !== 2) {
+      return [...errors, "object " + name + ": \"snap\" (pixels) has to be 1 or more, or two such numbers (across, down)"];
+    };
+    if (t.sheet !== undefined) pictureIn("object " + name, t);
+    if (t.count !== undefined && !isRange(t.count)) return [...errors, "object " + name + ": \"count\" needs the smallest and the largest number"];
+    if (t.fields !== undefined && !isObject(t.fields)) return [...errors, "object " + name + ": \"fields\" has to be an object"];
+    for (const [field, f] of Object.entries(t.fields || {})) {
+      if (["type", "x", "y"].includes(field)) return [...errors, "object " + name + ": a field cannot be called " + field];
+      if (isRange(f)) continue;
+      if (!isObject(f) || !Object.keys(f).length || !Object.values(f).every(isObject)) {
+        return [...errors, "object " + name + ": " + field + " needs two numbers (smallest, largest) or its choices"];
+      }
+      for (const [choice, pic] of Object.entries(f)) {
+        if (pic.sheet !== undefined) pictureIn("object " + name + ", " + choice, pic);
+      }
+    }
+    for (const [key, range] of [["picture", false], ["carries", false], ["repeat", true]]) {
+      if (t[key] !== undefined && (!t.fields?.[t[key]] || Array.isArray(t.fields[t[key]]) !== range)) {
+        return [...errors, "object " + name + ": \"" + key + "\" has to name a field with " + (range ? "numbers" : "choices")];
+      }
+    }
+  }
+  doc.levels.forEach((l, i) => {
+    const who = "level " + (isObject(l) && l.name || i + 1);
+    if (!isObject(l) || !Array.isArray(l.rows) || !l.rows.length || !l.rows.every(r => typeof r === "string" && r.length)) {
+      errors.push(who + ": \"rows\" has to be a list of texts"); return;
+    }
+    if (l.palettes !== undefined && !isObject(l.palettes)) errors.push(who + ": \"palettes\" has to be an object");
+    else for (const names of Object.entries(l.palettes || {})) for (const n of names) palette(who, n);
+    for (const [name, [min, max]] of Object.entries(values)) {
+      const v = l.values?.[name];
+      if (!Number.isInteger(v) || v < min || v > max) errors.push(who + ": " + name + " has to be a number from " + min + " to " + max);
+    }
+    if (l.objects !== undefined && !Array.isArray(l.objects)) errors.push(who + ": \"objects\" has to be a list");
+    else (l.objects || []).forEach((o, n) => {
+      const at = who + ", object " + (n + 1);
+      if (!isObject(o) || !Object.hasOwn(types, o.type)) { errors.push(at + ": no type " + JSON.stringify(o?.type)); return; }
+      if (!Number.isInteger(o.x) || o.x < 0 || o.x >= l.rows[0].length * doc.cell) errors.push(at + ": its x is not in the level");
+      if (!types[o.type].line && (!Number.isInteger(o.y) || o.y < 0 || o.y >= l.rows.length * doc.cell)) errors.push(at + ": its y is not in the level");
+      for (const [field, f] of Object.entries(types[o.type].fields || {})) {
+        const v = o[field];
+        if (Array.isArray(f) ? !Number.isInteger(v) || v < f[0] || v > f[1] : !Object.hasOwn(f, v)) errors.push(at + ": " + field + " cannot be " + JSON.stringify(v));
+      }
+    });
+    l.rows.forEach((r, y) => {
+      if (r.length !== l.rows[0].length) errors.push(who + ", row " + (y + 1) + ": " + r.length + " cells, the first row has " + l.rows[0].length);
+      const bad = [...r].find(c => !chars.has(c));
+      if (bad !== undefined) errors.push(who + ", row " + (y + 1) + ": no kind has the character '" + bad + "'");
+    });
+  });
+  return errors;
+}
+
+/* The file's text: JSON indented by 2, with what is short and has no texts in a list on one line
+   (a kind, an object, a list of numbers). The document itself is never one line. */
+function write(doc) {
+  const short = v => v === null || typeof v !== "object" ? JSON.stringify(v)
+    : Array.isArray(v) ? (v.every(x => x === null || typeof x === "number") ? "[" + v.map(short).join(", ") + "]" : null)
+    : Object.values(v).every(x => short(x) !== null)
+      ? (Object.keys(v).length ? "{ " + Object.entries(v).map(([k, x]) => JSON.stringify(k) + ": " + short(x)).join(", ") + " }" : "{}") : null;
+  const text = (v, indent) => {
+    const one = indent === "" ? null : short(v);
+    if (one !== null && (one.length <= 110 || typeof v !== "object" || v === null)) return one;
+    const inner = indent + "  ", list = Array.isArray(v);
+    if (list && v.length && v.every(x => /^#[0-9a-f]{6}$/i.test(x))) {   // a palette: eight colours a line
+      const lines = Array.from({ length: Math.ceil(v.length / 8) }, (_, i) => inner + v.slice(i * 8, i * 8 + 8).map(x => JSON.stringify(x)).join(", "));
+      return "[\n" + lines.join(",\n") + "\n" + indent + "]";
+    }
+    return (list ? "[" : "{") + "\n" + (list ? v.map(x => inner + text(x, inner))
+      : Object.entries(v).map(([k, x]) => inner + JSON.stringify(k) + ": " + text(x, inner))).join(",\n") + "\n" + indent + (list ? "]" : "}");
+  };
+  return text(doc, "") + "\n";
+}
+
+/* ---- the state ------------------------------------------------------------------------------- */
+
+let project = null;        // { name, read(path): File or null, write(path, text) or null }
+let maps = [];             // the paths of the level files
+let path = null;           // the one that is open
+let doc = null, level = 0;
+let onDisk = "";           // its text when it was read or last written
+let sheets = {};           // name -> ImageBitmap
+let pixels = {};           // name -> the picture's colour numbers and its palette, { width, height, data, colours }, or null when it has none
+let backdrop = "#000";
+let kindOf = new Map();    // character -> its kind
+let cells = [];            // the open level: rows of characters
+let objects = [];          // and its objects, the list in the document
+let type = null;           // the type of object one places with the tool "objects"
+let selected = null;       // the chosen object, one of objects
+let seen = {};             // name -> when the picture of the sheet was changed, to see a new one
+let current = 0;           // the kind one paints with, an index of doc.kinds
+let tool = "paint";        // or "fill"
+let layer = "level";       // the layer one edits: or "objects", "behind"
+const hidden = new Set();  // the layers that are not shown
+let picture = 0;           // the picture behind whose sheet is open
+let stamp = { x: 0, y: 0, w: 1, h: 1 };   // the blocks of it one paints with, in blocks of the sheet
+let mirrored = false;      // and whether they are mirrored
+let rule = 0;              // the chosen rule of the current kind
+let choice = null;         // the chosen choice of a field of the current type: [field, choice], null: the type itself
+let notes = {};            // name -> what is odd about the picture of the sheet, a list of sentences
+let swatch = null;         // the palette that is open in the panel Colours
+let marked = new Set();    // and its marked colours; none: the sliders change all but colour 0
+let panel = null;          // what is open at the right: "settings", "sheets", "colours" or null
+let undoList = [], redoList = [];   // edits: { level, cells: [{ x, y, from, to }], value: { name, from, to } or none,
+                           // objects, behind, kinds: { from, to } (the whole of it before and after) or none,
+                           // doc: { from, to, levelFrom, levelTo } (the whole document) or none }
+let savedAt = null;        // the last edit of undoList when the file was saved, null: none
+
+const isDirty = () => (undoList.at(-1) || null) !== savedAt;
+
+/* ---- the folder ------------------------------------------------------------------------------ */
+
+const SKIP = new Set(["build", "node_modules"]);   // and everything that starts with a dot
+const skipped = name => name.startsWith(".") || SKIP.has(name);
+
+async function projectOfHandle(root) {
+  async function list(end, dir = root, prefix = "") {
+    const found = [];
+    for await (const [name, h] of dir.entries()) {
+      if (h.kind === "directory") { if (!skipped(name)) found.push(...await list(end, h, prefix + name + "/")); }
+      else if (name.toLowerCase().endsWith(end)) found.push(prefix + name);
+    }
+    return found;
+  }
+  async function handle(p, create = false) {
+    const parts = p.split("/");
+    let dir = root;
+    for (const d of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(d, { create });
+    return dir.getFileHandle(parts.at(-1), { create });
+  }
+  return {
+    name: root.name, maps: await list(".map.json"), pictures: () => list(".png"),
+    read: async p => { try { return await (await handle(p)).getFile(); } catch (e) { return null; } },
+    write: async (p, data) => { const w = await (await handle(p, true)).createWritable(); await w.write(data); await w.close(); },
+  };
+}
+
+/* A browser that only reads folders: the files as the input element lists them. */
+function projectOfFiles(list) {
+  const files = new Map([...list].map(f => [f.webkitRelativePath.split("/").slice(1).join("/"), f]));
+  const ending = end => [...files.keys()].filter(p => p.toLowerCase().endsWith(end) && !p.split("/").some(skipped));
+  return {
+    name: list[0].webkitRelativePath.split("/")[0],
+    maps: ending(".map.json"), pictures: async () => ending(".png"),
+    read: async p => files.get(p) || null, write: null,
+  };
+}
+
+const mayLeave = () => !isDirty() || confirm("The changes in " + path + " are not saved. Discard them?");
+
+async function openProject(p) {
+  project = p;
+  maps = p.maps.sort();
+  listFiles();
+  $("newFile").hidden = !p.write;
+  if (maps.length) { await openFile(maps[0]); return; }
+  close();
+  $("folder").textContent = p.name;
+  showErrors([p.name + " has no level file: a file whose name ends in .map.json" + (p.write ? ". New file makes one." : "")]);
+}
+function listFiles() {
+  $("file").replaceChildren(...maps.map(m => new Option(m)));
+  $("file").hidden = maps.length < 2;
+}
+
+function close() {
+  doc = null; path = null; cells = []; objects = []; selected = null; type = null;
+  picture = 0; stamp = { x: 0, y: 0, w: 1, h: 1 }; mirrored = false; rule = 0; choice = null; notes = {}; pending = []; swatch = null; marked.clear();
+  for (const id of ["layers", "pictures", "rules"]) $(id).replaceChildren();
+  undoList = []; redoList = []; savedAt = null;
+  $("stage").hidden = true; $("level").hidden = true; $("kinds").replaceChildren(); $("values").replaceChildren(); $("types").replaceChildren(); $("object").replaceChildren();
+  update();
+}
+
+async function openFile(p) {
+  close();
+  path = p; $("file").value = p;
+  $("folder").textContent = project.name + "/" + p + (project.write ? "" : " (this browser cannot write into a folder: Save downloads the file)");
+  let d;
+  try {
+    const f = await project.read(p);
+    if (!f) throw new Error("it is not there any more");
+    onDisk = await f.text();
+    d = JSON.parse(onDisk);
+  } catch (e) { showErrors([p + " cannot be read: " + e.message]); return; }
+  const read = await readSheets(d), errors = read.errors;
+  errors.push(...check(d, read.sizes, read.widths));
+  showErrors(errors);
+  if (errors.length) return;
+  doc = d; takeSheets(read);
+  if (!read.listed) $("folder").textContent += ", not in superdevkit.toml yet: the game gets it once it is listed there as a file of maps, under [levels]";
+  current = Math.min(1, doc.kinds.length - 1);
+  showDoc(0);
+}
+
+/* Shows the document after it was opened or changed as a whole. */
+function showDoc(at) {
+  kindOf = new Map(doc.kinds.map(k => [k.char, k]));
+  current = Math.min(current, doc.kinds.length - 1);
+  if (!doc.objects?.[type]) type = Object.keys(doc.objects || {})[0] || null;
+  if (choice && !doc.objects?.[type]?.fields?.[choice[0]]?.[choice[1]]) choice = null;
+  if (!hasLayer(layer)) layer = "level";
+  if (doc.behind) picture = Math.min(picture, doc.behind.pictures.length - 1);
+  $("level").replaceChildren(...doc.levels.map((l, i) => new Option(l.name || "level " + (i + 1), i)));
+  $("level").hidden = doc.levels.length < 2;
+  const view = $("view"), x = view.scrollLeft, y = view.scrollTop;
+  showLevel(Math.min(at, doc.levels.length - 1));
+  view.scrollLeft = x; view.scrollTop = y;
+}
+
+/* Sheets taken out of the document stay in memory, for undo. */
+function takeSheets(read) {
+  pixels = { ...pixels, ...read.pixels }; recoloured.clear();
+  sheets = { ...sheets, ...read.sheets }; seen = { ...seen, ...read.seen }; notes = { ...notes, ...read.notes };
+}
+function sheetSizes() {
+  const own = Object.keys(doc.sheets || {}).filter(n => sheets[n]), of = f => Object.fromEntries(own.map(n => [n, f(sheets[n])]));
+  return [of(s => Math.floor(s.width / TILE) * Math.floor(s.height / TILE)), of(s => s.width)];
+}
+
+async function readSheets(d) {
+  const r = { sheets: {}, pixels: {}, sizes: {}, widths: {}, seen: {}, notes: {}, errors: [], listed: true };
+  let toml = "";
+  try { toml = await (await project.read("superdevkit.toml")).text(); } catch (e) { /* none: no note about it */ }
+  if (toml && !toml.includes('"' + path + '"')) r.listed = false;
+  for (const [name, file] of Object.entries(d && d.sheets || {})) {
+    try {
+      const f = await project.read(String(file));
+      if (!f) throw new Error("not in the folder");
+      r.sheets[name] = await createImageBitmap(f);
+      r.sizes[name] = Math.floor(r.sheets[name].width / TILE) * Math.floor(r.sheets[name].height / TILE);
+      r.widths[name] = r.sheets[name].width;
+      r.seen[name] = f.lastModified;
+      const png = new Uint8Array(await f.arrayBuffer());
+      r.notes[name] = about(png, r.sheets[name], d.cell);
+      if (toml && !toml.includes('"' + file + '"')) r.notes[name].push("Not in superdevkit.toml yet: the game gets it once it is listed there, under [graphics].");
+      r.pixels[name] = await indices(png);
+    } catch (e) { r.errors.push("sheet " + name + " (" + file + "): " + e.message); }
+  }
+  return r;
+}
+
+/* Coming back from a paint program or a text editor: shows the pictures as they are now, and the
+   level file when it was changed there and has no changes here. */
+let refreshing = false;
+async function refresh() {
+  if (!doc || !project.write || refreshing || saving || stroke || $("ask").open || pending.length) return;
+  refreshing = true;
+  try {
+    const d = doc, p = path, f = await project.read(p);
+    if (f && !isDirty() && await f.text() !== onDisk && d === doc && !isDirty()) {
+      const at = level, view = $("view"), x = view.scrollLeft, y = view.scrollTop;
+      await openFile(p);
+      if (doc && doc.levels[at]) showLevel(at);
+      view.scrollLeft = x; view.scrollTop = y;
+      return;
+    }
+    let changed = false;
+    for (const [name, file] of Object.entries(d.sheets || {})) {
+      const now = await project.read(file);
+      if (now && now.lastModified !== seen[name]) changed = true;
+    }
+    if (!changed) return;
+    const read = await readSheets(d);
+    if (d !== doc) return;
+    const errors = [...read.errors, ...(read.errors.length ? [] : check(d, read.sizes, read.widths))];
+    showErrors(errors);
+    if (errors.length) return;                                   // the old pictures stay until the file is right
+    takeSheets(read);
+    setBackdrop(); drawLevel(); renderKinds(); renderPictures(); renderRules(); update();
+    $("status").textContent = "The pictures have changed and were read again.";
+  } finally { refreshing = false; }
+}
+window.addEventListener("focus", refresh);
+
+/* What would keep the game from using a picture as tiles. */
+function about(png, image, cell) {
+  const list = [], size = image.width + " x " + image.height;
+  if (png[25] !== 3) list.push("Not an indexed PNG: the build needs one with a palette of at most 16 colours. The Pixel Lab makes one.");
+  if (png[25] === 3 && image.height === 1 && image.width <= 16) return list;     // a strip of colours: only its palette is used
+  if (image.width % TILE || image.height % TILE) list.push("Its size, " + size + ", is not a multiple of 8.");
+  else if (image.width < cell || image.height < cell) list.push("Smaller than a cell: it has no block.");
+  return list;
+}
+
+/* The colour numbers and the palette of an indexed PNG, as the build reads it (gfx/Png.java): 8 bits a
+   pixel, not interlaced, colours 0 to 15. The browser's own reader gives colours only, and two
+   numbers can have the same. null for any other picture: it keeps its colours. */
+async function indices(png) {
+  const v = new DataView(png.buffer), parts = [];
+  let plte = null;
+  for (let i = 8; i + 8 <= png.length; i += 12 + v.getUint32(i)) {
+    const body = png.subarray(i + 8, i + 8 + v.getUint32(i)), kind = v.getUint32(i + 4);
+    if (kind === 0x504C5445) plte = body; else if (kind === 0x49444154) parts.push(body);      // PLTE, IDAT
+  }
+  if (png[24] !== 8 || png[25] !== 3 || png[28] || !plte) return null;
+  const width = v.getUint32(16), height = v.getUint32(20), data = new Uint8Array(width * height);
+  const raw = new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (width + 1)];
+    for (let x = 0; x < width; x++) {
+      const at = y * width + x, a = x ? data[at - 1] : 0, b = y ? data[at - width] : 0, c = x && y ? data[at - width - 1] : 0;
+      const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
+      data[at] = raw[y * (width + 1) + 1 + x]
+        + (filter === 1 ? a : filter === 2 ? b : filter === 3 ? a + b >> 1 : filter === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0);
+    }
+  }
+  if (data.some(n => n > 15)) return null;
+  return { width, height, data, colours: Array.from({ length: 16 }, (_, i) => hex(plte[i * 3] || 0, plte[i * 3 + 1] || 0, plte[i * 3 + 2] || 0)) };
+}
+const hex = (...rgb) => "#" + rgb.map(n => n.toString(16).padStart(2, "0")).join("");
+
+function showErrors(list) {
+  $("errors").replaceChildren(...list.map(t => { const li = document.createElement("li"); li.textContent = t; return li; }));
+}
+
+$("open").onclick = async () => {
+  if (!mayLeave()) return;
+  if (!window.showDirectoryPicker) { $("files").click(); return; }
+  let root;
+  try { root = await window.showDirectoryPicker({ mode: "readwrite" }); } catch (e) { return; }
+  await openProject(await projectOfHandle(root));
+};
+$("files").onchange = async e => {
+  const list = [...e.target.files];
+  e.target.value = "";
+  if (list.length) await openProject(projectOfFiles(list));
+};
+$("file").onchange = async e => {
+  if (mayLeave()) await openFile(e.target.value); else e.target.value = path;
+};
+$("level").onchange = e => showLevel(+e.target.value);
+
+let saving = false;        // a save is on its way; a second one would take its file for someone else's
+async function save() {
+  flush();
+  if (!doc || !isDirty() || saving) return;
+  saving = true;
+  try { await saveNow(); } finally { saving = false; }
+}
+async function saveNow() {
+  const text = write(doc), at = undoList.at(-1) || null, p = path;
+  if (project.write) {
+    try {
+      const f = await project.read(p);
+      if (f && await f.text() !== onDisk && !confirm(p + " was changed by someone else since it was opened. Overwrite it?")) return;
+      await project.write(p, text);
+    } catch (e) { showErrors([p + " was not saved: " + e.message]); return; }
+    showErrors([]);
+    $("folder").textContent = project.name + "/" + p + " saved at " + new Date().toLocaleTimeString("en-GB");
+  } else {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = p.split("/").at(-1); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  if (p !== path) return;
+  onDisk = text; savedAt = at;
+  update();
+}
+$("save").onclick = save;
+window.addEventListener("beforeunload", e => { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+/* ---- drawing --------------------------------------------------------------------------------- */
+
+/* The palette a kind or a picture behind has in the open level: the one it names or its sheet's, unless
+   the level puts another in its place. A sheet's name stands for the colours of its picture. */
+const slotOf = thing => thing.palette ?? thing.sheet;
+const inLevel = slot => doc.levels[level].palettes?.[slot] ?? slot;
+const coloursOf = name => doc.palettes?.[name] ?? pixels[name]?.colours ?? null;
+
+/* The picture of a thing's sheet in its palette. An object's is not the level's to replace: sprites
+   have palettes of their own. */
+const recoloured = new Map();   // sheet and palette -> { text (the colours it was made with), canvas }
+function imageOf(thing, name = inLevel(slotOf(thing))) {
+  const { sheet } = thing, p = pixels[sheet], colours = coloursOf(name);
+  if (name === sheet || !p || !colours) return sheets[sheet];
+  const key = sheet + "/" + name, text = colours.join(), old = recoloured.get(key);
+  if (old?.text === text) return old.canvas;
+  const canvas = el("canvas", { width: p.width, height: p.height }), g = canvas.getContext("2d"), image = g.createImageData(p.width, p.height);
+  const out = new Uint32Array(image.data.buffer);
+  const rgba = Array.from({ length: 16 }, (_, i) => { const n = parseInt((colours[i] || "#000000").slice(1), 16); return i ? (255 << 24 | (n & 255) << 16 | n & 0xFF00 | n >> 16) >>> 0 : 0; });
+  p.data.forEach((n, i) => { out[i] = rgba[n]; });
+  g.putImageData(image, 0, 0);
+  recoloured.set(key, { text, canvas });
+  return canvas;
+}
+
+/* Colour 0 of the first sheet, which the SNES shows where every layer is transparent. */
+function setBackdrop() {
+  const first = Object.keys(doc.sheets || {})[0];
+  backdrop = first && (coloursOf(inLevel(first)) || pixels[first]?.colours)?.[0] || "#000";
+  $("stage").style.backgroundColor = backdrop;
+}
+
+function drawTile(g, s, tile, px, py) {
+  const across = Math.floor(s.width / TILE);
+  g.drawImage(s, tile % across * TILE, Math.floor(tile / across) * TILE, TILE, TILE, px, py, TILE, TILE);
+}
+
+/* A piece of a sheet as large as a cell, counted from 0 in reading order. */
+function drawBlock(g, s, block, px, py, mirrorX, mirrorY) {
+  const c = doc.cell, across = Math.floor(s.width / c);
+  const from = [s, block % across * c, Math.floor(block / across) * c, c, c];
+  if (!mirrorX && !mirrorY) { g.drawImage(...from, px, py, c, c); return; }
+  g.save(); g.translate(px + (mirrorX ? c : 0), py + (mirrorY ? c : 0)); g.scale(mirrorX ? -1 : 1, mirrorY ? -1 : 1); g.drawImage(...from, 0, 0, c, c); g.restore();
+}
+
+/* The first rule of "auto" that fits a cell, and how it is mirrored: { n, x, y }; null for none. A
+   pattern has the nine cells row by row: + for one that joins, - for one that does not, ? for any.
+   Beyond the level's edge the kind goes on. */
+function ruleFor(kind, same) {
+  for (const [n, a] of kind.auto.entries()) {
+    const around = a.around.replaceAll(" ", ""), m = a.mirror || "";
+    for (const [x, y] of [[false, false], [true, false], [false, true], [true, true]]) {
+      if (x && !m.includes("x") || y && !m.includes("y")) continue;
+      const fits = [...around].every((c, i) => {
+        const dx = i % 3 - 1, dy = Math.floor(i / 3) - 1;
+        return c === "?" || i === 4 || (c === "+") === (same(x ? -dx : dx, y ? -dy : dy) !== false);
+      });
+      if (fits) return { n, x, y };
+    }
+  }
+  return null;
+}
+
+/* Which of n variants cell (x, y) shows: scattered, but always the same at the same place. */
+function variant(x, y, n) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0;
+  h = Math.imul(h ^ h >>> 13, 1274126177);
+  return ((h ^ h >>> 16) >>> 0) % n;
+}
+
+/* One cell at (px, py). same(dx, dy): does the cell next to it join, being of the same kind or one
+   that the kind "joins" (undefined outside the level)? A tile of "edges" is chosen by its own four neighbours, tile by tile: 1 up, 2 right, 4
+   down, 8 left. Of three "blocks" the top is where the kind begins, the bottom where it ends. */
+function drawCell(g, kind, px, py, same) {
+  const n = doc.cell / TILE;
+  if (doc.behind && g.canvas.id === "map") g.clearRect(px, py, doc.cell, doc.cell);
+  else { g.fillStyle = backdrop; g.fillRect(px, py, doc.cell, doc.cell); }
+  if (kind.blocks) {
+    const part = kind.blocks.length === 1 || same(0, -1) === false ? 0 : same(0, 1) === false ? 2 : 1;
+    drawBlock(g, imageOf(kind), kind.blocks[part], px, py);
+    return;
+  }
+  if (kind.auto) {
+    const r = ruleFor(kind, same);
+    if (!r) return;
+    const blocks = kind.auto[r.n].blocks;
+    drawBlock(g, imageOf(kind), blocks[variant(px / doc.cell, py / doc.cell, blocks.length)], px, py, r.x, r.y);
+    return;
+  }
+  if (kind.tiles === undefined && kind.edges === undefined) return;
+  for (let ty = 0; ty < n; ty++) {
+    for (let tx = 0; tx < n; tx++) {
+      const tile = kind.tiles ? kind.tiles[ty * n + tx]
+        : kind.edges + (ty > 0 || same(0, -1) ? 1 : 0) + (tx < n - 1 || same(1, 0) ? 2 : 0)
+          + (ty < n - 1 || same(0, 1) ? 4 : 0) + (tx > 0 || same(-1, 0) ? 8 : 0);
+      if (tile !== null) drawTile(g, imageOf(kind), tile, px + tx * TILE, py + ty * TILE);
+    }
+  }
+}
+
+const sameAs = (x, y) => (dx, dy) => {
+  const next = cells[y + dy]?.[x + dx], own = cells[y][x];
+  return next === undefined ? undefined : next === own || !!kindOf.get(own).joins?.includes(kindOf.get(next).name);
+};
+
+/* The cell and its neighbours, whose look may depend on it. */
+function drawAround(x, y) {
+  const g = $("map").getContext("2d");
+  for (let cy = y - 1; cy <= y + 1; cy++) {
+    for (let cx = x - 1; cx <= x + 1; cx++) {
+      const c = cells[cy]?.[cx];
+      if (c !== undefined) drawCell(g, kindOf.get(c), cx * doc.cell, cy * doc.cell, sameAs(cx, cy));
+    }
+  }
+}
+
+/* The layer behind as the game shows it with the camera at the left edge of the view: it moves at
+   its own speed, its pictures repeat, and each begins where the level has reached its "from". */
+function behindAt() {
+  const left = Math.max(0, ($("view").getBoundingClientRect().left - $("map").getBoundingClientRect().left) / +$("zoom").value);
+  return { left, shift: Math.round(left) - Math.floor(left * doc.behind.speed) };
+}
+const pictureAt = col => doc.behind.pictures.findLastIndex(p => p.from <= col / doc.behind.speed);
+
+function drawBehind() {
+  if (!doc) return;
+  const z = +$("zoom").value;
+  $("grid").style.backgroundPosition = layer === "behind" ? behindAt().shift * z + "px 0" : "";
+  if (!doc.behind) return;
+  const c = doc.cell, g = $("behind").getContext("2d"), { left, shift } = behindAt();
+  const right = Math.min($("map").width, left + $("view").clientWidth / z);
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+  for (let col = Math.max(0, Math.floor((left - shift) / c)); col * c + shift < right; col++) {
+    const p = doc.behind.pictures[pictureAt(col)];
+    p.rows.forEach((row, y) => {
+      const blocks = row.split(" "), b = blocks[col % blocks.length];
+      drawBlock(g, imageOf(p), parseInt(b), col * c + shift, y * c, b.endsWith("m"));
+    });
+  }
+}
+
+/* ---- objects: where they are and how they look ---- */
+
+/* An object's picture: the one of its choice, or of its type; without a sheet it is a frame. */
+function pictureOf(o) {
+  const t = doc.objects[o.type], own = t.picture && t.fields[t.picture][o[t.picture]];
+  return own && own.sheet ? own : t.sheet ? t : own || {};
+}
+
+/* The boxes an object covers, in pixels of the level: the first is the object, the others its
+   repetitions. A picture has its middle in the middle of the cell at (x, y). */
+function boxes(o) {
+  const t = doc.objects[o.type], c = doc.cell;
+  if (t.line) return [{ x: o.x - 2, y: 0, w: 4, h: $("map").height }];
+  const pic = pictureOf(o), [w, h] = pic.size || [1, 1];
+  return Array.from({ length: t.repeat ? Math.max(1, o[t.repeat]) : 1 }, (_, i) =>
+    ({ x: o.x + c / 2 - w * c / 2 + i * (pic.gap || c), y: o.y + c / 2 - h * c / 2, w: w * c, h: h * c }));
+}
+
+function drawPicture(g, pic, px, py) {
+  const [w, h] = pic.size || [1, 1], image = imageOf(pic, slotOf(pic)), across = Math.floor(image.width / doc.cell);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) drawBlock(g, image, pic.block + y * across + x, px + x * doc.cell, py + y * doc.cell);
+}
+
+function drawObjects() {
+  const g = $("objects").getContext("2d");
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+  for (const o of [...objects.filter(o => o !== selected), ...objects.filter(o => o === selected)]) {   // the chosen one in front
+    const t = doc.objects[o.type], all = boxes(o), pic = pictureOf(o);
+    const carried = t.carries && t.fields[t.carries][o[t.carries]];
+    if (t.line) { g.fillStyle = "#ff4fd8"; g.fillRect(o.x, 0, 1, g.canvas.height); }
+    all.forEach((b, i) => {
+      g.globalAlpha = i ? .6 : 1;
+      if (pic.sheet) drawPicture(g, pic, b.x, b.y);
+      else if (!t.line) { g.strokeStyle = "#ff4fd8"; g.strokeRect(b.x + .5, b.y + .5, b.w - 1, b.h - 1); }
+    });
+    g.globalAlpha = 1;
+    if (carried && carried.sheet) drawPicture(g, carried, all[0].x + all[0].w / 2 - doc.cell / 2, all[0].y - doc.cell + 2);
+    if (o === selected) {
+      const end = all.at(-1);
+      g.strokeStyle = "#fff"; g.strokeRect(all[0].x - .5, all[0].y - .5, end.x + end.w - all[0].x + 1, all[0].h + 1);
+    }
+  }
+}
+
+/* The object at a point: one that is itself there before one whose repetitions are, and of several
+   the chosen one, then one of the chosen type. */
+function objectAt(x, y) {
+  const within = b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+  const best = list => list.find(o => o === selected) || list.findLast(o => o.type === type) || list.at(-1);
+  return best(objects.filter(o => within(boxes(o)[0]))) || best(objects.filter(o => boxes(o).some(within))) || null;
+}
+
+function drawLevel() {
+  for (let y = 0; y < cells.length; y++) {
+    for (let x = 0; x < cells[0].length; x++) {
+      drawCell($("map").getContext("2d"), kindOf.get(cells[y][x]), x * doc.cell, y * doc.cell, sameAs(x, y));
+    }
+  }
+  drawBehind(); drawObjects();
+}
+
+function showLevel(i) {
+  const slot = i !== level && doc.levels[level] && slotsInUse().find(s => inLevel(s) === swatch);   // the open palette follows the level
+  level = i;
+  if (slot && inLevel(slot) !== swatch) { swatch = inLevel(slot); marked.clear(); }
+  $("level").value = i;
+  cells = doc.levels[i].rows.map(r => [...r]);
+  objects = doc.levels[i].objects || []; selected = null;
+  for (const id of ["behind", "map", "objects"]) {
+    $(id).width = cells[0].length * doc.cell; $(id).height = cells.length * doc.cell;
+  }
+  $("stage").hidden = false; $("hover").hidden = true;
+  setBackdrop(); layout(); drawLevel(); renderLayers(); renderKinds(); renderTypes(); renderObject(); renderPictures(); renderRules(); renderValues(); update();
+}
+
+function layout() {
+  if (!doc) return;
+  const z = +$("zoom").value, c = doc.cell * z;
+  for (const id of ["behind", "map", "objects"]) $(id).style.width = $("map").width * z + "px";
+  $("grid").style.backgroundSize = c + "px " + c + "px";
+  $("hover").style.width = $("hover").style.height = c + "px";
+  drawBehind();
+}
+
+/* The layers, the one in front first: choosing one edits it, its eye hides it. */
+const LAYERS = [["objects", "Objects", "O"], ["level", "Level", "L"], ["behind", "Behind", "K"]];
+const hasLayer = id => id === "level" || (id === "objects" ? !!type : !!doc[id]);
+function renderLayers() {
+  $("layers").replaceChildren(...LAYERS.filter(([id]) => hasLayer(id)).map(([id, name, key]) => {
+    const row = document.createElement("div"), b = document.createElement("button"), eye = document.createElement("button");
+    b.textContent = name; b.dataset.layer = id; b.title = key;
+    b.onclick = () => setLayer(id);
+    eye.className = "eye"; eye.dataset.eye = id; eye.title = "Show or hide"; eye.setAttribute("aria-label", "Show " + name);
+    eye.innerHTML = '<svg viewBox="0 0 18 18"><path d="M1 9q8-11 16 0q-8 11-16 0z"/><circle cx="9" cy="9" r="2.4"/><path class="slash" d="M3 16L15 2"/></svg>';
+    eye.onclick = () => { if (!hidden.delete(id)) hidden.add(id); if (id === "objects") select(null); update(); };
+    row.append(b, eye);
+    return row;
+  }));
+  if (!LAYERS.every(([id]) => hasLayer(id))) $("layers").append(el("div", {}, button("Add a layer", "", addLayer)));
+}
+
+function setLayer(id) {
+  if (!doc || !hasLayer(id) || stroke) return;
+  flush();
+  layer = id; hidden.delete(id);
+  if (id !== "objects" && selected) select(null);
+  $("hover").hidden = true;
+  renderRules(); update(); drawBehind();
+}
+
+/* A sheet to choose blocks from. marks: the rectangles that are chosen, in blocks; pick gets the
+   one that was clicked, or dragged when several may be chosen at once. */
+function sheetPicker(sheet, marks, several, pick, s = sheets[sheet]) {
+  const box = document.createElement("div"), pic = document.createElement("canvas"), c = doc.cell;
+  const across = Math.floor(s.width / c), down = Math.floor(s.height / c);
+  box.className = "sheet"; box.dataset.sheet = sheet;
+  pic.width = across * c; pic.height = down * c;
+  const g = pic.getContext("2d");
+  g.fillStyle = backdrop; g.fillRect(0, 0, pic.width, pic.height); g.drawImage(s, 0, 0);
+  box.append(pic);
+  const mark = r => {
+    const i = document.createElement("i");
+    Object.assign(i.style, { left: r.x / across * 100 + "%", top: r.y / down * 100 + "%", width: r.w / across * 100 + "%", height: r.h / down * 100 + "%" });
+    return i;
+  };
+  const show = list => box.replaceChildren(pic, ...list.map(mark));
+  show(marks);
+  const at = e => {
+    const r = pic.getBoundingClientRect(), to = (v, size, n) => Math.max(0, Math.min(n - 1, Math.floor(v / size * n)));
+    return { x: to(e.clientX - r.left, r.width, across), y: to(e.clientY - r.top, r.height, down) };
+  };
+  let from = null;
+  const area = e => {
+    const to = several ? at(e) : from;
+    return { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), w: Math.abs(from.x - to.x) + 1, h: Math.abs(from.y - to.y) + 1 };
+  };
+  box.onpointerdown = e => { if (e.button === 0) { from = at(e); box.setPointerCapture(e.pointerId); show([area(e)]); } };
+  box.onpointermove = e => { if (from) show([area(e)]); };
+  box.onpointerup = e => { if (from) { const a = area(e); from = null; pick(a, a.y * across + a.x, e); } };
+  box.onpointercancel = () => { from = null; show(marks); };
+  return box;
+}
+
+/* The layer behind: its pictures, and the sheet of the open one. */
+function renderPictures() {
+  if (!doc.behind) { $("pictures").replaceChildren(); return; }
+  const all = doc.behind.pictures, choice = document.createElement("select"), flip = document.createElement("button");
+  choice.append(...all.map((p, i) => new Option(p.sheet + ", from cell " + p.from, i)));
+  choice.value = picture; choice.setAttribute("aria-label", "Picture"); choice.hidden = all.length < 2;
+  choice.onchange = () => {
+    openPicture(+choice.value);
+    $("view").scrollLeft = $("map").offsetLeft + $("stage").offsetLeft - $("view").offsetLeft + all[picture].from * doc.cell * +$("zoom").value;
+  };
+  flip.textContent = "Mirrored"; flip.title = "X"; flip.id = "mirrored";
+  flip.setAttribute("aria-pressed", mirrored);
+  flip.onclick = mirror;
+  $("pictures").replaceChildren(choice, flip, sheetPicker(all[picture].sheet, [stamp], true, area => { stamp = area; renderPictures(); }, imageOf(all[picture])));
+}
+function mirror() { mirrored = !mirrored; renderPictures(); }
+function openPicture(i) {
+  if (doc.behind.pictures[i].sheet !== doc.behind.pictures[picture].sheet) { stamp = { x: 0, y: 0, w: 1, h: 1 }; mirrored = false; }
+  picture = i; renderPictures();
+}
+
+/* ---- auto-tiling: the rules of the current kind ---- */
+
+/* The rules that draw what the kind draws now, null when its tiles are no block of the sheet. */
+function asRules(k) {
+  const all = "??? ?+? ???", one = b => [{ around: all, blocks: [b] }];
+  if (k.blocks) {
+    const [top, middle, bottom] = k.blocks;
+    return k.blocks.length === 1 ? one(top)
+      : [{ around: "?-? ?+? ???", blocks: [top] }, { around: "??? ?+? ?-?", blocks: [bottom] }, { around: all, blocks: [middle] }];
+  }
+  if (k.edges !== undefined) return null;
+  if (!k.tiles) return one(0);
+  const n = doc.cell / TILE, across = Math.floor(sheets[k.sheet].width / TILE), t = k.tiles[0];
+  const x = t % across / n, y = Math.floor(t / across) / n;
+  return t !== null && Number.isInteger(x) && Number.isInteger(y) && x < Math.floor(across / n)
+    && k.tiles.every((v, i) => v === t + Math.floor(i / n) * across + i % n) ? one(y * Math.floor(across / n) + x) : null;
+}
+
+function editKinds(f) {
+  const before = structuredClone(doc.kinds);
+  f();
+  if (JSON.stringify(before) !== JSON.stringify(doc.kinds)) finish({ level, cells: [], kinds: { from: before, to: structuredClone(doc.kinds) } });
+  showKinds();
+}
+function showKinds() {
+  kindOf = new Map(doc.kinds.map(k => [k.char, k]));
+  drawLevel(); renderKinds(); renderRules(); update();
+}
+
+const NEIGHBOURS = ["above left", "above", "above right", "left", "itself", "right", "below left", "below", "below right"];
+const MEANS = { "?": "anything", "+": "joins", "-": "does not join" };
+function rulesPart() {
+  const k = doc.kinds[current], head = el("h2", { textContent: "Auto-tiling: " + k.name });
+  if (!k.auto) {
+    const rules = asRules(k), about = k.edges !== undefined ? "It already joins its neighbours, with 16 tiles of its own (\"edges\" in the level file)."
+      : !rules ? "Its tiles are not one block of the sheet, so rules cannot draw it."
+      : k.blocks?.length === 3 ? "It has a top, a middle and a bottom block." : k.sheet ? "It is one block everywhere." : "It shows nothing.";
+    const more = rules ? [button("Draw it with rules", "", () => editKinds(() => {
+      delete k.blocks; delete k.tiles;
+      if (!k.sheet) k.sheet = blockSheets()[0];
+      k.auto = rules; rule = 0;
+    }))] : [];
+    if (!blockSheets().length) return [head, el("p", { className: "note", textContent: "There is no picture yet: Pictures, at the top, adds one." })];
+    const look = k.edges !== undefined || k.blocks?.length === 3 ? [] : lookPart(k, rules && k.sheet ? rules[0].blocks[0] : null);
+    return [head, el("p", { className: "note", textContent: about }), ...look, ...more];
+  }
+  rule = Math.min(rule, k.auto.length - 1);
+  const rows = k.auto.map((a, n) => {
+    const around = [...a.around.replaceAll(" ", "")], grid = el("div", { className: "around" }), variants = el("div", { className: "variants" });
+    around.forEach((c, i) => {
+      const b = button(c === "?" ? "" : c === "+" ? "+" : "\u2212", NEIGHBOURS[i] + ": " + MEANS[c], () => turn(1));
+      const turn = by => {
+        rule = n;
+        around[i] = "?+-"[("?+-".indexOf(c) + by) % 3];
+        editKinds(() => { a.around = around.join("").replace(/^(...)(...)/, "$1 $2 "); });
+      };
+      b.dataset.is = c; b.setAttribute("aria-label", b.title);
+      if (i === 4) { b.disabled = true; b.textContent = "\u25cf"; }
+      else b.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); turn(2); };
+      grid.append(b);
+    });
+    a.blocks.forEach((block, i) => {
+      const pic = el("canvas", { width: doc.cell, height: doc.cell }), b = button("", a.blocks.length > 1 ? "Block " + block + ": click to take it out" : "Block " + block, () => {
+        rule = n;
+        if (a.blocks.length > 1) editKinds(() => { a.blocks.splice(i, 1); }); else renderRules();
+      });
+      const g = pic.getContext("2d");
+      g.fillStyle = backdrop; g.fillRect(0, 0, doc.cell, doc.cell);
+      drawBlock(g, imageOf(k), block, 0, 0);
+      b.append(pic); variants.append(b);
+    });
+    const flip = (axis, sign, title) => {
+      const on = (a.mirror || "").includes(axis), b = button(sign, title, () => {
+        rule = n;
+        const m = ["x", "y"].filter(o => (a.mirror || "").includes(o) !== (o === axis)).join("");
+        editKinds(() => { if (m) a.mirror = m; else delete a.mirror; });
+      });
+      b.setAttribute("aria-pressed", on);
+      return b;
+    };
+    const move = (sign, title, to) => {
+      const b = button(sign, title, () => { rule = to; editKinds(() => { k.auto.splice(to, 0, ...k.auto.splice(n, 1)); }); });
+      b.disabled = to < 0 || to >= k.auto.length;
+      return b;
+    };
+    const del = button("\u00d7", "Delete the rule", () => editKinds(() => { k.auto.splice(n, 1); }));
+    del.disabled = k.auto.length === 1;
+    return el("div", { className: "rule" + (n === rule ? " chosen" : ""), onclick: () => { rule = n; renderRules(); } }, grid, variants,
+      el("div", { className: "moves" }, flip("x", "\u2194", "Also mirrored, left to right"), flip("y", "\u2195", "Also mirrored, top to bottom"),
+        el("span", { className: "grow" }), move("\u2191", "Earlier", n - 1), move("\u2193", "Later", n + 1), del));
+  });
+  const add = button("Add a rule", "", () => editKinds(() => {
+    k.auto.splice(rule, 0, { around: "?-? -+? ???", blocks: [k.auto[rule].blocks[0]] });   // a corner, before the chosen rule so that it counts
+  }));
+  const sheet = el("select", { onchange: () => editKinds(() => {
+    const room = Math.floor(sheets[sheet.value].width / doc.cell) * Math.floor(sheets[sheet.value].height / doc.cell);
+    k.sheet = sheet.value;
+    for (const a of k.auto) a.blocks = a.blocks.map(b => b < room ? b : 0);
+  }) }, ...blockSheets().map(n => new Option(n)));
+  sheet.value = k.sheet; sheet.setAttribute("aria-label", "Sheet");
+  const across = Math.floor(sheets[k.sheet].width / doc.cell);
+  const picker = sheetPicker(k.sheet, k.auto[rule].blocks.map(b => ({ x: b % across, y: Math.floor(b / across), w: 1, h: 1 })), false, (area, block, e) =>
+    editKinds(() => { if (e.ctrlKey || e.metaKey || e.shiftKey) k.auto[rule].blocks.push(block); else k.auto[rule].blocks = [block]; }), imageOf(k));
+  const joins = el("details", { open: $("rules").querySelector("details")?.open || false }, el("summary", { textContent: "Joins also" + (k.joins?.length ? " (" + k.joins.length + ")" : "") }),
+    ...doc.kinds.filter(o => o !== k).map(o => {
+      const tick = el("input", { type: "checkbox", checked: !!k.joins?.includes(o.name), onchange: () => editKinds(() => {
+        const names = doc.kinds.map(d => d.name).filter(n => n === o.name ? tick.checked : k.joins?.includes(n));
+        if (names.length) k.joins = names; else delete k.joins;
+      }) });
+      return el("label", {}, tick, " " + o.name);
+    }));
+  return [head, el("div", { className: "blocks" }, sheet, picker),
+    el("p", { className: "note", textContent: "Click: the block of the chosen rule. Shift+click: one more, the cells get them at random." }),
+    ...rows, add, el("p", { className: "note", textContent: "The first rule that fits draws the cell." }), joins];
+}
+
+/* ---- the settings at the right: pictures, the kind, the type of object, the layer behind ---- */
+
+function el(tag, props, ...inside) { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; }
+const button = (text, title, f) => el("button", { textContent: text, title, onclick: e => { e.stopPropagation(); flush(); f(); } });
+const sheetNames = () => Object.keys(doc.sheets || {});
+const blockSheets = () => sheetNames().filter(n => sheets[n].width >= doc.cell && sheets[n].height >= doc.cell);   // a strip of colours has no blocks
+const say = text => { $("status").textContent = text; };
+
+function showPanel(which) {
+  flush();
+  panel = panel === which ? null : which;
+  $("rules").hidden = !panel;
+  $("showRules").setAttribute("aria-pressed", panel === "settings"); $("showSheets").setAttribute("aria-pressed", panel === "sheets");
+  $("showColours").setAttribute("aria-pressed", panel === "colours");
+  $("work").classList.toggle("ruled", !!panel);
+  if (doc) renderRules();
+  drawBehind();
+}
+
+function renderRules() {
+  if (!panel) { $("rules").replaceChildren(); return; }
+  const name = $("rules").contains(document.activeElement) && document.activeElement.name, top = $("rules").scrollTop;
+  $("rules").replaceChildren(...(panel === "sheets" ? sheetsPart() : panel === "colours" ? coloursPart() : layer === "objects" ? typePart() : layer === "behind" ? behindPart()
+    : [...kindPart(), el("section", {}, ...rulesPart())]));
+  $("rules").scrollTop = top;
+  if (name) [...$("rules").querySelectorAll("input")].find(i => i.name === name)?.focus();
+}
+
+/* What was typed in a field is taken over after the click that ended the typing, for taking it over
+   builds the panel anew and the click would miss its button. */
+let pending = [], pressed = false;
+function later(f) { pending.push(f); if (!pressed) setTimeout(flush); }
+function flush() { const list = pending; pending = []; for (const f of list) f(); }
+window.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => { pressed = false; setTimeout(flush); }, true);
+
+/* Changes the document by f, as one edit. A change that check does not like is taken back. */
+function editDoc(f, to = level) {
+  const before = structuredClone(doc), from = level;
+  f();
+  const [first] = check(doc, ...sheetSizes());
+  if (first) { doc = before; showDoc(from); say("Not possible: " + first + "."); return false; }
+  if (JSON.stringify(before) === JSON.stringify(doc)) { renderRules(); return true; }
+  undoList.push({ level, cells: [], doc: { from: before, to: structuredClone(doc), levelFrom: from, levelTo: to } });
+  redoList = [];
+  showDoc(to);                                                   // not finish: the lists still show the old document
+  return true;
+}
+
+/* A setting with its name before it; take gets the new value. */
+function field(text, value, take, props = {}, options = null) {
+  const input = options ? el("select", {}, ...options.map(([v, t]) => new Option(t ?? v, v))) : el("input", { type: typeof value === "boolean" ? "checkbox" : typeof value === "number" ? "number" : "text" });
+  Object.assign(input, { name: text, autocomplete: "off" }, props);
+  input.setAttribute("aria-label", text);
+  if (typeof value === "boolean") input.checked = value; else input.value = value;
+  if (!options && typeof value !== "boolean") input.oninput = () => { $("save").disabled = false; };
+  input.onchange = () => {
+    const v = typeof value === "boolean" ? input.checked : typeof value === "number" ? input.valueAsNumber : input.value.trim();
+    if (options) input.blur();
+    later(() => {
+      if (typeof value === "number" && !Number.isFinite(v)) { say(text + " has to be a number."); renderRules(); update(); } else take(v);
+      update();
+    });
+  };
+  return el("label", { className: "field" }, text, input);
+}
+
+/* obj with the key from called to, in the same place. */
+function renameKey(obj, from, to) {
+  const all = Object.entries(obj);
+  for (const [k] of all) delete obj[k];
+  for (const [k, v] of all) obj[k === from ? to : k] = v;
+}
+const freeName = (base, taken) => { let n = base, i = 2; while (taken.includes(n)) n = base + " " + i++; return n; };
+
+/* A picture's sheet and block: the fields of a kind, a type or a choice. take(sheet, block, size) */
+function lookFields(sheet, block, size, several, take, image) {
+  const choose = el("select", { onchange: () => take(choose.value || null, 0, [1, 1]) }, new Option("no picture", ""), ...blockSheets().map(n => new Option(n)));
+  choose.value = sheet || ""; choose.setAttribute("aria-label", "Sheet");
+  if (!sheet) return [choose];
+  const across = Math.floor(sheets[sheet].width / doc.cell);
+  const marks = block === null ? [] : [{ x: block % across, y: Math.floor(block / across), w: size[0], h: size[1] }];
+  return [choose, sheetPicker(sheet, marks, several, (area, b) => take(sheet, b, [area.w, area.h]), image)];
+}
+function lookPart(k, block) {
+  return lookFields(k.sheet, block, [1, 1], false, (sheet, b) => editDoc(() => {
+    delete k.tiles; delete k.blocks; delete k.sheet;
+    if (sheet) { k.sheet = sheet; k.blocks = [b]; } else delete k.palette;
+  }), k.sheet && imageOf(k));
+}
+
+/* ---- the kind of cell ---- */
+
+const KIND_KEYS = ["char", "name", "sheet", "tiles", "edges", "blocks", "auto", "joins", "unique", "palette"];
+function kindPart() {
+  const k = doc.kinds[current];
+  /* what the game has put into the file itself, such as "solid" */
+  const own = [...new Set(doc.kinds.flatMap(o => Object.keys(o).filter(n => !KIND_KEYS.includes(n) && typeof o[n] === "boolean")))];
+  const remove = button("Delete", "Its cells become the first kind", () => {
+    const n = doc.levels.reduce((sum, l) => sum + l.rows.join("").split(k.char).length - 1, 0), empty = doc.kinds[0].char;
+    if (editDoc(() => {
+      doc.kinds.splice(current, 1);
+      for (const l of doc.levels) l.rows = l.rows.map(r => r.replaceAll(k.char, () => empty));
+      for (const o of doc.kinds) if (o.joins) { o.joins = o.joins.filter(j => j !== k.name); if (!o.joins.length) delete o.joins; }
+    })) say(k.name + " is deleted" + (n ? ", " + n + " cells are " + doc.kinds[0].name + " now. Undo brings them back." : "."));
+  });
+  remove.disabled = current === 0;
+  return [el("h2", { textContent: "Kind of cell" }),
+    field("Name", k.name, v => editDoc(() => { for (const o of doc.kinds) if (o.joins) o.joins = o.joins.map(j => j === k.name ? v : j); k.name = v; })),
+    field("Character", k.char, v => {
+      if (doc.kinds.some(o => o !== k && o.char === (v || " "))) { say("Not possible: the character '" + (v || " ") + "' is taken."); renderRules(); return; }
+      editDoc(() => { const c = v || " ", old = k.char; k.char = c; if (c.length === 1) for (const l of doc.levels) l.rows = l.rows.map(r => r.replaceAll(old, () => c)); });
+    }, { maxLength: 1 }),
+    field("Only once in a level", !!k.unique, v => editDoc(() => { if (v) k.unique = true; else delete k.unique; })),
+    ...(k.sheet ? [paletteField(k, () => doc.kinds[current])] : []),
+    ...own.map(n => field(n, !!k[n], v => editDoc(() => { k[n] = v; }))),
+    el("div", { className: "buttons" }, remove)];
+}
+async function addKind() {
+  const a = await ask("New kind of cell", [{ name: "Name", value: freeName("new", doc.kinds.map(k => k.name)) }], ["Add"]);
+  if (!a) return;
+  const taken = doc.kinds.map(k => k.char), like = doc.kinds[current], name = a.Name.trim();
+  const all = [...(name + name.toUpperCase() + name.toLowerCase()), ...Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i))];
+  const k = { char: all.find(c => /^[!-~]$/.test(c) && !taken.includes(c) && c !== '"' && c !== "\\"), name };
+  const sheet = like.sheet || blockSheets()[0];
+  if (sheet) { k.sheet = sheet; k.blocks = [0]; if (like.palette) k.palette = like.palette; }
+  for (const [key, v] of Object.entries(like)) if (!KIND_KEYS.includes(key)) k[key] = structuredClone(v);
+  const was = current;
+  current = doc.kinds.length; rule = 0;
+  if (!editDoc(() => { doc.kinds.push(k); })) { current = was; renderRules(); update(); return; }
+  if (panel !== "settings") showPanel("settings");
+  $("kinds").lastChild.scrollIntoView({ block: "nearest" });
+}
+
+/* ---- the type of object ---- */
+
+function typePart() {
+  const t = doc.objects[type], own = () => doc.levels.flatMap(l => (l.objects || []).filter(o => o.type === type));
+  const thumb = pic => {
+    const [w, h] = pic.size || [1, 1], c = el("canvas", { width: w * doc.cell, height: h * doc.cell });
+    if (pic.sheet) drawPicture(c.getContext("2d"), pic, 0, 0);
+    return c;
+  };
+  const look = (pic, whose) => [...lookFields(pic.sheet, pic.sheet ? pic.block : null, pic.size || [1, 1], true, (sheet, block, size) => editDoc(() => {
+    const p = whose();
+    delete p.sheet; delete p.block; delete p.size;
+    if (sheet) { p.sheet = sheet; p.block = block; if (size[0] * size[1] > 1) p.size = size; } else delete p.palette;
+  }), pic.sheet && imageOf(pic, slotOf(pic))), ...(pic.sheet ? [field("Colours", pic.palette ?? "", v => editDoc(() => { if (v) whose().palette = v; else delete whose().palette; }), {},
+    [["", "as in its picture"], ...sheetNames().filter(n => n !== pic.sheet && pixels[n]).map(n => [n, "as in " + n])])] : [])];
+  const fields = Object.entries(t.fields || {}).map(([name, f]) => {
+    const drop = button("\u00d7", "Delete the field " + name, () => editDoc(() => {
+      delete t.fields[name];
+      for (const key of ["picture", "repeat", "carries"]) if (t[key] === name) delete t[key];
+      for (const o of own()) delete o[name];
+    }));
+    const named = field("Field", name, v => {
+      if (!v || v !== name && Object.hasOwn(t.fields, v)) { say("Not possible: the field needs a name of its own."); renderRules(); return; }
+      editDoc(() => {
+        renameKey(t.fields, name, v);
+        for (const key of ["picture", "repeat", "carries"]) if (t[key] === name) t[key] = v;
+        for (const o of own()) renameKey(o, name, v);
+      });
+    }, { name: "Field " + name });
+    named.append(drop);
+    if (Array.isArray(f)) {
+      const range = i => v => editDoc(() => { f[i] = v; for (const o of own()) o[name] = Math.max(f[0], Math.min(f[1], o[name])); });
+      return el("section", {}, named, field("Smallest", f[0], range(0), { step: 1, name: "Smallest " + name }), field("Largest", f[1], range(1), { step: 1, name: "Largest " + name }));
+    }
+    const rows = Object.entries(f).map(([c, pic]) => {
+      const x = button("\u00d7", "Delete the choice " + c, () => {
+        const n = own().filter(o => o[name] === c).length;
+        if (editDoc(() => { delete f[c]; for (const o of own()) if (o[name] === c) o[name] = Object.keys(f)[0]; })) say(c + " is deleted" + (n ? ", " + n + " objects have " + Object.keys(doc.objects[type].fields[name])[0] + " now." : "."));
+      });
+      x.disabled = Object.keys(f).length === 1;
+      const input = field("", c, v => {
+        if (!v || v !== c && Object.hasOwn(f, v)) { say("Not possible: the choice needs a name of its own."); renderRules(); return; }
+        editDoc(() => { renameKey(f, c, v); for (const o of own()) if (o[name] === c) o[name] = v; choice = [name, v]; });
+      }, { name: name + " " + c }).lastChild;
+      input.setAttribute("aria-label", "Choice " + c);
+      const chosen = choice && choice[0] === name && choice[1] === c;
+      const row = el("div", { className: "field wide choice" + (chosen ? " chosen" : "") }, thumb(pic), input, x);
+      row.dataset.choice = c;
+      row.onclick = e => { if (e.target !== input || !chosen) { choice = chosen ? null : [name, c]; renderRules(); } };
+      return chosen ? el("div", {}, row, ...look(pic, () => f[c])) : row;
+    });
+    const add = button("Add a choice", "", () => { const c = freeName("new", Object.keys(f)); choice = [name, c]; editDoc(() => { f[c] = {}; }); });
+    return el("section", {}, named, ...rows, el("div", { className: "buttons" }, add),
+      field("Is the object's picture", t.picture === name, v => editDoc(() => { if (v) t.picture = name; else delete t.picture; }), { name: "Picture " + name }));
+  });
+  const addField = (base, value, first) => button(base === "number" ? "Add a number" : "Add choices", "", () => {
+    const name = freeName(base, Object.keys(t.fields || {}));
+    editDoc(() => { t.fields = { ...t.fields, [name]: value() }; for (const o of own()) o[name] = first; });
+  });
+  return [el("h2", { textContent: "Type of object" }),
+    field("Name", type, v => {
+      if (!v || v !== type && Object.hasOwn(doc.objects, v)) { say("Not possible: the type needs a name of its own."); renderRules(); return; }
+      const was = type;
+      if (v !== was) editDoc(() => { const all = own(); renameKey(doc.objects, was, v); for (const o of all) o.type = v; type = v; });
+    }),
+    ...(t.line ? ["Grid"] : ["Grid across", "Grid down"]).map((text, i) => field(text + ", in pixels", snapOf(t)[i], v => editDoc(() => {
+      const s = snapOf(t); s[i] = v; if (t.line) s[1] = v;
+      t.snap = s[0] === s[1] ? s[0] : s;
+    }), { min: 1, step: 1 })),
+    field("At least", t.count?.[0] ?? 0, v => editDoc(() => { t.count = [v, Math.max(v, t.count?.[1] ?? 9999)]; }), { min: 0, step: 1 }),
+    field("At most", t.count?.[1] ?? 9999, v => editDoc(() => { t.count = [Math.min(v, t.count?.[0] ?? 0), v]; }), { min: 0, step: 1 }),
+    field("A line across the level", !!t.line, v => editDoc(() => { for (const o of own()) if (v) delete o.y; else o.y = 0; if (v) t.line = true; else delete t.line; })),
+    ...(t.line || t.picture ? [] : [el("p", { className: "note", textContent: "Its picture; drag over several blocks for a larger one." }), ...look(t, () => t)]),
+    ...fields,
+    el("section", {}, el("div", { className: "buttons" }, addField("number", () => [0, 255], 0), addField("choice", () => ({ none: {} }), "none"),
+      button("Delete " + type, "With its objects", () => {
+        const name = type, n = own().length;
+        editDoc(() => { for (const l of doc.levels) if (l.objects) l.objects = l.objects.filter(o => o.type !== name); delete doc.objects[name]; });
+        say(name + " is deleted" + (n ? " with " + n + " objects. Undo brings them back." : "."));
+      })))];
+}
+async function addType() {
+  const a = await ask("New type of object", [{ name: "Name", value: freeName("new", Object.keys(doc.objects || {})) }], ["Add"]);
+  if (!a) return;
+  const name = a.Name.trim();
+  if (!name || Object.hasOwn(doc.objects || {}, name)) { say("Not possible: the type needs a name of its own."); return; }
+  const t = { snap: doc.cell }, sheet = blockSheets().at(-1);
+  if (sheet) Object.assign(t, { sheet, block: 0 });
+  if (!editDoc(() => { doc.objects = { ...doc.objects, [name]: t }; })) return;
+  type = name; choice = null;
+  if (panel !== "settings") showPanel("settings");
+  if (layer !== "objects") setLayer("objects"); else { renderRules(); update(); }
+}
+
+/* ---- the layer behind ---- */
+
+function behindPart() {
+  const b = doc.behind, p = b.pictures[picture], rows = p.rows.map(r => r.split(" "));
+  const size = (w, h) => editDoc(() => {
+    p.rows = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => rows[y]?.[x] ?? "0").join(" "));
+  });
+  const whole = (v, f) => { if (Number.isInteger(v) && v >= 1 && v <= 1024) f(v); else { say("Not possible: it has to be a whole number from 1 to 1024."); renderRules(); } };
+  return [el("h2", { textContent: "Layer behind" }),
+    field("Speed (1: the level's)", b.speed, v => editDoc(() => { b.speed = v; }), { min: 0, max: 1, step: "any" }),
+    el("section", {}, el("h2", { textContent: "Picture " + p.sheet }),
+      ...(picture ? [field("From cell", p.from, v => editDoc(() => { p.from = v; }), { min: 1, step: 1 })] : []),
+      paletteField(p, () => doc.behind.pictures[picture]),
+      field("Blocks across", rows[0].length, v => whole(v, n => size(n, rows.length)), { min: 1, step: 1 }),
+      field("Blocks down", rows.length, v => whole(v, n => size(rows[0].length, n)), { min: 1, step: 1 }),
+      el("div", { className: "buttons" }, button("Delete it", "The layer goes with its last picture", () => editDoc(() => {
+        b.pictures.splice(picture, 1);
+        if (!b.pictures.length) delete doc.behind; else b.pictures[0].from = 0;
+      })))),
+    el("section", {}, button("Add a picture", "", async () => {
+      const a = await ask("New picture behind", [{ name: "Sheet", value: p.sheet, options: blockSheets() },
+        { name: "From cell", value: b.pictures.at(-1).from + 16, min: 1 }], ["Add"]);
+      if (a) editDoc(() => {
+        const q = { from: a["From cell"], sheet: a.Sheet, ...(a.Sheet === p.sheet && p.palette && { palette: p.palette }), rows: p.rows.map(() => rows[0].map(() => "0").join(" ")) };
+        b.pictures.push(q); b.pictures.sort((x, y) => x.from - y.from); picture = b.pictures.indexOf(q);
+        stamp = { x: 0, y: 0, w: 1, h: 1 };
+      });
+    }))];
+}
+
+/* What the layer list lacks: the first type of object, the layer behind. */
+async function addLayer() {
+  const missing = [...(hasLayer("objects") ? [] : ["Objects"]), ...(doc.behind ? [] : ["Behind"])];
+  const a = missing.length > 1 ? await ask("New layer", [{ name: "Layer", value: missing[0], options: missing }], ["Add"]) : { Layer: missing[0] };
+  if (!a) return;
+  if (a.Layer === "Objects") { await addType(); return; }
+  if (!blockSheets().length) { say("The layer behind needs a picture first: Pictures, at the top."); return; }
+  const b = await ask("New layer behind", [{ name: "Sheet", value: blockSheets()[0], options: blockSheets() }], ["Add"]);
+  if (!b) return;
+  const row = Array(Math.ceil(256 / doc.cell)).fill("0").join(" ");
+  if (editDoc(() => { doc.behind = { speed: 0.5, pictures: [{ from: 0, sheet: b.Sheet, rows: doc.levels[level].rows.map(() => row) }] }; })) setLayer("behind");
+}
+
+/* ---- colours ---- */
+
+const slotsInUse = () => [...new Set([...doc.kinds, ...doc.behind?.pictures || []].filter(t => t.sheet && coloursOf(slotOf(t))).map(slotOf))];
+const paletteNames = () => [...sheetNames().filter(n => pixels[n]), ...Object.keys(doc.palettes || {})];
+
+/* The palette of a kind or of a picture behind, as a field. whose() finds it again in the document. */
+function paletteField(thing, whose) {
+  return field("Colours", thing.palette ?? "", v => editDoc(() => { if (v) whose().palette = v; else delete whose().palette; }), {},
+    [["", "as in its picture"], ...paletteNames().filter(n => n !== thing.sheet).map(n => [n])]);
+}
+
+/* The SNES has 5 bits for each of red, green and blue. */
+const snes = v => Math.max(0, Math.min(255, Math.round(v))) & 0xF8;
+const rgbOf = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+
+/* A colour turned by hue degrees, its saturation and brightness changed by percent of what they are. */
+function shifted(c, hue, saturation, brightness) {
+  const [r, g, b] = rgbOf(c), max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  const h = d === 0 ? 0 : max === r ? (g - b) / d : max === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+  const H = (((h * 60 + hue) % 360) + 360) % 360 / 60, S = max ? Math.min(1, d / max * (1 + saturation / 100)) : 0, V = Math.min(255, max * (1 + brightness / 100));
+  return hex(...[5, 3, 1].map(n => { const k = (n + H) % 6; return snes(V - V * S * Math.max(0, Math.min(k, 4 - k, 1))); }));
+}
+
+/* Where a palette is used, for the note below its name. */
+function usesOfPalette(name) {
+  return [...doc.kinds.filter(k => k.palette === name).map(k => k.name), ...(doc.behind?.pictures || []).filter(p => p.palette === name).map(p => "the wall from cell " + p.from),
+    ...doc.levels.flatMap((l, i) => Object.entries(l.palettes || {}).filter(([, to]) => to === name).map(([from]) => (l.name || "level " + (i + 1)) + ", for " + from))];
+}
+/* Every place of the document that names a palette gets f(name), undefined takes it away. */
+function changePaletteNames(f) {
+  for (const t of [...doc.kinds, ...doc.behind?.pictures || []]) if (t.palette !== undefined) { const n = f(t.palette); if (n === undefined) delete t.palette; else t.palette = n; }
+  for (const l of doc.levels) {
+    if (!l.palettes) continue;
+    l.palettes = Object.fromEntries(Object.entries(l.palettes).map(([from, to]) => [f(from), f(to)]).filter(([from, to]) => from !== undefined && to !== undefined));
+    if (!Object.keys(l.palettes).length) delete l.palettes;
+  }
+}
+/* Puts another palette in the place of one, in the open level only. */
+function replaceInLevel(slot, name) {
+  const l = doc.levels[level], all = { ...l.palettes, [slot]: name };
+  if (name === slot) delete all[slot];
+  if (Object.keys(all).length) l.palettes = all; else delete l.palettes;
+}
+
+function coloursPart() {
+  const slots = slotsInUse();
+  const names = paletteNames(), head = el("h2", { textContent: "Colours" });
+  if (!names.length) return [head, el("p", { className: "note", textContent: "There is no picture with a palette of 16 colours yet: Pictures, at the top, adds one." })];
+  if (!names.includes(swatch)) { swatch = inLevel(slots[0] ?? names[0]); marked.clear(); }
+  const open = name => { swatch = name; marked.clear(); renderRules(); };
+  const strip = name => el("div", { className: "strip" }, ...coloursOf(name).slice(1).map(c => { const i = el("i", {}); i.style.background = c; return i; }));
+  const rows = slots.map(slot => {
+    const now = inLevel(slot);
+    const row = el("div", { className: "slot" }, field(slot, now, v => { swatch = v; marked.clear(); editDoc(() => replaceInLevel(slot, v)); }, { name: "Colours of " + slot },
+      names.map(n => [n, n === slot ? "its own" : n])), strip(now), button("Change these", "", () => {
+      if (doc.palettes?.[now]) { open(now); return; }            // a picture's own colours stay as they are: the level gets a copy to change
+      const name = freeName(now, [...sheetNames(), ...Object.keys(doc.palettes || {})]);
+      swatch = name; marked.clear();
+      if (editDoc(() => { doc.palettes = { ...doc.palettes, [name]: [...coloursOf(now)] }; replaceInLevel(slot, name); })) say("This level has its own colours for " + slot + " now: " + name + ".");
+    }));
+    row.dataset.slot = slot;
+    return row;
+  });
+  const choose = field("Palette", swatch, open, {}, names.map(n => [n, doc.palettes?.[n] ? n : n + " (picture)"]));
+  const copy = button("New from this", "A copy with a name of its own", () => {
+    const from = swatch, name = freeName(from, [...sheetNames(), ...Object.keys(doc.palettes || {})]);
+    swatch = name;
+    editDoc(() => { doc.palettes = { ...doc.palettes, [name]: [...coloursOf(from)] }; });
+  });
+  return [head, el("p", { className: "note", textContent: "The palettes " + (doc.levels[level].name || "this level") + " is shown with. Another level can have others for the same pictures." }), ...rows,
+    el("section", {}, choose, ...(doc.palettes?.[swatch] ? ownPalette(swatch) : [strip(swatch), el("p", { className: "note", textContent: "The colours of the picture itself. They are changed in a paint program, or in a copy here." })]),
+      el("div", { className: "buttons" }, copy, ...(doc.palettes?.[swatch] ? [button("Delete", "What uses it gets its picture's colours back", () => { const name = swatch; editDoc(() => { changePaletteNames(n => n === name ? undefined : n); delete doc.palettes[name]; if (!Object.keys(doc.palettes).length) delete doc.palettes; }); })] : [])))];
+}
+
+/* The colours of a palette of the level file, to mark and change. */
+function ownPalette(name) {
+  const colours = doc.palettes[name], uses = usesOfPalette(name);
+  const grid = el("div", { className: "swatches" }, ...colours.map((c, i) => {
+    const b = button("", i ? "Colour " + i + ": " + c : "Colour 0: transparent; the first picture's is the backdrop", () => { if (!marked.delete(i)) marked.add(i); renderRules(); });
+    b.style.background = c; b.setAttribute("aria-label", "Colour " + i); b.setAttribute("aria-pressed", marked.has(i));
+    return b;
+  }));
+  const set = list => editDoc(() => { doc.palettes[name] = list; });
+  const one = marked.size === 1 ? [...marked][0] : null;
+  const edit = one === null ? [] : [field("Colour " + one, colours[one], v => set(colours.map((c, i) => i === one ? hex(...rgbOf(v).map(snes)) : c)), { type: "color" })];
+  /* The sliders show their change at once and become one edit when they are let go. */
+  const sliders = [["Hue", -180, 180], ["Saturation", -100, 100], ["Brightness", -100, 100]].map(([text, min, max]) => {
+    const input = el("input", { type: "range", min, max, step: 1, value: 0, name: text });
+    input.setAttribute("aria-label", text);
+    return input;
+  });
+  const now = () => sliders.every(s => +s.value === 0) ? colours : colours.map((c, i) => (marked.size ? marked.has(i) : i) ? shifted(c, ...sliders.map(s => +s.value)) : c);
+  for (const s of sliders) {
+    s.oninput = () => {
+      doc.palettes[name] = now();
+      [...grid.children].forEach((b, i) => { b.style.background = doc.palettes[name][i]; });
+      setBackdrop(); drawLevel(); renderKinds(); renderPictures(); update();
+    };
+    s.onchange = () => { const list = now(); doc.palettes[name] = colours; set(list); };
+  }
+  return [field("Name", name, v => {
+    if (!v || v !== name && [...sheetNames(), ...Object.keys(doc.palettes)].includes(v)) { say("Not possible: the palette needs a name of its own."); renderRules(); return; }
+    swatch = v;
+    editDoc(() => { renameKey(doc.palettes, name, v); changePaletteNames(n => n === name ? v : n); });
+  }, { name: "Name of the palette" }),
+  el("p", { className: "note", textContent: uses.length ? "Used by " + uses.join("; ") + "." : "Not used yet: choose it above, for a kind of cell, or for a picture behind." }), grid, ...edit,
+  el("p", { className: "note", textContent: marked.size ? "The sliders change the marked colours." : "The sliders change all colours but 0. Click colours to change only those." }),
+  ...sliders.map(s => el("label", { className: "field" }, s.name, s)),
+  ...(marked.size ? [button("Unmark all", "", () => { marked.clear(); renderRules(); })] : [])];
+}
+
+/* ---- pictures ---- */
+
+function usesOf(name) {
+  const list = doc.kinds.filter(k => k.sheet === name).map(k => k.name);
+  for (const [t, o] of Object.entries(doc.objects || {})) if (o.sheet === name || Object.values(o.fields || {}).some(f => !Array.isArray(f) && Object.values(f).some(c => c.sheet === name))) list.push(t);
+  for (const [t, o] of Object.entries(doc.objects || {})) if ([o, ...Object.values(o.fields || {}).flatMap(f => Array.isArray(f) ? [] : Object.values(f))].some(p => p.palette === name)) list.push("the colours of " + t);
+  if (doc.behind?.pictures.some(p => p.sheet === name)) list.push("the layer behind");
+  if ([...doc.kinds, ...doc.behind?.pictures || []].some(t => t.palette === name) || doc.levels.some(l => Object.entries(l.palettes || {}).flat().includes(name))) list.push("a palette");
+  return list;
+}
+function sheetsPart() {
+  const all = Object.entries(doc.sheets || {}).map(([name, file]) => {
+    const uses = usesOf(name), x = button("\u00d7", uses.length ? "Used by " + uses.join(", ") : "Take it out of this level file; the picture stays in the folder", () => editDoc(() => { delete doc.sheets[name]; }));
+    x.disabled = !!uses.length;
+    const pic = el("canvas", { width: sheets[name].width, height: sheets[name].height });
+    const g = pic.getContext("2d");
+    g.fillStyle = backdrop; g.fillRect(0, 0, pic.width, pic.height); g.drawImage(sheets[name], 0, 0);
+    const part = el("section", {}, el("div", { className: "field" }, el("strong", { textContent: name }), x), el("div", { className: "sheet" }, pic),
+      el("p", { className: "note path", textContent: file + ", " + pic.width + " x " + pic.height }), ...(notes[name] || []).map(n => el("p", { className: "warn", textContent: n })));
+    part.dataset.name = name;
+    return part;
+  });
+  return [el("h2", { textContent: "Pictures" }),
+    el("p", { className: "note", textContent: "The sheets the kinds, the objects and the layer behind take their blocks from." }),
+    el("div", { className: "buttons" }, button("From the game's folder", "", pickSheet),
+      ...(project.write ? [button("From elsewhere", "Copies it into assets/", () => $("picture").click())] : [])),
+    el("p", { className: "note", textContent: project.write ? "Or drop a PNG on the page." : "This browser cannot write into the folder: put a new picture there, then open the folder again." }), ...all];
+}
+async function pickSheet() {
+  const used = Object.values(doc.sheets || {}), free = (await project.pictures()).filter(p => !used.includes(p)).sort();
+  if (!free.length) { say("Every PNG of the folder is here already."); return; }
+  const a = await ask("Add a picture", [{ name: "Picture", value: free[0], options: free }], ["Add"]);
+  if (a) await addSheet(a.Picture);
+}
+async function addSheet(file) {
+  const d = doc, taken = [...sheetNames(), ...Object.keys(sheets), ...Object.keys(doc.palettes || {})];
+  const name = freeName(file.split("/").at(-1).replace(/\.png$/i, "").replace(/_gfx$/, ""), taken).replace(/ (\d+)$/, "_$1");
+  const read = await readSheets({ cell: d.cell, sheets: { ...d.sheets, [name]: file } });
+  if (d !== doc) return;
+  if (read.errors.length) { showErrors(read.errors); return; }
+  showErrors([]);
+  takeSheets(read);
+  editDoc(() => { doc.sheets = { ...doc.sheets, [name]: file }; });
+  if (panel !== "sheets") showPanel("sheets");
+  $("rules").querySelector('[data-name="' + CSS.escape(name) + '"]')?.scrollIntoView({ block: "nearest" });
+  say(name + " is added. Now choose its blocks: for a kind of cell, an object or the layer behind.");
+}
+/* Pictures from outside the folder are copied into it. */
+async function importPictures(files) {
+  if (!doc || !project.write) { say("Open a game folder and a level file first, in Chrome or Edge."); return; }
+  for (const f of files) {
+    if (!/\.png$/i.test(f.name)) { say(f.name + " is no PNG."); continue; }
+    const p = "assets/" + f.name, there = await project.read(p);
+    if (there && !confirm(p + " is there already. Overwrite it?")) continue;
+    try { await project.write(p, f); } catch (e) { showErrors([p + " was not written: " + e.message]); return; }
+    if (Object.values(doc.sheets || {}).includes(p)) await refresh(); else await addSheet(p);
+  }
+}
+$("picture").onchange = async e => { const list = [...e.target.files]; e.target.value = ""; await importPictures(list); };
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files.length) importPictures([...e.dataTransfer.files]); });
+
+/* ---- a question with fields: the values and the button, or null when it was cancelled ---- */
+function ask(title, fields, buttons) {
+  const box = $("ask");
+  const inputs = fields.map(f => {
+    const input = f.options ? el("select", {}, ...f.options.map(o => new Option(o))) : el("input", { type: typeof f.value === "number" ? "number" : "text", min: f.min ?? "", max: f.max ?? "", required: true, autocomplete: "off" });
+    input.name = f.name; input.value = f.value; input.setAttribute("aria-label", f.name);
+    return input;
+  });
+  const form = el("form", { method: "dialog" }, el("h2", { textContent: title }), ...inputs.map(i => el("label", {}, i.name, i)),
+    el("div", {}, ...buttons.map((b, i) => el("button", { value: b, textContent: b, className: i ? "" : "primary" })), el("button", { type: "button", textContent: "Cancel", onclick: () => box.close("") })));
+  box.replaceChildren(form);
+  box.returnValue = "";
+  box.showModal();
+  inputs[0]?.select?.();
+  return new Promise(done => {
+    box.onclose = () => done(box.returnValue ? { button: box.returnValue, ...Object.fromEntries(inputs.map(i => [i.name, i.type === "number" ? i.valueAsNumber : i.value])) } : null);
+  });
+}
+
+/* ---- levels and files ---- */
+
+/* A level's rows and objects in another size; dx, dy: how many cells come in at the left and top. */
+function resize(l, w, h, dx, dy) {
+  const empty = doc.kinds[0].char, c = doc.cell;
+  l.rows = Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => l.rows[y - dy]?.[x - dx] ?? empty).join(""));
+  if (!l.objects) return;
+  for (const o of l.objects) { o.x += dx * c; if (o.y !== undefined) o.y += dy * c; }
+  l.objects = l.objects.filter(o => o.x >= 0 && o.x < w * c && (o.y === undefined || o.y >= 0 && o.y < h * c));
+}
+async function levelDialog() {
+  flush();
+  const l = doc.levels[level], w = l.rows[0].length, h = l.rows.length, EDGES = ["right and bottom", "left and top"];
+  const a = await ask("Level " + (l.name || level + 1), [{ name: "Name", value: l.name || "level " + (level + 1) }, { name: "Cells across", value: w, min: 1, max: 1024 },
+    { name: "Cells down", value: h, min: 1, max: 1024 }, { name: "Grow or cut at", value: EDGES[0], options: EDGES }],
+  ["Apply", "New level", "Duplicate", ...(doc.levels.length > 1 ? ["Delete"] : [])]);
+  if (!a) return;
+  const names = doc.levels.map(o => o.name || ""), at = level + 1;
+  if (a.button === "Delete") { editDoc(() => { doc.levels.splice(level, 1); }, Math.max(0, level - 1)); say((l.name || "The level") + " is deleted. Undo brings it back."); return; }
+  if (a.button === "Duplicate") { editDoc(() => { doc.levels.splice(at, 0, { ...structuredClone(l), name: freeName(l.name || "level", names) }); }, at); return; }
+  if (a.button === "New level") {
+    const n = { name: freeName(a.Name, names), rows: Array(a["Cells down"]).fill(doc.kinds[0].char.repeat(a["Cells across"])) };
+    if (l.values) n.values = structuredClone(l.values);
+    editDoc(() => { doc.levels.splice(at, 0, n); }, at);
+    return;
+  }
+  const W = a["Cells across"], H = a["Cells down"], end = a["Grow or cut at"] === EDGES[1], before = objects.length;
+  editDoc(() => { l.name = a.Name; if (W !== w || H !== h) resize(l, W, H, end ? W - w : 0, end ? H - h : 0); });
+  if (objects.length < before) say(before - objects.length + " objects were outside and are gone. Undo brings them back.");
+}
+$("levels").onclick = levelDialog;
+
+$("newFile").onclick = async () => {
+  if (!mayLeave()) return;
+  const a = await ask("New level file", [{ name: "Name", value: "level" }, { name: "Cell, in pixels", value: "16", options: ["8", "16", "32"] },
+    { name: "Cells across", value: 16, min: 1, max: 1024 }, { name: "Cells down", value: 14, min: 1, max: 1024 }], ["Create"]);
+  if (!a) return;
+  const name = a.Name.trim().replace(/\.map\.json$/, "").replace(/[^\w-]+/g, "_"), p = "assets/" + name + ".map.json";
+  if (await project.read(p)) { showErrors([p + " is there already."]); return; }
+  const text = write({ map_lab: 1, cell: +a["Cell, in pixels"], sheets: {}, kinds: [{ char: " ", name: "empty" }],
+    levels: [{ name, rows: Array(a["Cells down"]).fill(" ".repeat(a["Cells across"])) }] });
+  try { await project.write(p, text); } catch (e) { showErrors([p + " was not written: " + e.message]); return; }
+  maps.push(p); maps.sort(); listFiles();
+  await openFile(p);
+  if (panel !== "sheets") showPanel("sheets");
+};
+
+/* The types of object, to place one; and the fields of the chosen object. */
+function renderTypes() {
+  $("types").replaceChildren(...Object.keys(doc.objects || {}).map(name => {
+    const b = document.createElement("button"), count = document.createElement("span");
+    count.className = "count";
+    b.append(name, count); b.dataset.type = name;
+    b.onclick = () => { flush(); type = name; choice = null; renderRules(); if (selected?.type !== name) select(onlyOne(name) || null); update(); };
+    return b;
+  }));
+}
+
+function renderObject() {
+  if (!selected) { $("object").replaceChildren(); return; }
+  const o = selected, rows = Object.entries(doc.objects[o.type].fields || {}).map(([name, f]) => {
+    const label = document.createElement("label");
+    let input;
+    if (Array.isArray(f)) {
+      input = document.createElement("input");
+      Object.assign(input, { type: "number", min: f[0], max: f[1], step: 1 });
+      input.oninput = () => { $("save").disabled = false; };
+    } else {
+      input = document.createElement("select");
+      input.append(...Object.keys(f).map(c => new Option(c)));
+    }
+    input.name = name; input.value = o[name];
+    input.onchange = () => {
+      if (!objects.includes(o)) return;
+      const v = Array.isArray(f) ? input.valueAsNumber : input.value;
+      if (Array.isArray(f) && (!Number.isInteger(v) || v < f[0] || v > f[1])) {
+        $("status").textContent = name + " has to be a whole number from " + f[0] + " to " + f[1] + ".";
+        input.value = o[name]; update();
+      } else editObjects(() => { o[name] = v; });
+      if (input.tagName === "SELECT") input.blur();
+    };
+    label.append(name, input);
+    return label;
+  });
+  const del = document.createElement("button");
+  del.textContent = "Delete " + o.type; del.title = "Del, or the right button";
+  del.onclick = () => removeObject(o);
+  $("object").replaceChildren(...rows, del);
+}
+
+function select(o) {
+  selected = o;
+  if (o && type !== o.type) { type = o.type; choice = null; renderRules(); }
+  renderObject(); drawObjects();
+}
+
+function renderKinds() {
+  $("kinds").replaceChildren(...doc.kinds.map((k, i) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    const pic = document.createElement("canvas"), name = document.createElement("span"), count = document.createElement("span");
+    pic.width = pic.height = doc.cell;
+    drawCell(pic.getContext("2d"), k, 0, 0, () => false);
+    name.textContent = k.name; count.className = "count";
+    b.append(pic, name, count);
+    b.onclick = () => choose(i);
+    li.append(b);
+    return li;
+  }));
+}
+
+/* The numbers of the level: a field for each entry of "values". */
+function renderValues() {
+  $("values").replaceChildren(...Object.entries(doc.values || {}).map(([name, [min, max]]) => {
+    const label = document.createElement("label"), input = document.createElement("input");
+    Object.assign(input, { type: "number", min, max, step: 1, name });
+    input.oninput = () => { $("save").disabled = false; };       // so that a click on Save ends the typing and saves
+    input.onchange = () => setValue(name, input.valueAsNumber);
+    label.append(name, input);
+    return label;
+  }));
+}
+
+function setValue(name, to) {
+  const from = doc.levels[level].values[name], [min, max] = doc.values[name];
+  if (Number.isInteger(to) && to >= min && to <= max && to !== from) {
+    doc.levels[level].values[name] = to;
+    finish({ level, cells: [], value: { name, from, to } });
+  } else {
+    if (to !== from) $("status").textContent = name + " has to be a whole number from " + min + " to " + max + ".";
+    update();                                                    // shows the old number again
+  }
+}
+
+/* The buttons and counts, after anything changed. */
+function update() {
+  $("save").disabled = !doc || !isDirty();
+  $("undo").disabled = !undoList.length; $("redo").disabled = !redoList.length;
+  $("objects").classList.toggle("dim", layer !== "objects"); $("map").classList.toggle("dim", layer === "behind");
+  for (const [id, canvas] of [["objects", "objects"], ["level", "map"], ["behind", "behind"]]) $(canvas).style.visibility = hidden.has(id) ? "hidden" : "";
+  for (const [id, of] of [["kinds", "level"], ["types", "objects"], ["object", "objects"], ["pictures", "behind"]]) $(id).hidden = layer !== of;
+  for (const b of $("layers").querySelectorAll("[data-layer]")) b.setAttribute("aria-pressed", b.dataset.layer === layer);
+  for (const b of $("layers").querySelectorAll("[data-eye]")) b.setAttribute("aria-pressed", !hidden.has(b.dataset.eye));
+  $("add").hidden = !doc || layer === "behind"; $("add").textContent = layer === "objects" ? "Add a type" : "Add a kind";
+  $("levels").disabled = !doc;
+  for (const t of ["paint", "fill"]) $(t).setAttribute("aria-pressed", layer !== "objects" && tool === t);
+  document.title = (isDirty() ? "* " : "") + (path ? path.split("/").at(-1) + " - " : "") + "Map Lab";
+  if (!doc) return;
+  const count = {};
+  for (const r of cells) for (const c of r) count[c] = (count[c] || 0) + 1;
+  [...$("kinds").querySelectorAll("button")].forEach((b, i) => {
+    b.setAttribute("aria-pressed", i === current);
+    const k = doc.kinds[i], n = count[k.char] || 0, c = b.querySelector(".count");
+    c.textContent = n;
+    c.classList.toggle("wrong", !!k.unique && n !== 1);
+    c.title = k.unique && n !== 1 ? "The level needs exactly one" : "";
+  });
+  for (const b of $("types").children) {
+    const n = objects.filter(o => o.type === b.dataset.type).length, [min, max] = doc.objects[b.dataset.type].count || [0, Infinity];
+    const c = b.querySelector(".count"), wrong = n < min || n > max;
+    b.setAttribute("aria-pressed", type === b.dataset.type);
+    c.textContent = n; c.classList.toggle("wrong", wrong);
+    c.title = wrong ? "The level needs " + (min === max ? min : min + " to " + max) : "";
+  }
+  for (const input of $("values").querySelectorAll("input")) input.value = doc.levels[level].values[input.name];
+}
+
+function choose(i) {
+  if (!doc || !doc.kinds[i]) return;
+  flush();
+  if (current !== i) { current = i; rule = 0; renderRules(); }
+  if (layer !== "level") setLayer("level"); else update();
+}
+function setTool(t) {
+  tool = t;
+  if (layer === "objects") setLayer("level"); else update();
+}
+
+/* ---- editing --------------------------------------------------------------------------------- */
+
+function put(x, y, c) {
+  cells[y][x] = c;
+  doc.levels[level].rows[y] = cells[y].join("");
+  drawAround(x, y);
+}
+
+/* Changes cell (x, y) as a part of an edit; a cell the edit has changed before keeps its "from". */
+function change(edit, x, y, c) {
+  const from = cells[y]?.[x];
+  if (from === undefined || from === c) return;
+  edit.cells.push({ x, y, from, to: c });
+  put(x, y, c);
+}
+
+/* Paints cell (x, y). A unique kind moves there: the stroke begins anew, so that dragging it leaves
+   no trail, and where it was before the stroke the first kind is left. */
+function paint(edit, x, y, c) {
+  if (cells[y]?.[x] === undefined) return;
+  if (kindOf.get(c).unique) {
+    for (const e of edit.cells.reverse()) put(e.x, e.y, e.from);
+    edit.cells = [];
+    cells.forEach((row, cy) => row.forEach((other, cx) => {
+      if (other === c && (cx !== x || cy !== y)) change(edit, cx, cy, doc.kinds[0].char);
+    }));
+  }
+  change(edit, x, y, c);
+}
+
+function finish(edit) {
+  if (!edit.cells.length && !edit.value && !edit.objects && !edit.behind && !edit.kinds && !edit.doc) return;
+  undoList.push(edit); redoList = [];
+  update();
+}
+
+function step(from, to, back) {
+  flush();
+  if (stroke || !from.length) return;
+  const edit = from.pop();
+  if (edit.doc) {
+    doc = structuredClone(back ? edit.doc.from : edit.doc.to);
+    to.push(edit);
+    showDoc(back ? edit.doc.levelFrom : edit.doc.levelTo);
+    return;
+  }
+  if (edit.level !== level) showLevel(edit.level);
+  for (const c of back ? [...edit.cells].reverse() : edit.cells) put(c.x, c.y, back ? c.from : c.to);
+  if (edit.value) doc.levels[level].values[edit.value.name] = back ? edit.value.from : edit.value.to;
+  if (edit.objects) {
+    objects = doc.levels[level].objects = structuredClone(back ? edit.objects.from : edit.objects.to);
+    select(null);
+  }
+  if (edit.behind) { doc.behind = structuredClone(back ? edit.behind.from : edit.behind.to); drawBehind(); renderRules(); }
+  if (edit.kinds) { doc.kinds = structuredClone(back ? edit.kinds.from : edit.kinds.to); showKinds(); }
+  to.push(edit);
+  update();
+}
+const undo = () => step(undoList, redoList, true);
+const redo = () => step(redoList, undoList, false);
+
+function floodFill(edit, x, y, c) {
+  const from = cells[y][x], todo = [[x, y]];
+  if (from === c) return;
+  while (todo.length) {
+    const [cx, cy] = todo.pop();
+    if (cells[cy]?.[cx] !== from) continue;
+    change(edit, cx, cy, c);
+    todo.push([cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]);
+  }
+}
+
+/* The cells on the line from a to b, so that a quick stroke has no holes. */
+function line(a, b, f) {
+  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  for (let i = 0; i <= n; i++) f(Math.round(a.x + (b.x - a.x) * i / (n || 1)), Math.round(a.y + (b.y - a.y) * i / (n || 1)));
+}
+
+/* Changes the objects by f, as one edit. They are kept in the order of their types, then from left
+   to right, which is the order a game that scrolls needs. */
+function editObjects(f, before = structuredClone(objects)) {
+  f();
+  const order = Object.keys(doc.objects);
+  objects.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.x - b.x);
+  if (!doc.levels[level].objects) doc.levels[level].objects = objects;
+  if (JSON.stringify(before) !== JSON.stringify(objects)) finish({ level, cells: [], objects: { from: before, to: structuredClone(objects) } });
+  drawObjects(); update();
+}
+
+function removeObject(o) {
+  editObjects(() => { objects.splice(objects.indexOf(o), 1); });
+  select(null);
+}
+
+/* A new object is like the one chosen last of its type, or has the first choices and smallest numbers. */
+const lastOf = {};
+function newObject(x, y) {
+  const o = { type, x };
+  if (!doc.objects[type].line) o.y = y;
+  for (const [name, f] of Object.entries(doc.objects[type].fields || {})) {
+    const last = lastOf[type]?.[name];
+    o[name] = Array.isArray(f) ? (last >= f[0] && last <= f[1] ? last : f[0]) : Object.hasOwn(f, last) ? last : Object.keys(f)[0];
+  }
+  return o;
+}
+
+/* The grid of a type, across and down. */
+const snapOf = t => Array.isArray(t.snap) ? [...t.snap] : [t.snap, t.snap];
+
+/* The one object of a type that a level has at most once, or none. */
+const onlyOne = name => doc.objects[name].count?.[1] === 1 ? objects.find(o => o.type === name) : undefined;
+
+/* Where an object lands: on its type's grid, in the level. */
+function snapped(o, x, y) {
+  const s = snapOf(doc.objects[o.type]), map = $("map");
+  const to = (v, size, s) => Math.max(0, Math.min(Math.floor((size - 1) / s), Math.round(v / s))) * s;
+  return { x: to(x, map.width, s[0]), y: to(y, map.height, s[1]) };
+}
+
+function objectsDown(e) {
+  const p = pixelAt(e), hit = objectAt(p.x, p.y);
+  if (e.button === 2) { if (hit) removeObject(hit); return; }
+  if (e.button !== 0) return;
+  if (document.activeElement?.tagName === "INPUT") document.activeElement.blur();   // takes over what was typed
+  const before = structuredClone(objects);
+  let o = hit;
+  if (!o) {
+    const half = doc.objects[type].line ? 0 : doc.cell / 2, at = snapped({ type }, p.x - half, p.y - half);
+    o = onlyOne(type);
+    if (!o) { o = newObject(at.x, at.y); objects.push(o); }
+    else { o.x = at.x; if (o.y !== undefined) o.y = at.y; }       // it moves, as a kind a level has once does
+  }
+  select(o); lastOf[o.type] = o;
+  stage.setPointerCapture(e.pointerId);
+  stroke = { object: o, before, dx: p.x - o.x, dy: p.y - (o.y || 0) };
+}
+
+/* ---- editing the layer behind ---- */
+
+/* The cell of the layer behind under the pointer. It counts on through the repetitions: col 18 of a
+   picture 16 wide is its third column again. */
+function behindCell(e) {
+  const p = pixelAt(e);
+  return { x: Math.floor((p.x - behindAt().shift) / doc.cell), y: Math.floor(p.y / doc.cell) };
+}
+const blockAt = (p, x, y) => { const row = p.rows[y].split(" "); return row[x % row.length]; };
+
+/* Lays the stamp with its corner at (x, y). It lines up with where the stroke began, so dragging
+   repeats it. The right button lays block 0. */
+const wrap = (a, n) => ((a % n) + n) % n;
+function stamped(s, x, y) {
+  if (s.erase) return "0";
+  const i = wrap(x - s.from.x, stamp.w), j = wrap(y - s.from.y, stamp.h);
+  const across = Math.floor(sheets[doc.behind.pictures[picture].sheet].width / doc.cell);
+  return (stamp.y + j) * across + stamp.x + (mirrored ? stamp.w - 1 - i : i) + (mirrored ? "m" : "");
+}
+function setBehind(x, y, b) {
+  const p = doc.behind.pictures[picture];
+  if (x < 0 || y < 0 || y >= p.rows.length || pictureAt(x) !== picture) return;
+  const row = p.rows[y].split(" ");
+  row[x % row.length] = b;
+  p.rows[y] = row.join(" ");
+}
+function paintBehind(s, x, y) {
+  for (let j = 0; j < (s.erase ? 1 : stamp.h); j++) for (let i = 0; i < (s.erase ? 1 : stamp.w); i++) setBehind(x + i, y + j, stamped(s, x + i, y + j));
+}
+function fillBehind(s, x, y) {
+  const p = doc.behind.pictures[picture], w = p.rows[0].split(" ").length, from = blockAt(p, x, y), todo = [[x, y]], done = new Set();
+  while (todo.length) {
+    const [cx, cy] = todo.pop(), at = wrap(cx, w) + cy * w;
+    if (cy < 0 || cy >= p.rows.length || done.has(at) || blockAt(p, wrap(cx, w), cy) !== from) continue;
+    done.add(at);
+    todo.push([cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]);
+  }
+  const x0 = x - wrap(x, w);
+  for (const at of done) {
+    const row = p.rows[Math.floor(at / w)].split(" ");
+    row[at % w] = stamped(s, x0 + at % w, Math.floor(at / w));
+    p.rows[Math.floor(at / w)] = row.join(" ");
+  }
+}
+
+function behindDown(e) {
+  const at = behindCell(e), n = pictureAt(Math.max(0, at.x)), p = doc.behind.pictures[n];
+  if (at.x < 0 || !p.rows[at.y]) return;
+  if (e.button === 1) {
+    const b = blockAt(p, at.x, at.y), across = Math.floor(sheets[p.sheet].width / doc.cell), k = parseInt(b);
+    picture = n; stamp = { x: k % across, y: Math.floor(k / across), w: 1, h: 1 }; mirrored = b.endsWith("m");
+    renderPictures(); hoverBehind(e);
+    return;
+  }
+  if (e.button !== 0 && e.button !== 2) return;
+  if (n !== picture) {                                           // another sheet: its blocks first
+    openPicture(n);
+    $("status").textContent = "Now editing " + p.sheet + ". Choose a block at the left, then paint.";
+    return;
+  }
+  const s = { behind: structuredClone(doc.behind), from: at, at, erase: e.button === 2 };
+  if (tool === "fill") { fillBehind(s, at.x, at.y); finishBehind(s.behind); drawBehind(); return; }
+  stage.setPointerCapture(e.pointerId);
+  stroke = s;
+  paintBehind(s, at.x, at.y); drawBehind();
+}
+function finishBehind(before) {
+  if (JSON.stringify(before) !== JSON.stringify(doc.behind)) finish({ level, cells: [], behind: { from: before, to: structuredClone(doc.behind) } });
+}
+function hoverBehind(e) {
+  const at = behindCell(e), p = doc.behind.pictures[pictureAt(Math.max(0, at.x))], z = +$("zoom").value;
+  $("hover").hidden = at.x < 0 || !p.rows[at.y];
+  if ($("hover").hidden) return;
+  Object.assign($("hover").style, { left: (at.x * doc.cell + behindAt().shift) * z + "px", top: at.y * doc.cell * z + "px",
+    width: stamp.w * doc.cell * z + "px", height: stamp.h * doc.cell * z + "px" });
+  const b = blockAt(p, at.x, at.y);
+  $("status").textContent = p.sheet + ", x " + at.x % p.rows[0].split(" ").length + ", y " + at.y + ": block " + parseInt(b) + (b.endsWith("m") ? ", mirrored" : "");
+}
+
+let stroke = null;         // while a button is down: { edit, char, at }, { object, before, dx, dy }
+                           // or { behind (as it was), from, at, erase }
+const stage = $("stage");
+
+function cellAt(e) {
+  const r = $("map").getBoundingClientRect(), c = doc.cell * +$("zoom").value;
+  return { x: Math.floor((e.clientX - r.left) / c), y: Math.floor((e.clientY - r.top) / c) };
+}
+
+function pixelAt(e) {
+  const r = $("map").getBoundingClientRect(), z = +$("zoom").value;
+  return { x: (e.clientX - r.left) / z, y: (e.clientY - r.top) / z };
+}
+
+function hover(p) {
+  if (hidden.has(layer)) return;
+  const c = cells[p.y]?.[p.x], z = doc.cell * +$("zoom").value;
+  $("hover").hidden = c === undefined;
+  if (c === undefined) return;
+  Object.assign($("hover").style, { left: p.x * z + "px", top: p.y * z + "px", width: z + "px", height: z + "px" });
+  const k = kindOf.get(c), by = k.auto && ruleFor(k, sameAs(p.x, p.y));
+  $("status").textContent = "x " + p.x + ", y " + p.y + ": " + k.name + (k.auto ? by ? ", rule " + (by.n + 1) : ", no rule fits" : "");
+}
+
+stage.onpointerdown = e => {
+  if (stroke) return;
+  if (hidden.has(layer)) { $("status").textContent = "This layer is hidden. Its eye at the left shows it."; return; }
+  const p = cellAt(e);
+  if (cells[p.y]?.[p.x] === undefined) return;
+  e.preventDefault();
+  if (layer === "objects") { objectsDown(e); return; }
+  if (layer === "behind") { behindDown(e); return; }
+  if (e.button === 1) { choose(doc.kinds.indexOf(kindOf.get(cells[p.y][p.x]))); return; }
+  if (e.button !== 0 && e.button !== 2) return;
+  const edit = { level, cells: [] }, char = doc.kinds[e.button === 2 ? 0 : current].char;   // the first kind erases
+  if (tool === "fill" && !kindOf.get(char).unique) { floodFill(edit, p.x, p.y, char); finish(edit); hover(p); return; }
+  stage.setPointerCapture(e.pointerId);
+  stroke = { edit, char, at: p };
+  paint(edit, p.x, p.y, char);
+  hover(p);
+};
+stage.onpointermove = e => {
+  if (!doc) return;
+  if (layer === "behind") {
+    if (stroke) { const p = behindCell(e); line(stroke.at, p, (x, y) => paintBehind(stroke, x, y)); stroke.at = p; drawBehind(); }
+    if (!hidden.has(layer)) hoverBehind(e);
+    return;
+  }
+  const p = cellAt(e);
+  if (stroke && stroke.object) {
+    const o = stroke.object, at = pixelAt(e), to = snapped(o, at.x - stroke.dx, at.y - stroke.dy);
+    o.x = to.x;
+    if (o.y !== undefined) o.y = to.y;
+    drawObjects();
+    $("hover").hidden = true;
+    $("status").textContent = o.type + " at pixel " + o.x + (o.y === undefined ? "" : ", " + o.y);
+    return;
+  }
+  if (stroke) { line(stroke.at, p, (x, y) => paint(stroke.edit, x, y, stroke.char)); stroke.at = p; }
+  hover(p);
+};
+stage.onpointerup = stage.onpointercancel = () => {
+  if (!stroke) return;
+  const s = stroke;
+  stroke = null;
+  if (s.object) editObjects(() => {}, s.before); else if (s.behind) finishBehind(s.behind); else finish(s.edit);
+};
+stage.onpointerleave = () => { $("hover").hidden = true; };
+stage.oncontextmenu = e => e.preventDefault();
+stage.onmousedown = e => { if (e.button === 1) e.preventDefault(); };   // no scrolling by the middle button
+
+/* ---- the buttons and keys -------------------------------------------------------------------- */
+
+function toggleGrid() {
+  $("grid").hidden = !$("grid").hidden;
+  $("showGrid").setAttribute("aria-pressed", !$("grid").hidden);
+}
+$("paint").onclick = () => setTool("paint");
+$("fill").onclick = () => setTool("fill");
+$("undo").onclick = undo;
+$("redo").onclick = redo;
+$("showGrid").onclick = toggleGrid;
+$("showRules").onclick = () => showPanel("settings");
+$("showSheets").onclick = () => showPanel("sheets");
+$("showColours").onclick = () => showPanel("colours");
+function toggleGreys() { $("greys").setAttribute("aria-pressed", $("stage").classList.toggle("greys")); }
+$("greys").onclick = toggleGreys;
+$("add").onclick = () => { if (layer === "objects") addType(); else addKind(); };
+$("zoom").onchange = layout;
+$("view").onscroll = drawBehind;
+window.addEventListener("resize", drawBehind);
+$("view").addEventListener("wheel", e => {                       // a long level that fits in height: the wheel goes along it
+  const v = $("view");
+  if (e.shiftKey || e.ctrlKey || e.deltaX || v.scrollHeight > v.clientHeight) return;
+  v.scrollLeft += e.deltaY; e.preventDefault();
+}, { passive: false });
+for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => s.blur());   // the keys are the editor's again
+
+window.addEventListener("keydown", e => {
+  if ($("ask").open) return;
+  const key = e.key.toLowerCase();
+  const typing = e.target.tagName === "INPUT" && !["checkbox", "range", "color"].includes(e.target.type);
+  if (typing && key === "enter") { e.target.blur(); return; }
+  if (e.ctrlKey || e.metaKey) {
+    if (typing && key !== "s") return;                           // the field's own undo
+    if (typing) e.target.blur();                                 // takes over what was typed
+    if (key === "s") save();
+    else if (key === "z") (e.shiftKey ? redo : undo)();
+    else if (key === "y") redo();
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (e.altKey || typing || e.target.tagName === "SELECT") return;
+  if (/^[1-9]$/.test(key)) { if (layer !== "behind") choose(+key - 1); }
+  else if (key === "b") setTool("paint");
+  else if (key === "f") setTool("fill");
+  else if (key === "g") toggleGrid();
+  else if (key === "r") showPanel("settings");
+  else if (key === "p") showPanel("sheets");
+  else if (key === "c") showPanel("colours");
+  else if (key === "v") toggleGreys();
+  else if (key === "x" && layer === "behind" && doc) mirror();
+  else if (LAYERS.some(l => l[2] === key.toUpperCase())) setLayer(LAYERS.find(l => l[2] === key.toUpperCase())[0]);
+  else if (key === "delete" && selected && !stroke) removeObject(selected);
+  else if (key === "escape" && !stroke) select(null);
+});
+</script>
+</body>
+</html>

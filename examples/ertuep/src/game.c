@@ -9,7 +9,7 @@
  * VRAM (16-bit words): BG1's tiles from 0x0000 (bar, cellar, kitchen, 0x800 words each), BG2's
  * from 0x2000 (the three walls), BG1's map at 0x4000 and BG2's at 0x4800 (64 x 32 each), BG3's tiles
  * at 0x5000 and its map at 0x5800, the sprites from 0x6000 (sheet A, then B at 0x7000).
- * CGRAM: BG palettes 1 to 3 the stage's rooms, 4 to 6 their walls; colours 1 to 3 the status line
+ * CGRAM: BG palettes 1 to 7 the stage's cells and walls, 7 then the boss; colours 1 to 3 the status line
  * (BG3 palette 0); sprite palette 0 sheet A, 1 sheet B, 2 sheet A one colour off, 3 white.
  *
  * The stutter power-up (Ruckel) is the joke of the genre's slowdown made into an item nobody
@@ -268,26 +268,18 @@ static void load_stage_gfx()
     hdma_channels = stage_no == 1 ? SDEVKIT_HDMA_CHANNEL3 : 0;
     if (stage_no == 0) {
         sdevkit_vram_copy(0x0000, stage_bar_tiles, STAGE_BAR_TILES_SIZE);
-        sdevkit_cgram_copy(16, stage_bar_pal, STAGE_BAR_PAL_SIZE);
         sdevkit_vram_copy(0x0800, stage_cellar_tiles, STAGE_CELLAR_TILES_SIZE);
-        sdevkit_cgram_copy(32, stage_cellar_pal, STAGE_CELLAR_PAL_SIZE);
         sdevkit_vram_copy(0x1000, stage_kitchen_tiles, STAGE_KITCHEN_TILES_SIZE);
-        sdevkit_cgram_copy(48, stage_kitchen_pal, STAGE_KITCHEN_PAL_SIZE);
         sdevkit_vram_copy(0x2000, wall_bar_tiles, WALL_BAR_TILES_SIZE);
-        sdevkit_cgram_copy(64, wall_bar_pal, WALL_BAR_PAL_SIZE);
         sdevkit_vram_copy(0x2800, wall_cellar_tiles, WALL_CELLAR_TILES_SIZE);
-        sdevkit_cgram_copy(80, wall_cellar_pal, WALL_CELLAR_PAL_SIZE);
         sdevkit_vram_copy(0x3000, wall_kitchen_tiles, WALL_KITCHEN_TILES_SIZE);
-        sdevkit_cgram_copy(96, wall_kitchen_pal, WALL_KITCHEN_PAL_SIZE);
         sdevkit_hdma_enable(0);
     } else {
         sdevkit_vram_copy(0x0000, stage_brew_tiles, STAGE_BREW_TILES_SIZE);
-        sdevkit_cgram_copy(16, stage_brew_pal, STAGE_BREW_PAL_SIZE);
         sdevkit_vram_copy(0x0800, stage_mett_tiles, STAGE_METT_TILES_SIZE);
-        sdevkit_cgram_copy(32, stage_mett_pal, STAGE_METT_PAL_SIZE);
         sdevkit_vram_copy(0x2000, wall_brew_tiles, WALL_BREW_TILES_SIZE);
-        sdevkit_cgram_copy(64, wall_brew_pal, WALL_BREW_PAL_SIZE);
     }
+    stage_colours();
     sdevkit_cgram_set(0, SDEVKIT_RGB8(26, 14, 8));
     boss_state = BS_NONE;
 }

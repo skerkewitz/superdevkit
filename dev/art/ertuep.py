@@ -4,8 +4,10 @@ tiles of the three rooms of the pub, the parallax walls behind them and the stat
     python3 dev/art/ertuep.py examples/ertuep/assets
 
 Writes sprites_a.png, sprites_b.png, stage_bar.png, stage_cellar.png, stage_kitchen.png,
-wall_bar.png, wall_cellar.png, wall_kitchen.png and hud.png into the folder given, and the cell
-patterns of the walls into ../src/walls.c next to it.
+wall_bar.png, wall_cellar.png, wall_kitchen.png and hud.png into the folder given. Which cell of a
+wall stands where is in the level files there (the layer "behind" of *.map.json, edited with
+tools/map_lab.html): where a file shows another picture than the one drawn here, the script prints
+the rows that would show it.
 
 Every sheet is 128 pixels wide and cut into cells of 16 x 16; cell k is at (16 * (k % 8),
 16 * (k // 8)), so that a 16 x 16 sprite at cell k is the 8 x 8 tiles t, t + 1, t + 16, t + 17 with
@@ -20,6 +22,8 @@ for mode 7, festzelt.png and karussell.png: 1024 x 1024, a byte a pixel, at most
 8 x 8 tiles (mode 7 cannot mirror a tile, so they are drawn for repetition on the 8 pixel grid) and
 at most 95 colours at indices 1..95, all opaque. The script stops when a picture breaks the limits.
 """
+import glob
+import json
 import math
 import os
 import sys
@@ -1907,9 +1911,11 @@ def cut(picture):
     return s, pattern, len(cells)
 
 
-WALLBAR = [(0, 0, 0), (14, 9, 7), (34, 20, 12), (52, 32, 18), (74, 46, 26), (98, 64, 36), (14, 32, 24),
-           (20, 42, 31), (28, 54, 40), (40, 70, 52), (84, 66, 30), (130, 104, 50), (164, 150, 116),
-           (112, 66, 26), (92, 30, 26), (70, 88, 100)]
+# The walls' colours are darker, duller and closer together than the stage's in front of them, each
+# room keeping its own hue: what is behind must not look like something one can hit.
+WALLBAR = [(0, 0, 0), (13, 12, 9), (22, 19, 12), (30, 26, 17), (40, 35, 23), (51, 45, 30), (11, 25, 19),
+           (15, 30, 23), (19, 37, 28), (25, 46, 35), (45, 46, 26), (66, 68, 41), (72, 83, 64), (57, 47, 26),
+           (48, 27, 22), (40, 58, 58)]
 
 
 def wallpaper(c, x0, y0, x1, y1):
@@ -2042,9 +2048,9 @@ def wall_bar():
     return c
 
 
-WALLCELLAR = [(0, 0, 0), (6, 6, 10), (16, 16, 22), (30, 30, 38), (44, 44, 54), (60, 60, 70), (78, 78, 88),
-              (22, 20, 24), (34, 22, 14), (54, 36, 22), (76, 52, 30), (48, 52, 60), (72, 76, 84),
-              (56, 34, 26), (78, 50, 36), (112, 94, 56)]
+WALLCELLAR = [(0, 0, 0), (8, 8, 13), (13, 14, 21), (21, 22, 32), (29, 31, 43), (38, 40, 55), (48, 51, 69),
+              (16, 16, 23), (22, 18, 20), (32, 27, 29), (43, 36, 39), (32, 35, 48), (45, 49, 66),
+              (32, 26, 31), (43, 36, 41), (63, 60, 65)]
 
 
 def rough_stones(c, x0, y0, x1, y1):
@@ -2147,9 +2153,9 @@ def wall_cellar():
     return c
 
 
-WALLKITCHEN = [(0, 0, 0), (20, 22, 28), (56, 62, 72), (80, 86, 96), (98, 106, 116), (120, 128, 138),
-               (50, 56, 66), (84, 92, 104), (120, 128, 140), (12, 18, 38), (24, 34, 62), (196, 196, 164),
-               (54, 92, 60), (82, 122, 78), (118, 74, 44), (146, 136, 112)]
+WALLKITCHEN = [(0, 0, 0), (15, 18, 24), (31, 36, 45), (41, 47, 58), (48, 56, 68), (57, 66, 80),
+               (28, 34, 42), (42, 50, 61), (57, 66, 80), (12, 16, 28), (18, 24, 37), (73, 82, 89),
+               (32, 47, 46), (44, 60, 58), (50, 44, 44), (65, 70, 76)]
 
 
 def wall_tiles(c, x0, y0, x1, y1, face=4, lit=5, grout=3, shade=3, size=16):
@@ -2318,17 +2324,16 @@ def hud():
     return s
 
 
-def write_walls_c(path, patterns):
-    lines = ["/* Written by dev/art/ertuep.py. Do not edit.", "",
-             "   The parallax walls: the cell of wall_<room>.png for each cell of the 256 x 224 picture,",
-             "   bit 7 set when the stored cell is to be mirrored horizontally. */", "#include <stdint.h>", ""]
-    for room, pattern in patterns:
-        lines.append(f"const uint8_t WALL_{room.upper()}[14][16] = {{")
-        for row in pattern:
-            lines.append("    {" + ", ".join(f"0x{v:02X}" for v in row) + "},")
-        lines.append("};")
-        lines.append("")
-    open(path, "w").write("\n".join(lines))
+def compare_wall(folder, room, pattern):
+    """Says when the level files put the cells of a wall together in another way than it is drawn here."""
+    rows = [" ".join(f"{v & 0x7F}m" if v & 0x80 else str(v) for v in row) for row in pattern]
+    for path in sorted(glob.glob(os.path.join(folder, "*.map.json"))):
+        with open(path, encoding="utf-8") as f:
+            pictures = json.load(f).get("behind", {}).get("pictures", [])
+        for picture in pictures:
+            if picture["sheet"] == f"wall_{room}" and picture["rows"] != rows:
+                print(f"{path}: the picture from cell {picture['from']} on is not wall_{room} as drawn here, whose rows are")
+                print(",\n".join(f'          "{row}"' for row in rows))
 
 
 # =================================================================================================
@@ -3142,9 +3147,9 @@ def mett_drip():
     return c
 
 
-WALLBREW = [(0, 0, 0), (10, 8, 8), (24, 20, 18), (40, 35, 32), (54, 47, 42), (68, 59, 52), (66, 36, 22),
-            (100, 58, 34), (138, 86, 52), (36, 40, 48), (62, 68, 78), (18, 26, 46), (36, 52, 82),
-            (150, 136, 104), (34, 66, 44), (98, 36, 42)]
+WALLBREW = [(0, 0, 0), (18, 15, 17), (24, 22, 23), (32, 29, 31), (38, 35, 37), (45, 41, 43), (45, 30, 27),
+            (59, 41, 36), (76, 55, 49), (29, 32, 40), (42, 45, 56), (19, 25, 41), (29, 38, 57),
+            (77, 73, 71), (29, 44, 39), (59, 30, 38)]
 
 
 def brew_window(c, x0):
@@ -4608,15 +4613,13 @@ def main():
     save_png(os.path.join(out, "stage_bar.png"), stage_bar(), BAR)
     save_png(os.path.join(out, "stage_cellar.png"), stage_cellar(), CELLAR)
     save_png(os.path.join(out, "stage_kitchen.png"), stage_kitchen(), KITCHEN)
-    patterns = []
     for room, draw, pal in (("bar", wall_bar, WALLBAR), ("cellar", wall_cellar, WALLCELLAR),
                             ("kitchen", wall_kitchen, WALLKITCHEN), ("brew", wall_brew, WALLBREW)):
         cells, pattern, _ = cut(draw())
         save_png(os.path.join(out, f"wall_{room}.png"), cells, pal)
-        patterns.append((room, pattern))
+        compare_wall(out, room, pattern)
     src = os.path.join(out, "..", "src")
     os.makedirs(src, exist_ok=True)
-    write_walls_c(os.path.join(src, "walls.c"), patterns)
     save_png(os.path.join(out, "hud.png"), hud(), HUD)
     cells, maps = boss_cut([boss_picture(state) for state in range(3)])
     save_png(os.path.join(out, "boss.png"), cells, BOSS)

@@ -27,6 +27,9 @@ import superdevkit.gfx.Png2Snes;
  * palette = ["assets/pal_hot.png"]
  * mode7 = [{ png = "assets/festzelt.png", first = 33 }]
  *
+ * [levels]                      # level files of the Map Lab to C headers into build/gen (superdevkit map)
+ * maps = ["assets/stage1.map.json", { map = "assets/caves.map.json", name = "caves" }]
+ *
  * [sound]
  * sfx = "assets/sfx/sfx.json"   # the sound effects (superdevkit sfx): build/gen/sfx.c and sfx.h
  * music = ["assets/music/title.ogg", { file = "assets/music/x.xm", name = "boss" }]
@@ -40,11 +43,11 @@ import superdevkit.gfx.Png2Snes;
  * defines = ["DEV_TOOLS", "LEVELS=3"]   # for the game's own files on that target
  * </pre>
  *
- * A picture's C name is its file name without ".png" unless {@code name} gives one, a track's its
- * file name without the extension. Paths are relative to the folder of superdevkit.toml.
+ * A picture's C name is its file name without ".png" unless {@code name} gives one, a level file's
+ * its file name without ".map.json", a track's its file name without the extension. Paths are relative to the folder of superdevkit.toml.
  */
 public record Project(Path dir, String name, String version, String kit, int sram, List<String> sources,
-                      List<String> include, List<Graphic> graphics, String sfx, List<Track> music, List<String> before,
+                      List<String> include, List<Graphic> graphics, List<LevelFile> maps, String sfx, List<Track> music, List<String> before,
                       Map<String, List<String>> defines) {
 
     /** A track of music: its file and its name (MUSIC_ and the name in capitals). */
@@ -61,6 +64,9 @@ public record Project(Path dir, String name, String version, String kit, int sra
     /** One picture to convert: how, the PNG, its C name, and for mode 7 its first CGRAM colour. */
     public record Graphic(Png2Snes.Mode mode, String png, String name, int first) {}
 
+    /** A level file and its name: NAME.h, whose macros start with the name in capitals. */
+    public record LevelFile(String file, String name) {}
+
     /** A project file the kit does not take, with the reason. */
     public static final class Error extends Exception {
         public Error(String message) {
@@ -69,7 +75,7 @@ public record Project(Path dir, String name, String version, String kit, int sra
     }
 
     private static final Set<String> TOP = Set.of("name", "superdevkit", "kit", "sram", "sources", "include",
-            "graphics", "sound", "build", "snes", "desktop", "web");
+            "graphics", "levels", "sound", "build", "snes", "desktop", "web");
     private static final Set<String> GRAPHICS = Set.of("tiles", "tiles2", "tiles8", "palette", "mode7");
     private static final Set<String> SOUND = Set.of("sfx", "music");
 
@@ -125,6 +131,17 @@ public record Project(Path dir, String name, String version, String kit, int sra
             }
         }
         graphics.sort(java.util.Comparator.comparingInt(x -> order(x.mode())));
+        List<LevelFile> maps = new ArrayList<>();
+        Map<String, Object> l = table(t, "levels");
+        unknown(l, Set.of("maps"), "[levels] ");
+        if (l.containsKey("maps")) {
+            if (!(l.get("maps") instanceof List<?> list)) {
+                throw new Error(FILE + ": [levels] maps is an array of level files");
+            }
+            for (Object o : list) {
+                maps.add(levelFile(o));
+            }
+        }
         Map<String, Object> s = table(t, "sound");
         unknown(s, SOUND, "[sound] ");
         String sfx = string(s, "sfx", null);
@@ -198,8 +215,21 @@ public record Project(Path dir, String name, String version, String kit, int sra
         if (sfx != null && names.contains("sfx")) {
             throw new Error(FILE + ": a picture is called sfx, as the sound effects' files are");
         }
+        if (sfx != null) {
+            names.add("sfx");
+        }
+        if (!music.isEmpty()) {
+            names.add("music");
+        }
+        for (LevelFile x : maps) {
+            if (names.stream().anyMatch(x.name()::equalsIgnoreCase)) {
+                throw new Error(FILE + ": [levels] maps: " + x.name() + ".h is taken by another level file, a picture or the sound"
+                        + " (give it a name: { map = \"" + x.file() + "\", name = \"...\" })");
+            }
+            names.add(x.name());
+        }
         return new Project(dir, name, version, kit, (int) sram, List.copyOf(sources),
-                include == null ? null : List.copyOf(include), List.copyOf(graphics), sfx, List.copyOf(music), List.copyOf(before), Map.copyOf(defines));
+                include == null ? null : List.copyOf(include), List.copyOf(graphics), List.copyOf(maps), sfx, List.copyOf(music), List.copyOf(before), Map.copyOf(defines));
     }
 
     /** The order the build converts in: tiles, tiles2, tiles8, palette, mode7 (as in the old build scripts). */
@@ -245,6 +275,33 @@ public record Project(Path dir, String name, String version, String kit, int sra
             throw new Error(FILE + ": [graphics] mode7: 'first' is the first CGRAM colour, 1 to 255");
         }
         return new Graphic(mode, png, name, (int) first);
+    }
+
+    private static LevelFile levelFile(Object o) throws Error {
+        String file;
+        String name = null;
+        if (o instanceof String f) {
+            file = f;
+        } else if (o instanceof Map<?, ?> m) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> e = (Map<String, Object>) m;
+            unknown(e, Set.of("map", "name"), "[levels] maps: ");
+            file = string(e, "map", null);
+            name = string(e, "name", null);
+            if (file == null) {
+                throw new Error(FILE + ": [levels] maps: an entry without 'map'");
+            }
+        } else {
+            throw new Error(FILE + ": [levels] maps: a level file or { map = ..., name = ... }");
+        }
+        if (name == null) {
+            name = Path.of(file).getFileName().toString().replaceFirst("(\\.map)?\\.json$", "");
+        }
+        if (!name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new Error(FILE + ": [levels] maps: '" + name + "' is no C name; give one: { map = \"" + file
+                    + "\", name = \"...\" }");
+        }
+        return new LevelFile(file, name);
     }
 
     /** "0.6" of "0.6.2". */
@@ -350,6 +407,6 @@ public record Project(Path dir, String name, String version, String kit, int sra
 
     /** Whether the build writes anything into build/gen. */
     public boolean generates() {
-        return !graphics.isEmpty() || sfx != null || !music.isEmpty();
+        return !graphics.isEmpty() || !maps.isEmpty() || sfx != null || !music.isEmpty();
     }
 }

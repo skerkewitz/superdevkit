@@ -25,10 +25,11 @@ On the SNES it plays without losing a byte and manages 0.98 ticks per frame.
 
 | File | What |
 | --- | --- |
-| `src/cave.c` | the caves (made from a seed, plus walls, beetles, the exit) and their physics, in ticks |
+| `src/cave.c` | the cave that is played, and its physics, in ticks |
 | `src/game.c` | the screen, the camera, the miner, the status line, the course of the game |
 | `src/steinschlag.h` | what the two share |
 | `assets/` | `cave_a_gfx.png`, `cave_b_gfx.png`, `cave_c_gfx.png` (the cave's elements as 16 x 16 tiles, one palette each), `miner_gfx.png` (the sprite), `font_gfx.png` (the status line); drawn by `dev/art/steinschlag.py` |
+| `assets/caves.map.json` | the caves, with the gems they need, their time and their colours, edited with the [Map Lab](../../tools/map_lab.md) |
 | `superdevkit.toml`, `check.txt` | the project (its sources, pictures and sound effects), and the input of the check in Mesen |
 
 Things worth looking at:

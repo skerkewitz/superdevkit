@@ -7,10 +7,11 @@
  * cell that brings it closest to its target. A cat never turns back on its own, only when its mode
  * changes.
  *
- * The tunnel: on TUNNEL_ROW an actor may leave the maze on one side and come back on the other.
+ * The tunnel: in a row that is open on both sides (maze_tunnel) an actor may leave the maze on one side and come back on the other.
  * Its x then runs from -16 to 256, where the cell just off the screen is the same on both sides.
  */
 #include "catchme.h"
+#include "maze.h"                                /* where they start, from assets/maze.map.json */
 
 Actor mouse;
 Actor cats[CATS];
@@ -23,16 +24,34 @@ static uint8_t was_scatter;
 static const int8_t DX[4] = { 1, 0, -1, 0 };
 static const int8_t DY[4] = { 0, -1, 0, 1 };
 
-/* Where each cat starts, its first wait in the house, and the corner it goes to. */
-static const uint8_t START_X[CATS] = { 7, 7, 8, 8 };
-static const uint8_t START_Y[CATS] = { 4, 6, 6, 6 };
-static const uint16_t START_WAIT[CATS] = { 0, 60, 240, 420 };
-static const uint8_t CORNER_X[CATS] = { 15, 0, 15, 0 };
-static const uint8_t CORNER_Y[CATS] = { 0, 0, 12, 12 };
+/* Where the mouse, each cat and the cheese are in a maze, in pixels, how many frames a cat waits in
+ * the house first, and the corner it goes to: the objects of the level file. The order of the cats here is the one of cats[], and
+ * with it how each chases (chase() below) and its palette. */
+typedef struct {
+    uint8_t x, y;
+    uint16_t wait;
+    uint8_t corner;            /* CORNER_* */
+} Start;
 
-constexpr uint8_t HOUSE_X      = 7;
-constexpr uint8_t HOUSE_Y      = 6;
-constexpr uint8_t DOOR_FRONT_Y = 4;
+enum { CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_LEFT, CORNER_BOTTOM_RIGHT };
+
+#define PLACE(level, x, y) { x, y, 0, 0 },
+#define CAT(level, x, y, wait, corner) { x, y, wait, CORNER_##corner },
+static const Start CHEESE_PLACE[MAZE_LEVEL_COUNT] = { MAZE_CHEESE_LIST(PLACE) };
+static const Start MOUSE_START[MAZE_LEVEL_COUNT] = { MAZE_MOUSE_LIST(PLACE) };
+static const Start CAT_START[CATS][MAZE_LEVEL_COUNT] = {
+    { MAZE_GINGER_LIST(CAT) }, { MAZE_BLACK_LIST(CAT) }, { MAZE_WHITE_LIST(CAT) }, { MAZE_BROWN_LIST(CAT) },
+};
+
+/* An actor turns only where it stands exactly on a cell. The mouse may start between two. */
+#define BETWEEN(level, x, y) static_assert((x) % 8 == 0 && (y) % 16 == 0, "the mouse and the cheese are in a row of cells");
+#define ON_CELL(level, x, y, wait, corner) static_assert((x) % 16 == 0 && (y) % 16 == 0, "a cat starts on a cell");
+MAZE_MOUSE_LIST(BETWEEN) MAZE_CHEESE_LIST(BETWEEN)
+MAZE_GINGER_LIST(ON_CELL) MAZE_BLACK_LIST(ON_CELL) MAZE_WHITE_LIST(ON_CELL) MAZE_BROWN_LIST(ON_CELL)
+
+/* The corner each cat goes to, its cell in this maze (actors_reset). */
+static uint8_t corner_x[CATS];
+static uint8_t corner_y[CATS];
 
 static uint8_t reverse(uint8_t dir)
 {
@@ -79,26 +98,38 @@ static void step(Actor *a)
     }
 }
 
+/* A cat that starts in the house waits there; one that starts in the maze chases at once. */
 void actors_reset()
 {
     uint8_t i;
 
-    mouse.x = 7 * 16 + 8;
-    mouse.y = 8 * 16;
+    mouse.x = MOUSE_START[maze_number].x;
+    mouse.y = MOUSE_START[maze_number].y;
     mouse.dir = DIR_LEFT;
     mouse.sub = 0;
     want = DIR_LEFT;
     for (i = 0; i < CATS; i++) {
-        cats[i].x = (int16_t)(START_X[i] * 16);
-        cats[i].y = (int16_t)(START_Y[i] * 16);
-        cats[i].dir = i == 0 ? DIR_LEFT : DIR_UP;
+        const Start *s = &CAT_START[i][maze_number];
+        uint8_t home = maze[s->y >> 4][s->x >> 4] == CELL_HOUSE;
+
+        cats[i].x = s->x;
+        cats[i].y = s->y;
+        cats[i].dir = home ? DIR_UP : DIR_LEFT;
         cats[i].sub = 0;
-        cats[i].mode = i == 0 ? CAT_CHASE : CAT_HOME;
-        cats[i].wait = START_WAIT[i];
+        cats[i].mode = home ? CAT_HOME : CAT_CHASE;
+        cats[i].wait = s->wait;
+        corner_x[i] = (s->corner & 1) ? MAZE_W - 1 : 0;
+        corner_y[i] = (s->corner & 2) ? MAZE_H - 1 : 0;
     }
     scared_left = 0;
     phase = 0;
     was_scatter = 1;
+}
+
+void cheese_place(int16_t *x, int16_t *y)
+{
+    *x = CHEESE_PLACE[maze_number].x;
+    *y = CHEESE_PLACE[maze_number].y;
 }
 
 void actors_scare()
@@ -199,7 +230,7 @@ static uint8_t chase(uint8_t i, uint8_t scatter)
     int8_t my = cell_y(&mouse);
 
     if (scatter) {
-        return towards(a, (int8_t)CORNER_X[i], (int8_t)CORNER_Y[i], 0);
+        return towards(a, (int8_t)corner_x[i], (int8_t)corner_y[i], 0);
     }
     switch (i) {
     case 0:                                  /* the ginger one goes for the mouse itself */
@@ -214,7 +245,7 @@ static uint8_t chase(uint8_t i, uint8_t scatter)
         if (dx * dx + dy * dy > 25) {
             return towards(a, mx, my, 0);
         }
-        return towards(a, (int8_t)CORNER_X[i], (int8_t)CORNER_Y[i], 0);
+        return towards(a, (int8_t)corner_x[i], (int8_t)corner_y[i], 0);
     }
     }
 }
@@ -224,7 +255,7 @@ static uint8_t cat_speed(const Actor *a)
     if (a->mode == CAT_EYES) {
         return 32;
     }
-    if (a->mode == CAT_SCARED || a->mode == CAT_LEAVING || (cell_y(a) == TUNNEL_ROW && (a->x < 16 || a->x > 224))) {
+    if (a->mode == CAT_SCARED || a->mode == CAT_LEAVING || ((a->x < 16 || a->x > 224) && maze_tunnel((uint8_t)cell_y(a)))) {
         return 8;
     }
     return (uint8_t)(level < 8 ? 14 + level : 22);
@@ -237,21 +268,25 @@ static void decide(uint8_t i, uint8_t scatter)
 
     switch (a->mode) {
     case CAT_LEAVING:                        /* up through the door, then out into the maze */
-        if (cell_y(a) > DOOR_FRONT_Y) {
-            a->dir = DIR_UP;                 /* the door is above both cells of the house */
+        if (cell_y(a) >= (int8_t)door_y) {
+            if (can_go(a, DIR_UP, 1)) {
+                a->dir = DIR_UP;
+            } else {                         /* below the house's roof: to the door first */
+                a->dir = cell_x(a) > (int8_t)door_x ? DIR_LEFT : DIR_RIGHT;
+            }
         } else {
             a->mode = scared_left > 0 ? CAT_SCARED : CAT_CHASE;
             a->dir = (random16() & 1) ? DIR_LEFT : DIR_RIGHT;
         }
         break;
     case CAT_EYES:                           /* back to the house, then out again */
-        if (cell_y(a) == HOUSE_Y && cell_x(a) == HOUSE_X) {
+        if (cell_y(a) == (int8_t)(door_y + 1) && cell_x(a) == (int8_t)door_x) {
             a->mode = CAT_LEAVING;
             a->dir = DIR_UP;
-        } else if (cell_x(a) == HOUSE_X && cell_y(a) >= DOOR_FRONT_Y) {
-            a->dir = DIR_DOWN;
+        } else if (cell_x(a) == (int8_t)door_x && (cell_y(a) == (int8_t)(door_y - 1) || cell_y(a) == (int8_t)door_y)) {
+            a->dir = DIR_DOWN;               /* in front of the door, or in it */
         } else {
-            a->dir = towards(a, HOUSE_X, DOOR_FRONT_Y, 0);
+            a->dir = towards(a, (int8_t)door_x, (int8_t)(door_y - 1), 0);
         }
         break;
     case CAT_SCARED:

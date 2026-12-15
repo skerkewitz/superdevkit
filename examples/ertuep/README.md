@@ -70,7 +70,7 @@ bosses, flown by an autopilot.
 
 | File | What |
 | --- | --- |
-| `src/stage.c` | the two stages as text (14 rows of 224 characters each), their tiles by neighbours, the camera, the columns streamed into both maps, the waves, the checkpoints |
+| `src/stage.c` | the stages as tables, made from the level files, the camera, the columns streamed into both maps, the waves, the checkpoints |
 | `src/player.c` | the ship, the crate's state machine, firing, the Sekt, the shots |
 | `src/objects.c` | enemies (a state machine per kind), bullets, items and empties, particles, the pair loops |
 | `src/draw.c` | every object into the sprite table |
@@ -78,8 +78,8 @@ bosses, flown by an autopilot.
 | `src/boss.c` | the bosses: der Pfandautomat and die Sudpfanne as pictures on layer 2, their states and attacks, the Mett creature's sprites |
 | `src/festzelt.c` | stage 3 in mode 7: the camera's loop, the matrix, the split with the status line, the drunk sway, das Kettenkarussell |
 | `src/bossmap.c` | their pictures in three states each, as cells (written by `dev/art/ertuep.py`) |
-| `src/walls.c` | the pictures of the walls behind, as cells (written by `dev/art/ertuep.py`) |
 | `assets/` | the sheets: the stage's three rooms, their walls, the sprites (three sheets), the status line, the tent and the carousel as mode 7 pictures; drawn by `dev/art/ertuep.py` |
+| `assets/stage1.map.json`, `stage2`, `stage3` | the stages: cells, the walls behind, waves and checkpoints, edited with the [Map Lab](../../tools/map_lab.md) |
 | `superdevkit.toml`, `check.txt` | the project (its sources and pictures), and the input of the checks |
 
 Things worth looking at:

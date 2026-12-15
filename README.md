@@ -39,9 +39,10 @@ Linux and Windows and as a page in the browser. The kit holds:
   [Rachael](lib/README.md#rachael), the SNES rebuilt in portable C, with a desktop frontend
   (a window, the keyboard and gamepads, recordings and replays) that also runs in the browser;
 - the **`superdevkit` command**, which builds a game for every target and converts its pictures
-  (`superdevkit png`) and sound effects (`superdevkit sfx`);
+  (`superdevkit png`), levels (`superdevkit map`) and sound effects (`superdevkit sfx`);
 - the **tools** ([tools](tools/README.md)): the editor of a game's sound effects (BRR Lab,
-  [docs/sound.md](docs/sound.md));
+  [docs/sound.md](docs/sound.md)) and the first version of one for its levels (Map Lab,
+  [tools/map_lab.md](tools/map_lab.md));
 - the **dampf explorer** ([explorer](explorer/README.md)): a local two-pane web view of C
   on the left and the assembly dampf writes on the right, like [Compiler
   Explorer](https://godbolt.org); run with `./gradlew :explorer:run`;
@@ -108,7 +109,7 @@ and web prerequisites are the same as there. From the repository, also JDK 25 or
 as well and compares the ROMs) and Python 3; clang is the tests' reference on the PC and is used
 by `dev/subset_scan.py`. Doxygen is optional (`doxygen lib/doxygen/Doxyfile` makes the console
 API's HTML reference, and `LibDocTest` then checks it has no warning). Mesen (MesenCE) is optional (the tests then also run there),
-Node.js only for the book and the browser tests (the BRR Lab's and the Pixel Lab's,
+Node.js only for the book and the browser tests (the labs',
 [tools/lab_test](tools/lab_test/README.md), and the examples' on the web,
 [tools/web_check](tools/web_check/README.md), with Playwright; the web's also with Emscripten). Gradle comes with the wrapper. The book's
 [getting started](docs/book/guide/getting-started.md) page has what a user needs.
@@ -154,7 +155,7 @@ superdevkit build snes --plan             # the steps, without running them (--v
 superdevkit gen                           # only the conversions, into build/gen
 ```
 
-It converts the assets in Java (`superdevkit png`, `superdevkit sfx`), compiles with dampf in the
+It converts the assets in Java (`superdevkit png`, `superdevkit map`, `superdevkit sfx`), compiles with dampf in the
 same Java for the SNES, and calls the system's C compiler for the desktop (Emscripten's `emcc` for
 the web), one call per file, after fetching raylib if the kit does not hold it. A SNES build also writes `build/snes/<name>.args`, dampf's argument file of
 what it compiled.
@@ -240,7 +241,7 @@ compiler/      the two compilers: dampf/, the one the kit uses, with its emulato
 cli/           the superdevkit command: init, build, run, and the converters png and sfx (Gradle subproject)
 lib/           the dev kit's library: the console API (include/), the SNES (snes/), Rachael, the
                desktop; see its README.md
-tools/         tools for game developers: brr_lab.html, pixel_lab.html, web_check (the converters are in cli/)
+tools/         tools for game developers: brr_lab.html, pixel_lab.html, map_lab.html, web_check (the converters are in cli/)
 examples/      the dev kit's examples: test cases and the benchmark (each has its README.md)
 reference/     hand-written assembly of the examples' functions, the yardstick for dampf's code
 dev/           scripts for developing the kit: benchmark, checks in Mesen, art

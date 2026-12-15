@@ -1,0 +1,212 @@
+{
+  "map_lab": 1,
+  "cell": 16,
+  "sheets": {
+    "stage_bar": "assets/stage_bar.png",
+    "stage_cellar": "assets/stage_cellar.png",
+    "stage_kitchen": "assets/stage_kitchen.png",
+    "wall_bar": "assets/wall_bar.png",
+    "wall_cellar": "assets/wall_cellar.png",
+    "wall_kitchen": "assets/wall_kitchen.png",
+    "sprites_a": "assets/sprites_a.png",
+    "sprites_b": "assets/sprites_b.png"
+  },
+  "kinds": [
+    { "char": " ", "name": "open" },
+    { "char": "=", "name": "floor", "sheet": "stage_bar", "blocks": [1, 2, 2], "solid": true },
+    { "char": "#", "name": "ceiling", "sheet": "stage_bar", "blocks": [2, 2, 3], "solid": true },
+    { "char": "B", "name": "bar", "sheet": "stage_bar", "blocks": [4, 5, 6], "solid": true },
+    { "char": "T", "name": "table", "sheet": "stage_bar", "blocks": [7], "solid": true },
+    { "char": "i", "name": "table post", "sheet": "stage_bar", "blocks": [8], "solid": false },
+    { "char": "f", "name": "table foot", "sheet": "stage_bar", "blocks": [9], "solid": false },
+    { "char": "Y", "name": "beer tap", "sheet": "stage_bar", "blocks": [10], "solid": false },
+    { "char": "L", "name": "lamp", "sheet": "stage_bar", "blocks": [11], "solid": false },
+    { "char": "!", "name": "lamp cord", "sheet": "stage_bar", "blocks": [12], "solid": false },
+    { "char": "P", "name": "pillar", "sheet": "stage_bar", "blocks": [13, 14, 15], "solid": true },
+    { "char": "_", "name": "brass rail", "sheet": "stage_bar", "blocks": [16], "solid": true },
+    { "char": "R", "name": "bottle shelf", "sheet": "stage_bar", "blocks": [17, 18, 19], "solid": true },
+    { "char": "X", "name": "brick", "sheet": "stage_cellar", "blocks": [1, 2, 3], "solid": true },
+    { "char": "O", "name": "barrels", "sheet": "stage_cellar", "blocks": [4, 5, 6], "solid": true },
+    { "char": "S", "name": "stone", "sheet": "stage_cellar", "blocks": [7, 8, 17], "solid": true },
+    { "char": "-", "name": "pipe", "sheet": "stage_cellar", "blocks": [9], "solid": true },
+    { "char": "|", "name": "pipe upright", "sheet": "stage_cellar", "blocks": [10], "solid": true },
+    { "char": "V", "name": "valve", "sheet": "stage_cellar", "blocks": [11], "solid": true },
+    { "char": "K", "name": "crates", "sheet": "stage_cellar", "blocks": [12, 13, 14], "solid": true },
+    { "char": "w", "name": "cobweb", "sheet": "stage_cellar", "blocks": [15], "solid": false },
+    { "char": "u", "name": "bulb", "sheet": "stage_cellar", "blocks": [16], "solid": false },
+    { "char": "W", "name": "kitchen tiles", "sheet": "stage_kitchen", "blocks": [1, 2, 3], "solid": true },
+    { "char": "C", "name": "worktop", "sheet": "stage_kitchen", "blocks": [4, 5, 6], "solid": true },
+    { "char": "H", "name": "stove", "sheet": "stage_kitchen", "blocks": [7], "solid": true },
+    { "char": "N", "name": "oven", "sheet": "stage_kitchen", "blocks": [8], "solid": true },
+    { "char": "E", "name": "extractor hood", "sheet": "stage_kitchen", "blocks": [10, 10, 9], "solid": true },
+    { "char": "p", "name": "pans", "sheet": "stage_kitchen", "blocks": [11], "solid": false },
+    { "char": "J", "name": "jar shelf", "sheet": "stage_kitchen", "blocks": [12], "solid": true },
+    { "char": "F", "name": "fridge", "sheet": "stage_kitchen", "blocks": [13, 14, 15], "solid": true }
+  ],
+  "behind": {
+    "speed": 0.5,
+    "pictures": [
+      {
+        "from": 0,
+        "sheet": "wall_bar",
+        "rows": [
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+          "0 1 2 3 0 0 0 0 0 0 0 0 0 4 5 0",
+          "0 6 7 8 0 0 0 9 0 0 0 0 0 10 11 0",
+          "0 0 0 0 0 0 12 13 14 15 16 0 0 0 0 0",
+          "0 0 0 0 0 0 17 18 18 18 19 20 0 0 0 0",
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+          "21 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22",
+          "23 24 23 24 23 24 23 24 23 24 23 24 23 24 23 24",
+          "25 26 25 26 25 26 25 26 25 26 25 26 25 26 25 26",
+          "27 28 27 28 27 28 27 28 27 28 27 28 27 28 27 28",
+          "29 29 29 29 29 29 29 29 29 29 29 29 29 29 29 29"
+        ]
+      },
+      {
+        "from": 80,
+        "sheet": "wall_cellar",
+        "rows": [
+          "0 0m 0 0m 0 0m 0 0m 0 0m 0 0m 0 0m 0 0m",
+          "1 1m 1 1m 1 1m 1 1m 1 1m 1 1m 1 1m 1 1m",
+          "0 0m 0 0m 0 0m 0 0m 0 0m 0 0m 0 0m 0 0m",
+          "1 1m 1 1m 1 1m 1 1m 1 1m 1 1m 1 1m 1 1m",
+          "0 2 3 4 5 6 7 0m 0 2 3 4 5 6 7 0m",
+          "8 9 10 11 11m 10m 12 13 8 9 10 11 11m 10m 12 13",
+          "0 14 14 15 15m 14 14 0m 0 14 14 15 15m 14 14 0m",
+          "1 16 16 16 16 16 16 1m 1 16 16 16 16 16 16 1m",
+          "0 17 17 17 17 17 17 0m 0 17 17 17 17 17 17 0m",
+          "1 18 18 18 18 18 18 1m 1 18 18 18 18 18 18 1m",
+          "0 17 17 17 17 17 17 0m 0 17 17 17 17 17 17 0m",
+          "1 18 18 18 18 18 18 1m 1 18 18 18 18 18 18 1m",
+          "0 16 16 16 16 16 16 0m 0 16 16 16 16 16 16 0m",
+          "19 20 19 20 19 20 19 20 19 20 19 20 19 20 19 20"
+        ]
+      },
+      {
+        "from": 144,
+        "sheet": "wall_kitchen",
+        "rows": [
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+          "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+          "0 0 1 2 3 4 0 0 0 0 0 0 0 0 0 0",
+          "0 0 5 6 7 8 0 0 9 10 11 12 13 0 0 0",
+          "0 0 14 15 16 17 0 0 18 19 19 19 20 21 0 0",
+          "0 0 22 19 19 23 0 0 0 0 0 0 0 0 0 0",
+          "0 0 0 0 0 0 0 0 0 9 10 11 12 13 0 0",
+          "0 0 0 0 0 0 0 0 0 18 19 19 19 20 21 0",
+          "24 24 24 24 24 24 24 24 24 24 24 24 24 24 24 24",
+          "25 25 25 25 25 25 25 25 25 25 25 25 25 25 25 25",
+          "25 25 25 25 25 25 25 25 25 25 25 25 25 25 25 25",
+          "25 25 25 25 25 25 25 25 25 25 25 25 25 25 25 25",
+          "26 26 26 26 26 26 26 26 26 26 26 26 26 26 26 26"
+        ]
+      }
+    ]
+  },
+  "objects": {
+    "wave": {
+      "snap": 16,
+      "count": [1, 255],
+      "picture": "enemy",
+      "repeat": "count",
+      "carries": "drop",
+      "fields": {
+        "enemy": {
+          "beermat": { "sheet": "sprites_b", "block": 0, "gap": 20 },
+          "pretzel": { "sheet": "sprites_b", "block": 4, "gap": 20 },
+          "dicecup": { "sheet": "sprites_b", "block": 6, "gap": 20 },
+          "barrel": { "sheet": "sprites_b", "block": 8, "gap": 20 },
+          "fly": { "sheet": "sprites_b", "block": 12, "gap": 12 },
+          "dartboard": { "sheet": "sprites_b", "block": 16, "size": [2, 2], "gap": 20 },
+          "stein": { "sheet": "sprites_b", "block": 20, "size": [2, 2], "gap": 20 },
+          "slot": { "sheet": "sprites_b", "block": 32, "size": [3, 4], "gap": 20 },
+          "mettigel": { "sheet": "sprites_b", "block": 46, "gap": 20 },
+          "hop": { "sheet": "sprites_b", "block": 54, "gap": 20 }
+        },
+        "count": [1, 10],
+        "param": [0, 2],
+        "drop": {
+          "none": {},
+          "sixpack": { "sheet": "sprites_a", "block": 26 },
+          "sekt": { "sheet": "sprites_a", "block": 28 },
+          "espresso": { "sheet": "sprites_a", "block": 29 },
+          "ruckel": { "sheet": "sprites_a", "block": 26 }
+        }
+      }
+    },
+    "checkpoint": { "snap": 8, "count": [5, 5], "line": true }
+  },
+  "levels": [
+    {
+      "name": "die Kneipe",
+      "rows": [
+        "################################################################################XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW                  ",
+        "################################################################################XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        "      !       !               !             PP    !             RRRRRRRR  ######XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX    EEEE        p   p   p JJJJJJJJ  EEEE  FF      p   p                         ",
+        "      L       L               L             PP    L             RRRRRRRR     ###XXXX  u      w  XXXX |  u     w       | XXXXu   XXXX      u XXXX    EEEE                  JJJJJJJJ  EEEE  FF                                    ",
+        "                                            PP                                                  XXXX |                | XXXX    XXXX                EEEE                            EEEE  FF                                    ",
+        "                                            PP                                                  XXXX  ------V---------  XXXX                                      FF                EEEE                                        ",
+        "                                                                                                 XX                     XXXX                                      FF                EEEE                                        ",
+        "                                                            PP    _______               OOOO                                        OOOO                          FF                                                            ",
+        "                   Y    Y                                   PP                          OOOO            KKKK              XXXXXX    OOOO                   HH     FF                                                            ",
+        "                BBBBBBBBBBBB      T     T               T   PP                  SSS     OOOO            KKKK    OO        XXXXXX    OOOO                CCCCCCCC  FF        NNNN          FF                                    ",
+        "                BBBBBBBBBBBB      i     i               i   PP              ====SSS     OOOO            KKKK    OO        XXXXXX    OOOO     SSS        CCCCCCCC  FF        NNNN          FF  CCCCCCCCCC                        ",
+        "                BBBBBBBBBBBB      f     f               f   PP              ====SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS        CCCCCCCC  FF        NNNN          FF  CCCCCCCCCC                        ",
+        "================================================================================SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+        "================================================================================SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
+      ],
+      "objects": [
+        { "type": "wave", "x": 288, "y": 80, "enemy": "beermat", "count": 5, "param": 1, "drop": "none" },
+        { "type": "wave", "x": 416, "y": 128, "enemy": "beermat", "count": 5, "param": 1, "drop": "none" },
+        { "type": "wave", "x": 496, "y": 64, "enemy": "pretzel", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 608, "y": 48, "enemy": "pretzel", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 704, "y": 176, "enemy": "dicecup", "count": 1, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 752, "y": 32, "enemy": "dicecup", "count": 1, "param": 1, "drop": "none" },
+        { "type": "wave", "x": 800, "y": 96, "enemy": "beermat", "count": 6, "param": 2, "drop": "none" },
+        { "type": "wave", "x": 880, "y": 80, "enemy": "fly", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 928, "y": 144, "enemy": "pretzel", "count": 3, "param": 0, "drop": "sekt" },
+        { "type": "wave", "x": 1008, "y": 176, "enemy": "dicecup", "count": 1, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1024, "y": 80, "enemy": "beermat", "count": 4, "param": 1, "drop": "none" },
+        { "type": "wave", "x": 1104, "y": 144, "enemy": "pretzel", "count": 2, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1152, "y": 96, "enemy": "dartboard", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 1344, "y": 96, "enemy": "fly", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1504, "y": 160, "enemy": "barrel", "count": 2, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1600, "y": 112, "enemy": "beermat", "count": 1, "param": 1, "drop": "sixpack" },
+        { "type": "wave", "x": 1648, "y": 64, "enemy": "beermat", "count": 1, "param": 1, "drop": "ruckel" },
+        { "type": "wave", "x": 1744, "y": 160, "enemy": "dicecup", "count": 1, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1824, "y": 128, "enemy": "pretzel", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 1888, "y": 64, "enemy": "fly", "count": 1, "param": 0, "drop": "espresso" },
+        { "type": "wave", "x": 1984, "y": 112, "enemy": "fly", "count": 8, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2080, "y": 96, "enemy": "beermat", "count": 4, "param": 2, "drop": "none" },
+        { "type": "wave", "x": 2208, "y": 160, "enemy": "barrel", "count": 3, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2224, "y": 96, "enemy": "slot", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 2368, "y": 112, "enemy": "beermat", "count": 6, "param": 2, "drop": "none" },
+        { "type": "wave", "x": 2512, "y": 128, "enemy": "dicecup", "count": 1, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2560, "y": 96, "enemy": "fly", "count": 6, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2656, "y": 64, "enemy": "pretzel", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2672, "y": 144, "enemy": "pretzel", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2720, "y": 112, "enemy": "dartboard", "count": 1, "param": 0, "drop": "espresso" },
+        { "type": "wave", "x": 2816, "y": 128, "enemy": "beermat", "count": 6, "param": 1, "drop": "none" },
+        { "type": "wave", "x": 2832, "y": 64, "enemy": "beermat", "count": 6, "param": 2, "drop": "none" },
+        { "type": "wave", "x": 2912, "y": 176, "enemy": "barrel", "count": 3, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 2976, "y": 96, "enemy": "stein", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 3072, "y": 80, "enemy": "fly", "count": 10, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 3088, "y": 128, "enemy": "pretzel", "count": 4, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 3104, "y": 160, "enemy": "beermat", "count": 5, "param": 2, "drop": "none" },
+        { "type": "wave", "x": 3200, "y": 96, "enemy": "pretzel", "count": 1, "param": 0, "drop": "sixpack" },
+        { "type": "wave", "x": 3296, "y": 64, "enemy": "stein", "count": 1, "param": 0, "drop": "none" },
+        { "type": "wave", "x": 3312, "y": 144, "enemy": "stein", "count": 1, "param": 0, "drop": "none" },
+        { "type": "checkpoint", "x": 0 },
+        { "type": "checkpoint", "x": 960 },
+        { "type": "checkpoint", "x": 1280 },
+        { "type": "checkpoint", "x": 2304 },
+        { "type": "checkpoint", "x": 2944 }
+      ]
+    }
+  ]
+}

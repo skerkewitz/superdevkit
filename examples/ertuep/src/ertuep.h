@@ -67,7 +67,6 @@ enum { P_NONE, P_PUFF, P_FOAM, P_SHARD, P_EXHAUST, P_SPARK };
 /* --- the stage (stage.c) --------------------------------------------------------------------- */
 constexpr uint16_t STAGE_COLS = 224;                            /* cells of 16 pixels: 3,584 pixels */
 constexpr uint16_t STAGE_END  = (uint16_t)((STAGE_COLS - 16) * 16);   /* the camera stops here */
-enum { ROOM_BAR, ROOM_CELLAR, ROOM_KITCHEN, ROOM_BREW };
 
 extern uint16_t cam_x;                     /* the camera's left edge in the stage, pixels */
 extern uint8_t cam_sub;                    /* and sixteenths of a pixel */
@@ -77,11 +76,11 @@ extern uint8_t scrolled;                   /* sixteenths the camera moved this f
 constexpr uint8_t STAGES = 3;
 extern uint8_t stage_no;                   /* 0: die Kneipe, 1: das Sudhaus, 2: das Festzelt */
 void stage_select(uint8_t n);
+void stage_colours();                  /* the palettes of stage 1 or 2 (screen off) */
 void stage_start(uint16_t at);             /* the camera at pixel at, the maps drawn whole (screen off) */
 void stage_scroll();                   /* one frame of camera; columns coming into view prepared */
 void stage_vblank();                   /* their upload, the scroll registers */
 uint8_t solid_at(int16_t sx, int16_t sy);  /* is the stage solid at this screen pixel? */
-uint8_t room_at(uint16_t col);
 void waves_spawn();                    /* the waves whose column came into view */
 uint16_t checkpoint_before(uint16_t px);   /* the last checkpoint at or before this camera position */
 uint8_t checkpoint_reached(uint16_t px);   /* 1 when px is exactly a checkpoint */

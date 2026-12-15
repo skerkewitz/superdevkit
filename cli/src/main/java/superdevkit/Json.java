@@ -1,4 +1,4 @@
-package superdevkit.sfx;
+package superdevkit;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -7,35 +7,35 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A small JSON reader for {@code sfx.json}: objects, arrays, strings, numbers, true, false and
+ * A small JSON reader for {@code sfx.json} and the level files: objects, arrays, strings, numbers, true, false and
  * null. Every value knows the line it starts on, so the converter's errors can name the place.
  * The kit asks for nothing but Java, so no library.
  */
-final class Json {
+public final class Json {
     /** A value and the line it starts on (1-based). */
-    record Value(Object v, int line) {
+    public record Value(Object v, int line) {
         /** The members of an object, in the file's order. */
         @SuppressWarnings("unchecked")
-        Map<String, Value> object() {
+        public Map<String, Value> object() {
             return (Map<String, Value>) v;
         }
 
         @SuppressWarnings("unchecked")
-        List<Value> array() {
+        public List<Value> array() {
             return (List<Value>) v;
         }
 
-        boolean isObject() {
+        public boolean isObject() {
             return v instanceof Map;
         }
 
-        boolean isArray() {
+        public boolean isArray() {
             return v instanceof List;
         }
     }
 
     /** A file that is not JSON: the message names the line. */
-    static final class SyntaxError extends Exception {
+    public static final class SyntaxError extends Exception {
         private static final long serialVersionUID = 1L;
 
         SyntaxError(int line, String message) {
@@ -51,7 +51,7 @@ final class Json {
         this.s = s;
     }
 
-    static Value parse(String text) throws SyntaxError {
+    public static Value parse(String text) throws SyntaxError {
         Json p = new Json(text);
         p.space();
         Value v = p.value();

@@ -10,7 +10,7 @@
  *
  * VRAM (16-bit words): the cave's tiles from 0x0000 (sheet a, then b at 0x0200, c at 0x0400), the
  * cave's map at 0x2000 (two 32 x 32 halves, left and right), the font at 0x3000, the status line's
- * map at 0x3800, the sprites at 0x4000. CGRAM: palettes 0..2 the cave's sheets, 3 the font,
+ * map at 0x3800, the sprites at 0x4000. CGRAM: palettes 0..2 the cave's (each cave has its colours), 3 the font,
  * sprite palette 0 the miner.
  *
  * Animation by tiles: all gems on the map name the same tile; every few frames the next frame of
@@ -22,6 +22,7 @@
  * scroll registers.
  */
 #include "steinschlag.h"
+#include "caves.h"                               /* the caves' colours */
 #include "cave_a_gfx.h"
 #include "cave_b_gfx.h"
 #include "cave_c_gfx.h"
@@ -106,10 +107,29 @@ void cell_changed(uint8_t x, uint8_t y)
     }
 }
 
+/* The colours of the caves. They share their pictures, and the level file can give each its own
+ * palettes: where a palette goes in CGRAM, and its colours in every cave. */
+enum { CGRAM_CAVE_A = 0, CGRAM_CAVE_B = 16, CGRAM_CAVE_C = 32, CGRAM_MINER = 128 };
+#define PLACE(palette) CGRAM_##palette,
+static const uint8_t PLACES[CAVES_PALETTE_COUNT] = { CAVES_PALETTE_LIST(PLACE) };
+static const uint16_t COLOURS[CAVES][CAVES_PALETTE_COUNT][16] = CAVES_PALETTES;
+static uint8_t colours_dirty;                /* the next vertical blank copies them */
+
+static void copy_colours()
+{
+    uint8_t i;
+
+    for (i = 0; i < CAVES_PALETTE_COUNT; i++) {
+        sdevkit_cgram_copy(PLACES[i], COLOURS[cave_number][i], sizeof COLOURS[0][0]);
+    }
+    colours_dirty = 0;
+}
+
 static void draw_cave()
 {
     uint8_t x, y;
 
+    colours_dirty = 1;
     for (y = 0; y < CAVE_H; y++) {
         for (x = 0; x < CAVE_W; x++) {
             cell_changed(x, y);
@@ -368,17 +388,14 @@ void game_init(uint16_t seed)
     sdevkit_reg_write_twice(SDEVKIT_PPU_BG2VOFS, 0x3FF);      /* the status line from the screen's top */
     sdevkit_reg_write(SDEVKIT_PPU_OBSEL, SDEVKIT_OBSEL(VRAM_SPRITES, SDEVKIT_OBJ_SIZE16_L32));
     sdevkit_vram_copy(VRAM_CAVE_A, cave_a_gfx_tiles, CAVE_A_GFX_TILES_SIZE);
-    sdevkit_cgram_copy(0, cave_a_gfx_pal, CAVE_A_GFX_PAL_SIZE);
     sdevkit_vram_copy(VRAM_CAVE_B, cave_b_gfx_tiles, CAVE_B_GFX_TILES_SIZE);
-    sdevkit_cgram_copy(16, cave_b_gfx_pal, CAVE_B_GFX_PAL_SIZE);
     sdevkit_vram_copy(VRAM_CAVE_C, cave_c_gfx_tiles, CAVE_C_GFX_TILES_SIZE);
-    sdevkit_cgram_copy(32, cave_c_gfx_pal, CAVE_C_GFX_PAL_SIZE);
     sdevkit_vram_copy(VRAM_FONT, font_gfx_tiles, FONT_GFX_TILES_SIZE);
     sdevkit_cgram_copy(48, font_gfx_pal, FONT_GFX_PAL_SIZE);
     sdevkit_vram_copy(VRAM_SPRITES, miner_gfx_tiles, MINER_GFX_TILES_SIZE);
-    sdevkit_cgram_copy(128, miner_gfx_pal, MINER_GFX_PAL_SIZE);
     sdevkit_sfx_init(&sfx_bank);
     title();
+    copy_colours();
     sdevkit_vram_copy(VRAM_CAVE_MAP, cave_map[0], sizeof cave_map[0]);
     sdevkit_vram_copy(VRAM_CAVE_MAP + 0x400, cave_map[1], sizeof cave_map[1]);
     sdevkit_vram_copy(VRAM_HUD_MAP, hud_map, sizeof hud_map);
@@ -466,6 +483,9 @@ void game_vblank()
         sdevkit_vram_copy((uint16_t)(VRAM_CAVE_MAP + 0x400 + first), &cave_map[1][first], bytes);
         dirty_from = 0xFF;
         dirty_to = 0;
+    }
+    if (colours_dirty) {
+        copy_colours();
     }
     if (hud_dirty) {
         sdevkit_vram_copy(VRAM_HUD_MAP, hud_map, sizeof hud_map);
