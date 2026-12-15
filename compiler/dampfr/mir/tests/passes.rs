@@ -927,6 +927,222 @@ exit:
     assert_eq!(loads_in_head, 1, "a store in the loop blocks the hoist");
 }
 
+/// One function per case of `licm_load_cases`: a loop whose load (`%2`, or `%7` through an
+/// address made before the loop) either moves to the block before the loop or stays. The same
+/// module is in dampf's `LicmTest`.
+const LICM_LOAD_CASES: &str = "\
+global @_g : 2
+global @_t : 8
+
+func @_writes() -> void {
+b0_entry:
+    store i16 @_g, 1
+    ret
+}
+
+func @_reads() -> i16 {
+b0_entry:
+    %0 = load i16 @_g
+    ret i16 %0
+}
+
+func @_call_head(i8 %n) -> i16 {
+b0_entry:
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %2 = load i16 @_g
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    call void @_writes()
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+
+func @_call_body(i8 %n) -> i16 {
+b0_entry:
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    %2 = load i16 @_g
+    call void @_writes()
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+
+func @_call_of_reader(i8 %n) -> i16 {
+b0_entry:
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    %2 = load i16 @_g
+    %6 = call i16 @_reads()
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+
+func @_pointer_head(ptr %p, i8 %n) -> i16 {
+b0_entry:
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %2 = load i16 %p
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+
+func @_pointer_body(ptr %p, i8 %n) -> i16 {
+b0_entry:
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    %2 = load i16 %p
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+
+func @_pointer_known_offset_body(ptr %p, i8 %n) -> i16 {
+b0_entry:
+    %6 = ptradd %p, i16 6
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    %7 = load i8 %6
+    %2 = zext i8 %7 to i16
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+
+func @_slot_unknown_place_body(i16 %k, i8 %n) -> i16 {
+    slot $s : 8
+b0_entry:
+    %6 = ptradd $s, i16 %k
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    %7 = load i8 %6
+    %2 = zext i8 %7 to i16
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+
+func @_global_unknown_place_body(i16 %k, i8 %n) -> i16 {
+b0_entry:
+    %6 = ptradd @_t, i16 %k
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    %7 = load i8 %6
+    %2 = zext i8 %7 to i16
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+
+func @_slot_known_place_body(i8 %n) -> i16 {
+    slot $s : 8
+b0_entry:
+    %6 = ptradd $s, i16 2
+    jump b1_head
+b1_head:
+    %0 = phi i8 [b0_entry, 0], [b2_body, %4]
+    %1 = phi i16 [b0_entry, 0], [b2_body, %3]
+    %5 = cmp ult i8 %0, %n
+    br %5, b2_body, b3_end
+b2_body:
+    %7 = load i8 %6
+    %2 = zext i8 %7 to i16
+    %3 = add i16 %1, %2
+    %4 = add i8 %0, 1
+    jump b1_head
+b3_end:
+    ret i16 %1
+}
+";
+
+/// Whether a load is left in the loop of `name` after Licm (anywhere but its entry block).
+fn load_stays_in_loop(name: &str) -> bool {
+    let mut m = parse(LICM_LOAD_CASES);
+    let writes = dampfr_mir::passes::gvn::writes_memory(&m);
+    let i = m.by_name[name];
+    dampfr_mir::passes::licm::run_with_loads(&m.clone(), &mut m.functions[i], &writes);
+    verify(&m);
+    let f = &m.functions[i];
+    f.blocks.iter().filter(|b| b.name != "b0_entry").flat_map(|b| b.instrs.iter())
+        .any(|iid| matches!(f.nodes[iid.0].op, Op::Load { .. }))
+}
+
+#[test]
+fn licm_load_cases() {
+    // a call of a function that writes memory: the load stays, in the head as in the body; a
+    // call of one that only reads lets it move
+    assert!(load_stays_in_loop("_call_head"), "a call that writes @_g keeps the load in the head");
+    assert!(load_stays_in_loop("_call_body"), "a call that writes @_g keeps the load in the body");
+    assert!(!load_stays_in_loop("_call_of_reader"), "a call that only reads lets the load move");
+    // in the head the load runs whenever the loop is entered: it moves, through any pointer
+    assert!(!load_stays_in_loop("_pointer_head"), "a load in the head moves, even through a pointer");
+    // outside the head the loop may not run, so the load moves only where reading changes
+    // nothing: a global, or a known place of a frame slot (bank 0 has the hardware's registers)
+    assert!(load_stays_in_loop("_pointer_body"), "outside the head a load through a pointer stays");
+    assert!(load_stays_in_loop("_pointer_known_offset_body"), "a known offset from a pointer is no named place");
+    assert!(load_stays_in_loop("_slot_unknown_place_body"), "an unknown place of a slot stays");
+    assert!(!load_stays_in_loop("_global_unknown_place_body"), "any place of a global moves");
+    assert!(!load_stays_in_loop("_slot_known_place_body"), "a known place of a slot moves");
+}
+
 // =================================================================================
 // ExitEdges and PointerRemat (run just before code generation)
 // =================================================================================

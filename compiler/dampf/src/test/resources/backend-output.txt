@@ -339,6 +339,11 @@ exec_licm_likely.layout.timing 5f151b7823f9cfec842ceb7e
 exec_licm_likely.mir.s0 02d0d1079c723da4d98f018c
 exec_licm_likely.mir.timing a315d8d49fb135b192f38e97
 exec_licm_likely.naive.s0 4611318075761823dbb89ed8
+exec_licm_loads.layout.s0 df1e3090badf1606160890b9
+exec_licm_loads.layout.timing 69ef1e71b196be7b05bd95f2
+exec_licm_loads.mir.s0 1e78fa2be0df0c19815a7251
+exec_licm_loads.mir.timing 2210fef369dc973ca93bb873
+exec_licm_loads.naive.s0 022616b638b7034a6362cb7d
 exec_locals.layout.s0 367b114dbc5d455de8fba774
 exec_locals.layout.timing 5167dd9c2e8f99ff142fbee4
 exec_locals.mir.s0 367b114dbc5d455de8fba774
