@@ -171,6 +171,12 @@ Later, bigger pieces (an ADR when decided):
   CatchMe's mazes, with the house, the tunnels and the cheese, come from its file alone.
   Open in the page: the numbers every level has, a wall of 16 `edges` and the order of the kinds are still
   made in the file.
+- **The studio's asset model.** Assets that build on each other (image, sprite, animation, actor, map
+  with spawn points and triggers) and behaviour made from drop-downs (state machines, behaviours with
+  numbers, "if … then …" rows), all compiled to C, each part optional and never slower than
+  hand-written code; for someone who makes pixel art and does not program. First a thin slice:
+  CatchMe made again in the studio, next to the hand-written one, then Steinschlag and Er-Tüp. The
+  Map Lab's objects wait for it ([brainstorm](brainstorm/studio-asset-model_2026-12-16.md)).
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES
