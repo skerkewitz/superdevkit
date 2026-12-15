@@ -131,7 +131,8 @@ Each task has a list in this folder of the programs that must come out the same 
 `frame-layout-known-passing.txt`, `timing-known-passing.txt`, `lir-known-passing.txt`, `lir-raw-mir-known-passing.txt`,
 `examples-known-passing.txt`, and `lir-run-known-passing.txt` for those whose code must compute the right values. A
 listed program that does not is a regression and fails the build; one not yet listed is only reported, and so is
-every program a task skips, with the reason. All tasks except `dampfrLirRawMirRunDiff` are part of `check`, so
+every program a task skips, with the reason. `mutants-programs.txt` is the short list that `./gradlew
+dampfrMutants` compares with dampf for each mutant (the test `tests/against_dampf.rs`). All tasks except `dampfrLirRawMirRunDiff` are part of `check`, so
 `./gradlew build` runs them.
 
 ## Where each part of dampf is

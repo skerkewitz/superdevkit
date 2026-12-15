@@ -964,6 +964,117 @@ tasks.register("dampfrCoverage") {
     }
 }
 
+// dampfrMutants: mutation testing of dampfr with cargo-mutants (pinned below; the task installs it into
+// build/tools). It changes dampfr's code in small ways, one at a time, and runs the unit tests and codegen's test
+// against_dampf, which compares the ROMs of the programs in codegen/mutants-programs.txt with dampf's: a mutant that
+// nothing notices is "missed", a place where a test is missing or the code does nothing. The report is in
+// build/reports/dampfrMutants (missed.txt, caught.txt, outcomes.json).
+//
+// All of dampfr has 16,000 mutants, days of work; so it takes the lines changed since origin/develop (committed or not), or
+// -PmutantsCrate=dampfr-asm (a crate), or -PmutantsFile=asm/src/asm/expr.rs (a file, from compiler/dampfr), and
+// -PmutantsJobs=N mutants at once (default: a quarter of the processors). cargo-mutants copies the tree it works on
+// once a job; dampfr reads dampf's headers and runtime from outside its workspace, so the task first puts a tree
+// of its own, with them and the programs, into build/dampfrMutants/tree.
+val cargoMutantsVersion = "27.1.0"
+tasks.register("dampfrMutants") {
+    group = "verification"
+    description = "Mutation testing of dampfr (cargo-mutants): the changed lines, a crate or a file"
+    dependsOn(":dampf:classes")
+    onlyIf { cargoAvailable() }
+    doLast {
+        val work = layout.buildDirectory.dir("dampfrMutants").get().asFile
+        val report = layout.buildDirectory.dir("reports/dampfrMutants").get().asFile
+        val tool = layout.buildDirectory.dir("tools/cargo-mutants").get().asFile
+        val mutants = tool.resolve("bin/cargo-mutants")
+        val installed = runCatching { ProcessBuilder(mutants.path, "mutants", "--version").start().inputStream.bufferedReader().readText() }
+            .getOrDefault("")
+        if (cargoMutantsVersion !in installed) {
+            run("cargo install failed", "cargo", "install", "cargo-mutants", "--version", cargoMutantsVersion, "--locked", "--root", tool.path)
+        }
+
+        // the tree: dampfr's workspace one level down, as in the repository, and what it reads beside it
+        val tree = work.resolve("tree")
+        tree.deleteRecursively()
+        copy {
+            from(dampfrWorkspace) { exclude("target/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"); into("compiler/dampfr") }
+            from(dampfrWorkspace) { include("Cargo.lock", "rust-toolchain.toml") }
+            from(dampfDir.resolve("src/main/resources")) { into("compiler/dampf/src/main/resources") }
+            from(execDir) { into("compiler/dampf/src/test/resources/exec") }
+            from(kitInclude) { into("lib/include") }
+            into(tree)
+        }
+        val crates = Regex("members = \\[(.*?)]").find(dampfrWorkspace.file("Cargo.toml").asFile.readText())!!.groupValues[1]
+        tree.resolve("Cargo.toml").writeText(dampfrWorkspace.file("Cargo.toml").asFile.readText()
+            .replace("members = [$crates]", "members = [" + crates.split(",").joinToString(", ") { "\"compiler/dampfr/${it.trim().trim('"')}\"" } + "]"))
+
+        // dampf's files of the programs, which the test compares with
+        val reference = work.resolve("reference")
+        reference.deleteRecursively()
+        reference.mkdirs()
+        val classPath = classPath(dampfClasses)
+        val programs = namesIn(codegenDir.resolve("mutants-programs.txt"))
+        // (from the top of the tree and with its relative paths, as the test runs dampfr: the timing report names
+        // the files of assembly by the C file's folder)
+        inParallel(programs) { program ->
+            val name = File(program).nameWithoutExtension
+            val process = ProcessBuilder(javaForOneProgram + listOf("-cp", classPath, "dampf.Main", "build",
+                "-o", reference.resolve("$name.sfc").path, "--entry", "test_main", "-I", "lib/include", program))
+                .directory(tree).redirectOutput(reference.resolve("$name.txt")).start()
+            val error = process.errorStream.readBytes().toString(Charsets.UTF_8)
+            process.waitFor() to error
+        }.forEachIndexed { i, (exit, error) ->
+            if (exit != 0) throw GradleException("dampfrMutants: dampf did not build ${programs[i]}: $error")
+        }
+
+        // the test against dampf's files, once without a mutant: cargo-mutants runs only the mutated crate's
+        // tests there, so it would not notice that this one fails anyway and catches every mutant
+        val check = ProcessBuilder("cargo", "test", "--package", "dampfr-codegen", "--test", "against_dampf", "--", "--include-ignored")
+            .directory(tree).redirectErrorStream(true)
+        check.environment() += mapOf("DAMPFR_REFERENCE" to reference.path, "CARGO_TARGET_DIR" to work.resolve("target").path)
+        val checking = check.start()
+        val checkOutput = checking.inputStream.bufferedReader().readText()
+        if (checking.waitFor() != 0) {
+            println(checkOutput)
+            throw GradleException("dampfrMutants: dampfr's files are not dampf's even without a mutant; see above")
+        }
+
+        // what to mutate
+        val what = providers.gradleProperty("mutantsFile").orNull?.let { listOf("--file", "compiler/dampfr/$it") }
+            ?: providers.gradleProperty("mutantsCrate").orNull?.let { listOf("--package", it) }
+            ?: run {
+                val diff = work.resolve("changes.diff")
+                val process = ProcessBuilder("git", "diff", "--merge-base", "origin/develop", "--", "compiler/dampfr").directory(projectDir)
+                    .redirectOutput(diff).start()
+                if (process.waitFor() != 0) throw GradleException("dampfrMutants: git diff against origin/develop failed")
+                if (diff.length() == 0L) {
+                    println("dampfrMutants: no line of dampfr differs from origin/develop; -PmutantsCrate or -PmutantsFile names what to test")
+                    return@doLast
+                }
+                listOf("--in-diff", diff.path)
+            }
+        val jobs = providers.gradleProperty("mutantsJobs").getOrElse((Runtime.getRuntime().availableProcessors() / 4).coerceAtLeast(1).toString())
+        val temporary = work.resolve("tmp").apply { deleteRecursively(); mkdirs() }
+        report.deleteRecursively()
+        report.mkdirs()
+        val command = listOf(mutants.path, "mutants", "--dir", tree.path, "--output", report.path, "--jobs", jobs, "--no-times",
+            "--test-workspace=true", "--cargo-test-arg=--", "--cargo-test-arg=--include-ignored") + what
+        val process = ProcessBuilder(command).directory(tree).redirectErrorStream(true)
+        // (the copies of the tree go here, not to /tmp; the test finds dampf's files here)
+        process.environment() += mapOf("TMPDIR" to temporary.path, "DAMPFR_REFERENCE" to reference.path, "CARGO_TERM_COLOR" to "never")
+        val running = process.start()
+        running.inputStream.bufferedReader().forEachLine { println(it) }
+        val exit = running.waitFor()
+        val results = report.resolve("mutants.out")
+        // cargo-mutants: 0 all caught, 2 some missed, 3 some timed out, 4 the tree without a mutant fails its tests
+        if (exit !in listOf(0, 2, 3)) throw GradleException("dampfrMutants: cargo-mutants failed (exit $exit); see above")
+        println()
+        println("dampfrMutants: " + listOf("caught", "missed", "timeout", "unviable").joinToString(", ") { outcome ->
+            "${results.resolve("$outcome.txt").takeIf { it.exists() }?.readLines()?.count { it.isNotBlank() } ?: 0} $outcome"
+        })
+        println("  missed: ${results.resolve("missed.txt")}")
+    }
+}
+
 // dampfrCpd: copied code in dampfr (PMD's CPD, as `cpd` for dampf): build/reports/dampfrCpd/main.txt.
 // -PcpdTokens=<N> sets the smallest duplicate reported (default 100 tokens). PMD cannot read every file
 // of Rust; the report ends with the ones it left out.
