@@ -1,5 +1,5 @@
 // superdevkit studio in Gradle: the server's tests and clippy (server/, Rust), the comparison of its sound
-// converter with the build's, and the page's type check, build and tests (studio/, React with Vite), all in
+// and level converters with the build's, and the page's type check, build and tests (studio/, React with Vite), all in
 // `check`. The root build file applies this one, so
 // paths here start at the repository's top. Each task is skipped on a machine without Cargo or npm; in CI
 // (GitHub sets CI=true) that is an error, as for dampfr's tasks (compiler/dampfr/gates.gradle.kts).
@@ -116,61 +116,71 @@ val studioWebCheck = tasks.register("studioWebCheck") {
     }
 }
 
-// The sound converter (server/sfx) against the build's: `superdevkit sfx` (Java) and `superdevkit-sfx`
-// (Rust) on every example's sfx.json and on the files with mistakes in server/sfx/tests/errors. What
-// they print and the files they write must be the same. Both run in their own folder of
-// build/studioSfxDiff with the same arguments, so the paths in the messages are the same too.
-val studioSfxDiff = tasks.register("studioSfxDiff") {
-    group = "verification"
-    description = "Compares the studio's sound converter (Rust) with the build's (Java) on every example's sfx.json"
-    val cases = fileTree(layout.projectDirectory) { include("examples/*/assets/sfx/**", "server/sfx/tests/errors/**") }
-    val javaClasses = files("cli/build/classes/java/main", "cli/build/resources/main",
-        "compiler/dampf/build/classes/java/main", "compiler/dampf/build/resources/main")
-    val results = layout.buildDirectory.dir("studioSfxDiff")
-    inputs.files(studioServerSources, cases, javaClasses)
-    inputs.property("rust", studioRustVersion)
-    outputs.dir(results)
-    dependsOn(":cli:classes", ":dampf:classes")
-    onlyIf { studioToolAvailable(studioServer, "cargo") }
-    doLast {
-        val out = results.get().asFile.also { it.deleteRecursively(); it.mkdirs() }
-        val log = out.resolve("cargo.txt")
-        if (studioRun(studioServer, log, "cargo", "build", "-p", "superdevkit-sfx") != 0) failWithLog(name, log, "cargo build")
-        val rust = studioServer.file("target/debug/superdevkit-sfx").asFile.path
-        val java = listOf(File(System.getProperty("java.home"), "bin/java").path, "-cp", javaClasses.asPath, "superdevkit.Main", "sfx")
-        val files = cases.files.filter { it.name.endsWith(".json") }.sortedBy { it.path }
-        val different = mutableListOf<String>()
-        for (json in files) {
-            val case = json.relativeTo(layout.projectDirectory.asFile).path.replace(File.separatorChar, '_').removeSuffix(".json")
-            fun run(side: String, command: List<String>): String {
-                val dir = out.resolve(side).resolve(case).also { it.mkdirs() }
-                val p = ProcessBuilder(command + listOf(json.path, "sfx", "gen")).directory(dir).redirectErrorStream(true).start()
-                val text = p.inputStream.bufferedReader().readText()
-                return "$text(exit ${p.waitFor()})\n"
+/**
+ * A converter of the studio's (Rust, the crate `crate`) against the build's (Java, `superdevkit COMMAND`):
+ * both run on every file of `cases` that ends in `suffix`, each in its own folder of build/TASK with the same
+ * arguments (the file, `name`, gen), so the paths in the messages are the same too. What they print and the
+ * files they write must be the same.
+ */
+fun registerConverterDiff(task: String, what: String, crate: String, command: String, cases: ConfigurableFileTree, suffix: String, name: String) =
+    tasks.register(task) {
+        group = "verification"
+        description = "Compares the studio's $what (Rust) with the build's (Java)"
+        val javaClasses = files("cli/build/classes/java/main", "cli/build/resources/main",
+            "compiler/dampf/build/classes/java/main", "compiler/dampf/build/resources/main")
+        val results = layout.buildDirectory.dir(task)
+        inputs.files(studioServerSources, cases, javaClasses)
+        inputs.property("rust", studioRustVersion)
+        outputs.dir(results)
+        dependsOn(":cli:classes", ":dampf:classes")
+        onlyIf { studioToolAvailable(studioServer, "cargo") }
+        doLast {
+            val out = results.get().asFile.also { it.deleteRecursively(); it.mkdirs() }
+            val log = out.resolve("cargo.txt")
+            if (studioRun(studioServer, log, "cargo", "build", "-p", crate) != 0) failWithLog(task, log, "cargo build")
+            val rust = studioServer.file("target/debug/$crate").asFile.path
+            val java = listOf(File(System.getProperty("java.home"), "bin/java").path, "-cp", javaClasses.asPath, "superdevkit.Main", command)
+            val files = cases.files.filter { it.name.endsWith(suffix) }.sortedBy { it.path }
+            val different = mutableListOf<String>()
+            for (file in files) {
+                val case = file.relativeTo(layout.projectDirectory.asFile).path.replace(File.separatorChar, '_').removeSuffix(suffix)
+                fun run(side: String, line: List<String>): String {
+                    val dir = out.resolve(side).resolve(case).also { it.mkdirs() }
+                    val p = ProcessBuilder(line + listOf(file.path, name, "gen")).directory(dir).redirectErrorStream(true).start()
+                    val text = p.inputStream.bufferedReader().readText()
+                    return "$text(exit ${p.waitFor()})\n"
+                }
+                val j = run("java", java)
+                val r = run("rust", listOf(rust))
+                val jDir = out.resolve("java/$case/gen")
+                val rDir = out.resolve("rust/$case/gen")
+                val written: Set<String> = (jDir.list().orEmpty().toList() + rDir.list().orEmpty().toList()).toSortedSet()
+                val sameFiles = written.all { f: String ->
+                    val a = jDir.resolve(f)
+                    val b = rDir.resolve(f)
+                    a.isFile && b.isFile && a.readBytes().contentEquals(b.readBytes())
+                }
+                if (j != r || !sameFiles) {
+                    different += case
+                    println("$case:\n  Java:\n${j.prependIndent("    ")}\n  Rust:\n${r.prependIndent("    ")}")
+                }
             }
-            val j = run("java", java)
-            val r = run("rust", listOf(rust))
-            val jDir = out.resolve("java/$case/gen")
-            val rDir = out.resolve("rust/$case/gen")
-            val written: Set<String> = (jDir.list().orEmpty().toList() + rDir.list().orEmpty().toList()).toSortedSet()
-            val sameFiles = written.all { f: String ->
-                val a = jDir.resolve(f)
-                val b = rDir.resolve(f)
-                a.isFile && b.isFile && a.readBytes().contentEquals(b.readBytes())
-            }
-            if (j != r || !sameFiles) {
-                different += case
-                println("$case:\n  Java:\n${j.prependIndent("    ")}\n  Rust:\n${r.prependIndent("    ")}")
-            }
+            if (different.isNotEmpty()) throw GradleException("$task: the converters differ for ${different.joinToString()}; results in $out")
+            println("$task: ${files.size} files, the same in both converters")
         }
-        if (different.isNotEmpty()) throw GradleException("$name: the converters differ for ${different.joinToString()}; results in $out")
-        println("studioSfxDiff: ${files.size} files, the same in both converters")
     }
-}
+
+// The sound converter (server/sfx): every example's sfx.json and the files with mistakes in server/sfx/tests/errors.
+val studioSfxDiff = registerConverterDiff("studioSfxDiff", "sound converter", "superdevkit-sfx", "sfx",
+    fileTree(layout.projectDirectory) { include("examples/*/assets/sfx/**", "server/sfx/tests/errors/**") }, ".json", "sfx")
+
+// The level converter (server/map): every example's level files and the cases in server/map/tests/cases.
+val studioMapDiff = registerConverterDiff("studioMapDiff", "level converter", "superdevkit-map", "map",
+    fileTree(layout.projectDirectory) { include("examples/*/assets/**", "server/map/tests/cases/**") }, ".map.json", "pub")
 
 // part of `check`, and so of every build (the root project has no `check`: the subprojects' carry them)
 subprojects {
     plugins.withId("java") {
-        tasks.named("check") { dependsOn(studioServerTest, studioServerClippy, studioWebCheck, studioSfxDiff) }
+        tasks.named("check") { dependsOn(studioServerTest, studioServerClippy, studioWebCheck, studioSfxDiff, studioMapDiff) }
     }
 }

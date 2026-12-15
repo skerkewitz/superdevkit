@@ -146,6 +146,7 @@ document of its subject.
 | ADR-6HB88C5F | [superdevkit studio is a Rust server in server/ and a React app in studio/, on one project folder](adr/6HB88C5F-superdevkit-studio-is-a-rust-server-in-server-and.md) | Accepted | 2026-12-15 |
 | ADR-6HBAH9FZ | [dampfr follows the path rules of Java on the system it runs on, Windows included](adr/6HBAH9FZ-dampfr-follows-the-path-rules-of-java-on-the.md) | Accepted | 2026-12-15 |
 | ADR-6HBDC88Z | [The studio converts sound effects with a Rust port of the kit's converter, held to the Java byte for byte](adr/6HBDC88Z-the-studio-converts-sound-effects-with-a-rust-port.md) | Accepted | 2026-12-15 |
+| ADR-6HBMHPER | [The Map Lab comes into the studio in stages, its looks from a Rust port of the level converter](adr/6HBMHPER-the-map-lab-comes-into-the-studio-in-stages-its.md) | Accepted | 2026-12-15 |
 
 ## Former numbers
 

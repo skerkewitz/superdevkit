@@ -1,4 +1,4 @@
-//! A small JSON reader whose values know the line they start on, so that the converter's errors can name
+//! The kit's JSON reader whose values know the line they start on, so that the converter's errors can name
 //! the place: the Java of `superdevkit.Json`, rule for rule and message for message. Numbers keep their
 //! text, as Java's BigDecimal keeps their exact value.
 
@@ -126,6 +126,33 @@ impl Number {
         }
         let value = if self.negative { -value } else { value };
         i32::try_from(value).ok()
+    }
+
+    /// The number as Java's `BigDecimal.toPlainString` writes it: no exponent, the digits after the
+    /// point as written ("3.0" stays "3.0", "1e2" is "100"), no sign on a zero.
+    pub fn plain(&self) -> String {
+        let zero = self.digits.is_empty();
+        let digits = if zero { "0" } else { self.digits.as_str() };
+        let sign = if self.negative && !zero { "-" } else { "" };
+        if self.exp.unsigned_abs() > 1_000_000 {
+            return format!("{sign}{digits}E{}", self.exp); // past any file's numbers; no string of a million zeros
+        }
+        if self.exp >= 0 {
+            return if self.exp == 0 {
+                format!("{sign}{digits}")
+            } else if zero {
+                "0".to_string()
+            } else {
+                format!("{sign}{digits}{}", "0".repeat(self.exp as usize))
+            };
+        }
+        let scale = self.exp.unsigned_abs() as usize;
+        if digits.len() > scale {
+            let (whole, part) = digits.split_at(digits.len() - scale);
+            format!("{sign}{whole}.{part}")
+        } else {
+            format!("{sign}0.{}{digits}", "0".repeat(scale - digits.len()))
+        }
     }
 }
 
@@ -344,6 +371,20 @@ mod tests {
         assert_eq!(n("0.25").whole_times(2), None);
         assert_eq!(n("1e400").whole_times(1), None);
         assert_eq!(n("0").whole_times(1), Some(0));
+    }
+
+    #[test]
+    fn plain_is_javas_to_plain_string() {
+        let plain = |t: &str| match parse(t).unwrap().v {
+            V::Number(n) => n.plain(),
+            other => panic!("{other:?}"),
+        };
+        for (text, java) in [
+            ("3", "3"), ("3.0", "3.0"), ("0.5", "0.5"), ("-0.25", "-0.25"), ("1e2", "100"), ("1.5e1", "15"),
+            ("2.50", "2.50"), ("0", "0"), ("-0", "0"), ("0.0", "0.0"), ("0e3", "0"), ("5e-3", "0.005"), ("-12.5E-1", "-1.25"),
+        ] {
+            assert_eq!(plain(text), java, "{text}");
+        }
     }
 
     #[test]

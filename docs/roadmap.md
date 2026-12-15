@@ -159,9 +159,11 @@ Later, bigger pieces (an ADR when decided):
   changes on disk shown at once, the game built and run with the kit's command (its output in a panel,
   errors linked to their lines, the web build in a tab), and the BRR Lab, which converts with the kit's
   converter in Rust (ADR-6HBDC88Z), so what is heard is what the SNES plays. Next, in this order: the Map Lab
-  as a view of the app on the API, with the kit's converter instead of its own copy; Krautrecker as a
+  as a view of the app, in four stages (ADR-6HBMHPER), of which the first is built: the level converter in
+  Rust and the API with the look of every cell; then the view with its explorer and the editor's core, the
+  layer behind and the objects, the rules, colours and new things; Krautrecker as a
   package, its editor in a tab; then the Pixel Lab and the explorer. Open: how the studio gets into the
-  release (until then `tools/brr_lab.html` stays), the room the songs of Krautrecker's leave for the effects
+  release (until then `tools/brr_lab.html` and `tools/map_lab.html` stay), the room the songs of Krautrecker's leave for the effects
   in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y), and the build brings them into the games

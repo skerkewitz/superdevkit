@@ -1,0 +1,9 @@
+# The kit's JSON reader in Rust (superdevkit.Json in Java): values that know their line, numbers kept
+# exact, the Java's messages. The converters of sounds and levels read their files with it.
+[package]
+name = "superdevkit-json"
+version = "0.1.0"
+edition = "2024"
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -33,6 +33,9 @@ import superdevkit.gfx.Png;
  *
  * <p>The rules that choose the look of a cell are the ones of the Map Lab (ruleFor, variant and
  * drawCell there); a test of the Lab compares the two.
+ *
+ * <p>server/map is this converter in Rust, for the studio (ADR-6HBMHPER): a change here is made there
+ * too, and the build's task studioMapDiff fails until the two write the same header and messages.
  */
 public final class MapToC {
     private static final int TILE = 8;
