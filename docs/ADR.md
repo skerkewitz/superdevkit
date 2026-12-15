@@ -22,7 +22,7 @@ document of its subject.
 | ID | Decision | Status | Date |
 |---|---|---|---|
 | ADR-6F0R61EZ | [dampf is a compiler of its own for one target, the SNES](adr/6F0R61EZ-dampf-is-a-compiler-of-its-own-for-one-target-the.md) | Accepted | 2026-11-17 |
-| ADR-6F0R624X | [Java 25, ANTLR with the grammars-v4 C grammar, and Gradle](adr/6F0R624X-java-25-antlr-with-the-grammars-v4-c-grammar-and.md) | Accepted | 2026-11-17 |
+| ADR-6F0R624X | [Java 25, ANTLR with the grammars-v4 C grammar, and Gradle](adr/6F0R624X-java-25-antlr-with-the-grammars-v4-c-grammar-and.md) | Accepted; amended by ADR-6HBNK8N7 | 2026-11-17 |
 | ADR-6F0R633Z | [dampf compiles a subset of C, enforced by a checker after a broad parser](adr/6F0R633Z-dampf-compiles-a-subset-of-c-enforced-by-a-checker.md) | Accepted | 2026-11-17 |
 | ADR-6F0R64GD | [Every result matches gcc on x86-64 bit for bit](adr/6F0R64GD-every-result-matches-gcc-on-x86-64-bit-for-bit.md) | Accepted | 2026-11-17 |
 | ADR-6F0R65FW | [The whole program is compiled at once](adr/6F0R65FW-the-whole-program-is-compiled-at-once.md) | Accepted | 2026-11-17 |
@@ -61,7 +61,7 @@ document of its subject.
 | ADR-6F60Z67N | [The examples compare a checksum per tick on the SNES and the desktop, and the game names its state](adr/6F60Z67N-the-examples-compare-a-checksum-per-tick-on-the.md) | Accepted | 2026-11-19 |
 | ADR-6F60Z709 | [win64 is built with MSVC, for now from WSL](adr/6F60Z709-win64-is-built-with-msvc-for-now-from-wsl.md) | Accepted | 2026-11-19 |
 | ADR-6F60Z819 | [The examples replace Blubber Blasen's snapshot as test case and benchmark](adr/6F60Z819-the-examples-replace-blubber-blasen-s-snapshot-as.md) | Accepted | 2026-11-19 |
-| ADR-6F60Z9QJ | [The release is a zip per system with a Java runtime and raylib, and the repository looks like it](adr/6F60Z9QJ-the-release-is-a-zip-per-system-with-a-java.md) | Accepted; amended by ADR-6H7WYDFK | 2026-11-19 |
+| ADR-6F60Z9QJ | [The release is a zip per system with a Java runtime and raylib, and the repository looks like it](adr/6F60Z9QJ-the-release-is-a-zip-per-system-with-a-java.md) | Accepted; amended by ADR-6H7WYDFK, ADR-6HBNK8N7 | 2026-11-19 |
 | ADR-6F60ZA6T | [The splash screen is the new design in parts on BG1, and its stars are sprites](adr/6F60ZA6T-the-splash-screen-is-the-new-design-in-parts.md) | Accepted | 2026-11-19 |
 | ADR-6F60ZB4N | [The book is brought in step before a release, not with every change](adr/6F60ZB4N-the-book-is-brought-in-step-before-a-release-not.md) | Accepted | 2026-11-19 |
 | ADR-6F60ZC7C | [Sound effects come from sfx.json, and Rachael plays the SNES's BRR](adr/6F60ZC7C-sound-effects-come-from-sfx-json-and-rachael-plays.md) | Accepted; amended by ADR-6FYT4Z4T, ADR-6G3E49C5, ADR-6G3HKN6P | 2026-11-19 |
@@ -137,7 +137,7 @@ document of its subject.
 | ADR-6H5QC81Y | [A level is a JSON file that the Map Lab edits, a grid of kinds of cell with the rule how each is drawn](adr/6H5QC81Y-a-level-is-a-json-file-that-the-map-lab-edits-a.md) | Accepted | 2026-12-13 |
 | ADR-6H6C4G77 | [superdevkit build makes a header of macros from a level file, and the game its tables from them](adr/6H6C4G77-superdevkit-build-makes-a-header-of-macros-from-a.md) | Accepted | 2026-12-13 |
 | ADR-6H6H47N1 | [A level file has palettes of its own, and a level can show the same tiles in other colours](adr/6H6H47N1-a-level-file-has-palettes-of-its-own-and-a-level.md) | Accepted | 2026-12-13 |
-| ADR-6H7WYDFK | [The Rust compiler is dampfr, and both compilers live in compiler/](adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md) | Accepted; amends ADR-6F3CJX8T, ADR-6F60Z9QJ; amended by ADR-6H97WQEH | 2026-12-14 |
+| ADR-6H7WYDFK | [The Rust compiler is dampfr, and both compilers live in compiler/](adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md) | Accepted; amends ADR-6F3CJX8T, ADR-6F60Z9QJ; amended by ADR-6H97WQEH, ADR-6HBNK8N7 | 2026-12-14 |
 | ADR-6H93K8W0 | [dampfr takes its memory from mimalloc, its first dependency](adr/6H93K8W0-dampfr-takes-its-memory-from-mimalloc-its-first.md) | Accepted | 2026-12-14 |
 | ADR-6H97WQEH | [The assembler, linker and ROM builder of dampfr are a crate of their own](adr/6H97WQEH-the-assembler-linker-and-rom-builder-of-dampfr-are.md) | Accepted; amends ADR-6H7WYDFK | 2026-12-14 |
 | ADR-6H9BENVV | [dampfr compiles the functions of a program on all processors, to the same result](adr/6H9BENVV-dampfr-compiles-the-functions-of-a-program-on-all.md) | Accepted | 2026-12-15 |
@@ -147,6 +147,7 @@ document of its subject.
 | ADR-6HBAH9FZ | [dampfr follows the path rules of Java on the system it runs on, Windows included](adr/6HBAH9FZ-dampfr-follows-the-path-rules-of-java-on-the.md) | Accepted | 2026-12-15 |
 | ADR-6HBDC88Z | [The studio converts sound effects with a Rust port of the kit's converter, held to the Java byte for byte](adr/6HBDC88Z-the-studio-converts-sound-effects-with-a-rust-port.md) | Accepted | 2026-12-15 |
 | ADR-6HBMHPER | [The Map Lab comes into the studio in stages, its looks from a Rust port of the level converter](adr/6HBMHPER-the-map-lab-comes-into-the-studio-in-stages-its.md) | Accepted | 2026-12-15 |
+| ADR-6HBNK8N7 | [Java leaves the kit, and dampf goes only once its tests are moved to dampfr](adr/6HBNK8N7-java-leaves-the-kit-and-dampf-goes-only-once-its.md) | Accepted; amends ADR-6F0R624X, ADR-6F60Z9QJ, ADR-6H7WYDFK | 2026-12-15 |
 
 ## Former numbers
 

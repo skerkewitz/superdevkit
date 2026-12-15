@@ -200,6 +200,11 @@ Later, bigger pieces (an ADR when decided):
 
 ## Testing
 
+- **dampf's tests moved to dampfr, then dampf deleted.** Java leaves the kit, and dampf goes once its tests
+  are moved (ADR-6HBNK8N7). [test-migration.md](test-migration.md) lists every Java test class with its
+  decision and the order of the pull requests: first the unit tests that need nothing new, dampfr-emu's
+  API, and a runner with clang as the PC reference; the stored references last, while dampf is still there.
+  The plan waits for review; its open questions come first.
 - **A better check of hand-written functions that read globals.** The check of `DAMPF_ASM` and
   `--replace` keeps pointer globals as after start-up, fills the other globals with random
   bytes, which rarely make a state the program has, and makes hand-written code leave its own
