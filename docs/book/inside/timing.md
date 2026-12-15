@@ -68,7 +68,10 @@ instruction by instruction and gives every way out of it, to another block or to
 interval of master cycles. A conditional branch costs 2 CPU cycles when it is not taken and 3
 when it is, 12 and 18 master cycles from FastROM. The jump table of a `switch`, a `jmp` indexed
 by `X` through a table of addresses, is a way out to every entry of the table, each at the same
-cost.
+cost. A block move (`MVN`), which dampf writes for a struct copy of 8 bytes and more, costs its
+7 CPU cycles once per byte: 46 master cycles a byte between variables, 44 out of constant data
+in FastROM. dampf follows the constants in the registers to the move to know the number of
+bytes.
 
 **Across blocks.** dampf takes the loops of the function, the innermost first, and collapses
 each into one node. If the loop's head runs at most *n* times, the worst case through the loop
@@ -218,11 +221,12 @@ since the inliner folds the caller's constants into it.
 ### Functions without a bound
 
 A loop without a bound, such as the wait for bit 7 of `$4212` in `wait_ready`, leaves the
-function with a best case but no worst case. A function that never returns, such as `halt`, has
-neither. A call of a function that never returns makes the caller's worst case unbounded, and
-the report names that call (`calls _fail` for a function `fail`). Where dampf has inlined such a
-function, as it did with `halt` in `main`, its loop has no way out, and the caller's bounds
-count only the ways that reach the return.
+function with a best case but no worst case, and so does a block move of unknown length. A
+function that never returns, such as `halt`, has neither. A call of a function that never
+returns makes the caller's worst case unbounded, and the report names that call (`calls _fail`
+for a function `fail`). Where dampf has inlined such a function, as it did with `halt` in
+`main`, its loop has no way out, and the caller's bounds count only the ways that reach the
+return.
 
 ## The timing report
 
@@ -318,7 +322,8 @@ a range where a pointer leaves the memory open:
 
 A sum with `+ calls` counts the `jsl` itself, not the function it calls; the report has that
 function's bounds. A line with a branch, a jump or a label inside gets no sum, because its cost
-depends on the path; the header of the `for` line in `sum_scores` above is one.
+depends on the path; the header of the `for` line in `sum_scores` above is one. A block move
+shows the cycles of one byte, and the sum of its line has them for every byte.
 
 ### Interrupt handlers
 

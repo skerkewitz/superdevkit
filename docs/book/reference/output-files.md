@@ -4,13 +4,13 @@
 
 A `dampf build` writes the ROM and, in the same directory, everything that went into it: the
 generated assembly, a label file and the debug file for [Mesen](/glossary#mesen). dampf
-assembles and links with its own assembler and linker; with `--assembler ca65` it uses
-[ca65 and ld65](/glossary#ca65-and-ld65) instead, which build the same ROM and leave more files
-behind. The examples on this page come from building `compiler/src/test/resources/exec/calls.c`,
+assembles and links with its own assembler and linker; with `--assembler ca65` it uses [ca65 and
+ld65](/glossary#ca65-and-ld65) instead, which build the same ROM and leave more files behind.
+The examples on this page come from building `compiler/dampf/src/test/resources/exec/calls.c`,
 one of dampf's execution tests and a single C file:
 
 ```sh
-build/install/superdevkit/bin/dampf build --entry test_main -o build/calls.sfc compiler/src/test/resources/exec/calls.c
+build/install/superdevkit/bin/dampf build --entry test_main -o build/calls.sfc compiler/dampf/src/test/resources/exec/calls.c
 ```
 
 dampf creates the output directory if it does not exist yet. The options of `dampf build` are
@@ -67,19 +67,19 @@ on the right. The [code generator from MIR](/glossary#code-generator-from-mir), 
 wrote this excerpt of `calls.s` for the first two lines of `test_main` in `calls.c`:
 
 ```asm
-; ---- _test_main    (compiler/src/test/resources/exec/calls.c:26:6)
+; ---- _test_main    (compiler/dampf/src/test/resources/exec/calls.c:26:6)
         .segment "C_test_main"
 .proc _test_main
 b0_entry:
 
 ; calls.c:28   result = add3(1000, 2000, 3);                                    [ 52 mc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 28
+        .dbg    line, "../compiler/dampf/src/test/resources/exec/calls.c", 28
                                     ; store i16 @_result, 3003
         lda     #$0BBB              ;                                                          18
         sta     _result             ;                                                          34
 
 ; calls.c:29   nested = add3(add3(1, 2, 3), add3(10, 20, 30), add3(100, 200, 300)); [ 52 mc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 29
+        .dbg    line, "../compiler/dampf/src/test/resources/exec/calls.c", 29
                                     ; store i16 @_nested, 666
         lda     #$029A              ;                                                          18
         sta     _nested             ;                                                          34
@@ -117,13 +117,13 @@ Where a line switches the accumulator to [8-bit mode](/glossary#_8-bit-and-16-bi
 
 ```asm
 ; calls.c:30   small_result = inc8(-1);                                         [ 44 mc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 30
+        .dbg    line, "../compiler/dampf/src/test/resources/exec/calls.c", 30
                                     ; store i8 @_small_result, 0
         sep     #$20                ;                                                          18
         stz     _small_result       ;                                                          26
 
 ; calls.c:31   signed_result = neg8(inc8(126));                                 [ 38 mc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 31
+        .dbg    line, "../compiler/dampf/src/test/resources/exec/calls.c", 31
                                     ; store i8 @_signed_result, -127
         .a8
         lda     #$81                ;                                                          12
@@ -131,7 +131,7 @@ Where a line switches the accumulator to [8-bit mode](/glossary#_8-bit-and-16-bi
         sta     _signed_result      ;                                                          26
 
 ; calls.c:32   }                                                                [ 60 mc ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 32
+        .dbg    line, "../compiler/dampf/src/test/resources/exec/calls.c", 32
                                     ; ret
         rep     #$20                ;                                                          18
         rtl                         ;                                                          42
@@ -150,7 +150,7 @@ what it does in terms of the C source. Built with
 
 ```asm
 ; calls.c:28   result = add3(1000, 2000, 3);                                    [ 244 mc + calls ]
-        .dbg    line, "../compiler/src/test/resources/exec/calls.c", 28
+        .dbg    line, "../compiler/dampf/src/test/resources/exec/calls.c", 28
                                     ; M=16 X=16
         lda     #$03E8              ; A = 1000                                                 18
         sta     _add3__a            ; a = A                                                    34
@@ -298,7 +298,7 @@ A function written in assembly gets its numbers from dampf's analysis of its mac
 the file it comes from after its name. In the execution test `asm_functions.c`:
 
 ```
-         150          150  _bump   (assembly, compiler/src/test/resources/exec/asm/asm_functions.s)
+         150          150  _bump   (assembly, compiler/dampf/src/test/resources/exec/asm/asm_functions.s)
 ```
 
 A program with [interrupt handlers](/reference/c-subset#interrupt-handlers) gets a line per
@@ -355,12 +355,11 @@ cc65's hex encoding (`"82"` for `uint16_t`, `"81"` for `uint8_t`, `"91"` for `in
 `"A0"` for `void`, `"55"` followed by the inner type for a pointer); the code generator from
 MIR writes only the file and line directives.
 
-The paths of the C files are relative to the directory of the debug file. For
-`build/calls.dbg` the source is `../compiler/src/test/resources/exec/calls.c`, and the generated
-files are named without a directory, because dampf assembles them by their file name in the
-output directory (and runs ca65 and ld65 there).
-Mesen therefore finds the sources wherever the ROM is opened, as long as the ROM and the sources
-keep their positions relative to each other. A ROM written outside the repository gets a path
-that climbs up to the common parent directory.
+The paths of the C files are relative to the directory of the debug file. For `build/calls.dbg`
+the source is `../compiler/dampf/src/test/resources/exec/calls.c`, and the generated files are
+named without a directory, because dampf assembles them by their file name in the output
+directory (and runs ca65 and ld65 there). Mesen therefore finds the sources wherever the ROM is
+opened, as long as the ROM and the sources keep their positions relative to each other. A ROM
+written outside the repository gets a path that climbs up to the common parent directory.
 
 How to load the debug file in Mesen is on [Debugging in Mesen](/guide/debugging).

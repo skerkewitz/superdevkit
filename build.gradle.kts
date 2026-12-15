@@ -6,7 +6,7 @@ import java.io.ByteArrayOutputStream
 // `./gradlew releaseZip` adds the Java runtime and raylib and writes the zip of this system.
 allprojects {
     group = "superdevkit"
-    version = "0.12.0"
+    version = "0.12.1"
     repositories {
         // Google's mirror of Maven Central first: Central often refuses GitHub's runners with
         // "429 Too Many Requests". Central is asked only for what the mirror does not have.

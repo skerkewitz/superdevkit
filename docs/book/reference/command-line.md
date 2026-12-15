@@ -26,7 +26,7 @@ Use `dampf --version`, or `dampf version`, to see which dampf you have. It print
 the standard output and exits with status 0:
 
 ```
-dampf 0.12.0
+dampf 0.12.1
 ```
 
 The commands `build`, `check` and `parse` print everything on the standard error stream;
@@ -39,7 +39,7 @@ Use `build` to compile C files into a ROM. dampf compiles the
 call:
 
 ```sh
-dampf build --entry test_main -o build/calls.sfc compiler/src/test/resources/exec/calls.c
+dampf build --entry test_main -o build/calls.sfc compiler/dampf/src/test/resources/exec/calls.c
 ```
 
 A folder among the arguments stands for the `.c` files directly in it, in sorted order; files
@@ -99,7 +99,7 @@ Use `--entry name` to name the [entry function](/glossary#entry-function), the f
 not define it, the build stops with:
 
 ```
-compiler/src/test/resources/exec/calls.c:1:1: error: entry function 'main' is not defined
+compiler/dampf/src/test/resources/exec/calls.c:1:1: error: entry function 'main' is not defined
 ```
 
 The position is always the first line of the first C file.

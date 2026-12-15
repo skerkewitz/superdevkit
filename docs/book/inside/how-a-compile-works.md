@@ -111,21 +111,21 @@ must be `void name(void)`. In the IRQ handler, the kit's `SDEVKIT_IRQ_HDMA(chann
 declares with two constants the [HDMA](/glossary#hdma) that may run on the handler's line, for
 the check of its writes described under code generation; anywhere else it is an error.
 
-The subset is enforced here, not in the grammar. A construct outside the subset parses, and
-then gets a message that says what is not supported, with the position of the C source. Where
-gcc warns by default that a constant changes its value when it is converted, dampf gives the
-same warning (`[-Woverflow]`), which does not stop the build. Once the front end is through,
-the checks of the next section included, `Compiler` looks up the
-[entry function](/glossary#entry-function) and stops if it is missing. The execution test
-`compiler/src/test/resources/exec/calls.c` names its entry function `test_main`, so without
-`--entry` it fails:
+The subset is enforced here, not in the grammar. A construct outside the subset parses, and then
+gets a message that says what is not supported, with the position of the C source. Where gcc
+warns by default that a constant changes its value when it is converted, dampf gives the same
+warning (`[-Woverflow]`), which does not stop the build. Once the front end is through, the
+checks of the next section included, `Compiler` looks up the [entry
+function](/glossary#entry-function) and stops if it is missing. The execution test
+`compiler/dampf/src/test/resources/exec/calls.c` names its entry function `test_main`, so
+without `--entry` it fails:
 
 ```sh
-dampf build -o build/calls.sfc compiler/src/test/resources/exec/calls.c
+dampf build -o build/calls.sfc compiler/dampf/src/test/resources/exec/calls.c
 ```
 
 ```
-compiler/src/test/resources/exec/calls.c:1:1: error: entry function 'main' is not defined
+compiler/dampf/src/test/resources/exec/calls.c:1:1: error: entry function 'main' is not defined
 ```
 
 With `--entry test_main` the same command builds the ROM.
