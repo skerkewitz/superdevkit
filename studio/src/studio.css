@@ -191,15 +191,13 @@ button.primary:disabled { background: var(--control); color: var(--text-faint); 
 .output-line a { color: var(--secondary); }
 
 /* the BRR Lab (SoundLab.tsx) */
-.sound-button { margin-left: 12px; }
-.view-switch { display: flex; gap: 2px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--border); }
-.view-switch button.on, .presets button.on { background: var(--selected); color: var(--primary); border-color: var(--divider); }
+.presets button.on { background: var(--selected); color: var(--primary); border-color: var(--divider); }
 .lab { flex: 1; overflow: auto; padding: 12px; background: var(--inset); outline: none; }
 .lab h2 { font-size: 14px; margin: 0; font-weight: 600; }
 .lab-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; }
 .lab-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
-.lab .grow { flex: 1; }
-.lab .note { color: var(--text-muted); font-size: 12px; }
+.grow { flex: 1; }
+.note { color: var(--text-muted); font-size: 12px; }
 .lab .ok { color: var(--success-bright); }
 .lab .warn { color: var(--warning); }
 .lab input[type='number'] { width: 64px; }
@@ -207,21 +205,37 @@ button.primary:disabled { background: var(--control); color: var(--text-faint); 
   background: var(--control); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; font: inherit;
 }
 .lab input[type='checkbox'] { padding: 0; }
-.lab-columns { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 12px; align-items: start; }
 .lab-errors { margin: 6px 0 0; padding-left: 18px; color: var(--danger-text); font-size: 13px; white-space: pre-wrap; }
 button.link { background: none; border: none; padding: 0; color: var(--secondary); text-decoration: underline; font: inherit; cursor: pointer; }
 .meter { flex: 1; min-width: 120px; height: 8px; background: var(--control); border-radius: 4px; overflow: hidden; }
 .meter > div { height: 100%; background: var(--success-bright); }
 .meter.over > div { background: var(--danger-text); }
-.effects { list-style: none; margin: 6px 0; padding: 0; }
-.effects li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+.sound-explorer { flex: 1; overflow: auto; display: flex; flex-direction: column; }
+.sidebar-title { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sidebar-note { padding: 8px 10px; margin: 0; }
+.effects { list-style: none; margin: 4px 0; padding: 0; }
+.effects li { display: flex; align-items: center; gap: 6px; padding: 3px 8px; cursor: pointer; }
 .effects li:hover { background: var(--hover); }
 .effects li.selected { background: var(--selected); }
-.effects li button { padding: 0 6px; }
-.fx-number { color: var(--text-faint); font: 12px var(--mono); width: 2em; text-align: right; }
+.fx-number { color: var(--text-faint); font: 12px var(--mono); width: 2em; text-align: right; flex: none; }
+.fx-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.fx-text .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fx-id { font-family: var(--mono); }
+.fx-buttons { display: none; gap: 2px; flex: none; }
+.effects li:hover .fx-buttons, .effects li.selected .fx-buttons { display: flex; }
+.fx-buttons button { padding: 0 5px; font-size: 12px; }
+.unused-row { display: flex; align-items: center; gap: 6px; padding: 2px 10px; font-size: 13px; }
+.unused-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.unused-row button { padding: 0 6px; }
+
+/* the bar of views on the far left */
+.activity { display: flex; flex-direction: column; gap: 2px; padding: 6px 4px; background: var(--ground); border-right: 1px solid var(--border); }
+.activity button { position: relative; width: 36px; height: 36px; font-size: 18px; background: none; border: none; color: var(--text-faint); border-radius: 6px; }
+.activity button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.activity button.on { color: var(--primary); background: var(--raised); }
+.activity-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
 .fx-id-input { font-family: var(--mono) !important; width: 14em; }
-.unused { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 6px; }
+.unused { border-top: 1px solid var(--border); margin-top: 4px; }
 .sample { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 8px 0; background: var(--raised); }
 .sample.active { border-color: var(--primary); }
 .slider { display: grid; grid-template-columns: 64px 1fr 90px; align-items: center; gap: 8px; margin: 2px 0; font-size: 13px; }

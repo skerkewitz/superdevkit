@@ -1,10 +1,11 @@
 /**
  * The BRR Lab in the studio: the editor of a game's sound effects (sfx.json, docs/sound.md), as
- * tools/brr_lab.html is outside it. It is a second view of the tab of sfx.json: it reads the tab's text
- * and gives back new text, so saving, the unsaved mark and changes on disk work as for any file. Every
- * sample is converted by the server with the kit's converter (server/src/sound.rs): the bytes, the sizes
- * and "SNES", the voice as the S-DSP plays it, are what the build makes. The checks are the build's too,
- * with the line in the file.
+ * tools/brr_lab.html is outside it. A project has one sfx.json (`[sound] sfx`), and the Sound view is its
+ * editor: the sound explorer in the sidebar lists the effects, the Lab beside it edits the chosen one.
+ * Both work on the studio's copy of the file, the one the Project view's tab shows as text, so the two
+ * views see each other's changes and one Save writes them. Every sample is converted by the server with
+ * the kit's converter (server/src/sound.rs): the bytes, the sizes and "SNES", the voice as the S-DSP plays
+ * it, are what the build makes. The checks are the build's too, with the line in the file.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Api, BankCheck, SampleResult } from './api';
@@ -13,22 +14,6 @@ import {
   chooseVoice, decodePcm, DEFAULTS, DSP_RATE, effectFor, FRAME, PRESETS, playedRate, readBank, writeBank,
   type SfxBank, type SfxEffect, type SfxSample, type VoiceState,
 } from './sfx';
-
-interface Props {
-  api: Api;
-  /** the path of sfx.json in the project */
-  path: string;
-  /** the tab's text, and whether it is saved */
-  text: string;
-  dirty: boolean;
-  onChange: (text: string) => void;
-  onSave: () => void;
-  /** the folders that changed on disk (App's refresh), so that new or changed WAV files are read again */
-  refresh: { count: number; dirs: ReadonlySet<string> };
-  /** a place in a file, from a message of the build */
-  onPlace: (path: string, line: number) => void;
-  onError: (message: string) => void;
-}
 
 type Conversion = SampleResult | { error: string };
 
@@ -86,17 +71,60 @@ function place(message: string): { path: string; line: number; text: string } | 
 
 const isWav = (name: string) => /\.wav$/i.test(name);
 
-export function SoundLab({ api, path, text, dirty, onChange, onSave, refresh, onPlace, onError }: Props) {
-  const folder = parent(path);
-  const parsed = useMemo((): { bank: SfxBank } | { error: string } => {
+/** What the sound explorer and the Lab share: the bank, the build's check, the conversions, the sound. */
+export interface Sound {
+  api: Api;
+  /** sfx.json, and the folder its WAV files are in */
+  path: string;
+  folder: string;
+  /** the bank, or why the text is not one */
+  bank: SfxBank | null;
+  error: string;
+  check: BankCheck | null;
+  /** the WAV files of the folder */
+  wavs: string[];
+  /** the chosen effect */
+  selected: number;
+  select: (i: number) => void;
+  conversion: (x: SfxSample) => Conversion | undefined;
+  /** changes the bank; the studio's copy of sfx.json gets the new text */
+  update: (change: (bank: SfxBank) => void) => void;
+  addEffects: (files: string[]) => void;
+  addEmpty: () => void;
+  move: (i: number, d: number) => void;
+  removeEffect: (i: number) => void;
+  dropWavs: (files: File[]) => Promise<void>;
+  player: Player;
+}
+
+interface SoundOptions {
+  api: Api;
+  /** sfx.json, null for a project without sound effects */
+  path: string | null;
+  /** the studio's copy of its text, null while it is not read */
+  text: string | null;
+  onChange: (text: string) => void;
+  /** the folders that changed on disk (App's refresh), so that new or changed WAV files are read again */
+  refresh: { count: number; dirs: ReadonlySet<string> };
+  onError: (message: string) => void;
+}
+
+/**
+ * The state of the Sound view. It lives in the App, so the conversions, the chosen effect and the sound
+ * stay while the Project view is shown.
+ */
+export function useSound({ api, path, text, onChange, refresh, onError }: SoundOptions): Sound | null {
+  const folder = path === null ? '' : parent(path);
+  const parsed = useMemo((): { bank: SfxBank | null; error: string } => {
+    if (text === null) return { bank: null, error: '' };
     try {
-      return { bank: readBank(text) };
+      return { bank: readBank(text), error: '' };
     } catch (e) {
-      return { error: (e as Error).message };
+      return { bank: null, error: (e as Error).message };
     }
   }, [text]);
-  const bank = 'bank' in parsed ? parsed.bank : null;
-  const [selected, setSelected] = useState(0);
+  const bank = parsed.bank;
+  const [selected, select] = useState(0);
   const [wavs, setWavs] = useState<string[]>([]);
   // rises when a WAV file in the folder may have changed: the conversions are asked for again
   const [wavRevision, setWavRevision] = useState(0);
@@ -108,6 +136,7 @@ export function SoundLab({ api, path, text, dirty, onChange, onSave, refresh, on
   // the WAV files of the folder; again, with every conversion, when something in it changed on disk
   const seenRefresh = useRef(refresh.count);
   useEffect(() => {
+    if (path === null) return;
     if (refresh.count !== seenRefresh.current) {
       seenRefresh.current = refresh.count;
       if (!refresh.dirs.has(folder) && !refresh.dirs.has('')) return;
@@ -118,12 +147,13 @@ export function SoundLab({ api, path, text, dirty, onChange, onSave, refresh, on
     let live = true;
     api.list(folder).then((entries) => {
       if (live) setWavs(entries.filter((e) => !e.dir && isWav(e.name)).map((e) => e.name));
-    }).catch(() => {});
+    }).catch(() => { if (live) setWavs([]); });
     return () => { live = false; };
-  }, [api, folder, refresh]);
+  }, [api, path, folder, refresh]);
 
   // the build's check of the text as it is, a moment after the last change
   useEffect(() => {
+    if (path === null || text === null) return;
     let live = true;
     const timer = setTimeout(() => {
       api.sfxCheck(path, text).then((c) => { if (live) setCheck(c); }).catch((e) => onError((e as Error).message));
@@ -145,38 +175,16 @@ export function SoundLab({ api, path, text, dirty, onChange, onSave, refresh, on
     return conversions.get(key);
   }, [api, folder, conversions]);
 
+  if (path === null) return null;
+  const count = bank?.sounds.length ?? 0;
+  const sel = Math.min(selected, Math.max(0, count - 1));
+
   const update = (change: (bank: SfxBank) => void) => {
     if (!bank) return;
     const copy = structuredClone(bank);
     change(copy);
     onChange(writeBank(copy));
   };
-
-  // Ctrl+S saves, as in the editor
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      onSave();
-    }
-  };
-
-  if (!bank) {
-    return (
-      <div className="lab" onKeyDown={onKeyDown}>
-        <div className="lab-panel">
-          <h2>sfx.json is not JSON the Lab can read</h2>
-          <Messages check={check} fallback={'error' in parsed ? parsed.error : ''} onPlace={onPlace} />
-          <p className="note">Correct it as text, then come back.</p>
-        </div>
-      </div>
-    );
-  }
-
-  const sel = Math.min(selected, Math.max(0, bank.sounds.length - 1));
-  const effect = bank.sounds[sel] as SfxEffect | undefined;
-  const used = new Set(bank.sounds.flatMap((s) => s.samples.map((x) => x.file)));
-  const unused = wavs.filter((w) => !used.has(w)).sort();
-  const sizes = new Map(check?.effects.map((e) => [e.index, e]) ?? []);
 
   const addEffects = (files: string[]) => update((b) => {
     const taken = new Set(b.sounds.map((s) => s.id));
@@ -185,23 +193,30 @@ export function SoundLab({ api, path, text, dirty, onChange, onSave, refresh, on
       taken.add(e.id);
       b.sounds.push(e);
     }
-    setSelected(b.sounds.length - 1);
+    select(b.sounds.length - 1);
+  });
+
+  const addEmpty = () => update((b) => {
+    let n = b.sounds.length + 1;
+    while (b.sounds.some((s) => s.id === `effect${n}`)) n++;
+    b.sounds.push({ id: `effect${n}`, priority: 0, samples: [] });
+    select(b.sounds.length - 1);
   });
 
   const move = (i: number, d: number) => update((b) => {
     const j = i + d;
     if (j < 0 || j >= b.sounds.length) return;
     [b.sounds[i], b.sounds[j]] = [b.sounds[j], b.sounds[i]];
-    setSelected(j);
+    select(j);
   });
 
   const removeEffect = (i: number) => {
-    if (!window.confirm(`Remove the effect "${bank.sounds[i].id}"? The numbers of the effects after it change.`)) return;
+    if (!bank || !window.confirm(`Remove the effect "${bank.sounds[i].id}"? The numbers of the effects after it change.`)) return;
     update((b) => { b.sounds.splice(i, 1); });
-    if (sel >= i) setSelected(Math.max(0, sel - 1));
+    if (sel >= i) select(Math.max(0, sel - 1));
   };
 
-  /** WAV files dropped from outside: copied into the folder (the build reads them there), then samples of the effect. */
+  /** WAV files dropped from outside: copied into the folder (the build reads them there), then samples of the chosen effect. */
   const dropWavs = async (files: File[]) => {
     const taken: string[] = [];
     for (const f of files.filter((f) => isWav(f.name))) {
@@ -219,7 +234,7 @@ export function SoundLab({ api, path, text, dirty, onChange, onSave, refresh, on
       }
     }
     if (!taken.length) return;
-    if (effect) {
+    if (bank?.sounds[sel]) {
       update((b) => {
         const fx = b.sounds[sel];
         for (const name of taken) fx.samples.push({ file: name, active: !fx.samples.some((x) => x.active), ...DEFAULTS });
@@ -229,17 +244,115 @@ export function SoundLab({ api, path, text, dirty, onChange, onSave, refresh, on
     }
   };
 
+  return {
+    api, path, folder, bank, error: parsed.error, check, wavs, selected: sel, select, conversion,
+    update, addEffects, addEmpty, move, removeEffect, dropWavs, player: player.current,
+  };
+}
+
+/** The sound explorer, in the sidebar: the effects in the file's order, and the WAV files no effect uses. */
+export function SoundExplorer({ sound }: { sound: Sound }) {
+  const { bank, check, wavs, selected } = sound;
+  if (!bank) {
+    return <div className="sound-explorer"><p className="note">{sound.error ? 'sfx.json is not JSON the Lab can read.' : 'reading…'}</p></div>;
+  }
+  const used = new Set(bank.sounds.flatMap((s) => s.samples.map((x) => x.file)));
+  const unused = wavs.filter((w) => !used.has(w)).sort();
+  const sizes = new Map(check?.effects.map((e) => [e.index, e]) ?? []);
+  return (
+    <div className="sound-explorer">
+      <div className="toolbar">
+        <span className="sidebar-title">Effects</span>
+        <span className="grow" />
+        <button onClick={sound.addEmpty} title="A new effect without a sample">+ Effect</button>
+      </div>
+      <ul className="effects">
+        {bank.sounds.map((s, i) => {
+          const size = sizes.get(i);
+          const active = s.samples.find((x) => x.active);
+          return (
+            <li key={i} className={i === selected ? 'selected' : ''} onClick={() => sound.select(i)} title={`SFX_${s.id.toUpperCase()} = ${i}`}>
+              <span className="fx-number">{i}</span>
+              <span className="fx-text">
+                <span className="fx-id">{s.id}</span>
+                <span className="note">
+                  {active ? (size ? `${size.bytes.toLocaleString('en')} B · ${size.frames} fr` : active.file) : 'disabled'}
+                  {` · prio ${s.priority}`}
+                </span>
+              </span>
+              <span className="fx-buttons">
+                <button onClick={(e) => { e.stopPropagation(); sound.move(i, -1); }} disabled={i === 0} aria-label="Up">↑</button>
+                <button onClick={(e) => { e.stopPropagation(); sound.move(i, 1); }} disabled={i === bank.sounds.length - 1} aria-label="Down">↓</button>
+                <button onClick={(e) => { e.stopPropagation(); sound.removeEffect(i); }} aria-label={`Remove ${s.id}`}>×</button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {unused.length > 0 && (
+        <div className="unused">
+          <div className="toolbar">
+            <span className="sidebar-title">WAV files no effect uses</span>
+            <span className="grow" />
+            <button onClick={() => sound.addEffects(unused)}>Add all</button>
+          </div>
+          {unused.map((w) => (
+            <div key={w} className="unused-row">
+              <span>{w}</span>
+              <button onClick={() => sound.addEffects([w])} title="A new effect with this sample">+</button>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="note sidebar-note">An effect's number is its place in the list: SFX_&lt;ID&gt; in the generated header.</p>
+    </div>
+  );
+}
+
+interface LabProps {
+  sound: Sound;
+  dirty: boolean;
+  onSave: () => void;
+  /** a place in a file, from a message of the build: shown in the Project view */
+  onPlace: (path: string, line: number) => void;
+}
+
+/** The Lab, beside the sound explorer: the file's settings and checks, the chosen effect, the pads. */
+export function SoundLab({ sound, dirty, onSave, onPlace }: LabProps) {
+  const { bank, check, selected } = sound;
+
+  // Ctrl+S saves, as in the editor
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      onSave();
+    }
+  };
+
+  if (!bank) {
+    return (
+      <div className="lab" onKeyDown={onKeyDown}>
+        <div className="lab-panel">
+          <h2>{sound.path} is not JSON the Lab can read</h2>
+          <Messages check={check} fallback={sound.error} onPlace={onPlace} />
+          <p className="note">Correct it as text in the Project view, then come back.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const effect = bank.sounds[selected] as SfxEffect | undefined;
   return (
     <div className="lab" onKeyDown={onKeyDown} tabIndex={-1}>
       <div className="lab-panel lab-bank">
         <div className="lab-bar">
           <h2>Sound effects</h2>
-          <span className="note">{path}</span>
+          <span className="note">{sound.path}</span>
           <span className="grow" />
           <label className="note">Voices for effects{' '}
             <input
               type="number" min={1} max={8} value={bank.voices}
-              onChange={(e) => update((b) => { b.voices = Math.max(1, Math.min(8, Math.round(Number(e.target.value) || 1))); })}
+              onChange={(e) => sound.update((b) => { b.voices = Math.max(1, Math.min(8, Math.round(Number(e.target.value) || 1))); })}
             />
           </label>
           <button className="primary" onClick={onSave} disabled={!dirty} title="Save sfx.json (Ctrl+S)">Save</button>
@@ -259,79 +372,25 @@ export function SoundLab({ api, path, text, dirty, onChange, onSave, refresh, on
         <Messages check={check} onPlace={onPlace} />
       </div>
 
-      <div className="lab-columns">
-        <div className="lab-panel lab-effects">
-          <div className="lab-bar">
-            <h2>Effects</h2>
-            <span className="grow" />
-            <button onClick={() => update((b) => {
-              let n = b.sounds.length + 1;
-              while (b.sounds.some((s) => s.id === `effect${n}`)) n++;
-              b.sounds.push({ id: `effect${n}`, priority: 0, samples: [] });
-              setSelected(b.sounds.length - 1);
-            })}>+ Effect</button>
-          </div>
-          <p className="note">The number of an effect is its place in the file: SFX_&lt;ID&gt; in the generated header.</p>
-          <ul className="effects">
-            {bank.sounds.map((s, i) => {
-              const size = sizes.get(i);
-              const active = s.samples.find((x) => x.active);
-              return (
-                <li key={i} className={i === sel ? 'selected' : ''} onClick={() => setSelected(i)}>
-                  <span className="fx-number">{i}</span>
-                  <span className="fx-id">{s.id}</span>
-                  <span className="note">
-                    {active ? (size ? `${size.bytes.toLocaleString('en')} B · ${size.frames} fr` : active.file) : 'disabled'}
-                    {` · prio ${s.priority}`}
-                  </span>
-                  <span className="grow" />
-                  <button onClick={(e) => { e.stopPropagation(); move(i, -1); }} disabled={i === 0} aria-label="Up">↑</button>
-                  <button onClick={(e) => { e.stopPropagation(); move(i, 1); }} disabled={i === bank.sounds.length - 1} aria-label="Down">↓</button>
-                  <button onClick={(e) => { e.stopPropagation(); removeEffect(i); }} aria-label={`Remove ${s.id}`}>×</button>
-                </li>
-              );
-            })}
-          </ul>
-          {unused.length > 0 && (
-            <div className="unused">
-              <div className="lab-bar">
-                <span className="note">WAV files no effect uses</span>
-                <span className="grow" />
-                <button onClick={() => addEffects(unused)}>Add all</button>
-              </div>
-              {unused.map((w) => (
-                <div key={w} className="lab-bar">
-                  <span>{w}</span>
-                  <span className="grow" />
-                  <button onClick={() => addEffects([w])}>+ Effect</button>
-                </div>
-              ))}
-            </div>
-          )}
+      {effect ? (
+        <EffectEditor
+          key={selected}
+          effect={effect}
+          wavs={sound.wavs}
+          folder={sound.folder}
+          api={sound.api}
+          player={sound.player}
+          conversion={sound.conversion}
+          onUpdate={(change) => sound.update((b) => change(b.sounds[selected]))}
+          onDrop={(files) => void sound.dropWavs(files)}
+        />
+      ) : (
+        <div className="lab-panel">
+          <p className="note">No effect yet: add one in the list, or drop WAV files here.</p>
+          <DropZone onDrop={(files) => void sound.dropWavs(files)} />
         </div>
-
-        <div className="lab-right">
-          {effect ? (
-            <EffectEditor
-              key={sel}
-              effect={effect}
-              wavs={wavs}
-              folder={folder}
-              api={api}
-              player={player.current}
-              conversion={conversion}
-              onUpdate={(change) => update((b) => change(b.sounds[sel]))}
-              onDrop={(files) => void dropWavs(files)}
-            />
-          ) : (
-            <div className="lab-panel">
-              <p className="note">No effect yet: add one, or drop WAV files here.</p>
-              <DropZone onDrop={(files) => void dropWavs(files)} />
-            </div>
-          )}
-          <Pads bank={bank} player={player.current} conversion={conversion} />
-        </div>
-      </div>
+      )}
+      <Pads bank={bank} player={sound.player} conversion={sound.conversion} />
     </div>
   );
 }

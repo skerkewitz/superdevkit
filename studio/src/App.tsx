@@ -1,20 +1,29 @@
 /**
- * The studio: the project's files on the left, the open files as tabs on the right, the output of the
- * last build or run below them; the game's web build is a tab too. Everything goes through the server's
- * API; what changes on disk (an agent writing, the build) and what a job prints reach the page by its
- * events, so the tree, the open files and the output stay current. The project's sfx.json opens in the
- * BRR Lab (SoundLab.tsx), a second view of its text.
+ * The studio: a bar of views on the far left, and the output of the last build or run at the bottom. The
+ * Project view has the project's files on the left and the open files as tabs on the right; the game's web
+ * build is a tab too. The Sound view has the sound explorer and the BRR Lab (SoundLab.tsx) on the project's
+ * sfx.json. Everything goes through the server's API; what changes on disk (an agent writing, the build)
+ * and what a job prints reach the page by its events, so the tree, the open files, the Lab and the output
+ * stay current.
+ *
+ * The studio keeps one copy of each file it has open, a document: the tabs show some of them, and the
+ * Sound view works on the document of sfx.json, with a tab or without. So the text in a tab and the Lab
+ * see each other's changes, and one Save writes them.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Api, ApiError, type Job, type ProjectInfo } from './api';
 import { Editor, type Goto } from './Editor';
 import { Output } from './Output';
-import { SoundLab } from './SoundLab';
+import { SoundExplorer, SoundLab, useSound } from './SoundLab';
 import { badName, baseName, fileKind, isInside, join, parent, type FileKind } from './paths';
+import { effectFor, writeBank } from './sfx';
 import { Tree } from './Tree';
 
+/** A file the studio has open. */
 interface OpenFile {
   path: string;
+  /** shown as a tab; the document of sfx.json may be open for the Sound view alone */
+  tab: boolean;
   kind: FileKind;
   /** what the editor holds */
   text: string;
@@ -29,9 +38,9 @@ interface OpenFile {
   size: number;
   /** where the editor goes when it opens or this changes (a place in the build's output) */
   goto?: Goto;
-  /** sfx.json shown in the BRR Lab rather than as text */
-  lab?: boolean;
 }
+
+type View = 'project' | 'sound';
 
 const decoder = new TextDecoder();
 
@@ -51,7 +60,8 @@ export function App({ api }: { api: Api }) {
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tabs, setTabs] = useState<OpenFile[]>([]);
+  const [docs, setDocs] = useState<OpenFile[]>([]);
+  const [view, setView] = useState<View>('project');
   const [active, setActive] = useState<string | null>(null);
   const [selected, setSelected] = useState<{ path: string; dir: boolean }>({ path: '', dir: true });
   const [refresh, setRefresh] = useState({ count: 0, dirs: new Set<string>() as ReadonlySet<string> });
@@ -62,9 +72,9 @@ export function App({ api }: { api: Api }) {
   const [gameRun, setGameRun] = useState(0);
   // the id of a web build that is to be shown when it ends well ("Run" on the web)
   const showWhenBuilt = useRef<number | null>(null);
-  // the tabs as they are now, for the listener of changes, which is made once
-  const tabsNow = useRef(tabs);
-  tabsNow.current = tabs;
+  // the documents as they are now, for the listener of changes, which is made once
+  const docsNow = useRef(docs);
+  docsNow.current = docs;
 
   const fail = useCallback((message: string) => setError(message), []);
   const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
@@ -78,7 +88,7 @@ export function App({ api }: { api: Api }) {
     });
   }, [api]);
 
-  const readFile = useCallback(async (path: string): Promise<Omit<OpenFile, 'revision' | 'onDisk'>> => {
+  const readFile = useCallback(async (path: string): Promise<Omit<OpenFile, 'revision' | 'onDisk' | 'tab'>> => {
     const bytes = await api.read(path);
     const kind = fileKind(path, bytes);
     if (kind.view === 'image') {
@@ -93,9 +103,10 @@ export function App({ api }: { api: Api }) {
   // what changed on disk (the folders in the tree, the open files), and what the job prints
   const showGame = useCallback(() => {
     setGameRun((n) => n + 1);
-    setTabs((old) => (old.some((t) => t.path === GAME) ? old
-      : [...old, { path: GAME, kind: { view: 'game' }, text: '', saved: '', revision: 0, onDisk: 'same', size: 0 }]));
+    setDocs((old) => (old.some((t) => t.path === GAME) ? old
+      : [...old, { path: GAME, tab: true, kind: { view: 'game' }, text: '', saved: '', revision: 0, onDisk: 'same', size: 0 }]));
     setActive(GAME);
+    setView('project');
   }, []);
 
   const changed = useCallback((paths: string[]) => {
@@ -106,9 +117,9 @@ export function App({ api }: { api: Api }) {
     }
     setRefresh((old) => ({ count: old.count + 1, dirs }));
     const everything = paths.includes('');
-    for (const tab of tabsNow.current) {
+    for (const tab of docsNow.current) {
       if (tab.kind.view === 'game' || (!everything && !paths.includes(tab.path))) continue;
-      readFile(tab.path).then((fresh) => setTabs((now) => now.map((t) => {
+      readFile(tab.path).then((fresh) => setDocs((now) => now.map((t) => {
         if (t.path !== tab.path) return t;
         if (fresh.kind.view === 'image') {
           if (t.imageUrl) URL.revokeObjectURL(t.imageUrl);
@@ -117,7 +128,7 @@ export function App({ api }: { api: Api }) {
         if (fresh.saved === t.saved) return t.onDisk === 'removed' ? { ...t, onDisk: 'same' } : t;   // (our own save)
         if (t.text !== t.saved) return { ...t, onDisk: 'changed' };   // keep the person's changes
         return { ...t, text: fresh.text, saved: fresh.saved, size: fresh.size, revision: t.revision + 1, onDisk: 'same' };
-      }))).catch(() => setTabs((now) => now.map((t) => (t.path === tab.path ? { ...t, onDisk: 'removed' } : t))));
+      }))).catch(() => setDocs((now) => now.map((t) => (t.path === tab.path ? { ...t, onDisk: 'removed' } : t))));
     }
   }, [readFile]);
 
@@ -157,7 +168,7 @@ export function App({ api }: { api: Api }) {
   };
 
   // a warning before the page closes with unsaved changes
-  const dirty = tabs.some((t) => t.text !== t.saved);
+  const dirty = docs.some((t) => t.text !== t.saved);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -165,51 +176,50 @@ export function App({ api }: { api: Api }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  /**
-   * Opens a file in a tab, or shows its tab; with a line, the editor goes there (as text). The project's
-   * sfx.json opens in the BRR Lab.
-   */
+  /** Opens a file in a tab of the Project view, or shows its tab; with a line, the editor goes there. */
   const open = useCallback(async (path: string, line?: number, column?: number) => {
     setActive(path);
+    setView('project');
     const goto = line === undefined ? undefined : { line, column, seq: Date.now() };
-    if (tabs.some((t) => t.path === path)) {
-      if (goto) setTabs((old) => old.map((t) => (t.path === path ? { ...t, goto, lab: false } : t)));
+    if (docs.some((t) => t.path === path)) {
+      setDocs((old) => old.map((t) => (t.path === path ? { ...t, tab: true, goto: goto ?? t.goto } : t)));
       return;
     }
     try {
       const file = await readFile(path);
-      const lab = !goto && path === project?.sfx && file.kind.view === 'text';
-      setTabs((old) => (old.some((t) => t.path === path) ? old : [...old, { ...file, revision: 0, onDisk: 'same', goto, lab }]));
+      setDocs((old) => (old.some((t) => t.path === path) ? old : [...old, { ...file, tab: true, revision: 0, onDisk: 'same', goto }]));
     } catch (e) {
       report(e);
     }
-  }, [tabs, readFile, report, project]);
+  }, [docs, readFile, report]);
 
   const close = (path: string) => {
-    const tab = tabs.find((t) => t.path === path);
-    if (tab && tab.text !== tab.saved && !window.confirm(`${baseName(path)} has changes that are not saved. Close it anyway?`)) return;
+    const tab = docs.find((t) => t.path === path);
+    // (the Sound view keeps the document of sfx.json, with its changes)
+    const kept = path === project?.sfx;
+    if (!kept && tab && tab.text !== tab.saved && !window.confirm(`${baseName(path)} has changes that are not saved. Close it anyway?`)) return;
     if (tab?.imageUrl) URL.revokeObjectURL(tab.imageUrl);
-    const rest = tabs.filter((t) => t.path !== path);
-    setTabs(rest);
-    if (active === path) setActive(rest.at(-1)?.path ?? null);
+    const rest = kept ? docs.map((t) => (t.path === path ? { ...t, tab: false } : t)) : docs.filter((t) => t.path !== path);
+    setDocs(rest);
+    if (active === path) setActive(rest.filter((t) => t.tab).at(-1)?.path ?? null);
   };
 
   const save = useCallback(async (path: string) => {
-    const tab = tabs.find((t) => t.path === path);
+    const tab = docs.find((t) => t.path === path);
     if (!tab || tab.kind.view !== 'text') return;
     if (tab.onDisk === 'changed' && !window.confirm(`${baseName(path)} was changed on disk too. Write yours over it?`)) return;
     try {
       await api.write(path, tab.text);
-      setTabs((old) => old.map((t) => (t.path === path ? { ...t, saved: tab.text, onDisk: 'same' } : t)));
+      setDocs((old) => old.map((t) => (t.path === path ? { ...t, saved: tab.text, onDisk: 'same' } : t)));
     } catch (e) {
       report(e);
     }
-  }, [api, tabs, report]);
+  }, [api, docs, report]);
 
   const reload = async (path: string) => {
     try {
       const fresh = await readFile(path);
-      setTabs((old) => old.map((t) => (t.path === path ? { ...t, ...fresh, revision: t.revision + 1, onDisk: 'same' } : t)));
+      setDocs((old) => old.map((t) => (t.path === path ? { ...t, ...fresh, revision: t.revision + 1, onDisk: 'same' } : t)));
     } catch (e) {
       report(e);
     }
@@ -247,7 +257,7 @@ export function App({ api }: { api: Api }) {
     const to = join(parent(from), name);
     try {
       await api.move(from, to);
-      setTabs((old) => old.map((t) => (isInside(t.path, from) ? { ...t, path: to + t.path.slice(from.length) } : t)));
+      setDocs((old) => old.map((t) => (isInside(t.path, from) ? { ...t, path: to + t.path.slice(from.length) } : t)));
       if (active && isInside(active, from)) setActive(to + active.slice(from.length));
       setSelected({ path: to, dir: selected.dir });
     } catch (e) {
@@ -261,33 +271,60 @@ export function App({ api }: { api: Api }) {
     if (!window.confirm(selected.dir ? `Remove the folder ${path} with all it holds?` : `Remove ${path}?`)) return;
     try {
       await api.remove(path);
-      for (const t of tabs) if (isInside(t.path, path) && t.imageUrl) URL.revokeObjectURL(t.imageUrl);
-      const rest = tabs.filter((t) => !isInside(t.path, path));
-      setTabs(rest);
-      if (active && isInside(active, path)) setActive(rest.at(-1)?.path ?? null);
+      for (const t of docs) if (isInside(t.path, path) && t.imageUrl) URL.revokeObjectURL(t.imageUrl);
+      const rest = docs.filter((t) => !isInside(t.path, path));
+      setDocs(rest);
+      if (active && isInside(active, path)) setActive(rest.filter((t) => t.tab).at(-1)?.path ?? null);
       setSelected({ path: parent(path), dir: true });
     } catch (e) {
       report(e);
     }
   };
 
+  const tabs = useMemo(() => docs.filter((t) => t.tab), [docs]);
   const current = useMemo(() => tabs.find((t) => t.path === active) ?? null, [tabs, active]);
+  const setText = (path: string, text: string) => setDocs((old) => old.map((t) => (t.path === path ? { ...t, text } : t)));
 
-  const setLab = (path: string, lab: boolean) => setTabs((old) => old.map((t) => (t.path === path ? { ...t, lab } : t)));
+  // the Sound view: the document of sfx.json, read when the view is first shown
+  const sfxPath = project?.sfx ?? null;
+  const sfxDoc = docs.find((t) => t.path === sfxPath) ?? null;
+  const [sfxMissing, setSfxMissing] = useState(false);
+  useEffect(() => {
+    if (view !== 'sound' || sfxPath === null || docs.some((t) => t.path === sfxPath)) return;
+    let live = true;
+    readFile(sfxPath).then((file) => {
+      if (!live) return;
+      setSfxMissing(false);
+      setDocs((old) => (old.some((t) => t.path === sfxPath) ? old : [...old, { ...file, tab: false, revision: 0, onDisk: 'same' }]));
+    }).catch(() => { if (live) setSfxMissing(true); });
+    return () => { live = false; };
+  }, [view, sfxPath, docs, readFile, refresh]);
+  const sound = useSound({
+    api,
+    path: sfxPath,
+    text: sfxDoc && sfxDoc.kind.view === 'text' ? sfxDoc.text : null,
+    onChange: (text) => sfxPath !== null && setText(sfxPath, text),
+    refresh,
+    onError: fail,
+  });
 
-  /** Opens the project's sound effects in the BRR Lab. */
-  const openSound = () => {
-    const path = project?.sfx;
-    if (!path) return;
-    if (tabs.some((t) => t.path === path)) {
-      setLab(path, true);
-      setActive(path);
-    } else {
-      void open(path);
+  /** Makes the project's sfx.json, one effect for each WAV file in its folder. */
+  const createSfx = async () => {
+    if (sfxPath === null) return;
+    try {
+      const names = (await api.list(parent(sfxPath))).filter((e) => !e.dir && /\.wav$/i.test(e.name)).map((e) => e.name).sort();
+      const taken = new Set<string>();
+      const sounds = names.map((n) => {
+        const e = effectFor(n, taken);
+        taken.add(e.id);
+        return e;
+      });
+      await api.write(sfxPath, writeBank({ voices: 2, sounds }));
+      setSfxMissing(false);
+    } catch (e) {
+      report(e);
     }
   };
-
-  const setText = (path: string, text: string) => setTabs((old) => old.map((t) => (t.path === path ? { ...t, text } : t)));
 
   return (
     <div className="studio">
@@ -313,14 +350,6 @@ export function App({ api }: { api: Api }) {
             <button onClick={() => void stopJob()} disabled={!job?.running} title="Stop the build, or the game it started">■ Stop</button>
           </div>
         )}
-        {project && (
-          <button
-            className="sound-button"
-            onClick={openSound}
-            disabled={!project.sfx}
-            title={project.sfx ? `The BRR Lab: ${project.sfx}` : 'The project has no sound effects: [sound] sfx in superdevkit.toml'}
-          >♪ Sound</button>
-        )}
         <span className={`status ${connected ? 'up' : 'down'}`} title={connected ? 'Changes on disk arrive' : 'No connection to the server'}>
           {connected ? '● live' : '○ offline'}
         </span>
@@ -332,7 +361,18 @@ export function App({ api }: { api: Api }) {
         </div>
       )}
       <div className="main">
+        <nav className="activity" aria-label="Views">
+          <button className={view === 'project' ? 'on' : ''} onClick={() => setView('project')} title="Project: the files">▤</button>
+          <button
+            className={view === 'sound' ? 'on' : ''}
+            onClick={() => setView('sound')}
+            title={sfxPath ? `Sound: the BRR Lab on ${sfxPath}` : 'Sound: the project has no sound effects yet'}
+          >♪{sfxDoc && sfxDoc.text !== sfxDoc.saved && <span className="activity-dot" aria-label="not saved" />}</button>
+        </nav>
         <aside className="sidebar">
+          {view === 'sound' && sound && <SoundExplorer sound={sound} />}
+          {view === 'sound' && !sound && <p className="note sidebar-note">No sound effects in this project.</p>}
+          {view === 'project' && <>
           <div className="toolbar">
             <button onClick={() => void create(false)} title="New file">+ File</button>
             <button onClick={() => void create(true)} title="New folder">+ Folder</button>
@@ -351,8 +391,37 @@ export function App({ api }: { api: Api }) {
               onError={fail}
             />
           )}
+          </>}
         </aside>
         <section className="content">
+          {view === 'sound' && (
+            sound && sfxDoc ? (
+              <div className="file">
+                {sfxDoc.onDisk !== 'same' && (
+                  <div className="notice">
+                    {sfxDoc.onDisk === 'changed'
+                      ? <>{sfxDoc.path} was changed on disk. <button onClick={() => void reload(sfxDoc.path)}>Take the disk’s</button> or save to keep yours.</>
+                      : <>{sfxDoc.path} was removed on disk. Saving writes it again.</>}
+                  </div>
+                )}
+                <SoundLab
+                  sound={sound}
+                  dirty={sfxDoc.text !== sfxDoc.saved}
+                  onSave={() => void save(sfxDoc.path)}
+                  onPlace={(path, line) => void open(path, line)}
+                />
+              </div>
+            ) : (
+              <div className="empty">
+                {sfxPath === null
+                  ? <>The project has no sound effects. Name their file in superdevkit.toml: <code>[sound] sfx = "assets/sfx/sfx.json"</code> (docs/sound.md).</>
+                  : sfxMissing
+                    ? <>{sfxPath} does not exist yet. <button onClick={() => void createSfx()}>Make it</button>, with one effect for each WAV file in its folder.</>
+                    : 'reading…'}
+              </div>
+            )
+          )}
+          {view === 'project' && <>
           <nav className="tabs">
             {tabs.map((t) => (
               <div
@@ -361,7 +430,7 @@ export function App({ api }: { api: Api }) {
                 onClick={() => setActive(t.path)}
                 title={t.path}
               >
-                <span>{t.path === GAME ? '▶ Game' : `${t.lab ? '♪ ' : ''}${baseName(t.path)}`}{t.text !== t.saved ? ' •' : ''}</span>
+                <span>{t.path === GAME ? '▶ Game' : baseName(t.path)}{t.text !== t.saved ? ' •' : ''}</span>
                 <button onClick={(e) => { e.stopPropagation(); close(t.path); }} aria-label={`Close ${t.path}`}>×</button>
               </div>
             ))}
@@ -375,26 +444,7 @@ export function App({ api }: { api: Api }) {
                     : <>The file was removed on disk. Saving writes it again.</>}
                 </div>
               )}
-              {current.kind.view === 'text' && current.path === project?.sfx && (
-                <div className="view-switch">
-                  <button className={current.lab ? 'on' : ''} onClick={() => setLab(current.path, true)}>BRR Lab</button>
-                  <button className={current.lab ? '' : 'on'} onClick={() => setLab(current.path, false)}>Text</button>
-                </div>
-              )}
-              {current.kind.view === 'text' && current.lab && (
-                <SoundLab
-                  api={api}
-                  path={current.path}
-                  text={current.text}
-                  dirty={current.text !== current.saved}
-                  onChange={(text) => setText(current.path, text)}
-                  onSave={() => void save(current.path)}
-                  refresh={refresh}
-                  onPlace={(path, line) => void open(path, line)}
-                  onError={fail}
-                />
-              )}
-              {current.kind.view === 'text' && !current.lab && (
+              {current.kind.view === 'text' && (
                 <Editor
                   key={current.path}
                   text={current.text}
@@ -425,6 +475,7 @@ export function App({ api }: { api: Api }) {
           ) : (
             <div className="empty">Choose a file on the left.</div>
           )}
+          </>}
           <Output job={job} open={outputOpen} onToggle={() => setOutputOpen((o) => !o)} onPlace={(path, line, column) => void open(path, line, column)} />
         </section>
       </div>

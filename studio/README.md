@@ -17,13 +17,17 @@ What it does so far:
   colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
   the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
   Mesen. Stop ends the build, or the game it started.
-- the BRR Lab: ♪ Sound opens the project's `sfx.json` (`[sound] sfx`) as the editor of its sound effects,
-  a second view of the file's tab beside its text. The effects with their sizes, the chosen effect's samples
-  with rate, treble, gain, trim and volume, each played as the original or as the SNES plays it, the wave of
-  both, the pads that play the effects as the game does (voices and priorities), the audio RAM they take.
-  The server converts with the kit's converter and checks the file as the build does: the errors link to
-  their lines. WAV files dropped on the Lab are copied into the folder of `sfx.json`; ones no effect uses are
-  listed to add. Changes on disk reach the Lab as they reach the editor.
+- a bar of views on the far left: Project (the files, as above) and Sound;
+- Sound: the BRR Lab on the project's `sfx.json` (`[sound] sfx`; a project has one). The sound explorer in
+  the sidebar lists the effects with their numbers and sizes (add, reorder, remove) and the WAV files no
+  effect uses; the Lab beside it has the file's voices, the audio RAM it takes and the build's errors,
+  linked to their lines in the Project view; the chosen effect's samples with rate, treble, gain, trim and
+  volume, each played as the original or as the SNES plays it, with the wave of both; and the pads, which
+  play the effects as the game does (voices and priorities). The server converts with the kit's converter.
+  WAV files dropped on the Lab are copied into the folder of `sfx.json`. The Lab and a tab of `sfx.json`
+  in the Project view work on the studio's one copy of the file: each sees the other's changes, and one
+  Save (Ctrl+S in either) writes them; a dot on ♪ says that it is not saved. Changes on disk reach the Lab
+  as they reach the editor, and a project without the file can make it, one effect for each WAV file.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
 the project's own game. Next: the Map Lab (roadmap, "`superdevkit studio`, the next steps").
@@ -54,12 +58,12 @@ In Gradle, `studioWebCheck` runs `npm ci` when needed, the build and the tests; 
 | File | What it is |
 | --- | --- |
 | `src/main.tsx` | takes the token from the address and starts the app |
-| `src/App.tsx` | the window: tree, tabs, the actions on files, the changes on disk, building and running |
+| `src/App.tsx` | the window: the views, tree, tabs, the open documents, the actions on files, the changes on disk, building and running |
 | `src/Output.tsx` | the output of the last build or run |
 | `src/output.ts` | the places in a line of output, and how a line reads (error, warning) |
 | `src/Tree.tsx` | the tree of the project's files |
 | `src/Editor.tsx` | CodeMirror with the studio's colours |
-| `src/SoundLab.tsx` | the BRR Lab: effects, samples, sound, pads |
+| `src/SoundLab.tsx` | the Sound view: its state (`useSound`), the sound explorer and the BRR Lab |
 | `src/sfx.ts` | sfx.json read and written in the kit's layout, and the lab's rules that need no converter |
 | `src/api.ts` | the client of the server's API |
 | `src/paths.ts` | paths in the project, and how a file is shown |
