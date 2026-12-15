@@ -401,7 +401,9 @@ val dampfrOwnCoverage = tasks.register("dampfrOwnCoverage") {
             "LLVM_PROFILE_FILE" to counts.resolve("%8m.profraw").path)
         val log = dir.resolve("cargo.txt")
         val test = arrayOf("test", "--workspace", "--lib", "--bins", "--tests")
-        if (cargo(log, *test, "--no-fail-fast", environment = environment) != 0) {
+        // the single-step suites of the 65816 and the SPC700 are only on machines that downloaded them, and no build
+        // does yet: without their two tests (`..._matches_the_suite`) the count is the same everywhere, CI included
+        if (cargo(log, *test, "--no-fail-fast", "--", "--skip", "matches_the_suite", environment = environment) != 0) {
             throw GradleException("dampfrOwnCoverage: cargo test failed; dampfrTest says which test, $log all of it")
         }
         // the programs of the tests, which hold the counters' places; Cargo names them
