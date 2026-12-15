@@ -153,6 +153,8 @@ pub struct Looks {
     pub looks: Vec<CellLook>,
     /// none for a level whose rows the build refuses
     pub levels: Vec<Option<LevelLooks>>,
+    /// each kind as a cell of its own: what a list of the kinds shows
+    pub kinds: Vec<CellLook>,
 }
 
 /// A level file checked as the build checks it.
@@ -701,7 +703,8 @@ impl<'a> MapToC<'a> {
                 .collect();
             levels.push(Some(LevelLooks { width: rows[0].len(), height: rows.len(), cells }));
         }
-        Looks { cell: self.cell, sheets: self.sheets.clone(), looks, levels }
+        let kinds = self.kinds.iter().map(|k| self.cell_look(&[vec![k.c]], 0, 0)).collect();
+        Looks { cell: self.cell, sheets: self.sheets.clone(), looks, levels, kinds }
     }
 
     // ---- writing ---------------------------------------------------------------------------------

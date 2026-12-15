@@ -2,17 +2,18 @@
  * The studio: a bar of views on the far left, and the output of the last build or run at the bottom. The
  * Project view has the project's files on the left and the open files as tabs on the right; the game's web
  * build is a tab too. The Sound view has the sound explorer and the BRR Lab (SoundLab.tsx) on the project's
- * sfx.json. Everything goes through the server's API; what changes on disk (an agent writing, the build)
+ * sfx.json; the Maps view the level explorer and the Map Lab (MapLab.tsx) on a level file. Everything goes through the server's API; what changes on disk (an agent writing, the build)
  * and what a job prints reach the page by its events, so the tree, the open files, the Lab and the output
  * stay current.
  *
  * The studio keeps one copy of each file it has open, a document: the tabs show some of them, and the
- * Sound view works on the document of sfx.json, with a tab or without. So the text in a tab and the Lab
+ * Sound and Maps views work on the documents of sfx.json and the open level file, with a tab or without. So the text in a tab and the Lab
  * see each other's changes, and one Save writes them.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Api, ApiError, type Job, type ProjectInfo } from './api';
 import { Editor, type Goto } from './Editor';
+import { MapExplorer, MapLab, useMaps } from './MapLab';
 import { Output } from './Output';
 import { SoundExplorer, SoundLab, useSound } from './SoundLab';
 import { badName, baseName, fileKind, imageType, isInside, join, parent, type FileKind } from './paths';
@@ -22,7 +23,7 @@ import { Tree } from './Tree';
 /** A file the studio has open. */
 interface OpenFile {
   path: string;
-  /** shown as a tab; the document of sfx.json may be open for the Sound view alone */
+  /** shown as a tab; the documents of sfx.json and a level file may be open for the Sound and Maps views alone */
   tab: boolean;
   kind: FileKind;
   /** what the editor holds */
@@ -40,7 +41,7 @@ interface OpenFile {
   goto?: Goto;
 }
 
-type View = 'project' | 'sound';
+type View = 'project' | 'sound' | 'maps';
 
 const decoder = new TextDecoder();
 
@@ -194,8 +195,8 @@ export function App({ api }: { api: Api }) {
 
   const close = (path: string) => {
     const tab = docs.find((t) => t.path === path);
-    // (the Sound view keeps the document of sfx.json, with its changes)
-    const kept = path === project?.sfx;
+    // (the Sound and Maps views keep the documents of sfx.json and the open level file, with their changes)
+    const kept = path === project?.sfx || path === mapPath;
     if (!kept && tab && tab.text !== tab.saved && !window.confirm(`${baseName(path)} has changes that are not saved. Close it anyway?`)) return;
     if (tab?.imageUrl) URL.revokeObjectURL(tab.imageUrl);
     const rest = kept ? docs.map((t) => (t.path === path ? { ...t, tab: false } : t)) : docs.filter((t) => t.path !== path);
@@ -288,16 +289,24 @@ export function App({ api }: { api: Api }) {
   const sfxPath = project?.sfx ?? null;
   const sfxDoc = docs.find((t) => t.path === sfxPath) ?? null;
   const [sfxMissing, setSfxMissing] = useState(false);
+  // the Maps view: the document of the level file chosen in its explorer
+  const [mapPath, setMapPath] = useState<string | null>(null);
+  const mapDoc = docs.find((t) => t.path === mapPath) ?? null;
+  const labPath = view === 'sound' ? sfxPath : view === 'maps' ? mapPath : null;
   useEffect(() => {
-    if (view !== 'sound' || sfxPath === null || docs.some((t) => t.path === sfxPath)) return;
+    if (labPath === null || docs.some((t) => t.path === labPath)) return;
     let live = true;
-    readFile(sfxPath).then((file) => {
+    readFile(labPath).then((file) => {
       if (!live) return;
-      setSfxMissing(false);
-      setDocs((old) => (old.some((t) => t.path === sfxPath) ? old : [...old, { ...file, tab: false, revision: 0, onDisk: 'same' }]));
-    }).catch(() => { if (live) setSfxMissing(true); });
+      if (labPath === sfxPath) setSfxMissing(false);
+      setDocs((old) => (old.some((t) => t.path === labPath) ? old : [...old, { ...file, tab: false, revision: 0, onDisk: 'same' }]));
+    }).catch((e) => {
+      if (!live) return;
+      if (labPath === sfxPath) setSfxMissing(true);
+      else report(e);
+    });
     return () => { live = false; };
-  }, [view, sfxPath, docs, readFile, refresh]);
+  }, [labPath, sfxPath, docs, readFile, refresh, report]);
   const sound = useSound({
     api,
     path: sfxPath,
@@ -306,6 +315,16 @@ export function App({ api }: { api: Api }) {
     refresh,
     onError: fail,
   });
+
+  const maps = useMaps({
+    api,
+    path: mapPath,
+    text: mapDoc && mapDoc.kind.view === 'text' ? mapDoc.text : null,
+    onChange: (text) => mapPath !== null && setText(mapPath, text),
+    refresh,
+    onError: fail,
+  });
+  const dirtyMaps = useMemo(() => new Set(docs.filter((t) => t.path.endsWith('.map.json') && t.text !== t.saved).map((t) => t.path)), [docs]);
 
   /** Makes the project's sfx.json, one effect for each WAV file in its folder. */
   const createSfx = async () => {
@@ -367,10 +386,16 @@ export function App({ api }: { api: Api }) {
             onClick={() => setView('sound')}
             title={sfxPath ? `Sound: the BRR Lab on ${sfxPath}` : 'Sound: the project has no sound effects yet'}
           >♪{sfxDoc && sfxDoc.text !== sfxDoc.saved && <span className="activity-dot" aria-label="not saved" />}</button>
+          <button
+            className={view === 'maps' ? 'on' : ''}
+            onClick={() => setView('maps')}
+            title="Maps: the Map Lab on the level files"
+          >▦{dirtyMaps.size > 0 && <span className="activity-dot" aria-label="not saved" />}</button>
         </nav>
         <aside className="sidebar">
           {view === 'sound' && sound && <SoundExplorer sound={sound} />}
           {view === 'sound' && !sound && <p className="note sidebar-note">No sound effects in this project.</p>}
+          {view === 'maps' && <MapExplorer maps={maps} dirty={dirtyMaps} onOpen={setMapPath} />}
           {view === 'project' && <>
           <div className="toolbar">
             <button onClick={() => void create(false)} title="New file">+ File</button>
@@ -418,6 +443,27 @@ export function App({ api }: { api: Api }) {
                     ? <>{sfxPath} does not exist yet. <button onClick={() => void createSfx()}>Make it</button>, with one effect for each WAV file in its folder.</>
                     : 'reading…'}
               </div>
+            )
+          )}
+          {view === 'maps' && (
+            mapDoc ? (
+              <div className="file">
+                {mapDoc.onDisk !== 'same' && (
+                  <div className="notice">
+                    {mapDoc.onDisk === 'changed'
+                      ? <>{mapDoc.path} was changed on disk. <button onClick={() => void reload(mapDoc.path)}>Take the disk’s</button> or save to keep yours.</>
+                      : <>{mapDoc.path} was removed on disk. Saving writes it again.</>}
+                  </div>
+                )}
+                <MapLab
+                  maps={maps}
+                  dirty={mapDoc.text !== mapDoc.saved}
+                  onSave={() => void save(mapDoc.path)}
+                  onPlace={(path, line) => void open(path, line)}
+                />
+              </div>
+            ) : (
+              <div className="empty">{mapPath === null ? 'Choose a level file on the left.' : 'reading…'}</div>
             )
           )}
           {view === 'project' && <>
