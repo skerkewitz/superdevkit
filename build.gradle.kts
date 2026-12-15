@@ -65,6 +65,15 @@ fun dampfrSources() = files(
     fileTree(dampfrWorkspace) { exclude("target/**", "**/*.class", "**/*.md") },
     "compiler/dampf/src/main/resources", execDir)
 
+// What a gate compares, as its inputs: all crates of dampfr, and dampf as the build compiled it. A gate runs
+// again when one of the two compilers changed; its own files it adds itself.
+fun Task.readsBothCompilers() {
+    inputs.files(fileTree(dampfrWorkspace) { include("*/src/**", "*/Cargo.toml", "Cargo.toml", "Cargo.lock") })
+    inputs.property("rust", rustVersion)
+    inputs.files("compiler/dampf/build/classes/java/main", "compiler/dampf/build/resources/main")
+    dependsOn(":dampf:classes")
+}
+
 // the version of the Rust that Cargo uses here, "" without one
 val rustVersion = provider {
     runCatching {
@@ -73,7 +82,7 @@ val rustVersion = provider {
     }.getOrDefault("")
 }
 
-// dampfrTest: the unit tests of the four crates, in a debug build: there Rust checks every calculation for
+// dampfrTest: the unit tests of the five crates, in a debug build: there Rust checks every calculation for
 // an overflow, which the release build that the other tasks run does not.
 val dampfrTest = tasks.register("dampfrTest") {
     val log = layout.buildDirectory.file("dampfrTest/output.txt")
@@ -185,16 +194,11 @@ fun registerDampfrMirDiff(
         rootProject.file("compiler/dampf/build/classes/java/main"),
         rootProject.file("compiler/dampf/build/resources/main"),
     )
-    inputs.dir(dampfrMirDir.dir("src"))
-    inputs.file(dampfrMirDir.file("Cargo.toml"))
-    inputs.dir(rootProject.file("compiler/dampfr/frontend/src"))
-    inputs.file(rootProject.file("compiler/dampfr/frontend/Cargo.toml"))
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.file(dampfrMirDir.file("java-side/$javaDriver.java"))
     inputs.file(knownPassingFile)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     outputs.dir(layout.buildDirectory.dir(outputDirName))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         val dampfrMirDirFile = dampfrMirDir.asFile
@@ -418,14 +422,11 @@ tasks.register("dampfrFrontendDiff") {
         rootProject.file("compiler/dampf/build/classes/java/main"),
         rootProject.file("compiler/dampf/build/resources/main"),
     )
-    inputs.dir(dampfrFrontendDir.resolve("src"))
-    inputs.file(dampfrFrontendDir.resolve("Cargo.toml"))
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.file(dampfrFrontendDir.resolve("java-side/AstDump.java"))
     inputs.file(knownPassingFile)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     outputs.dir(layout.buildDirectory.dir("dampfrFrontendDiff"))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         // 1. cargo build --release
@@ -558,7 +559,8 @@ val dampfrPreprocessDiff = tasks.register("dampfrPreprocessDiff") {
         .map { rootProject.file(it) }
     val seeds = (findProperty("ppSeeds") ?: "300").toString()
     inputs.property("seeds", seeds)
-    inputs.files(fileTree(dampfrFrontendDir) { include("src/**", "Cargo.toml", "fixtures/**") }, dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
+    inputs.files(fileTree(dampfrFrontendDir) { include("fixtures/**") })
     inputs.files(javaSide)
     inputs.files(classpathRoots)
     inputs.files(fileTree("compiler/dampf/src/test/resources") { include("exec/**", "spelling/**", "style/**") })
@@ -643,7 +645,8 @@ subprojects {
     }
 }
 
-// compiler/dampfr/codegen/: the Rust port of dampf's LIR, 65816 codegen and SNES ROM builder (Track D).
+// compiler/dampfr/codegen/ and compiler/dampfr/asm/: the Rust port of dampf's LIR and 65816 codegen, and of its
+// assembler, linker and SNES ROM builder (Track D).
 // See compiler/dampfr/codegen/README.md for its diff tasks and compiler/dampfr/codegen/JOURNAL.md for the state of the port.
 val dampfrCodegenDir = dampfrWorkspace.dir("codegen")
 val dampfrCodegenSamplesDir = dampfrCodegenDir.dir("samples").asFile
@@ -656,14 +659,11 @@ val dampfrLirTextDiff = tasks.register("dampfrLirTextDiff") {
         rootProject.file("compiler/dampf/build/classes/java/main"),
         rootProject.file("compiler/dampf/build/resources/main"),
     )
-    inputs.dir(dampfrCodegenDir.dir("src"))
-    inputs.file(dampfrCodegenDir.file("Cargo.toml"))
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.file(dampfrCodegenDir.file("java-side/LirRoundtrip.java"))
     inputs.file(dampfrCodegenKnownPassing)
     inputs.files(dampfrCodegenSamplesDir.listFiles { f -> f.name.endsWith(".s") } ?: emptyArray<File>())
     outputs.dir(layout.buildDirectory.dir("dampfrLirTextDiff"))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         val dampfrCodegenDirFile = dampfrCodegenDir.asFile
@@ -786,9 +786,7 @@ val dampfrCodegenFixturesDir = dampfrCodegenDir.dir("fixtures").asFile
 val dampfrRomDiff = tasks.register("dampfrRomDiff") {
     group = "verification"
     description = "Diffs dampfr's .sfc and .timing.txt against dampf's for every C fixture and exec test"
-    inputs.dir(dampfrCodegenDir.dir("src"))
-    inputs.file(dampfrCodegenDir.file("Cargo.toml"))
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.file(dampfrCodegenKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     inputs.files(fileTree(execDir) { include("asm/*.s") })   // (DAMPF_ASM)
@@ -796,7 +794,6 @@ val dampfrRomDiff = tasks.register("dampfrRomDiff") {
         inputs.files(fileTree(dampfrCodegenFixturesDir) { include("*.c", "rom/*.c", "rom/asm/*.s", "interrupts/*.c") })
     }
     outputs.dir(layout.buildDirectory.dir("dampfrRomDiff"))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         val dampfrCodegenDirFile = dampfrCodegenDir.asFile
@@ -999,14 +996,11 @@ val dampfrCodegenWeightsKnownPassing = dampfrCodegenDir.file("weights-known-pass
 val dampfrWeightsDiff = tasks.register("dampfrWeightsDiff") {
     group = "verification"
     description = "Diffs dampfr's Weights dump against dampf.backend.Weights on every exec test"
-    inputs.dir(dampfrCodegenDir.dir("src"))
-    inputs.file(dampfrCodegenDir.file("Cargo.toml"))
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.file(dampfrCodegenDir.file("java-side/WeightsDump.java"))
     inputs.file(dampfrCodegenWeightsKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     outputs.dir(layout.buildDirectory.dir("dampfrWeightsDiff"))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         val dampfrCodegenDirFile = dampfrCodegenDir.asFile
@@ -1135,14 +1129,11 @@ val dampfrCodegenFrameLayoutKnownPassing = dampfrCodegenDir.file("frame-layout-k
 val dampfrFrameLayoutDiff = tasks.register("dampfrFrameLayoutDiff") {
     group = "verification"
     description = "Diffs dampfr's FrameLayout dump against dampf.backend.FrameLayout on every exec test"
-    inputs.dir(dampfrCodegenDir.dir("src"))
-    inputs.file(dampfrCodegenDir.file("Cargo.toml"))
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.file(dampfrCodegenDir.file("java-side/FrameLayoutDump.java"))
     inputs.file(dampfrCodegenFrameLayoutKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     outputs.dir(layout.buildDirectory.dir("dampfrFrameLayoutDiff"))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         val dampfrCodegenDirFile = dampfrCodegenDir.asFile
@@ -1270,14 +1261,11 @@ val dampfrCodegenTimingKnownPassing = dampfrCodegenDir.file("timing-known-passin
 val dampfrTimingDiff = tasks.register("dampfrTimingDiff") {
     group = "verification"
     description = "Diffs dampfr's Timing.of bounds against dampf.backend.Timing on every exec test"
-    inputs.dir(dampfrCodegenDir.dir("src"))
-    inputs.file(dampfrCodegenDir.file("Cargo.toml"))
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.file(dampfrCodegenDir.file("java-side/TimingDump.java"))
     inputs.file(dampfrCodegenTimingKnownPassing)
     inputs.files(execDir.listFiles { f -> f.name.endsWith(".c") })
     outputs.dir(layout.buildDirectory.dir("dampfrTimingDiff"))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         val dampfrCodegenDirFile = dampfrCodegenDir.asFile
@@ -1414,9 +1402,7 @@ fun registerDampfrLirDiff(
     val ownHeaders = rootProject.file("compiler/dampf/src/main/resources/dampf/include")
     group = "verification"
     description = "Diffs dampfr's LIR ($pipeline) against dampf's on every exec test and fixture"
-    inputs.dir(dampfrCodegenDir.dir("src"))
-    inputs.file(dampfrCodegenDir.file("Cargo.toml"))
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     val javaSide = listOf("AsmPrograms", "LirDump").map { dampfrCodegenDir.file("java-side/$it.java").asFile }
     inputs.files(javaSide)
     inputs.dir(ownHeaders)
@@ -1427,7 +1413,6 @@ fun registerDampfrLirDiff(
         inputs.files(dampfrCodegenFixturesDir.listFiles { f -> f.name.endsWith(".c") })
     }
     outputs.dir(layout.buildDirectory.dir(taskName))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         val dampfrCodegenDirFile = dampfrCodegenDir.asFile
@@ -1578,11 +1563,7 @@ fun registerDampfrLirRunDiff(taskName: String, descriptionText: String, raw: Boo
     val results = layout.buildDirectory.dir("$taskName/results")
     group = "verification"
     description = descriptionText
-    listOf("frontend", "mir", "codegen").forEach {
-        inputs.dir(dampfrWorkspace.dir("$it/src"))
-        inputs.file(dampfrWorkspace.file("$it/Cargo.toml"))
-    }
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.files(javaSide)
     val interruptFixtures = dampfrCodegenFixturesDir.resolve("interrupts")
     inputs.dir(interruptFixtures)
@@ -1641,11 +1622,7 @@ val dampfrExamplesDiff = tasks.register("dampfrExamplesDiff") {
     val classpathRoots = listOf("compiler/dampf", "cli").flatMap { listOf("$it/build/classes/java/main", "$it/build/resources/main") }
         .map { rootProject.file(it) }
     inputs.property("jobs", jobs)
-    listOf("frontend", "mir", "emu", "codegen").forEach {
-        inputs.dir(dampfrWorkspace.dir("$it/src"))
-        inputs.file(dampfrWorkspace.file("$it/Cargo.toml"))
-    }
-    inputs.file(dampfrWorkspace.file("Cargo.toml"))
+    readsBothCompilers()
     inputs.files(javaSide, known)
     inputs.files(classpathRoots)
     inputs.dir(rootProject.file("lib"))
@@ -1697,11 +1674,10 @@ val dampfrRefusedDiff = tasks.register("dampfrRefusedDiff") {
     val accepted = listOf("warnings", "exec").map { tests.resolve("resources/$it") }
     val seeds = (findProperty("refusedSeeds") ?: "10").toString()
     inputs.property("seeds", seeds)
-    listOf("frontend", "mir", "emu", "codegen").forEach { inputs.dir(dampfrWorkspace.dir("$it/src")) }
+    readsBothCompilers()
     (accepted + refused + rootProject.file("lib/include")).forEach { inputs.dir(it) }
     inputs.files(javaSide)
     outputs.dir(layout.buildDirectory.dir("dampfrRefusedDiff"))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         fun run(what: String, vararg command: String, directory: File = rootProject.projectDir) {
@@ -1820,11 +1796,10 @@ val dampfrArgumentsDiff = tasks.register("dampfrArgumentsDiff") {
     val cases = fixtures.resolve("arguments/cases.txt")
     group = "verification"
     description = "Runs the command lines of fixtures/arguments/cases.txt in dampf and in dampfr and compares all they do"
-    listOf("frontend", "mir", "emu", "codegen").forEach { inputs.dir(dampfrWorkspace.dir("$it/src")) }
+    readsBothCompilers()
     inputs.dir(fixtures)
     inputs.dir(execDir)
     outputs.dir(layout.buildDirectory.dir("dampfrArgumentsDiff"))
-    dependsOn(":dampf:compileJava", ":dampf:processResources")
     onlyIf { cargoAvailable() }
     doLast {
         val cargoStatus = ProcessBuilder("cargo", "build", "--release")
@@ -1885,7 +1860,8 @@ val dampfrEmuDiff = tasks.register("dampfrEmuDiff") {
     val roms = fileTree(layout.buildDirectory.dir("dampfrRomDiff")) { include("java-*/*.sfc"); exclude("**/*.linked.sfc") }
     group = "verification"
     description = "Runs dampf's ROMs of the exec tests in its emulator and in dampfr-emu and compares the state they end in"
-    inputs.files(fileTree(dampfrEmuDir) { include("src/**", "Cargo.toml") }, dampfrWorkspace.file("Cargo.toml"), javaSide)
+    readsBothCompilers()
+    inputs.files(javaSide)
     inputs.files(roms)
     outputs.dir(layout.buildDirectory.dir("dampfrEmuDiff"))
     dependsOn(":dampf:compileJava", dampfrRomDiff, dampfrEmulatorBuild)
@@ -2068,7 +2044,7 @@ tasks.register<JavaExec>("dampfrCpd") {
     classpath = dampfrCpdTool
     mainClass = "net.sourceforge.pmd.cli.PmdCli"
     val report = layout.buildDirectory.file("reports/dampfrCpd/main.txt").get().asFile
-    val sources = listOf("frontend", "mir", "codegen", "emu").map { dampfrWorkspace.dir("$it/src").asFile }
+    val sources = listOf("frontend", "mir", "asm", "codegen", "emu").map { dampfrWorkspace.dir("$it/src").asFile }
     val tokens = providers.gradleProperty("cpdTokens").getOrElse("100")
     inputs.files(sources.map { fileTree(it) })
     inputs.property("tokens", tokens)

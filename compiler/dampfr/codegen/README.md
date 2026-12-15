@@ -2,8 +2,8 @@
 
 The crate of the command `dampfr`.
 
-The back half of dampfr, the Rust port of dampf: from MIR over the choice of instructions, registers and frames
-to the SNES ROM, with its assembler, linker and debug files. It writes the same files as dampf, byte for byte, for
+The code generator of dampfr, the Rust port of dampf: from MIR over the choice of instructions, registers and
+frames to assembly. The crate `dampfr-asm` (`compiler/dampfr/asm/`) makes the SNES ROM of that. dampfr writes the same files as dampf, byte for byte, for
 every example and every test of the two compilers. `JOURNAL.md` is the log of the port, `journal/` has the notes of
 its later slices, one file each.
 
@@ -13,7 +13,8 @@ dampfr has four parts; the journals call them tracks:
 - **Track B** — the SNES emulator; crate at `compiler/dampfr/emu/`.
 - **Track C** — the MIR, its lowering from the typed AST, and the interpreter; crate at
   `compiler/dampfr/mir/`.
-- **Track D — this crate** — the LIR, the 65816 code generator and the ROM builder.
+- **Track D** — the LIR and the 65816 code generator, this crate; the assembler, the linker and the ROM
+  builder, `compiler/dampfr/asm/`.
 
 ## What it does
 
@@ -140,10 +141,10 @@ Every module names the Java class it follows in its first lines. In short:
 |---|---|
 | `dampf.Compiler`, `dampf.Main` | `src/program.rs`, `src/driver/`, `src/main.rs` |
 | `dampf.backend` | `src/backend/`, `src/codegen/` (modules, variables, prelude), `src/weights.rs`, `src/timing_report.rs` |
-| `dampf.lir` | `src/lir/`, its passes in `src/lir/passes/` |
-| `dampf.asm`, `dampf.AsmFunctions` | `src/asm/`, `src/asm_functions.rs` |
-| `dampf.snes.RomBuilder` | `src/rom/` |
-| `dampf.target` | `src/target/`, `src/snes.rs`, `src/backend/contexts.rs` |
+| `dampf.lir` | `compiler/dampfr/asm/src/lir/`, its passes in `src/lir/passes/` |
+| `dampf.asm`, `dampf.AsmFunctions` | `compiler/dampfr/asm/src/asm/`, `src/asm_functions.rs` |
+| `dampf.snes.RomBuilder` | `compiler/dampfr/asm/src/rom/` |
+| `dampf.target` | `compiler/dampfr/asm/src/target/` and `snes.rs`, `src/backend/contexts.rs` |
 | `dampf.emu.AsmCheck` | `src/asm_check/`, on the emulator in `compiler/dampfr/emu/` |
 | `dampf.util.PassLimit` | `compiler/dampfr/mir/src/pass_limit.rs` |
 

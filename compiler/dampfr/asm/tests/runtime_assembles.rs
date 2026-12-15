@@ -1,6 +1,6 @@
 //! Smoke test: the Rust Assembler accepts dampf's full runtime.s without errors.
 
-use dampfr_codegen::asm::assembler::assemble;
+use dampfr_asm::asm::assembler::assemble;
 
 const RUNTIME: &str = include_str!("../../../dampf/src/main/resources/dampf/snes/runtime.s");
 

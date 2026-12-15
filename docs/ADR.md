@@ -134,8 +134,9 @@ document of its subject.
 | ADR-6GK64V8X | [nullptr rejects non-pointer targets](adr/6GK64V8X-nullptr-rejects-non-pointer-targets.md) | Accepted | 2026-12-06 |
 | ADR-6GKA36KM | [_Generic picks a function to call without a function pointer](adr/6GKA36KM-generic-picks-a-function-to-call-without-a.md) | Accepted | 2026-12-06 |
 | ADR-6GKK31NY | [dampf hints use C23 attribute spelling](adr/6GKK31NY-dampf-hints-use-c23-attribute-spelling.md) | Accepted | 2026-12-06 |
-| ADR-6H7WYDFK | [The Rust compiler is dampfr, and both compilers live in compiler/](adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md) | Accepted; amends ADR-6F3CJX8T, ADR-6F60Z9QJ | 2026-12-14 |
+| ADR-6H7WYDFK | [The Rust compiler is dampfr, and both compilers live in compiler/](adr/6H7WYDFK-the-rust-compiler-is-dampfr-and-both-compilers.md) | Accepted; amends ADR-6F3CJX8T, ADR-6F60Z9QJ; amended by ADR-6H97WQEH | 2026-12-14 |
 | ADR-6H93K8W0 | [dampfr takes its memory from mimalloc, its first dependency](adr/6H93K8W0-dampfr-takes-its-memory-from-mimalloc-its-first.md) | Accepted | 2026-12-14 |
+| ADR-6H97WQEH | [The assembler, linker and ROM builder of dampfr are a crate of their own](adr/6H97WQEH-the-assembler-linker-and-rom-builder-of-dampfr-are.md) | Accepted; amends ADR-6H7WYDFK | 2026-12-14 |
 
 ## Former numbers
 

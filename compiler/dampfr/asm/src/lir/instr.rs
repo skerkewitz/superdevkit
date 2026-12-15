@@ -25,19 +25,19 @@ pub struct Fields {
     pub comment: Option<Text>,
     pub m16: bool,
     pub x16: bool,
-    /// Marks a jump or branch whose form [`crate::lir::passes::branch_relax`] may choose (the code
+    /// Marks a jump or branch whose form `dampfr_codegen::lir::passes::branch_relax` may choose (the code
     /// generator writes the long form).
     pub relaxable: bool,
     /// The frame-place owner of this instruction's operand, if the selector attached one
     /// (`Mem::owner` or `Imm::owner`). Preserved through the LIR passes so
-    /// [`crate::backend::place_colouring::analyse`] can tell the operand's Place identity
+    /// `dampfr_codegen::backend::place_colouring::analyse` can tell the operand's Place identity
     /// apart from text-identical operands of other MIR values. Not part of structural equality
     /// (two instructions with identical text name the same memory cell at run time).
     pub owner: Option<Owner>,
     /// Marks the `lda` or `sta` half of the pair
-    /// [`crate::backend::selection::Selection::copy`] emits for a φ copy. The Rust LIR has no
+    /// `dampfr_codegen::backend::selection::Selection::copy` emits for a φ copy. The Rust LIR has no
     /// `LCopy` node (Java models these as a single expand-later item); this flag is the port's
-    /// bridge, so [`crate::backend::place_colouring::assign_places`] can make the pair a mark when
+    /// bridge, so `dampfr_codegen::backend::place_colouring::assign_places` can make the pair a mark when
     /// colouring placed the two sides at the same address. Cleared after `assign_places`
     /// runs; no LIR pass needs to preserve it.
     pub from_copy: bool,

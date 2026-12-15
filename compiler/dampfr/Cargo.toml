@@ -2,7 +2,7 @@
 # and one target/. The command is target/release/dampfr.
 [workspace]
 resolver = "3"
-members = ["frontend", "mir", "codegen", "emu"]
+members = ["frontend", "mir", "asm", "codegen", "emu"]
 
 [profile.dev]
 opt-level = 0
