@@ -1,6 +1,17 @@
 {
   "actor": 1,
   "one": true,
+  "hitbox": [4, 4, 8, 8],
+  "fields": { "left": [0, 540] },
+  "on": {
+    "touch mouse": [
+      { "if": "left > 0", "then": [{ "set": "score", "to": "score + if(level < 9, 100 * level, 900)" }, { "set": "left", "to": 0 }] }
+    ],
+    "tick": [
+      { "if": "left > 0", "then": [{ "set": "left", "to": "left - 1" }] },
+      { "set": "shown", "to": "left > 0" }
+    ]
+  },
   "spawn": {
     "maze": { "cheese": { "anim": "cheese", "palette": 6, "shown": false } }
   }

@@ -23,6 +23,7 @@ mod behaviour;
 mod formula;
 mod generate;
 mod library;
+mod scene;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -53,6 +54,10 @@ pub struct Input<'a> {
     pub library: Option<&'a Path>,
     /// the folders of the game's headers, relative to `root`, where the headers of the game file are found
     pub includes: &'a [String],
+    /// the C names of the pictures of `[graphics]`, which the screen's tiles and palettes name
+    pub graphics: &'a [String],
+    /// the C names of the songs of `[sound]`, which play_song takes
+    pub songs: &'a [String],
 }
 
 /// The C [`build`] writes, and a line that says what it holds.
@@ -65,9 +70,13 @@ pub struct Output {
 /// Reads and checks the asset files, and makes the C.
 pub fn build(input: &Input) -> Result<Output, Failure> {
     let model = read(input)?;
-    behaviour::check(&model, model.walk_map.as_ref())?;
-    let compiled = behaviour::compile(&model, &model.library, model.walk_map.as_ref())?;
-    Ok(generate::generate(&model, &compiled))
+    behaviour::check(&model, model.map.as_ref())?;
+    scene::check(&model, &model.game_file)?;
+    scene::check_circles(&model, &model.game_on, &model.game_file)?;
+    let compiled = behaviour::compile(&model, &model.library, model.map.as_ref())?;
+    let (_, passes) = behaviour::passes(&model);
+    let scenes = scene::generate(&model, &model.library, &passes, &compiled)?;
+    Ok(generate::generate(&model, &compiled, &scenes))
 }
 
 // --- the model ------------------------------------------------------------------------------------------
@@ -202,12 +211,41 @@ pub(crate) struct Anim {
     pub file: String,
 }
 
+/// How the debug menu (sdevkit/debug.h) shows a variable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Debug {
+    /// on and off, 0 and 1
+    Toggle,
+    /// a line that sets it to 1, for the game to see and set back to 0
+    Action,
+    /// a number from its range, which the menu changes
+    Range,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Variable {
     pub name: String,
     pub ty: Type,
     pub start: i64,
     pub saved: bool,
+    /// the scene it belongs to, which sets it to its start when it is entered
+    pub scene: Option<String>,
+    pub debug: Option<Debug>,
+}
+
+impl Variable {
+    /// Its C type: the smallest that holds its range; int16_t for a range of the debug menu, which takes one.
+    pub(crate) fn c(&self) -> &'static str {
+        if self.debug == Some(Debug::Range) { "int16_t" } else { self.ty.c() }
+    }
+
+    pub(crate) fn bytes(&self) -> usize {
+        match self.c() {
+            "uint8_t" | "int8_t" => 1,
+            "uint16_t" | "int16_t" => 2,
+            _ => 4,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -226,25 +264,45 @@ pub(crate) struct Model {
     pub library: Vec<library::Entry>,
     /// the headers of the game file, which assets.c includes
     pub headers: Vec<String>,
-    /// the level file the walking kinds walk on
-    pub walk_map: Option<behaviour::WalkMap>,
+    /// the level file the walking kinds walk on and the scenes play
+    pub map: Option<behaviour::WalkMap>,
+    /// the screen's setup, when the game has scenes
+    pub screen: Option<scene::Screen>,
+    pub fonts: Vec<scene::Font>,
+    /// in the order of the game file's "scenes": the game starts with the first
+    pub scenes: Vec<scene::Scene>,
+    /// the songs of [sound]
+    pub songs: Vec<String>,
+    /// the game file's events: change VARIABLE
+    pub game_on: Vec<(String, Vec<behaviour::Item>)>,
+    /// the variables a row sets through a function, which notices the change
+    pub setters: Vec<String>,
+    /// a sprite's size in pixels
+    pub sprite_size: u32,
+}
+
+impl Model {
+    /// Whether a scene plays the map: then the build keeps its cells, and draws them.
+    pub(crate) fn plays_map(&self) -> bool {
+        self.map.as_ref().is_some_and(|w| self.scenes.iter().any(|s| s.map.as_ref().is_some_and(|m| m.file == w.name)))
+    }
 }
 
 // --- reading ---------------------------------------------------------------------------------------------
 
 /// A file read: its path as the messages show it, and its JSON.
-struct File {
+pub(crate) struct File {
     shown: String,
     json: Value,
 }
 
 impl File {
-    fn fail(&self, line: usize, why: impl AsRef<str>) -> Failure {
+    pub(crate) fn fail(&self, line: usize, why: impl AsRef<str>) -> Failure {
         Failure(format!("{}:{line}: {}", self.shown, why.as_ref()))
     }
 
     /// The members of an object, with only the keys allowed.
-    fn object<'a>(&self, v: &'a Value, what: &str, allowed: &[&str]) -> Result<&'a [(String, Value)], Failure> {
+    pub(crate) fn object<'a>(&self, v: &'a Value, what: &str, allowed: &[&str]) -> Result<&'a [(String, Value)], Failure> {
         let m = v.object().ok_or_else(|| self.fail(v.line, format!("{what} is an object {{ ... }}")))?;
         for (k, val) in m {
             if !allowed.contains(&k.as_str()) {
@@ -254,14 +312,14 @@ impl File {
         Ok(m)
     }
 
-    fn int(&self, v: &Value, what: &str) -> Result<i64, Failure> {
+    pub(crate) fn int(&self, v: &Value, what: &str) -> Result<i64, Failure> {
         match &v.v {
             V::Number(n) => n.whole_times(1).map(i64::from).ok_or_else(|| self.fail(v.line, format!("{what} is a whole number"))),
             _ => Err(self.fail(v.line, format!("{what} is a whole number"))),
         }
     }
 
-    fn int_in(&self, v: &Value, what: &str, lo: i64, hi: i64) -> Result<i64, Failure> {
+    pub(crate) fn int_in(&self, v: &Value, what: &str, lo: i64, hi: i64) -> Result<i64, Failure> {
         let n = self.int(v, what)?;
         if n < lo || n > hi {
             return Err(self.fail(v.line, format!("{what} is {lo} to {hi}, not {n}")));
@@ -269,20 +327,16 @@ impl File {
         Ok(n)
     }
 
-    fn string<'a>(&self, v: &'a Value, what: &str) -> Result<&'a str, Failure> {
+    pub(crate) fn string<'a>(&self, v: &'a Value, what: &str) -> Result<&'a str, Failure> {
         if let V::Str(s) = &v.v { Ok(s) } else { Err(self.fail(v.line, format!("{what} is a text \"...\""))) }
     }
 
-    fn c_name(&self, v: &Value, name: &str, what: &str) -> Result<(), Failure> {
-        if is_c_name(name) {
-            Ok(())
-        } else {
-            Err(self.fail(v.line, format!("{what} '{name}' is no C name: letters a to z, digits and _, not first a digit")))
-        }
+    pub(crate) fn c_name(&self, v: &Value, name: &str, what: &str) -> Result<(), Failure> {
+        if is_c_name(name) { Ok(()) } else { Err(self.fail(v.line, format!("{what} '{name}' is no C name: letters a to z, digits and _, not first a digit"))) }
     }
 
     /// The format's version: `"actor": 1` and so on.
-    fn version(&self, m: &[(String, Value)], key: &str) -> Result<(), Failure> {
+    pub(crate) fn version(&self, m: &[(String, Value)], key: &str) -> Result<(), Failure> {
         let v = json::get(m, key).ok_or_else(|| self.fail(self.json.line, format!("\"{key}\": 1 is missing, the version of the format")))?;
         let n = self.int(v, &format!("\"{key}\""))?;
         if n != 1 {
@@ -293,9 +347,7 @@ impl File {
 
     /// A type: `[lo, hi]` or a list of names.
     fn ty(&self, v: &Value, what: &str) -> Result<Type, Failure> {
-        let a = v
-            .array()
-            .ok_or_else(|| self.fail(v.line, format!("{what} is two numbers [smallest, largest] or the names of its choices")))?;
+        let a = v.array().ok_or_else(|| self.fail(v.line, format!("{what} is two numbers [smallest, largest] or the names of its choices")))?;
         if a.iter().all(|x| matches!(x.v, V::Str(_))) && !a.is_empty() {
             let mut names: Vec<String> = Vec::new();
             for x in a {
@@ -336,7 +388,7 @@ fn shown(root: &Path, path: &Path) -> String {
     rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
 
-const SUFFIXES: [&str; 3] = [".game.json", ".anim.json", ".actor.json"];
+const SUFFIXES: [&str; 4] = [".game.json", ".anim.json", ".actor.json", ".scene.json"];
 
 /// The asset files in the folders, sorted by their paths; folders whose names start with a dot are skipped.
 fn asset_files(input: &Input) -> Result<Vec<PathBuf>, Failure> {
@@ -380,6 +432,7 @@ fn read(input: &Input) -> Result<Model, Failure> {
     let mut games = Vec::new();
     let mut anim_files = Vec::new();
     let mut actor_files = Vec::new();
+    let mut scene_files = Vec::new();
     for path in asset_files(input)? {
         let name = asset_name(&path);
         let file = read_file(input.root, &path)?;
@@ -391,6 +444,8 @@ fn read(input: &Input) -> Result<Model, Failure> {
             games.push((name, file));
         } else if p.ends_with(".anim.json") {
             anim_files.push((name, file));
+        } else if p.ends_with(".scene.json") {
+            scene_files.push((name, file));
         } else {
             actor_files.push((name, file));
         }
@@ -412,7 +467,7 @@ fn read(input: &Input) -> Result<Model, Failure> {
         }
     };
 
-    let anims = read_anims(input.root, &anim_files)?;
+    let (anims, sprite_size) = read_anims(input.root, &anim_files)?;
     let mut kinds = Vec::new();
     let mut maps = MapCache::default();
     for (name, file) in &actor_files {
@@ -422,7 +477,8 @@ fn read(input: &Input) -> Result<Model, Failure> {
         kinds.push(read_actor(input, name, file, &anims, &mut maps)?);
     }
     check_choices(&kinds, &actor_files)?;
-    let (mut pools, variables, save_mark, header_names) = read_game(&game, &kinds, &actor_files)?;
+    let GameParts { mut pools, mut variables, save_mark, headers: header_names, screen, fonts, scenes: scene_names, on: game_on } =
+        read_game(&game, &kinds, &actor_files, input.graphics)?;
     // the kinds in the order of the pools and their lists: KIND_* count in that order
     let order: Vec<usize> = pools.iter().flat_map(|p| p.kinds.iter().copied()).collect();
     for p in &mut pools {
@@ -438,7 +494,33 @@ fn read(input: &Input) -> Result<Model, Failure> {
 
     check_one_counts(&pools, &kinds, &maps)?;
 
-    // the map the walkers walk on: one for all of them
+    // the scenes, in the order of the game file's list
+    let mut scenes: Vec<scene::Scene> = Vec::new();
+    for (name, file) in &scene_files {
+        let Some(_) = scene_names.iter().find(|(n, _)| n == name) else {
+            return Err(Failure(format!("{}: the game file's \"scenes\" does not name {name}", file.shown)));
+        };
+        if scenes.iter().any(|s| &s.name == name) {
+            return Err(Failure(format!("{}: there is another scene called {name}", file.shown)));
+        }
+        let (s, vars) = scene::read_scene(name, file, &fonts, &read_variables)?;
+        for v in vars {
+            if let Some(o) = variables.iter().find(|o| o.name == v.name) {
+                let whose = o.scene.as_ref().map_or("the game file's".to_string(), |s| format!("the scene {s}'s"));
+                return Err(Failure(format!("{}: the variable {} is {whose} already; a variable has one name in the whole game", file.shown, v.name)));
+            }
+            variables.push(v);
+        }
+        scenes.push(s);
+    }
+    for (name, line) in &scene_names {
+        if !scenes.iter().any(|s| &s.name == name) {
+            return Err(game.fail(*line, format!("there is no scene called {name} (no {name}.scene.json)")));
+        }
+    }
+    scenes.sort_by_key(|s| scene_names.iter().position(|(n, _)| *n == s.name));
+
+    // the map the walkers walk on and the scenes play: one for all of them
     let mut walk_map: Option<behaviour::WalkMap> = None;
     for k in &kinds {
         let Some(w) = &k.behaviour.walk else { continue };
@@ -453,12 +535,50 @@ fn read(input: &Input) -> Result<Model, Failure> {
         }
         let info = match maps.get(input, &w.map) {
             Some(r) => r?.clone(),
-            None => return Err(Failure(format!("{}:{}: walk: no level file called {} in [levels] of superdevkit.toml", k.file, w.line, w.map))),
+            None => {
+                return Err(Failure(format!("{}:{}: walk: no level file called {} in [levels] of superdevkit.toml", k.file, w.line, w.map)));
+            }
         };
         if !info.cell.is_power_of_two() || info.cell > 128 {
-            return Err(Failure(format!("{}:{}: the cells of {} are {} pixels; walk takes cells of 8, 16, 32, 64 or 128", k.file, w.line, info.file, info.cell)));
+            return Err(Failure(format!(
+                "{}:{}: the cells of {} are {} pixels; walk takes cells of 8, 16, 32, 64 or 128",
+                k.file, w.line, info.file, info.cell
+            )));
         }
-        walk_map = Some(behaviour::WalkMap { name: w.map.clone(), kinds: info.kinds.clone(), cell: info.cell });
+        walk_map = Some(behaviour::WalkMap {
+            name: w.map.clone(),
+            kinds: info.kinds.clone(),
+            cell: info.cell,
+            looks: info.looks.clone(),
+            width: info.width,
+            height: info.height,
+        });
+    }
+    for s in &scenes {
+        let Some(m) = &s.map else { continue };
+        if let Some(w) = &walk_map {
+            if w.name != m.file {
+                return Err(Failure(format!("{}:{}: the scene plays {}, and the game {}: a game has one map", s.file, m.line, m.file, w.name)));
+            }
+            continue;
+        }
+        let info = match maps.get(input, &m.file) {
+            Some(r) => r?.clone(),
+            None => {
+                return Err(Failure(format!("{}:{}: no level file called {} in [levels] of superdevkit.toml", s.file, m.line, m.file)));
+            }
+        };
+        if info.cell % 8 != 0 {
+            return Err(Failure(format!("{}:{}: the cells of {} are {} pixels, and the screen's tiles 8", s.file, m.line, info.file, info.cell)));
+        }
+        walk_map = Some(behaviour::WalkMap {
+            name: m.file.clone(),
+            kinds: info.kinds.clone(),
+            cell: info.cell,
+            looks: info.looks.clone(),
+            width: info.width,
+            height: info.height,
+        });
     }
 
     let mut used_maps: Vec<String> = Vec::new();
@@ -468,7 +588,7 @@ fn read(input: &Input) -> Result<Model, Failure> {
         }
     }
     let (library, headers) = read_library(input, &game, &header_names)?;
-    Ok(Model {
+    let mut model = Model {
         folders: input.folders.to_vec(),
         game_file: game.shown.clone(),
         pools,
@@ -479,14 +599,31 @@ fn read(input: &Input) -> Result<Model, Failure> {
         maps: used_maps,
         library,
         headers,
-        walk_map,
-    })
+        map: walk_map,
+        screen,
+        fonts,
+        scenes,
+        songs: input.songs.to_vec(),
+        game_on,
+        setters: Vec::new(),
+        sprite_size,
+    };
+    for (n, _) in &model.game_on {
+        if let Some(v) = n.strip_prefix("change ")
+            && !model.variables.iter().any(|x| x.name == v)
+        {
+            return Err(Failure(format!("{}: the event {n}: there is no variable called {v}", model.game_file)));
+        }
+    }
+    model.setters = scene::setters(&model, &model.game_on);
+    Ok(model)
 }
 
 // --- animations ---------------------------------------------------------------------------------------------
 
-fn read_anims(root: &Path, files: &[(String, File)]) -> Result<Vec<Anim>, Failure> {
+fn read_anims(root: &Path, files: &[(String, File)]) -> Result<(Vec<Anim>, u32), Failure> {
     let mut anims: Vec<Anim> = Vec::new();
+    let mut sizes: Vec<(usize, String)> = Vec::new();
     for (_, file) in files {
         let m = file.object(&file.json, "an animation file", &["anim", "sheet", "size", "first", "animations"])?;
         file.version(m, "anim")?;
@@ -501,26 +638,30 @@ fn read_anims(root: &Path, files: &[(String, File)]) -> Result<Vec<Anim>, Failur
                 }
                 s as usize
             }
-            None => return Err(file.fail(file.json.line, "\"size\" is missing: a sprite's size in pixels, 8, 16, 32 or 64")),
+            None => {
+                return Err(file.fail(file.json.line, "\"size\" is missing: a sprite's size in pixels, 8, 16, 32 or 64"));
+            }
         };
+        if let Some((other, f)) = sizes.first()
+            && *other != size
+        {
+            return Err(file.fail(file.json.line, format!("the sprites are {other} pixels in {f}, and {size} here: the sprites of a game are of one size")));
+        }
+        sizes.push((size, file.shown.clone()));
         let first = match json::get(m, "first") {
             Some(v) => file.int_in(v, "\"first\" (the sheet's first tile among the sprites' 512)", 0, 511)? as usize,
             None => 0,
         };
         if image.width % size != 0 || image.height % size != 0 || image.width == 0 || image.height == 0 {
-            return Err(file.fail(
-                sheet_v.line,
-                format!("{sheet} is {} x {} pixels, not a whole number of sprites of {size} x {size}", image.width, image.height),
-            ));
+            return Err(
+                file.fail(sheet_v.line, format!("{sheet} is {} x {} pixels, not a whole number of sprites of {size} x {size}", image.width, image.height))
+            );
         }
         // the SNES takes the tiles of a larger sprite from rows of 16 tiles: a sheet of 128 pixels
         if size > 8 && image.width != 128 {
             return Err(file.fail(
                 sheet_v.line,
-                format!(
-                    "{sheet} is {} pixels wide; a sheet of sprites larger than 8 x 8 is 128 pixels wide, as the SNES lays out their tiles",
-                    image.width
-                ),
+                format!("{sheet} is {} pixels wide; a sheet of sprites larger than 8 x 8 is 128 pixels wide, as the SNES lays out their tiles", image.width),
             ));
         }
         let across = image.width / size;
@@ -534,7 +675,8 @@ fn read_anims(root: &Path, files: &[(String, File)]) -> Result<Vec<Anim>, Failur
                 return Err(file.fail(a.line, format!("there is another animation called {name}, in {}", other.file)));
             }
             let am = file.object(a, &format!("the animation {name}"), &["frames", "time"])?;
-            let time = json::get(am, "time").map(|t| file.int_in(t, &format!("the time of {name} (ticks a frame shows)"), 1, 255).map(|n| n as u8)).transpose()?;
+            let time =
+                json::get(am, "time").map(|t| file.int_in(t, &format!("the time of {name} (ticks a frame shows)"), 1, 255).map(|n| n as u8)).transpose()?;
             let frames_v = json::get(am, "frames").ok_or_else(|| file.fail(a.line, format!("the animation {name} has no \"frames\"")))?;
             let frames = frames_v
                 .array()
@@ -555,7 +697,7 @@ fn read_anims(root: &Path, files: &[(String, File)]) -> Result<Vec<Anim>, Failur
     if anims.len() > 256 {
         return Err(Failure(format!("{} animations; an actor's anim is a byte, so at most 256", anims.len())));
     }
-    Ok(anims)
+    Ok((anims, sizes.first().map_or(8, |(s, _)| *s as u32)))
 }
 
 // --- level files -----------------------------------------------------------------------------------------------
@@ -569,6 +711,11 @@ struct MapInfo {
     kinds: Vec<String>,
     /// a cell's size in pixels
     cell: u32,
+    /// how each kind of cell looks
+    looks: Vec<behaviour::CellLook>,
+    /// the largest level's size in cells
+    width: usize,
+    height: usize,
     types: Vec<ObjectType>,
     /// level by level: how many objects of each type
     counts: Vec<HashMap<String, usize>>,
@@ -645,12 +792,25 @@ fn read_map(root: &Path, file: &str) -> Result<MapInfo, Failure> {
         }
     }
     let mut kinds = Vec::new();
+    let mut looks = Vec::new();
     if let Some(kv) = json::get(m, "kinds") {
         for k in kv.array().ok_or_else(|| bad(kv.line))? {
-            match k.object().and_then(|km| json::get(km, "name")).map(|v| &v.v) {
+            let km = k.object().ok_or_else(|| bad(k.line))?;
+            match json::get(km, "name").map(|v| &v.v) {
                 Some(V::Str(n)) => kinds.push(n.clone()),
                 _ => return Err(bad(k.line)),
             }
+            let whole = |v: &Value| {
+                if let V::Number(n) = &v.v { n.whole_times(1).map(i64::from) } else { None }
+            };
+            let tiles = json::get(km, "tiles").and_then(Value::array).map(|t| t.iter().map(whole).collect());
+            let edges = json::get(km, "edges").and_then(whole);
+            let joins = json::get(km, "joins")
+                .and_then(Value::array)
+                .map(|a| a.iter().filter_map(|j| if let V::Str(s) = &j.v { Some(s.clone()) } else { None }).collect())
+                .unwrap_or_default();
+            let other = json::get(km, "blocks").is_some() || json::get(km, "auto").is_some();
+            looks.push(behaviour::CellLook { tiles, edges, joins, other });
         }
     }
     let cell = match json::get(m, "cell") {
@@ -659,8 +819,17 @@ fn read_map(root: &Path, file: &str) -> Result<MapInfo, Failure> {
     };
     let mut counts = Vec::new();
     let mut names = Vec::new();
+    let (mut width, mut height) = (0, 0);
     if let Some(levels) = json::get(m, "levels") {
         for level in levels.array().ok_or_else(|| bad(levels.line))? {
+            if let Some(rows) = level.object().and_then(|lm| json::get(lm, "rows")).and_then(Value::array) {
+                height = height.max(rows.len());
+                for r in rows {
+                    if let V::Str(t) = &r.v {
+                        width = width.max(t.chars().count());
+                    }
+                }
+            }
             names.push(match level.object().and_then(|lm| json::get(lm, "name")).map(|v| &v.v) {
                 Some(V::Str(n)) => n.clone(),
                 _ => counts.len().to_string(),
@@ -676,13 +845,13 @@ fn read_map(root: &Path, file: &str) -> Result<MapInfo, Failure> {
             counts.push(c);
         }
     }
-    Ok(MapInfo { file: f.shown.clone(), kinds, cell, types, counts, names })
+    Ok(MapInfo { file: f.shown.clone(), kinds, cell, looks, width, height, types, counts, names })
 }
 
 // --- kinds of actor ---------------------------------------------------------------------------------------------
 
 fn read_actor(input: &Input, name: &str, file: &File, anims: &[Anim], maps: &mut MapCache) -> Result<Kind, Failure> {
-    let m = file.object(&file.json, "a file of a kind of actor", &["actor", "one", "fields", "walk", "look", "on", "states", "spawn"])?;
+    let m = file.object(&file.json, "a file of a kind of actor", &["actor", "one", "hitbox", "fields", "walk", "look", "on", "states", "spawn"])?;
     file.version(m, "actor")?;
     let behaviour = behaviour::read(file, m)?;
     let mut fields: Vec<Field> = Vec::new();
@@ -690,10 +859,7 @@ fn read_actor(input: &Input, name: &str, file: &File, anims: &[Anim], maps: &mut
         for (fname, spec) in fv.object().ok_or_else(|| file.fail(fv.line, "\"fields\" is an object { \"name\": [0, 9], ... }"))? {
             file.c_name(spec, fname, "the field")?;
             if HEAD.iter().any(|(h, _, _)| h == fname) || fname == SPARE {
-                return Err(file.fail(
-                    spec.line,
-                    format!("every actor has '{fname}' ({}, {SPARE}); a field of its own needs another name", head_names()),
-                ));
+                return Err(file.fail(spec.line, format!("every actor has '{fname}' ({}, {SPARE}); a field of its own needs another name", head_names())));
             }
             if fields.iter().any(|f| &f.name == fname) {
                 return Err(file.fail(spec.line, format!("the field {fname} comes twice")));
@@ -736,9 +902,8 @@ fn read_actor(input: &Input, name: &str, file: &File, anims: &[Anim], maps: &mut
                     ));
                 }
             };
-            let tm = per_type
-                .object()
-                .ok_or_else(|| file.fail(per_type.line, format!("the spawn of {map} is an object {{ \"type of object\": {{ ... }} }}")))?;
+            let tm =
+                per_type.object().ok_or_else(|| file.fail(per_type.line, format!("the spawn of {map} is an object {{ \"type of object\": {{ ... }} }}")))?;
             let mut types = Vec::new();
             for (otype, sets_v) in tm {
                 let Some(ObjectType { fields: map_fields, line, .. }) = info.types.iter().find(|t| &t.name == otype) else {
@@ -754,10 +919,8 @@ fn read_actor(input: &Input, name: &str, file: &File, anims: &[Anim], maps: &mut
                 // the object's fields go into the kind's: same name, a type that holds them
                 for (mf, mty) in map_fields {
                     let Some(kf) = fields.iter().find(|f| &f.name == mf) else {
-                        return Err(file.fail(
-                            sets_v.line,
-                            format!("the objects {otype} of {} have the field {mf}, and {name} has no field {mf} to take it", info.file),
-                        ));
+                        return Err(file
+                            .fail(sets_v.line, format!("the objects {otype} of {} have the field {mf}, and {name} has no field {mf} to take it", info.file)));
                     };
                     let fits = match (mty, &kf.ty) {
                         (Type::Range(a, b), Type::Range(c, d)) => c <= a && b <= d,
@@ -869,10 +1032,74 @@ fn check_choices(kinds: &[Kind], actor_files: &[(String, File)]) -> Result<(), F
 
 // --- the game file ---------------------------------------------------------------------------------------------
 
-type GameParts = (Vec<Pool>, Vec<Variable>, Option<Vec<u8>>, Vec<(String, usize)>);
+/// What the game file holds.
+struct GameParts {
+    pools: Vec<Pool>,
+    variables: Vec<Variable>,
+    save_mark: Option<Vec<u8>>,
+    headers: Vec<(String, usize)>,
+    screen: Option<scene::Screen>,
+    fonts: Vec<scene::Font>,
+    /// the names of the scenes, and their lines
+    scenes: Vec<(String, usize)>,
+    on: Vec<(String, Vec<behaviour::Item>)>,
+}
 
-fn read_game(file: &File, kinds: &[Kind], actor_files: &[(String, File)]) -> Result<GameParts, Failure> {
-    let m = file.object(&file.json, "the game file", &["game", "pools", "variables", "save", "headers"])?;
+/// The variables of the game file or of a scene: `"name": [lo, hi]` or `{ "range", "start", "saved", "debug" }`.
+fn read_variables(file: &File, vv: &Value, scene: Option<&str>) -> Result<Vec<Variable>, Failure> {
+    let mut variables: Vec<Variable> = Vec::new();
+    for (vname, spec) in vv.object().ok_or_else(|| file.fail(vv.line, "\"variables\" is an object { \"name\": [0, 9], ... }"))? {
+        file.c_name(spec, vname, "the variable")?;
+        if variables.iter().any(|v| &v.name == vname) {
+            return Err(file.fail(spec.line, format!("the variable {vname} comes twice")));
+        }
+        let (ty, start, saved, debug) = if spec.array().is_some() {
+            (file.ty(spec, &format!("the variable {vname}"))?, None, false, None)
+        } else {
+            let sm = file.object(spec, &format!("the variable {vname}"), &["range", "start", "saved", "debug"])?;
+            let r = json::get(sm, "range").ok_or_else(|| file.fail(spec.line, format!("the variable {vname} has no \"range\", [smallest, largest]")))?;
+            let saved = match json::get(sm, "saved").map(|v| (&v.v, v.line)) {
+                None => false,
+                Some((V::Bool(b), _)) => *b,
+                Some((_, line)) => return Err(file.fail(line, "\"saved\" is true or false")),
+            };
+            let debug = match json::get(sm, "debug") {
+                None => None,
+                Some(d) => Some(match file.string(d, "\"debug\"")? {
+                    "toggle" => Debug::Toggle,
+                    "action" => Debug::Action,
+                    "range" => Debug::Range,
+                    other => return Err(file.fail(d.line, format!("\"debug\" is toggle, action or range, how the debug menu shows it, not {other}"))),
+                }),
+            };
+            (file.ty(r, &format!("the range of {vname}"))?, json::get(sm, "start"), saved, debug)
+        };
+        let Type::Range(lo, hi) = ty else {
+            return Err(file.fail(spec.line, format!("the variable {vname} is a number: [smallest, largest]")));
+        };
+        match debug {
+            Some(Debug::Toggle | Debug::Action) if (lo, hi) != (0, 1) => {
+                return Err(file.fail(spec.line, format!("{vname} is a toggle or an action of the debug menu, 0 or 1: its range is [0, 1]")));
+            }
+            Some(Debug::Range) if lo < -0x8000 || hi > 0x7FFF => {
+                return Err(file.fail(spec.line, format!("{vname} is a range of the debug menu, which takes -32768 to 32767")));
+            }
+            _ => {}
+        }
+        if saved && scene.is_some() {
+            return Err(file.fail(spec.line, format!("{vname} is a scene's, and starts anew in it: the game file's variables are saved")));
+        }
+        let start = match start {
+            Some(s) => file.int_in(s, &format!("the start of {vname}"), lo, hi)?,
+            None => 0.clamp(lo, hi),
+        };
+        variables.push(Variable { name: vname.clone(), ty, start, saved, scene: scene.map(str::to_string), debug });
+    }
+    Ok(variables)
+}
+
+fn read_game(file: &File, kinds: &[Kind], actor_files: &[(String, File)], graphics: &[String]) -> Result<GameParts, Failure> {
+    let m = file.object(&file.json, "the game file", &["game", "pools", "variables", "save", "headers", "screen", "fonts", "scenes", "on"])?;
     file.version(m, "game")?;
     let mut pools: Vec<Pool> = Vec::new();
     let mut in_pool: Vec<Option<String>> = vec![None; kinds.len()];
@@ -936,35 +1163,10 @@ fn read_game(file: &File, kinds: &[Kind], actor_files: &[(String, File)]) -> Res
             return Err(Failure(format!("{shown}: no pool of {} holds {}; add it to one's \"kinds\"", file.shown, k.name)));
         }
     }
-    let mut variables: Vec<Variable> = Vec::new();
-    if let Some(vv) = json::get(m, "variables") {
-        for (vname, spec) in vv.object().ok_or_else(|| file.fail(vv.line, "\"variables\" is an object { \"name\": [0, 9], ... }"))? {
-            file.c_name(spec, vname, "the variable")?;
-            if variables.iter().any(|v| &v.name == vname) {
-                return Err(file.fail(spec.line, format!("the variable {vname} comes twice")));
-            }
-            let (ty, start, saved) = if spec.array().is_some() {
-                (file.ty(spec, &format!("the variable {vname}"))?, None, false)
-            } else {
-                let sm = file.object(spec, &format!("the variable {vname}"), &["range", "start", "saved"])?;
-                let r = json::get(sm, "range").ok_or_else(|| file.fail(spec.line, format!("the variable {vname} has no \"range\", [smallest, largest]")))?;
-                let saved = match json::get(sm, "saved").map(|v| (&v.v, v.line)) {
-                    None => false,
-                    Some((V::Bool(b), _)) => *b,
-                    Some((_, line)) => return Err(file.fail(line, "\"saved\" is true or false")),
-                };
-                (file.ty(r, &format!("the range of {vname}"))?, json::get(sm, "start"), saved)
-            };
-            let Type::Range(lo, hi) = ty else {
-                return Err(file.fail(spec.line, format!("the variable {vname} is a number: [smallest, largest]")));
-            };
-            let start = match start {
-                Some(s) => file.int_in(s, &format!("the start of {vname}"), lo, hi)?,
-                None => 0.clamp(lo, hi),
-            };
-            variables.push(Variable { name: vname.clone(), ty, start, saved });
-        }
-    }
+    let variables = match json::get(m, "variables") {
+        Some(vv) => read_variables(file, vv, None)?,
+        None => Vec::new(),
+    };
     let save_mark = match json::get(m, "save") {
         Some(sv) => {
             let s = file.string(sv, "\"save\" (the mark at the start of the save RAM)")?;
@@ -978,10 +1180,9 @@ fn read_game(file: &File, kinds: &[Kind], actor_files: &[(String, File)]) -> Res
     if save_mark.is_none()
         && let Some(v) = variables.iter().find(|v| v.saved)
     {
-        return Err(file.fail(
-            file.json.line,
-            format!("{} is saved, and there is no \"save\": the mark that tells the save RAM of this game from any other", v.name),
-        ));
+        return Err(
+            file.fail(file.json.line, format!("{} is saved, and there is no \"save\": the mark that tells the save RAM of this game from any other", v.name))
+        );
     }
     if save_mark.is_some() && !variables.iter().any(|v| v.saved) {
         return Err(file.fail(file.json.line, "\"save\" is given, and no variable is \"saved\": true"));
@@ -992,7 +1193,26 @@ fn read_game(file: &File, kinds: &[Kind], actor_files: &[(String, File)]) -> Res
             headers.push((file.string(h, "a header")?.to_string(), h.line));
         }
     }
-    Ok((pools, variables, save_mark, headers))
+    let screen = json::get(m, "screen").map(|v| scene::read_screen(file, v, graphics)).transpose()?;
+    let fonts = json::get(m, "fonts").map(|v| scene::read_fonts(file, v)).transpose()?.unwrap_or_default();
+    let mut scenes = Vec::new();
+    if let Some(sv) = json::get(m, "scenes") {
+        for x in sv.array().ok_or_else(|| file.fail(sv.line, "\"scenes\" is a list of the scenes, [\"title\", \"play\"]: the game starts with the first"))? {
+            let n = file.string(x, "a scene")?;
+            if scenes.iter().any(|(o, _)| o == n) {
+                return Err(file.fail(x.line, format!("the scene {n} comes twice")));
+            }
+            scenes.push((n.to_string(), x.line));
+        }
+    }
+    if scenes.len() > 255 {
+        return Err(file.fail(file.json.line, "at most 255 scenes"));
+    }
+    let on = json::get(m, "on").map(|o| behaviour::read_on(file, o, behaviour::Place::Game)).transpose()?.unwrap_or_default();
+    if let Some((n, _)) = on.iter().find(|(n, _)| !n.starts_with("change ")) {
+        return Err(file.fail(file.json.line, format!("the game file's events are change VARIABLE, not {n}")));
+    }
+    Ok(GameParts { pools, variables, save_mark, headers, screen, fonts, scenes, on })
 }
 
 /// The entries of the kit's library and of the game's headers, and the include names of the game's.
@@ -1026,7 +1246,10 @@ fn read_library(input: &Input, game: &File, header_names: &[(String, usize)]) ->
         let Some(path) = input.includes.iter().map(|d| input.root.join(d).join(h)).find(|p| p.is_file()) else {
             return Err(game.fail(
                 *line,
-                format!("no header {h} in the folders of the game's headers ({})", if input.includes.is_empty() { "none".to_string() } else { input.includes.join(", ") }),
+                format!(
+                    "no header {h} in the folders of the game's headers ({})",
+                    if input.includes.is_empty() { "none".to_string() } else { input.includes.join(", ") }
+                ),
             ));
         };
         add(library::read_header(&path, h, &shown(input.root, &path))?, &mut entries)?;
@@ -1095,11 +1318,7 @@ fn check_spawn_counts(game: &File, pools: &[Pool], kinds: &[Kind], maps: &MapCac
                 if n > pool.size {
                     return Err(Failure(format!(
                         "{}: the level \"{}\" of {} spawns {n} actors into the pool {}, which holds {}",
-                        game.shown,
-                        maps.read[*map].names[level],
-                        maps.read[*map].file,
-                        pool.name,
-                        pool.size
+                        game.shown, maps.read[*map].names[level], maps.read[*map].file, pool.name, pool.size
                     )));
                 }
             }

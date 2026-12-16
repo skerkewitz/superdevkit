@@ -3,13 +3,203 @@
 #include "sdevkit/snes.h"
 #include "assets.h"
 #include "maze.h"
+#include "sdevkit/loop.h"
+#include "sdevkit/easy.h"
+#include "maze_gfx.h"
+#include "sprites_gfx.h"
+#include "pal_ginger.h"
+#include "pal_black.h"
+#include "pal_white.h"
+#include "pal_brown.h"
+#include "pal_scared.h"
+#include "pal_hot.h"
+#include "music.h"
 #include "sdevkit/game/grid.h"
-#include "catchme.h"
+#include "sdevkit/game/pad.h"
 #include "sdevkit/game/random.h"
+#include "sdevkit/game/sound.h"
 
 Actor actor_pool[ACTOR_POOL_SIZE];
 Bonus bonus_pool[BONUS_POOL_SIZE];
 uint16_t sdevkit_random_state = 0xACE1;   /* sdevkit/game/random.h */
+
+/* --- the screen: BG1's map in RAM, queued for VRAM when it changed; colours queued for CGRAM -------- */
+constexpr uint8_t ASSETS_NO_SCENE = 0xFF;
+uint8_t assets_scene = ASSETS_NO_SCENE;
+uint8_t assets_state;
+uint16_t assets_time;
+static uint8_t assets_next_scene = ASSETS_NO_SCENE;   /* the scene that follows when the tick is done */
+static uint16_t assets_ticks;                       /* every tick since power-on */
+static int16_t assets_dx, assets_dy;                 /* where the scene's map stands, and the actors with it */
+static uint16_t bg_map[32 * 32];
+static uint8_t bg_map_dirty;
+static const void *colours_from;
+static uint8_t colours_at;
+static uint16_t colours_bytes;
+static uint8_t colours_dirty;
+static uint16_t colours_fill[16];
+
+/* Colours of the background's palettes (CGRAM first to first + count - 1, at most 16) in one colour, from the next vertical blank on. */
+static void assets_colours(uint8_t first, uint8_t count, uint8_t r, uint8_t g, uint8_t b)
+{
+    if (count > 16) {
+        count = 16;
+    }
+    for (uint8_t i = 0; i < count; i++) {
+        colours_fill[i] = SDEVKIT_RGB8(r, g, b);
+    }
+    colours_from = colours_fill;
+    colours_at = first;
+    colours_bytes = (uint16_t)(count * 2);
+    colours_dirty = 1;
+}
+
+/* --- the map maze: its cells now, as the scenes play them ------------------------------------------- */
+static const uint8_t MAZE_LEVELS[MAZE_LEVEL_COUNT][MAZE_HEIGHT][MAZE_WIDTH] = MAZE_CELLS;
+static const uint16_t MAZE_COLOURS[MAZE_LEVEL_COUNT][MAZE_PALETTE_COUNT][16] = MAZE_PALETTES;
+static uint8_t maze_cells[MAZE_HEIGHT][MAZE_WIDTH];
+static uint8_t maze_level;                         /* the level played, from 0 */
+static uint8_t maze_count[MAZE_KIND_COUNT];               /* how many cells of each kind it has now */
+static int8_t maze_first_x[MAZE_KIND_COUNT];             /* where each kind is first, in reading order, when the level starts; -1: nowhere */
+static int8_t maze_first_y[MAZE_KIND_COUNT];
+
+uint8_t maze_cell(int8_t x, int8_t y)
+{
+    if (x < 0) {
+        x = (int8_t)(x + MAZE_WIDTH);
+    } else if (x >= MAZE_WIDTH) {
+        x = (int8_t)(x - MAZE_WIDTH);
+    }
+    if (y < 0) {
+        y = (int8_t)(y + MAZE_HEIGHT);
+    } else if (y >= MAZE_HEIGHT) {
+        y = (int8_t)(y - MAZE_HEIGHT);
+    }
+    return maze_cells[y][x];
+}
+
+/* Level `level` (from 0) into the cells, with the count of every kind and where each is first. */
+static void maze_load(uint8_t level)
+{
+    maze_level = level;
+    memset(maze_count, 0, sizeof maze_count);
+    memset(maze_first_x, 0xFF, sizeof maze_first_x);
+    memset(maze_first_y, 0xFF, sizeof maze_first_y);
+    for (uint8_t y = 0; y < MAZE_HEIGHT; y++) {
+        for (uint8_t x = 0; x < MAZE_WIDTH; x++) {
+            uint8_t k = MAZE_LEVELS[level][y][x];
+
+            maze_cells[y][x] = k;
+            if (maze_count[k] == 0) {
+                maze_first_x[k] = (int8_t)x;
+                maze_first_y[k] = (int8_t)y;
+            }
+            maze_count[k]++;
+        }
+    }
+}
+
+/* The level's palettes into the background's from palette 0, in the next vertical blank. */
+static void maze_colours()
+{
+    colours_from = MAZE_COLOURS[maze_level];
+    colours_at = 0;
+    colours_bytes = sizeof MAZE_COLOURS[0];
+    colours_dirty = 1;
+}
+
+/* The tiles of each kind of cell, 2 x 2 a cell in reading order; and the first of 16 tiles a kind is drawn with by its neighbours, -1 for none. */
+static const uint16_t MAZE_TILES[MAZE_KIND_COUNT][4] = {
+    { 0, 0, 0, 0 },   /* empty */
+    { 0, 0, 0, 0 },   /* wall */
+    { 17, 0, 0, 0 },   /* crumb */
+    { 20, 21, 22, 23 },   /* chili */
+    { 18, 18, 0, 0 },   /* door */
+    { 0, 0, 0, 0 },   /* house */
+};
+static const int16_t MAZE_EDGES[MAZE_KIND_COUNT] = { -1, 1, -1, -1, -1, -1 };
+
+/* Whether the cell (x, y) joins a cell of kind k: in the map, and of its kind. */
+static uint8_t maze_joins(uint8_t k, int8_t x, int8_t y)
+{
+    if (x < 0 || x >= MAZE_WIDTH || y < 0 || y >= MAZE_HEIGHT) {
+        return 0;
+    }
+    return maze_cells[y][x] == k;
+}
+
+/* The 4 tiles of the cell (x, y) into BG1's map. */
+static void maze_draw_cell(int8_t x, int8_t y)
+{
+    uint8_t k = maze_cells[y][x];
+    uint16_t *t = &bg_map[(2 + y * 2) * 32 + 0 + x * 2];
+
+    if (MAZE_EDGES[k] >= 0) {
+        uint8_t up = maze_joins(k, x, (int8_t)(y - 1));
+        uint8_t right = maze_joins(k, (int8_t)(x + 1), y);
+        uint8_t down = maze_joins(k, x, (int8_t)(y + 1));
+        uint8_t left = maze_joins(k, (int8_t)(x - 1), y);
+
+        for (uint8_t ty = 0; ty < 2; ty++) {
+            for (uint8_t tx = 0; tx < 2; tx++) {
+                t[ty * 32 + tx] = (uint16_t)(MAZE_EDGES[k] + (ty > 0 || up) + ((tx < 1 || right) << 1) + ((ty < 1 || down) << 2) + ((tx > 0 || left) << 3));
+            }
+        }
+    } else {
+        for (uint8_t ty = 0; ty < 2; ty++) {
+            for (uint8_t tx = 0; tx < 2; tx++) {
+                t[ty * 32 + tx] = MAZE_TILES[k][ty * 2 + tx];
+            }
+        }
+    }
+    bg_map_dirty = 1;
+}
+
+static void maze_draw()
+{
+    for (int8_t y = 0; y < MAZE_HEIGHT; y++) {
+        for (int8_t x = 0; x < MAZE_WIDTH; x++) {
+            maze_draw_cell(x, y);
+        }
+    }
+}
+
+/* A cell of the map becomes kind k: the counts, and its tiles (and its neighbours', where edges join). */
+static void maze_set_cell(int8_t x, int8_t y, uint8_t k)
+{
+    uint8_t old;
+
+    if (x < 0 || x >= MAZE_WIDTH || y < 0 || y >= MAZE_HEIGHT) {
+        return;
+    }
+    old = maze_cells[y][x];
+    maze_cells[y][x] = k;
+    maze_count[old]--;
+    maze_count[k]++;
+    maze_draw_cell(x, y);
+    if (MAZE_EDGES[old] >= 0 || MAZE_EDGES[k] >= 0) {
+        if (y > 0) {
+            maze_draw_cell(x, (int8_t)(y - 1));
+        }
+        if (x < MAZE_WIDTH - 1) {
+            maze_draw_cell((int8_t)(x + 1), y);
+        }
+        if (y < MAZE_HEIGHT - 1) {
+            maze_draw_cell(x, (int8_t)(y + 1));
+        }
+        if (x > 0) {
+            maze_draw_cell((int8_t)(x - 1), y);
+        }
+    }
+}
+
+static void assets_set_score(uint32_t v);   /* score to v, and what follows when it changes */
+static void assets_set_best(uint32_t v);   /* best to v, and what follows when it changes */
+static void assets_set_lives(uint8_t v);   /* lives to v, and what follows when it changes */
+static void assets_set_level(uint8_t v);   /* level to v, and what follows when it changes */
+static void assets_set_scared_left(uint16_t v);   /* scared_left to v, and what follows when it changes */
+static void assets_set_scatter(uint8_t v);   /* scatter to v, and what follows when it changes */
+static void play_go(uint8_t state);   /* the scene play into another of its states */
 
 /* --- walking on the map maze: the kinds of cell each set of walls holds ------------------------------- */
 static const uint8_t WALK_WALLS[2][MAZE_KIND_COUNT] = {
@@ -41,7 +231,27 @@ static void mouse_on_tick(Actor *a)
 static void mouse_on_cell(Actor *a)
 {
     if (((int8_t)(a->x >> 4) >= 0) && ((int8_t)(a->x >> 4) < MAZE_WIDTH)) {
-        eat((uint8_t)((int8_t)(a->x >> 4)), (uint8_t)((int8_t)(a->y >> 4)));
+        if (maze_cell((int8_t)(a->x >> 4), (int8_t)(a->y >> 4)) == MAZE_KIND_CRUMB) {
+            maze_set_cell((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), MAZE_KIND_EMPTY);
+            assets_set_score((uint32_t)(score + 10));
+            eaten = (uint8_t)(eaten + 1);
+            if ((eaten == 40) || (eaten == 80)) {
+                cheese.left = 540;
+            }
+        } else if (maze_cell((int8_t)(a->x >> 4), (int8_t)(a->y >> 4)) == MAZE_KIND_CHILI) {
+            maze_set_cell((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), MAZE_KIND_EMPTY);
+            assets_set_score((uint32_t)(score + 50));
+            caught_in_row = 0;
+            assets_set_scared_left((uint16_t)(level < 8 ? (420 - (level * 40)) : 120));
+            for (uint8_t i1 = 1; i1 < 5; i1++) {
+                Actor *a1 = &actor_pool[i1];
+
+                if (a1->kind != KIND_CAT) {
+                    continue;
+                }
+                cat_scare(a1);
+            }
+        }
     }
     if ((a->want != WANT_NONE) && sdevkit_grid_can_go((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), 0, a->want)) {
         a->dir = a->want;
@@ -74,9 +284,6 @@ void mouse_tick(Actor *a)
     }
 }
 
-/* The set of walls (WALK_WALLS) of each state of cat. */
-static const uint8_t CAT_PASS[5] = { 0, 1, 0, 0, 0 };
-
 static void cat_on_spawn(Actor *a)
 {
     a->corner_x = (uint8_t)((a->corner == CORNER_TOP_RIGHT) || (a->corner == CORNER_BOTTOM_RIGHT) ? (MAZE_WIDTH - 1) : 0);
@@ -90,14 +297,29 @@ static void cat_on_spawn(Actor *a)
     }
 }
 
-static void cat_on_tick(Actor *a)
+void cat_scare(Actor *a)
 {
-    if ((a->state == CAT_SCARED) && (scared_left == 0)) {
-        a->state = CAT_CHASE;
-    }
-    if ((a->state == CAT_CHASE) && (scatter != was_scatter)) {
+    if (a->state == CAT_CHASE) {
+        a->state = CAT_SCARED;
         a->dir = sdevkit_grid_reverse(a->dir);
     }
+}
+
+static void cat_touch_mouse(Actor *a)
+{
+    if (a->state == CAT_SCARED) {
+        assets_set_score((uint32_t)(score + (caught_in_row == 0 ? 200 : (caught_in_row == 1 ? 400 : (caught_in_row == 2 ? 800 : 1600)))));
+        caught_in_row = (uint8_t)(caught_in_row + 1);
+        a->state = CAT_EYES;
+    } else if ((a->state != CAT_HOME) && (a->state != CAT_EYES)) {
+        if (assets_scene == SCENE_PLAY) {
+            play_go(SCENE_PLAY_DYING);
+        }
+    }
+}
+
+static void cat_on_tick(Actor *a)
+{
     switch (a->state) {
     case CAT_HOME:
         if (a->wait > 0) {
@@ -109,19 +331,11 @@ static void cat_on_tick(Actor *a)
     }
 }
 
-void cat_scare(Actor *a)
-{
-    if (a->state == CAT_CHASE) {
-        a->state = CAT_SCARED;
-        a->dir = sdevkit_grid_reverse(a->dir);
-    }
-}
-
 static void cat_on_cell(Actor *a)
 {
     switch (a->state) {
     case CAT_LEAVING:
-        if ((int8_t)(a->y >> 4) < door_y) {
+        if ((int8_t)(a->y >> 4) < maze_first_y[MAZE_KIND_DOOR]) {
             if (scared_left > 0) {
                 a->state = CAT_SCARED;
             } else {
@@ -133,7 +347,7 @@ static void cat_on_cell(Actor *a)
         if (sdevkit_grid_can_go((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), 1, DIR_UP)) {
             a->dir = DIR_UP;
         } else {
-            a->dir = (uint8_t)((int8_t)(a->x >> 4) > door_x ? DIR_LEFT : DIR_RIGHT);
+            a->dir = (uint8_t)((int8_t)(a->x >> 4) > maze_first_x[MAZE_KIND_DOOR] ? DIR_LEFT : DIR_RIGHT);
         }
         break;
     case CAT_CHASE:
@@ -155,13 +369,13 @@ static void cat_on_cell(Actor *a)
         a->dir = sdevkit_grid_wander((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0);
         break;
     case CAT_EYES:
-        if (((int8_t)(a->y >> 4) == (door_y + 1)) && ((int8_t)(a->x >> 4) == door_x)) {
+        if (((int8_t)(a->y >> 4) == (maze_first_y[MAZE_KIND_DOOR] + 1)) && ((int8_t)(a->x >> 4) == maze_first_x[MAZE_KIND_DOOR])) {
             a->state = CAT_LEAVING;
             a->dir = DIR_UP;
-        } else if (((int8_t)(a->x >> 4) == door_x) && (((int8_t)(a->y >> 4) == (door_y - 1)) || ((int8_t)(a->y >> 4) == door_y))) {
+        } else if (((int8_t)(a->x >> 4) == maze_first_x[MAZE_KIND_DOOR]) && (((int8_t)(a->y >> 4) == (maze_first_y[MAZE_KIND_DOOR] - 1)) || ((int8_t)(a->y >> 4) == maze_first_y[MAZE_KIND_DOOR]))) {
             a->dir = DIR_DOWN;
         } else {
-            a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0, door_x, (int8_t)(door_y - 1));
+            a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0, (int8_t)(maze_first_x[MAZE_KIND_DOOR]), (int8_t)(maze_first_y[MAZE_KIND_DOOR] - 1));
         }
         break;
     }
@@ -180,7 +394,7 @@ void cat_tick(Actor *a)
         speed = 8;
         break;
     case CAT_CHASE:
-        speed = (uint8_t)(((a->x < 16) || (a->x > 224)) && maze_tunnel((uint8_t)((int8_t)(a->y >> 4))) ? 8 : ((14 + level) < 22 ? (14 + level) : 22));
+        speed = (uint8_t)((((a->x < 16) || (a->x > 224)) && (maze_cell(0, (int8_t)(a->y >> 4)) != MAZE_KIND_WALL)) && (maze_cell((int8_t)(MAZE_WIDTH - 1), (int8_t)(a->y >> 4)) != MAZE_KIND_WALL) ? 8 : ((14 + level) < 22 ? (14 + level) : 22));
         break;
     case CAT_SCARED:
         speed = 8;
@@ -207,6 +421,22 @@ void cat_tick(Actor *a)
     }
 }
 
+static void cheese_touch_mouse(Bonus *a)
+{
+    if (a->left > 0) {
+        assets_set_score((uint32_t)(score + (level < 9 ? (100 * level) : 900)));
+        a->left = 0;
+    }
+}
+
+void cheese_tick(Bonus *a)
+{
+    if (a->left > 0) {
+        a->left = (uint16_t)(a->left - 1);
+    }
+    a->shown = (uint8_t)(a->left > 0);
+}
+
 /* --- maze_spawn ---------------------------------------------------------------------------------- */
 /* Where an actor of actor comes from: the level, its kind and place, what its type of object gives. */
 typedef struct {
@@ -217,12 +447,13 @@ typedef struct {
     uint8_t corner;
     uint8_t chase;
     uint8_t fur;
+    uint8_t nr;
 } ActorFromMaze;
-#define ACTOR_FROM_MAZE_MOUSE(p_level, p_x, p_y) { p_level, KIND_MOUSE, p_x, p_y, 0, 0, 0, 0 },
-#define ACTOR_FROM_MAZE_GINGER(p_level, p_x, p_y, p_wait, p_corner) { p_level, KIND_CAT, p_x, p_y, p_wait, CORNER_##p_corner, CHASE_DIRECT, 1 },
-#define ACTOR_FROM_MAZE_BLACK(p_level, p_x, p_y, p_wait, p_corner) { p_level, KIND_CAT, p_x, p_y, p_wait, CORNER_##p_corner, CHASE_AHEAD, 2 },
-#define ACTOR_FROM_MAZE_WHITE(p_level, p_x, p_y, p_wait, p_corner) { p_level, KIND_CAT, p_x, p_y, p_wait, CORNER_##p_corner, CHASE_WANDER, 3 },
-#define ACTOR_FROM_MAZE_BROWN(p_level, p_x, p_y, p_wait, p_corner) { p_level, KIND_CAT, p_x, p_y, p_wait, CORNER_##p_corner, CHASE_SHY, 4 },
+#define ACTOR_FROM_MAZE_MOUSE(p_level, p_x, p_y) { p_level, KIND_MOUSE, p_x, p_y, 0, 0, 0, 0, 0 },
+#define ACTOR_FROM_MAZE_GINGER(p_level, p_x, p_y, p_wait, p_corner) { p_level, KIND_CAT, p_x, p_y, p_wait, CORNER_##p_corner, CHASE_DIRECT, 1, 0 },
+#define ACTOR_FROM_MAZE_BLACK(p_level, p_x, p_y, p_wait, p_corner) { p_level, KIND_CAT, p_x, p_y, p_wait, CORNER_##p_corner, CHASE_AHEAD, 2, 1 },
+#define ACTOR_FROM_MAZE_WHITE(p_level, p_x, p_y, p_wait, p_corner) { p_level, KIND_CAT, p_x, p_y, p_wait, CORNER_##p_corner, CHASE_WANDER, 3, 2 },
+#define ACTOR_FROM_MAZE_BROWN(p_level, p_x, p_y, p_wait, p_corner) { p_level, KIND_CAT, p_x, p_y, p_wait, CORNER_##p_corner, CHASE_SHY, 4, 3 },
 static const ActorFromMaze ACTOR_FROM_MAZE[] = {
     MAZE_MOUSE_LIST(ACTOR_FROM_MAZE_MOUSE)
     MAZE_GINGER_LIST(ACTOR_FROM_MAZE_GINGER)
@@ -269,6 +500,7 @@ void maze_spawn(uint8_t number)
         a->corner = s->corner;
         a->chase = s->chase;
         a->fur = s->fur;
+        a->nr = s->nr;
         a->shown = 1;
     }
 
@@ -308,12 +540,16 @@ uint32_t score;
 uint32_t best = 5000;
 uint8_t lives;
 uint8_t level = 1;
+uint8_t extra_given;
 uint16_t scared_left;
 uint16_t phase;
 uint8_t scatter;
-uint8_t was_scatter;
-uint8_t door_x;
-uint8_t door_y;
+uint8_t cats_frozen;
+uint8_t clear_level;
+int16_t start_level = 1;
+uint8_t eaten;
+uint8_t caught_in_row;
+uint8_t blink;
 
 /* --- the save RAM ------------------------------------------------------------------------------- */
 static uint8_t save_sum(const uint8_t *s)
@@ -461,4 +697,484 @@ void assets_sprites_copy()
     sdevkit_oam_copy(0, assets_oam, ASSETS_SPRITES * 4);
     sdevkit_oam_copy(512, assets_oam + ASSETS_HIGH, (ASSETS_SPRITES + 3) / 4);
     sdevkit_dbg_hash(assets_oam, ASSETS_SPRITES * 4);   /* the checks: the sprites */
+}
+
+/* --- touching: each touch event for each actor whose hitbox meets the one actor's; once the scene's state changes, no more this tick --- */
+static void assets_touches()
+{
+    uint8_t state = assets_state;
+
+    for (uint8_t i = 1; i < 5; i++) {
+        Actor *a = &actor_pool[i];
+        int16_t dx = (int16_t)(a->x - mouse.x);
+        int16_t dy = (int16_t)(a->y - mouse.y);
+
+        if (a->kind == KIND_CAT && dx > -8 && dx < 8 && dy > -8 && dy < 8) {
+            cat_touch_mouse(a);
+            if (assets_state != state) {
+                return;
+            }
+        }
+    }
+
+    for (uint8_t i = 0; i < 1; i++) {
+        Bonus *a = &bonus_pool[i];
+        int16_t dx = (int16_t)(a->x - mouse.x);
+        int16_t dy = (int16_t)(a->y - mouse.y);
+
+        if (a->kind == KIND_CHEESE && dx > -8 && dx < 8 && dy > -8 && dy < 8) {
+            cheese_touch_mouse(a);
+            if (assets_state != state) {
+                return;
+            }
+        }
+    }
+}
+
+/* --- the texts ------------------------------------------------------------------------------- */
+static void put_text(uint16_t at, const uint16_t *tiles, uint8_t n)
+{
+    for (uint8_t i = 0; i < n; i++) {
+        bg_map[at + i] = tiles[i];
+    }
+    bg_map_dirty = 1;
+}
+
+static void put_number(uint16_t at, uint32_t value, uint8_t digits, uint16_t zero)
+{
+    for (uint8_t i = digits; i > 0; i--) {
+        bg_map[at + i - 1] = (uint16_t)(zero + value % 10);
+        value /= 10;
+    }
+    bg_map_dirty = 1;
+}
+
+static void put_fill(uint16_t at, uint16_t tile, uint8_t n)
+{
+    for (uint8_t i = 0; i < n; i++) {
+        bg_map[at + i] = tile;
+    }
+    bg_map_dirty = 1;
+}
+static const uint16_t TEXT_TITLE_0[7] = { 93, 91, 110, 93, 98, 103, 95 };   /* CATCHME */
+static const uint16_t TEXT_TITLE_1[21] = { 43, 32, 61, 63, 58, 47, 60, 46, 47, 64, 53, 51, 62, 32, 47, 66, 43, 55, 58, 54, 47 };   /* A SUPERDEVKIT EXAMPLE */
+static const uint16_t TEXT_TITLE_2[23] = { 47, 43, 62, 32, 62, 50, 47, 32, 45, 60, 63, 55, 44, 61, 72, 32, 43, 32, 45, 50, 51, 54, 51 };   /* EAT THE CRUMBS. A CHILI */
+static const uint16_t TEXT_TITLE_3[24] = { 54, 47, 62, 61, 32, 67, 57, 63, 32, 45, 43, 62, 45, 50, 32, 62, 50, 47, 32, 45, 43, 62, 61, 72 };   /* LETS YOU CATCH THE CATS. */
+static const uint16_t TEXT_TITLE_4[11] = { 106, 108, 95, 109, 109, 80, 109, 110, 91, 108, 110 };   /* PRESS START */
+static const uint16_t TEXT_TITLE_5[2] = { 98, 99 };   /* HI */
+static const uint16_t TEXT_PLAY_0[5] = { 61, 45, 57, 60, 47 };   /* SCORE */
+static const uint16_t TEXT_PLAY_2[2] = { 98, 99 };   /* HI */
+static const uint16_t TEXT_PLAY_4[5] = { 54, 51, 64, 47, 61 };   /* LIVES */
+static const uint16_t TEXT_PLAY_6[5] = { 54, 47, 64, 47, 54 };   /* LEVEL */
+static const uint16_t TEXT_PLAY_READY_0[6] = { 108, 95, 91, 94, 115, 117 };   /* READY! */
+static const uint16_t TEXT_PLAY_OVER_0[9] = { 97, 91, 103, 95, 80, 105, 112, 95, 108 };   /* GAME OVER */
+static uint8_t text_shown[1];   /* of the texts with "shown": 0, 1, or 2 before they are drawn */
+
+static void assets_set_score(uint32_t v)
+{
+    if (v == score) {
+        return;
+    }
+    score = v;
+    if (assets_scene == SCENE_PLAY) {
+        put_number(7, score, 6, 33);
+    }
+    if ((extra_given == 0) && (score >= 10000)) {
+        extra_given = 1;
+        assets_set_lives((uint8_t)(lives + 1));
+    }
+    if (score > best) {
+        assets_set_best(score);
+        assets_save();
+    }
+}
+
+static void assets_set_best(uint32_t v)
+{
+    if (v == best) {
+        return;
+    }
+    best = v;
+    if (assets_scene == SCENE_TITLE) {
+        put_number(717, best, 6, 33);
+    }
+    if (assets_scene == SCENE_PLAY) {
+        put_number(19, best, 6, 33);
+    }
+}
+
+static void assets_set_lives(uint8_t v)
+{
+    if (v == lives) {
+        return;
+    }
+    lives = v;
+    if (assets_scene == SCENE_PLAY) {
+        put_number(39, lives, 1, 33);
+    }
+}
+
+static void assets_set_level(uint8_t v)
+{
+    if (v == level) {
+        return;
+    }
+    level = v;
+    if (assets_scene == SCENE_PLAY) {
+        put_number(54, level, 2, 33);
+    }
+}
+
+static void assets_set_scared_left(uint16_t v)
+{
+    if (v == scared_left) {
+        return;
+    }
+    scared_left = v;
+    if (scared_left == 0) {
+        for (uint8_t i1 = 1; i1 < 5; i1++) {
+            Actor *a1 = &actor_pool[i1];
+
+            if (a1->kind != KIND_CAT) {
+                continue;
+            }
+            if (a1->state == CAT_SCARED) {
+                a1->state = CAT_CHASE;
+            }
+        }
+    }
+}
+
+static void assets_set_scatter(uint8_t v)
+{
+    if (v == scatter) {
+        return;
+    }
+    scatter = v;
+    for (uint8_t i1 = 1; i1 < 5; i1++) {
+        Actor *a1 = &actor_pool[i1];
+
+        if (a1->kind != KIND_CAT) {
+            continue;
+        }
+        if (a1->state == CAT_CHASE) {
+            a1->dir = sdevkit_grid_reverse(a1->dir);
+        }
+    }
+}
+
+static void title_enter()
+{
+    assets_scene = SCENE_TITLE;
+    assets_state = ASSETS_NO_SCENE;
+    memset(bg_map, 0, sizeof bg_map);
+    bg_map_dirty = 1;
+    maze_load((uint8_t)(0 % MAZE_LEVEL_COUNT));
+    assets_dx = 0;
+    assets_dy = 16;
+    put_text(204, TEXT_TITLE_0, 7);
+    put_text(294, TEXT_TITLE_1, 21);
+    put_text(389, TEXT_TITLE_2, 23);
+    put_text(421, TEXT_TITLE_3, 24);
+    text_shown[0] = 2;
+    put_text(714, TEXT_TITLE_5, 2);
+    put_number(717, best, 6, 33);
+    assets_time = 0;
+    maze_spawn(maze_level);
+    mouse.shown = 0;
+    for (uint8_t i1 = 1; i1 < 5; i1++) {
+        Actor *a1 = &actor_pool[i1];
+
+        if (a1->kind != KIND_CAT) {
+            continue;
+        }
+        a1->shown = 0;
+    }
+}
+
+static void title_tick()
+{
+    assets_time++;
+    mouse.x = (int16_t)(((assets_time * 2) % 400) - 72);
+    mouse.y = 136;
+    mouse.dir = DIR_RIGHT;
+    mouse.shown = 1;
+    for (uint8_t i1 = 1; i1 < 5; i1++) {
+        Actor *a1 = &actor_pool[i1];
+
+        if (a1->kind != KIND_CAT) {
+            continue;
+        }
+        a1->x = (int16_t)((mouse.x - 40) - (a1->nr * 20));
+        a1->y = 136;
+        a1->dir = DIR_RIGHT;
+        a1->state = CAT_CHASE;
+        a1->shown = 1;
+    }
+    assets_set_scared_left(0);
+    if (sdevkit_pressed(0, SDEVKIT_KEY_START)) {
+        sdevkit_mix_random(assets_time);
+        assets_set_score(0);
+        assets_set_lives(3);
+        assets_set_level(start_level);
+        extra_given = 0;
+        assets_next_scene = SCENE_PLAY;
+    }
+}
+
+static void play_go(uint8_t state)
+{
+    switch (assets_state) {   /* what the old state's texts covered */
+    case SCENE_PLAY_READY:
+        for (int8_t x = 6; x <= 9; x++) {
+            maze_draw_cell(x, 8);
+        }
+        break;
+    case SCENE_PLAY_OVER:
+        for (int8_t x = 5; x <= 9; x++) {
+            maze_draw_cell(x, 8);
+        }
+        break;
+    }
+    assets_state = state;
+    assets_time = 0;
+    switch (state) {
+    case SCENE_PLAY_READY:
+        put_text(621, TEXT_PLAY_READY_0, 6);
+        sdevkit_play_song(MUSIC_CHASE);
+        assets_set_scared_left(0);
+        phase = 0;
+        assets_set_scatter(1);
+        maze_spawn(maze_level);
+        caught_in_row = 0;
+        break;
+    case SCENE_PLAY_PLAY:
+        break;
+    case SCENE_PLAY_DYING:
+        break;
+    case SCENE_PLAY_CLEAR:
+        mouse.shown = 0;
+        for (uint8_t i1 = 1; i1 < 5; i1++) {
+            Actor *a1 = &actor_pool[i1];
+
+            if (a1->kind != KIND_CAT) {
+                continue;
+            }
+            a1->shown = 0;
+        }
+        cheese.shown = 0;
+        break;
+    case SCENE_PLAY_OVER:
+        put_text(619, TEXT_PLAY_OVER_0, 9);
+        sdevkit_stop_song();
+        mouse.shown = 0;
+        for (uint8_t i1 = 1; i1 < 5; i1++) {
+            Actor *a1 = &actor_pool[i1];
+
+            if (a1->kind != KIND_CAT) {
+                continue;
+            }
+            a1->shown = 0;
+        }
+        break;
+    }
+}
+
+static void play_enter()
+{
+    assets_scene = SCENE_PLAY;
+    assets_state = ASSETS_NO_SCENE;
+    eaten = 0;
+    caught_in_row = 0;
+    blink = 0;
+    memset(bg_map, 0, sizeof bg_map);
+    bg_map_dirty = 1;
+    maze_load((uint8_t)((uint8_t)(level - 1) % MAZE_LEVEL_COUNT));
+    assets_dx = 0;
+    assets_dy = 16;
+    maze_draw();
+    maze_colours();
+    put_text(1, TEXT_PLAY_0, 5);
+    put_number(7, score, 6, 33);
+    put_text(16, TEXT_PLAY_2, 2);
+    put_number(19, best, 6, 33);
+    put_text(33, TEXT_PLAY_4, 5);
+    put_number(39, lives, 1, 33);
+    put_text(48, TEXT_PLAY_6, 5);
+    put_number(54, level, 2, 33);
+    assets_time = 0;
+    play_go(SCENE_PLAY_READY);
+}
+
+static void play_tick()
+{
+    assets_time++;
+    switch (assets_state) {
+    case SCENE_PLAY_READY:
+        if (assets_time == 120) {
+            play_go(SCENE_PLAY_PLAY);
+        }
+        break;
+    case SCENE_PLAY_PLAY:
+        mouse_tick(&mouse);
+        if (cats_frozen == 0) {
+            phase = (uint16_t)(phase + 1);
+            if (scared_left > 0) {
+                assets_set_scared_left((uint16_t)(scared_left - 1));
+            }
+            assets_set_scatter((uint8_t)((phase % 1620) < 420));
+            for (uint8_t i1 = 1; i1 < 5; i1++) {
+                Actor *a1 = &actor_pool[i1];
+
+                if (a1->kind != KIND_CAT) {
+                    continue;
+                }
+                cat_tick(a1);
+            }
+        }
+        if (clear_level == 1) {
+            clear_level = 0;
+            play_go(SCENE_PLAY_CLEAR);
+            return;
+        }
+        assets_touches();
+        if (assets_state == SCENE_PLAY_PLAY) {
+            cheese_tick(&cheese);
+            if ((maze_count[MAZE_KIND_CRUMB] + maze_count[MAZE_KIND_CHILI]) == 0) {
+                play_go(SCENE_PLAY_CLEAR);
+            }
+        }
+        break;
+    case SCENE_PLAY_DYING:
+        mouse.dir = (uint8_t)(((91 - assets_time) / 4) % 4);
+        for (uint8_t i1 = 1; i1 < 5; i1++) {
+            Actor *a1 = &actor_pool[i1];
+
+            if (a1->kind != KIND_CAT) {
+                continue;
+            }
+            a1->shown = 0;
+        }
+        if (assets_time == 90) {
+            assets_set_lives((uint8_t)(lives - 1));
+            if (lives == 0) {
+                play_go(SCENE_PLAY_OVER);
+            } else {
+                play_go(SCENE_PLAY_READY);
+            }
+        }
+        break;
+    case SCENE_PLAY_CLEAR:
+        if ((assets_time % 16) == 9) {
+            blink = (uint8_t)(1 - blink);
+            if (blink == 1) {
+                assets_colours(1, 5, 250, 250, 250);
+            } else {
+                maze_colours();
+            }
+        }
+        if (assets_time == 120) {
+            assets_set_level((uint8_t)(level + 1));
+            assets_next_scene = SCENE_PLAY;
+        }
+        break;
+    case SCENE_PLAY_OVER:
+        if (assets_time == 180) {
+            assets_next_scene = SCENE_TITLE;
+        }
+        break;
+    }
+}
+
+/* The texts with "shown": drawn when they come, spaces when they go. */
+static void assets_texts()
+{
+    if (assets_scene == SCENE_TITLE && (text_shown[0] != 2 || assets_time != 0)) {
+        uint8_t now = (uint8_t)((assets_time % 64) < 32);
+
+        if (now != text_shown[0]) {
+            text_shown[0] = now;
+            if (now) {
+                put_text(554, TEXT_TITLE_4, 11);
+            } else {
+                put_fill(554, 80, 11);
+            }
+        }
+    }
+}
+
+/* --- the frame rhythm (sdevkit/loop.h) ------------------------------------------------------------ */
+void game_init(uint16_t seed)
+{
+    sdevkit_random_state = (uint16_t)(sdevkit_random_state ^ seed);
+    sdevkit_ppu.bgmode = 1;
+    sdevkit_ppu.tm = SDEVKIT_BG1_ENABLE | SDEVKIT_OBJ_ENABLE;
+    sdevkit_ppu.bgnba[0] = SDEVKIT_BGNBA(0x0000, 0);
+    sdevkit_ppu.bgsc[0] = SDEVKIT_BGSC(0x1000, SDEVKIT_SC_32x32);
+    sdevkit_ppu.vofs[0] = 0x3FF;                 /* the first line of the map on the first line of the screen */
+    sdevkit_ppu.obsel = SDEVKIT_OBSEL(0x4000, SDEVKIT_OBJ_SIZE16_L32);
+    /* the screen is off */
+    sdevkit_vram_copy(0x0000, maze_gfx_tiles, MAZE_GFX_TILES_SIZE);
+    sdevkit_cgram_copy(0, MAZE_COLOURS[0][0], sizeof MAZE_COLOURS[0]);
+    sdevkit_vram_copy(0x4000, sprites_gfx_tiles, SPRITES_GFX_TILES_SIZE);
+    sdevkit_cgram_copy(128, sprites_gfx_pal, SPRITES_GFX_PAL_SIZE);
+    sdevkit_cgram_copy(144, pal_ginger_pal, PAL_GINGER_PAL_SIZE);
+    sdevkit_cgram_copy(160, pal_black_pal, PAL_BLACK_PAL_SIZE);
+    sdevkit_cgram_copy(176, pal_white_pal, PAL_WHITE_PAL_SIZE);
+    sdevkit_cgram_copy(192, pal_brown_pal, PAL_BROWN_PAL_SIZE);
+    sdevkit_cgram_copy(208, pal_scared_pal, PAL_SCARED_PAL_SIZE);
+    sdevkit_cgram_copy(224, pal_hot_pal, PAL_HOT_PAL_SIZE);
+    assets_load();                       /* the saved variables; without a save, their start */
+    sdevkit_dbg_toggle("cats frozen", &cats_frozen);
+    sdevkit_dbg_action("clear level", &clear_level);
+    sdevkit_dbg_range("start level", &start_level, 1, 20);
+    title_enter();
+    sdevkit_vram_copy(0x1000, bg_map, sizeof bg_map);   /* the screen is still off */
+    bg_map_dirty = 0;
+    sdevkit_ppu.inidisp = 15;
+}
+
+void game_tick(const uint16_t pad[SDEVKIT_PADS])
+{
+    sdevkit_input_update(pad);
+    sdevkit_dbg_hash(sdevkit_sram(), ASSETS_SAVE_BYTES);   /* the checks compare the save RAM too */
+    assets_ticks++;
+    uint8_t still = (uint8_t)(assets_scene == SCENE_PLAY && (assets_state == SCENE_PLAY_READY || assets_state == SCENE_PLAY_DYING));   /* the animations' first frame in this tick */
+    switch (assets_scene) {
+    case SCENE_TITLE:
+        title_tick();
+        break;
+    case SCENE_PLAY:
+        play_tick();
+        break;
+    }
+    if (assets_next_scene != ASSETS_NO_SCENE) {
+        uint8_t next = assets_next_scene;
+
+        assets_next_scene = ASSETS_NO_SCENE;
+        switch (next) {
+        case SCENE_TITLE:
+            title_enter();
+            break;
+        case SCENE_PLAY:
+            play_enter();
+            break;
+        }
+    }
+    assets_texts();
+    assets_clock = still ? 0 : assets_ticks;
+    assets_sprites(assets_dx, assets_dy);
+    /* what changed, for the vertical blank; what does not fit is queued again in the next tick */
+    if (bg_map_dirty && sdevkit_queue_vram(0x1000, bg_map, sizeof bg_map)) {
+        bg_map_dirty = 0;
+    }
+    if (colours_dirty && sdevkit_queue_cgram(colours_at, colours_from, colours_bytes)) {
+        colours_dirty = 0;
+    }
+}
+
+void game_vblank()
+{
+    assets_sprites_copy();
+    sdevkit_commit();
 }
