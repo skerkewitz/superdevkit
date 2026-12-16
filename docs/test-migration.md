@@ -75,7 +75,7 @@ is the number of test methods.
 | Package | Classes | covered | port | reference | obsolete | kit |
 |---|---:|---:|---:|---:|---:|---:|
 | `dampf` (top level) | 16 | 2 | 7 | | | 7 |
-| `dampf.frontend` | 7 | | 7 | | | |
+| `dampf.frontend` | 7 | 1 | 6 | | | |
 | `dampf.frontend.pp` | 5 | | 4 | | 1 | |
 | `dampf.exec` | 24 | | 23 | 1 | | |
 | `dampf.mir` | 28 | 20 | 8 | | | |
@@ -89,7 +89,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **42** | **64** | **1** | **1** | **32** |
+| **all** | **140** | **43** | **63** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -215,7 +215,7 @@ oracle tests compare with clang, not with dampf.
 | Class | Tests | Checks | dampfr today | Decision |
 |---|---:|---|---|---|
 | AllErrorsTest | 1 | every file's errors, one per declaration | `front_end/tests.rs` lists every file, not one per declaration | port |
-| AstBuilderTest | 60 | the AST builder's checks and messages, and types, widths, offsets, initial values | the unescape and digit cases in `lex/literal.rs`; the rest only in dampfrRefusedDiff and dampfrFrontendDiff | port: `frontend/tests/ast_builder.rs` |
+| AstBuilderTest | 60 | the AST builder's checks and messages, and types, widths, offsets, initial values | `frontend/tests/ast_builder.rs`: the same 60; the unescape and digit cases also in `lex/literal/tests.rs` | covered |
 | ConstexprTest | 7 | `constexpr` refused and folded | dampfrRefusedDiff | port, small |
 | ConversionWarningTest | 2 | the overflow warnings are gcc's; a warning does not stop the build | dampfrRefusedDiff | port: needs gcc |
 | ParserTest | 3 | dampf's `stdint.h` parses; errors at the original line; host macros gone | dampfrFrontendDiff, dampfrRefusedDiff | port: the line and the macros; ANTLR's text is obsolete |
