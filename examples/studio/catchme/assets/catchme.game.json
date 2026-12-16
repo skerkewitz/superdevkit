@@ -1,0 +1,14 @@
+{
+  "game": 1,
+  "pools": {
+    "actor": { "size": 5, "kinds": ["mouse", "cat"] },
+    "bonus": { "size": 1, "kinds": ["cheese"] }
+  },
+  "variables": {
+    "score": [0, 99999999],
+    "best": { "range": [0, 99999999], "start": 5000, "saved": true },
+    "lives": [0, 9],
+    "level": [1, 99]
+  },
+  "save": "CM"
+}

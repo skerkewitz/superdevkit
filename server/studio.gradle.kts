@@ -47,6 +47,23 @@ val studioRustVersion = provider {
     }.getOrDefault("")
 }
 
+// superdevkit-game, the studio's asset compiler (server/game): superdevkit build runs it for a project with
+// [assets], and the installation has it in bin/ (cli/build.gradle.kts), as it has dampfr
+tasks.register("studioGameBuild") {
+    group = "build"
+    description = "Builds the studio's asset compiler, superdevkit-game (cargo build --release)"
+    val log = layout.buildDirectory.file("studioGameBuild/output.txt")
+    inputs.files(fileTree(studioServer) { include("game/**", "json/**", "map/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml") })
+    val exe = if (System.getProperty("os.name").lowercase().startsWith("windows")) ".exe" else ""
+    outputs.file(studioServer.file("target/release/superdevkit-game$exe"))
+    outputs.file(log)
+    onlyIf { studioToolAvailable(studioServer, "cargo") }
+    doLast {
+        val out = log.get().asFile.also { it.delete() }
+        if (studioRun(studioServer, out, "cargo", "build", "--release", "-p", "superdevkit-game") != 0) failWithLog(name, out, "cargo build")
+    }
+}
+
 val studioServerTest = tasks.register("studioServerTest") {
     group = "verification"
     description = "Runs the studio server's tests (cargo test in server/)"

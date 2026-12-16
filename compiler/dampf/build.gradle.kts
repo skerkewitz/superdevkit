@@ -67,7 +67,7 @@ tasks.test {
     // BookSourcesTest, AdrTest and the game's tests did not run again.
     inputs.files(
         rootProject.fileTree("docs") { exclude("book/node_modules/**", "book/.vitepress/cache/**", "book/.vitepress/dist/**") },
-        rootProject.fileTree("doc-specs"), rootProject.fileTree("examples") { exclude("*/build/**") },
+        rootProject.fileTree("doc-specs"), rootProject.fileTree("examples") { exclude("*/build/**", "studio/*/build/**") },
         rootProject.fileTree("reference"), rootProject.fileTree("tools"), rootProject.fileTree("dev"),
         rootProject.fileTree("lib"), rootProject.file("README.md"), rootProject.file("CLAUDE.md"),
     ).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("documentsAndExamples")

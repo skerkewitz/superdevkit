@@ -13,7 +13,7 @@ import java.util.stream.Stream;
 
 /**
  * What an installation was built from: the SHA-256 of the sources that go into its jars (dampf's and
- * the command's, with the Gradle files), each file as its path in the repository and its bytes, in
+ * the command's, with the Gradle files) and its programs (dampfr, superdevkit-game), each file as its path in the repository and its bytes, in
  * the order of the paths. {@code ./gradlew installDist} writes it into the installation as {@code
  * sources.stamp} (cli/build.gradle.kts); {@link Kit#of} compares it with the repository a project
  * builds with, so an installed command older than the kit's sources says so at once, instead of
@@ -28,7 +28,8 @@ public final class SourceStamp {
 
     /** The files and folders of a repository whose sources the stamp covers. */
     static final List<String> SOURCES = List.of("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts",
-            "compiler/dampf/build.gradle.kts", "cli/src/main", "compiler/dampf/src/main", "compiler/dampfr");
+            "compiler/dampf/build.gradle.kts", "cli/src/main", "compiler/dampf/src/main", "compiler/dampfr",
+            "server/Cargo.lock", "server/game", "server/json", "server/map");
     /** What Cargo builds into, not a source. */
     private static final String CARGO_TARGET = "compiler/dampfr/target/";
 

@@ -1,0 +1,15 @@
+ticks 1500
+# the save RAM at power-on: a high score of 120 ("CM", 120, the check byte), which the play beats;
+# the rest of the lines are examples/catchme's, so that StudioExamplesTest can compare their pictures
+sram 434d7800000008
+shot 60
+press 120 124 start
+shot 200
+press 250 420 left
+press 420 600 down
+press 600 800 right
+press 800 1000 up
+press 1000 1200 left
+shot 700
+shot 1100
+shot 1499

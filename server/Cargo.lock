@@ -655,6 +655,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "superdevkit-game"
+version = "0.1.0"
+dependencies = [
+ "superdevkit-json",
+ "superdevkit-map",
+ "tempfile",
+]
+
+[[package]]
 name = "superdevkit-json"
 version = "0.1.0"
 

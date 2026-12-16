@@ -1,0 +1,20 @@
+{
+  "actor": 1,
+  "fields": {
+    "dir": ["right", "up", "left", "down", "none"],
+    "sub": [0, 63],
+    "mode": ["home", "leaving", "chase", "scared", "eyes"],
+    "wait": [0, 3600],
+    "corner": ["top_left", "top_right", "bottom_left", "bottom_right"],
+    "chase": ["direct", "ahead", "wander", "shy"],
+    "fur": [0, 7]
+  },
+  "spawn": {
+    "maze": {
+      "ginger": { "chase": "direct", "fur": 1 },
+      "black": { "chase": "ahead", "fur": 2 },
+      "white": { "chase": "wander", "fur": 3 },
+      "brown": { "chase": "shy", "fur": 4 }
+    }
+  }
+}

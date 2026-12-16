@@ -101,6 +101,21 @@ class ProjectTest {
         assertEquals(installation.resolve("dampfr.exe"), repository.dampfr(tmp.resolve("installation"), "Windows 11"));
     }
 
+    @Test
+    void theAssetCompilerIsFoundAsDampfrIs() throws Exception {
+        Kit repository = new Kit(Path.of("").toAbsolutePath());
+        Path installation = Files.createDirectories(tmp.resolve("installation/bin"));
+        String none = assertThrows(Build.Failure.class, () -> new Kit(tmp).game(tmp.resolve("installation"), "Linux")).getMessage();
+        assertEquals("no superdevkit-game at " + installation.resolve("superdevkit-game")
+                + ": it is built with Cargo (./gradlew installDist in the kit's repository, with Rust installed)", none);
+        Path built = repository.home().resolve("server/target/release/superdevkit-game");
+        if (Files.isRegularFile(built)) {
+            assertEquals(built, repository.game(tmp.resolve("installation"), "Linux"));
+        }
+        Files.writeString(installation.resolve("superdevkit-game.exe"), "");
+        assertEquals(installation.resolve("superdevkit-game.exe"), repository.game(tmp.resolve("installation"), "Windows 11"));
+    }
+
     private static String run(String... args) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(), err = new ByteArrayOutputStream();
         int status = superdevkit.MainAccess.run(args, new PrintStream(out), new PrintStream(err));
@@ -205,6 +220,21 @@ class ProjectTest {
         assertTrue(error(head + "[levels]\nmap = []\n").contains("unknown key 'map'"));
         assertTrue(error(head + "[graphics]\ntiles = [\"a/Maze.png\"]\n[levels]\nmaps = [\"a/maze.map.json\"]\n").contains("maze.h is taken"));
         assertTrue(error(head + "[levels]\nmaps = [\"a/s.map.json\", \"b/s.map.json\"]\n").contains("s.h is taken"));
+    }
+
+    @Test
+    void assetFilesBecomeAssetsC() throws Exception {
+        String head = "name = \"g\"\nkit = \"..\"\nsources = [\"src\"]\n";
+        Project p = project(head + "[levels]\nmaps = [\"a/maze.map.json\"]\n[assets]\nfolders = [\"a\", \"more\"]\n");
+        assertEquals(List.of("a", "more"), p.assets());
+        assertTrue(p.generates());
+        // after the level files, whose headers assets.c includes
+        assertEquals(List.of("a/maze.map.json maze build/gen", "a more build/gen/assets.c, assets.h"),
+                Build.assets(p).stream().map(Build.Step::line).toList());
+        assertEquals(List.of(p.gen().resolve("assets.c")), Build.gameSources(project(head.replace("src", "") + "[assets]\nfolders = [\"a\"]\n")));
+        assertTrue(error(head + "[assets]\nfolders = []\n").contains("[assets] folders names the folders"));
+        assertTrue(error(head + "[assets]\nfolder = [\"a\"]\n").contains("unknown key 'folder'"));
+        assertTrue(error(head + "[graphics]\ntiles = [\"a/assets.png\"]\n[assets]\nfolders = [\"a\"]\n").contains("a picture is called assets"));
     }
 
     @Test

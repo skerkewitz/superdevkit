@@ -52,22 +52,11 @@ pub fn second_bank(module: &Module, pinned: &HashSet<String>) -> Result<Vec<Stri
         return Err(Overflow {
             symbol: largest_left.map(str::to_string),
             message: format!("the variables need {} bytes, more than RAM holds: {} in bank ${:02X} and {} in bank ${:02X}",
-                grouped(total), grouped(first), snes::VARIABLE_BANK, grouped(second), snes::SECOND_VARIABLE_BANK),
+                snes::grouped(total), snes::grouped(first), snes::VARIABLE_BANK, snes::grouped(second),
+                snes::SECOND_VARIABLE_BANK),
         });
     }
     Ok(out)
-}
-
-/// A number with commas between its thousands.
-fn grouped(n: i64) -> String {
-    let digits = n.to_string();
-    let first = (digits.len() - 1) % 3 + 1;
-    let (mut out, mut rest) = (digits[..first].to_string(), &digits[first..]);
-    while !rest.is_empty() {
-        out = format!("{out},{}", &rest[..3]);
-        rest = &rest[3..];
-    }
-    out
 }
 
 #[cfg(test)]
