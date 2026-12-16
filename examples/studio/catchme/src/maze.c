@@ -36,7 +36,6 @@ static const char FONT[] = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:.";
 uint8_t maze[MAZE_H][MAZE_W];
 uint8_t maze_crumbs;
 uint8_t maze_number;
-uint8_t door_x, door_y;
 uint16_t bg_map[32 * 32];
 uint8_t bg_map_dirty;
 

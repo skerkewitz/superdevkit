@@ -20,7 +20,8 @@ import org.junit.jupiter.api.io.TempDir;
  * from them alone. So everything a game reaches has a Doxygen comment of its own: a header its
  * {@code @file} block, a function, a type or a variable a {@code /** ... *}{@code /} block right
  * before it, a struct's field and a macro a {@code /**<} comment on its line, or a macro the block
- * right before it or the {@code @{ ... @}} group it is in. And Doxygen (lib/doxygen/Doxyfile)
+ * right before it or the {@code @{ ... @}} group it is in. The body of a {@code static inline}
+ * function (its locals) is the function's, documented with it. And Doxygen (lib/doxygen/Doxyfile)
  * builds its HTML from them without a warning, where it is installed.
  */
 class LibDocTest {
@@ -47,9 +48,15 @@ class LibDocTest {
             boolean inStruct = false;
             String guard = "SDEVKIT_" + name.replace(".h", "").toUpperCase() + "_H";
             boolean inMacro = false;
+            int body = 0;   // the depth of braces in a function's body, which starts with a line "{"
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
                 String t = line.strip();
+                if (body > 0 || (t.equals("{") && !inComment && !inStruct)) {
+                    body += count(t, "{") - count(t, "}");
+                    docJustEnded = false;
+                    continue;
+                }
                 if (inMacro) {   // a macro's body, documented with the macro
                     inMacro = t.endsWith("\\");
                     continue;

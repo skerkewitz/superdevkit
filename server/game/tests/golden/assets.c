@@ -3,9 +3,209 @@
 #include "sdevkit/snes.h"
 #include "assets.h"
 #include "maze.h"
+#include "sdevkit/game/grid.h"
+#include "catchme.h"
+#include "sdevkit/game/random.h"
 
 Actor actor_pool[ACTOR_POOL_SIZE];
 Bonus bonus_pool[BONUS_POOL_SIZE];
+uint16_t sdevkit_random_state = 0xACE1;   /* sdevkit/game/random.h */
+
+/* --- walking on the map maze: the kinds of cell each set of walls holds ------------------------------- */
+static const uint8_t WALK_WALLS[2][MAZE_KIND_COUNT] = {
+    { 0, 1, 0, 0, 1, 1 },   /* wall, door, house */
+    { 0, 1, 0, 0, 0, 0 },   /* wall */
+};
+
+static bool sdevkit_grid_open(int8_t cell_x, int8_t cell_y, uint8_t dir, uint8_t pass)
+{
+    return !WALK_WALLS[pass][maze_cell((int8_t)(cell_x + SDEVKIT_GRID_DX[dir]), (int8_t)(cell_y + SDEVKIT_GRID_DY[dir]))];
+}
+
+static void mouse_on_spawn(Actor *a)
+{
+    a->dir = DIR_LEFT;
+    a->want = WANT_LEFT;
+}
+
+static void mouse_on_tick(Actor *a)
+{
+    if (sdevkit_grid_pad_dir(0) != WANT_NONE) {
+        a->want = sdevkit_grid_pad_dir(0);
+    }
+    if (a->want == sdevkit_grid_reverse(a->dir)) {
+        a->dir = a->want;
+    }
+}
+
+static void mouse_on_cell(Actor *a)
+{
+    if (((int8_t)(a->x >> 4) >= 0) && ((int8_t)(a->x >> 4) < MAZE_WIDTH)) {
+        eat((uint8_t)((int8_t)(a->x >> 4)), (uint8_t)((int8_t)(a->y >> 4)));
+    }
+    if ((a->want != WANT_NONE) && sdevkit_grid_can_go((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), 0, a->want)) {
+        a->dir = a->want;
+    }
+}
+
+void mouse_tick(Actor *a)
+{
+    uint8_t speed;
+
+    mouse_on_tick(a);
+    speed = (uint8_t)((15 + level) < 23 ? (15 + level) : 23);
+    a->sub = (uint8_t)(a->sub + speed);
+    while (a->sub >= 16) {   /* a pixel at a time: on a cell, it may turn */
+        a->sub = (uint8_t)(a->sub - 16);
+        if ((a->x & 15) == 0 && (a->y & 15) == 0) {
+            mouse_on_cell(a);
+            if (!sdevkit_grid_open((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0)) {
+                a->sub = 0;   /* against a wall: it waits there */
+                return;
+            }
+        }
+        a->x = (int16_t)(a->x + SDEVKIT_GRID_DX[a->dir]);
+        a->y = (int16_t)(a->y + SDEVKIT_GRID_DY[a->dir]);
+        if (a->x < -MAZE_CELL) {   /* off one side of the map, back on the other */
+            a->x = (int16_t)(a->x + MAZE_WIDTH * MAZE_CELL + MAZE_CELL);
+        } else if (a->x > MAZE_WIDTH * MAZE_CELL) {
+            a->x = (int16_t)(a->x - MAZE_WIDTH * MAZE_CELL - MAZE_CELL);
+        }
+    }
+}
+
+/* The set of walls (WALK_WALLS) of each state of cat. */
+static const uint8_t CAT_PASS[5] = { 0, 1, 0, 0, 0 };
+
+static void cat_on_spawn(Actor *a)
+{
+    a->corner_x = (uint8_t)((a->corner == CORNER_TOP_RIGHT) || (a->corner == CORNER_BOTTOM_RIGHT) ? (MAZE_WIDTH - 1) : 0);
+    a->corner_y = (uint8_t)((a->corner == CORNER_BOTTOM_LEFT) || (a->corner == CORNER_BOTTOM_RIGHT) ? (MAZE_HEIGHT - 1) : 0);
+    if (maze_cell((int8_t)(a->x >> 4), (int8_t)(a->y >> 4)) == MAZE_KIND_HOUSE) {
+        a->state = CAT_HOME;
+        a->dir = DIR_UP;
+    } else {
+        a->state = CAT_CHASE;
+        a->dir = DIR_LEFT;
+    }
+}
+
+static void cat_on_tick(Actor *a)
+{
+    if ((a->state == CAT_SCARED) && (scared_left == 0)) {
+        a->state = CAT_CHASE;
+    }
+    if ((a->state == CAT_CHASE) && (scatter != was_scatter)) {
+        a->dir = sdevkit_grid_reverse(a->dir);
+    }
+    switch (a->state) {
+    case CAT_HOME:
+        if (a->wait > 0) {
+            a->wait = (uint16_t)(a->wait - 1);
+        } else {
+            a->state = CAT_LEAVING;
+        }
+        break;
+    }
+}
+
+void cat_scare(Actor *a)
+{
+    if (a->state == CAT_CHASE) {
+        a->state = CAT_SCARED;
+        a->dir = sdevkit_grid_reverse(a->dir);
+    }
+}
+
+static void cat_on_cell(Actor *a)
+{
+    switch (a->state) {
+    case CAT_LEAVING:
+        if ((int8_t)(a->y >> 4) < door_y) {
+            if (scared_left > 0) {
+                a->state = CAT_SCARED;
+            } else {
+                a->state = CAT_CHASE;
+            }
+            a->dir = (uint8_t)((sdevkit_random() % 2) == 1 ? DIR_LEFT : DIR_RIGHT);
+            return;
+        }
+        if (sdevkit_grid_can_go((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), 1, DIR_UP)) {
+            a->dir = DIR_UP;
+        } else {
+            a->dir = (uint8_t)((int8_t)(a->x >> 4) > door_x ? DIR_LEFT : DIR_RIGHT);
+        }
+        break;
+    case CAT_CHASE:
+        if (scatter == 1) {
+            a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0, a->corner_x, a->corner_y);
+        } else if (a->chase == CHASE_DIRECT) {
+            a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0, (int8_t)(mouse.x >> 4), (int8_t)(mouse.y >> 4));
+        } else if (a->chase == CHASE_AHEAD) {
+            a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0, (int8_t)((int8_t)(mouse.x >> 4) + (3 * sdevkit_grid_step_x(mouse.dir))), (int8_t)((int8_t)(mouse.y >> 4) + (3 * sdevkit_grid_step_y(mouse.dir))));
+        } else if (a->chase == CHASE_WANDER) {
+            a->dir = sdevkit_grid_wander((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0);
+        } else if (sdevkit_grid_within((int16_t)((int8_t)(a->x >> 4)), (int16_t)((int8_t)(a->y >> 4)), (int16_t)((int8_t)(mouse.x >> 4)), (int16_t)((int8_t)(mouse.y >> 4)), 5)) {
+            a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0, a->corner_x, a->corner_y);
+        } else {
+            a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0, (int8_t)(mouse.x >> 4), (int8_t)(mouse.y >> 4));
+        }
+        break;
+    case CAT_SCARED:
+        a->dir = sdevkit_grid_wander((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0);
+        break;
+    case CAT_EYES:
+        if (((int8_t)(a->y >> 4) == (door_y + 1)) && ((int8_t)(a->x >> 4) == door_x)) {
+            a->state = CAT_LEAVING;
+            a->dir = DIR_UP;
+        } else if (((int8_t)(a->x >> 4) == door_x) && (((int8_t)(a->y >> 4) == (door_y - 1)) || ((int8_t)(a->y >> 4) == door_y))) {
+            a->dir = DIR_DOWN;
+        } else {
+            a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0, door_x, (int8_t)(door_y - 1));
+        }
+        break;
+    }
+}
+
+void cat_tick(Actor *a)
+{
+    uint8_t speed;
+
+    cat_on_tick(a);
+    switch (a->state) {
+    case CAT_HOME:
+        speed = 0;
+        break;
+    case CAT_LEAVING:
+        speed = 8;
+        break;
+    case CAT_CHASE:
+        speed = (uint8_t)(((a->x < 16) || (a->x > 224)) && maze_tunnel((uint8_t)((int8_t)(a->y >> 4))) ? 8 : ((14 + level) < 22 ? (14 + level) : 22));
+        break;
+    case CAT_SCARED:
+        speed = 8;
+        break;
+    case CAT_EYES:
+        speed = 32;
+        break;
+    default:
+        speed = 0;
+    }
+    a->sub = (uint8_t)(a->sub + speed);
+    while (a->sub >= 16) {   /* a pixel at a time: on a cell, it may turn */
+        a->sub = (uint8_t)(a->sub - 16);
+        if ((a->x & 15) == 0 && (a->y & 15) == 0) {
+            cat_on_cell(a);
+        }
+        a->x = (int16_t)(a->x + SDEVKIT_GRID_DX[a->dir]);
+        a->y = (int16_t)(a->y + SDEVKIT_GRID_DY[a->dir]);
+        if (a->x < -MAZE_CELL) {   /* off one side of the map, back on the other */
+            a->x = (int16_t)(a->x + MAZE_WIDTH * MAZE_CELL + MAZE_CELL);
+        } else if (a->x > MAZE_WIDTH * MAZE_CELL) {
+            a->x = (int16_t)(a->x - MAZE_WIDTH * MAZE_CELL - MAZE_CELL);
+        }
+    }
+}
 
 /* --- maze_spawn ---------------------------------------------------------------------------------- */
 /* Where an actor of actor comes from: the level, its kind and place, what its type of object gives. */
@@ -90,12 +290,30 @@ void maze_spawn(uint8_t number)
         a->palette = s->palette;
         a->shown = s->shown;
     }
+    for (i = 0; i < ACTOR_POOL_SIZE; i++) {
+        Actor *a = &actor_pool[i];
+
+        switch (a->kind) {
+        case KIND_MOUSE:
+            mouse_on_spawn(a);
+            break;
+        case KIND_CAT:
+            cat_on_spawn(a);
+            break;
+        }
+    }
 }
 
 uint32_t score;
 uint32_t best = 5000;
 uint8_t lives;
 uint8_t level = 1;
+uint16_t scared_left;
+uint16_t phase;
+uint8_t scatter;
+uint8_t was_scatter;
+uint8_t door_x;
+uint8_t door_y;
 
 /* --- the save RAM ------------------------------------------------------------------------------- */
 static uint8_t save_sum(const uint8_t *s)
@@ -167,16 +385,60 @@ static void put(uint16_t o, int16_t x, int16_t y, uint16_t tile, uint8_t palette
     }
 }
 
+
+uint16_t assets_clock;
+/* Which group of time and length each animation plays in by the clock (from 1), 0 for none: its frame is the actor's. */
+static const uint8_t ANIM_CLOCK[ANIM_COUNT] = {
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+};
+
+/* How an actor looks now: what its kind and its state say. */
+static void look_actor(Actor *a)
+{
+    switch (a->kind) {
+    case KIND_MOUSE:
+        a->anim = (uint8_t)(ANIM_MOUSE_RIGHT + a->dir);
+        a->palette = (uint8_t)(scared_left > 0 ? 6 : 0);
+        break;
+    case KIND_CAT:
+        switch (a->state) {
+        case CAT_HOME:
+            a->anim = ANIM_CAT_DOWN;
+            a->palette = a->fur;
+            break;
+        case CAT_LEAVING:
+            a->anim = ANIM_CAT_DOWN;
+            a->palette = a->fur;
+            break;
+        case CAT_CHASE:
+            a->anim = (uint8_t)(ANIM_CAT_RIGHT + a->dir);
+            a->palette = a->fur;
+            break;
+        case CAT_SCARED:
+            a->anim = ANIM_SCARED;
+            a->palette = (uint8_t)((scared_left < 120) && (((assets_clock / 8) % 2) == 1) ? 3 : 5);
+            break;
+        case CAT_EYES:
+            a->anim = (uint8_t)(ANIM_EYES_RIGHT + a->dir);
+            a->palette = 5;
+            break;
+        }
+        break;
+    }
+}
+
 void assets_sprites(int16_t dx, int16_t dy)
 {
     uint8_t i;
+    uint8_t now = (uint8_t)((assets_clock / 8) % 2);   /* 8 ticks a frame, 2 frames */
 
     for (i = 0; i < ACTOR_POOL_SIZE; i++) {
-        const Actor *a = &actor_pool[i];
+        Actor *a = &actor_pool[i];
         uint16_t o = (uint16_t)(i * 4);
 
         if (a->shown) {
-            put(o, (int16_t)(a->x + dx), (int16_t)(a->y + dy), ANIM_TILE[ANIM_START[a->anim] + a->frame], a->palette);
+            look_actor(a);
+            put(o, (int16_t)(a->x + dx), (int16_t)(a->y + dy), ANIM_TILE[ANIM_START[a->anim] + (ANIM_CLOCK[a->anim] ? now : a->frame)], a->palette);
         } else {
             assets_oam[o + 1] = SDEVKIT_OAM_HIDE_Y;
         }
@@ -187,7 +449,7 @@ void assets_sprites(int16_t dx, int16_t dy)
         uint16_t o = (uint16_t)(20 + i * 4);
 
         if (a->shown) {
-            put(o, (int16_t)(a->x + dx), (int16_t)(a->y + dy), ANIM_TILE[ANIM_START[a->anim] + a->frame], a->palette);
+            put(o, (int16_t)(a->x + dx), (int16_t)(a->y + dy), ANIM_TILE[ANIM_START[a->anim] + (ANIM_CLOCK[a->anim] ? now : a->frame)], a->palette);
         } else {
             assets_oam[o + 1] = SDEVKIT_OAM_HIDE_Y;
         }

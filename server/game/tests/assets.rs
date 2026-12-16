@@ -89,7 +89,9 @@ impl Project {
 
     fn build(&self) -> Result<Output, String> {
         let maps = [LevelFile { file: "assets/stage.map.json".into(), name: "stage".into() }];
-        build(&Input { root: self.dir.path(), folders: &["assets".to_string()], maps: &maps }).map_err(|f| f.0)
+        let library = repo().join("lib/include");
+        build(&Input { root: self.dir.path(), folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &["src".to_string()] })
+            .map_err(|f| f.0)
     }
 
     fn fails(&self) -> String {
@@ -183,7 +185,7 @@ fn the_messages() {
         (
             "assets/game.game.json",
             "{\n  \"game\": 1,\n  \"pool\": {}\n}",
-            "assets/game.game.json:3: the game file has no 'pool' (it has game, pools, variables, save)",
+            "assets/game.game.json:3: the game file has no 'pool' (it has game, pools, variables, save, headers)",
         ),
         ("assets/game.game.json", r#"{ "pools": {} }"#, "assets/game.game.json:1: \"game\": 1 is missing, the version of the format"),
         (
@@ -315,7 +317,8 @@ fn the_files_of_a_project() {
 fn the_studio_catchme() {
     let root = repo().join("examples/studio/catchme");
     let maps = [LevelFile { file: "assets/maze.map.json".into(), name: "maze".into() }];
-    let o = build(&Input { root: &root, folders: &["assets".to_string()], maps: &maps }).unwrap();
+    let library = repo().join("lib/include");
+    let o = build(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &["src".to_string()] }).unwrap();
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     for (name, text) in [("assets.h", &o.header), ("assets.c", &o.source)] {
         let file = golden.join(name);
@@ -325,4 +328,216 @@ fn the_studio_catchme() {
         }
         assert_eq!(&std::fs::read_to_string(&file).unwrap(), text, "{name}: GAME_GOLDEN=1 cargo test writes it anew");
     }
+}
+
+// --- behaviour ---------------------------------------------------------------------------------------------
+
+/// A level file with walls and doors: a hero, bats.
+const WALLS: &str = r##"{
+  "map_lab": 1,
+  "cell": 16,
+  "kinds": [{ "char": " ", "name": "empty" }, { "char": "#", "name": "wall" }, { "char": "-", "name": "door" }],
+  "objects": {
+    "hero": { "snap": 16, "count": [1, 1] },
+    "bat": { "snap": 16 }
+  },
+  "levels": [
+    { "name": "one", "rows": ["# -"], "objects": [{ "type": "hero", "x": 16, "y": 0 }, { "type": "bat", "x": 32, "y": 0 }] },
+    { "name": "two", "rows": ["   "], "objects": [{ "type": "hero", "x": 0, "y": 0 }] }
+  ]
+}
+"##;
+
+const HERO: &str = r#"{
+  "actor": 1,
+  "one": true,
+  "fields": { "want": ["right", "up", "left", "down", "none"] },
+  "walk": { "map": "stage", "walls": ["wall", "door"], "stop_at_walls": true, "speed": "min(16 + score, 32)" },
+  "look": { "anim": "hero_walk", "palette": "if(score > 10, 1, 0)" },
+  "on": {
+    "spawn": [{ "set": "dir", "to": "left" }],
+    "tick": [{ "if": "pad_dir(0) != none", "then": [{ "set": "want", "to": "pad_dir(0)" }] }],
+    "cell": [
+      { "do": "hit(cell_x)" },
+      { "if": "can_go(want)", "then": [{ "set": "dir", "to": "want" }] }
+    ]
+  },
+  "spawn": { "stage": { "hero": {} } }
+}"#;
+
+const BAT: &str = r#"{
+  "actor": 1,
+  "fields": { "wait": [0, 300] },
+  "walk": { "map": "stage", "walls": ["wall", "door"], "wrap": true, "speed": 8 },
+  "on": {
+    "tick": [{ "if": "state = fly and timer = 0", "then": [{ "go": "rest" }], "stop": true }],
+    "scare": [{ "set": "dir", "to": "reverse(dir)" }]
+  },
+  "states": {
+    "fly": {
+      "passes": ["door"],
+      "look": { "anim": "bat" },
+      "on": {
+        "cell": [
+          { "if": "hero.cell_x < cell_x", "then": [{ "set": "dir", "to": "left" }] },
+          { "otherwise": true, "if": "cell(cell_x + 1, cell_y) = wall", "then": [{ "set": "dir", "to": "towards(hero.cell_x, hero.cell_y)" }] },
+          { "otherwise": true, "then": [{ "set": "dir", "to": "wander()" }] }
+        ]
+      }
+    },
+    "rest": {
+      "speed": 0,
+      "look": { "anim": "hero_walk", "frame": 1 },
+      "on": { "tick": [{ "if": "wait > 0", "then": [{ "set": "wait", "to": "wait - 1" }] }, { "otherwise": true, "then": [{ "go": "fly" }] }] }
+    }
+  },
+  "spawn": { "stage": { "bat": { "wait": 60 } } }
+}"#;
+
+/// The small project with behaviour: the hero walks and stops at walls, the bats fly through doors and rest.
+fn behaving() -> Project {
+    let p = Project::new();
+    p.write("assets/stage.map.json", WALLS);
+    p.write(
+        "assets/game.game.json",
+        r#"{
+  "game": 1,
+  "pools": { "actor": { "size": 4, "kinds": ["hero", "bat"] } },
+  "variables": { "score": [0, 999], "timer": [0, 60] },
+  "headers": ["game.h"]
+}"#,
+    );
+    p.write(
+        "assets/sprites.anim.json",
+        r#"{ "anim": 1, "sheet": "assets/sprites.png", "size": 16, "animations": { "hero_walk": { "frames": [0, 1], "time": 4 }, "bat": { "frames": [2] } } }"#,
+    );
+    p.write("assets/hero.actor.json", HERO);
+    p.write("assets/bat.actor.json", BAT);
+    std::fs::create_dir_all(p.dir.path().join("src")).unwrap();
+    p.write("src/game.h", "/* @studio action hit(x): the hero hits the column x */\nvoid hit(int8_t x);\n");
+    p
+}
+
+#[test]
+fn states_rows_and_walking() {
+    let o = behaving().build().unwrap();
+    let (h, c) = (&o.header, &o.source);
+    for line in [
+        "uint8_t stage_cell(int8_t x, int8_t y);",
+        "enum { STAGE_KIND_EMPTY, STAGE_KIND_WALL, STAGE_KIND_DOOR };   /* the kinds of cell of stage, in a formula cell(x, y) = door */",
+        "#define hero (actor_pool[0])   /* the one hero */",
+        "void hero_tick(Actor *a);   /* a tick of an actor hero: its rows of tick, then it walks */",
+        "enum { BAT_FLY, BAT_REST };   /* the states of bat: its state */",
+        "void bat_scare(Actor *a);   /* an actor bat: its rows of the event scare */",
+        "extern uint16_t assets_clock;",
+        "    uint8_t state;          /* the state: BAT_* (bat) */",
+    ] {
+        assert!(h.contains(line), "{line}\n{h}");
+    }
+    for line in [
+        "#include \"sdevkit/game/grid.h\"",
+        "#include \"game.h\"",
+        "uint16_t sdevkit_random_state = 0xACE1;   /* sdevkit/game/random.h */",
+        // the walls: the hero's and the resting bat's, the flying bat's
+        "    { 0, 1, 1 },   /* wall, door */",
+        "    { 0, 1, 0 },   /* wall */",
+        "static const uint8_t BAT_PASS[2] = { 1, 0 };",
+        // a row that stops the event
+        "    if ((a->state == BAT_FLY) && (timer == 0)) {\n        a->state = BAT_REST;\n        return;\n    }",
+        // otherwise with an if, and without
+        "        if ((int8_t)(hero.x >> 4) < (int8_t)(a->x >> 4)) {\n            a->dir = DIR_LEFT;\n        } else if (stage_cell((int8_t)((int8_t)(a->x >> 4) + 1), (int8_t)(a->y >> 4)) == STAGE_KIND_WALL) {",
+        "        } else {\n            a->dir = sdevkit_grid_wander((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 1);\n        }",
+        // a value of the library takes the actor's cell, direction and walls
+        "a->dir = sdevkit_grid_towards((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 1, (int8_t)(hero.x >> 4), (int8_t)(hero.y >> 4));",
+        // the game's action, a choice by its field
+        "    hit((int8_t)(a->x >> 4));",
+        "    if (sdevkit_grid_can_go((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), 0, a->want)) {",
+        "    if (sdevkit_grid_pad_dir(0) != WANT_NONE) {",
+        // the speeds, by state
+        "    case BAT_REST:\n        speed = 0;",
+        "    speed = (uint8_t)((16 + score) < 32 ? (16 + score) : 32);",
+        // stops at walls, and the bats come back on the other side
+        "            if (!sdevkit_grid_open((int8_t)(a->x >> 4), (int8_t)(a->y >> 4), a->dir, 0)) {",
+        "        if (a->x < -STAGE_CELL) {",
+        // the spawn event once the actors are in their slots
+        "        case KIND_HERO:\n            hero_on_spawn(a);",
+        // the looks, before the drawing
+        "        a->palette = (uint8_t)(score > 10 ? 1 : 0);",
+        "        case BAT_REST:\n            a->anim = ANIM_HERO_WALK;\n            a->frame = 1;",
+        "            look_actor(a);",
+        "    uint8_t now = (uint8_t)((assets_clock / 4) % 2);   /* 4 ticks a frame, 2 frames */",
+        "ANIM_TILE[ANIM_START[a->anim] + (ANIM_CLOCK[a->anim] ? now : a->frame)]",
+    ] {
+        assert!(c.contains(line), "{line}\n{c}");
+    }
+    assert!(!c.contains("hero.x >> 4) + 1"), "{c}");
+}
+
+#[test]
+fn the_messages_of_behaviour() {
+    let bat = |from: &str, to: &str| {
+        assert!(BAT.contains(from), "{from}");
+        BAT.replacen(from, to, 1)
+    };
+    let hero = |from: &str, to: &str| {
+        assert!(HERO.contains(from), "{from}");
+        HERO.replacen(from, to, 1)
+    };
+    // where an entry of the kit's library is, as messages name it
+    let grid = std::fs::read_to_string(repo().join("lib/include/sdevkit/game/grid.h")).unwrap();
+    let at = |entry: &str| format!("sdevkit/game/grid.h:{}", grid.lines().position(|l| l.contains(&format!("@studio value {entry}("))).unwrap() + 1);
+    let reverse = format!("assets/bat.actor.json:7: reverse(): reverse takes 1: reverse(dir) ({})", at("reverse"));
+    let towards = format!("src/game.h:1: towards is an entry of the menus already, at {}", at("towards"));
+    let cases: Vec<(&str, String, &str)> = vec![
+        ("assets/bat.actor.json", bat("timer = 0", "timer = = 0"), "assets/bat.actor.json:6: state = fly and timer = = 0: '=' cannot stand here"),
+        ("assets/bat.actor.json", bat("timer = 0", "clouds = 0"), "assets/bat.actor.json:6: state = fly and clouds = 0: there is no field, variable, choice, state or animation called clouds here"),
+        ("assets/bat.actor.json", bat("\"go\": \"rest\"", "\"go\": \"sleep\""), "assets/bat.actor.json:6: go sleep: bat has no state called sleep (it has fly, rest)"),
+        (
+            "assets/bat.actor.json",
+            bat("{ \"if\": \"hero.cell_x < cell_x\"", "{ \"otherwise\": true, \"if\": \"hero.cell_x < cell_x\""),
+            "assets/bat.actor.json:15: an otherwise row follows a row with an if",
+        ),
+        ("assets/bat.actor.json", bat("\"wrap\": true, \"speed\": 8", "\"wrap\": true"), "assets/bat.actor.json:4: walk has no \"speed\": sixteenths of a pixel a tick (the state fly has none)"),
+        ("assets/bat.actor.json", bat("\"passes\": [\"door\"]", "\"passes\": [\"water\"]"), "assets/bat.actor.json: water is no kind of cell of the map stage (it has empty, wall, door)"),
+        ("assets/bat.actor.json", bat("\"fields\": { \"wait\": [0, 300] }", "\"fields\": { \"wait\": [0, 300], \"dir\": [0, 3] }"), "assets/bat.actor.json:3: dir is walk's: an actor that walks has dir (right, up, left, down, none) and sub (0 to 255)"),
+        ("assets/bat.actor.json", bat("\"fields\": { \"wait\": [0, 300] }", "\"fields\": { \"wait\": [0, 300], \"state\": [0, 3] }"), "assets/bat.actor.json:3: state is the actor's state, one of its \"states\"; a field of its own needs another name"),
+        ("assets/bat.actor.json", bat("reverse(dir)", "reverse()"), &reverse),
+        ("assets/bat.actor.json", bat("reverse(dir)", "hit(1)"), "assets/bat.actor.json:7: hit(1): hit is an action: a row does it, { \"do\": \"hit(...)\" }"),
+        ("assets/bat.actor.json", bat("\"speed\": 0", "\"speed\": \"min(wander(), 3)\""), "assets/bat.actor.json:22: min(wander(), 3): min takes no calls, since it reads its values twice: give the call's value to a field first"),
+        ("assets/bat.actor.json", bat("hero.cell_x < cell_x", "bat.x < cell_x"), "assets/bat.actor.json:15: bat.x < cell_x: bat.x: the game may have many of bat; a formula names only a kind with \"one\": true"),
+        (
+            "assets/bat.actor.json",
+            r#"{ "actor": 1, "on": { "cell": [{ "set": "frame", "to": 1 }] }, "spawn": { "stage": { "bat": {} } } }"#.to_string(),
+            "assets/bat.actor.json: the event cell is walk's, when the actor stands on a cell, and bat does not walk",
+        ),
+        ("assets/hero.actor.json", hero("{ \"do\": \"hit(cell_x)\" }", "{ \"do\": \"can_go(up)\" }"), "assets/hero.actor.json:11: can_go(up): can_go is a condition, not an action: use it in a formula"),
+        ("assets/hero.actor.json", hero("\"map\": \"stage\"", "\"map\": \"cave\""), "assets/hero.actor.json:5: walk: no level file called cave in [levels] of superdevkit.toml"),
+        ("assets/hero.actor.json", hero("\"one\": true,", "\"one\": false,"), "assets/bat.actor.json:15: hero.cell_x < cell_x: hero.cell_x: the game may have many of hero; a formula names only a kind with \"one\": true"),
+        ("src/game.h", "/* @studio action towards(x): twice */\nvoid twice(int8_t x);\n".to_string(), &towards),
+    ];
+    for (file, text, message) in cases {
+        let p = behaving();
+        p.write(file, &text);
+        match p.build() {
+            Ok(_) => panic!("built, and should have failed with: {message}"),
+            Err(e) => assert_eq!(e, message, "{file}: {text}"),
+        }
+    }
+}
+
+#[test]
+fn a_kind_with_one_actor() {
+    // first in its pool, and once in every level that spawns into it
+    let p = behaving();
+    p.write("assets/game.game.json", r#"{ "game": 1, "pools": { "actor": { "size": 4, "kinds": ["bat", "hero"] } }, "variables": { "score": [0, 999], "timer": [0, 60] }, "headers": ["game.h"] }"#);
+    assert_eq!(
+        p.fails(),
+        "assets/hero.actor.json: hero has \"one\": true, and comes after a kind of many in the pool actor: the kinds with one actor come first, each in its slot"
+    );
+    let p = behaving();
+    p.write("assets/stage.map.json", &WALLS.replace(r#"{ "type": "hero", "x": 0, "y": 0 }"#, r#"{ "type": "bat", "x": 0, "y": 0 }"#).replace("\"count\": [1, 1]", "\"count\": [0, 1]"));
+    assert_eq!(
+        p.fails(),
+        "assets/hero.actor.json: hero has \"one\": true, and the level \"two\" of assets/stage.map.json spawns 0 of it; a kind with one actor has one in every level that spawns into its pool"
+    );
 }

@@ -1,5 +1,6 @@
 //! The C of a checked [`Model`]: `assets.h` and `assets.c`.
 
+use crate::behaviour::Compiled;
 use crate::{HEAD, Kind, Model, Output, Pool, SPARE, Set, SpawnType, Type, upper_id};
 
 /// Lines of C.
@@ -18,7 +19,7 @@ fn upper(s: &str) -> String {
 }
 
 /// The pool's type: its name with a capital.
-fn type_name(pool: &Pool) -> String {
+pub(crate) fn type_name(pool: &Pool) -> String {
     let mut c = pool.name.chars();
     c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default()
 }
@@ -44,6 +45,15 @@ fn struct_fields(pool: &Pool, kinds: &[Kind]) -> Vec<(String, String, String)> {
                     .map(|&k| kinds[k].name.as_str())
                     .collect();
                 let what = match &f.ty {
+                    _ if f.name == "state" => {
+                        let of: Vec<String> = pool
+                            .kinds
+                            .iter()
+                            .filter(|&&k| !kinds[k].behaviour.states.is_empty())
+                            .map(|&k| format!("{}_*", upper(&kinds[k].name)))
+                            .collect();
+                        format!("the state: {}", of.join(", "))
+                    }
                     Type::Range(lo, hi) => format!("{lo} to {hi}"),
                     Type::Choice(_) => format!("{}_*", upper(&f.name)),
                 };
@@ -128,7 +138,7 @@ fn spawn_value(kind: &Kind, t: &SpawnType, column: &str) -> String {
     }
 }
 
-pub(crate) fn generate(model: &Model) -> Output {
+pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
     let mut h = C::default();
     let mut c = C::default();
     let from = format!(
@@ -147,6 +157,12 @@ pub(crate) fn generate(model: &Model) -> Output {
     c.line("#include \"assets.h\"");
     for m in &model.maps {
         c.line(format!("#include \"{m}.h\""));
+    }
+    for i in &behaviour.includes {
+        c.line(format!("#include \"{i}\""));
+    }
+    for i in model.headers.iter().filter(|h| !behaviour.includes.contains(h)) {
+        c.line(format!("#include \"{i}\""));
     }
 
     // the animations
@@ -208,6 +224,21 @@ pub(crate) fn generate(model: &Model) -> Output {
             c.line(format!("{} {}_pool[{}_POOL_SIZE];", type_name(pool), pool.name, upper(&pool.name)));
         }
     }
+    if behaviour.includes.iter().any(|i| i.starts_with("sdevkit/game/")) {
+        c.line("uint16_t sdevkit_random_state = 0xACE1;   /* sdevkit/game/random.h */");
+    }
+
+    // the behaviours: states, events, walking
+    if !behaviour.header.is_empty() {
+        h.line("");
+        h.line("/* --- the behaviours: states, events, walking ------------------------------------------------------ */");
+        for l in &behaviour.header {
+            h.line(l);
+        }
+    }
+    for l in &behaviour.source {
+        c.line(l);
+    }
 
     // spawning
     for map in &model.maps {
@@ -216,7 +247,7 @@ pub(crate) fn generate(model: &Model) -> Output {
             "/* The actors that level `number` (from 0) of the level file {map} spawns: their pools start anew, every slot free and every field 0, then each object of the level fills the next slot. */"
         ));
         h.line(format!("void {map}_spawn(uint8_t number);"));
-        spawn_function(&mut c, model, map);
+        spawn_function(&mut c, model, map, &behaviour.spawned);
     }
 
     // the variables
@@ -262,9 +293,13 @@ pub(crate) fn generate(model: &Model) -> Output {
         h.line("/* --- the sprites: one slot of the sprite table for each slot of the pools, in the pools' order --- */");
         h.line("/* Every slot's sprite from its actor: one that is shown at (x + dx, y + dy) on the screen, with the frame of its animation and its palette; any other hidden. */");
         h.line("void assets_sprites(int16_t dx, int16_t dy);");
+        if model.anims.iter().any(|a| a.time.is_some()) {
+            h.line("/* The ticks the animations with a time play by: the game counts it, and holds it at 0 for their first frame. */");
+            h.line("extern uint16_t assets_clock;");
+        }
         h.line(format!("/* In the vblank handler: the {sprites} slots into OAM. */"));
         h.line("void assets_sprites_copy();");
-        sprite_functions(&mut c, model, sprites);
+        sprite_functions(&mut c, model, sprites, behaviour);
     }
 
     h.line("");
@@ -297,7 +332,7 @@ fn c_number(n: i64) -> String {
     n.to_string()
 }
 
-fn spawn_function(c: &mut C, model: &Model, map: &str) {
+fn spawn_function(c: &mut C, model: &Model, map: &str, spawned: &[Vec<(String, String)>]) {
     c.line("");
     c.line(format!("/* --- {map}_spawn ---------------------------------------------------------------------------------- */"));
     let mut pools_here = Vec::new();
@@ -353,11 +388,20 @@ fn spawn_function(c: &mut C, model: &Model, map: &str) {
         pools_here.push((pool, row_type, table, columns));
     }
     c.line("");
+    let has_events = model
+        .pools
+        .iter()
+        .enumerate()
+        .any(|(pi, p)| !spawned[pi].is_empty() && p.kinds.iter().any(|&k| model.kinds[k].spawns.iter().any(|s| s.map == map)));
     c.line(format!("void {map}_spawn(uint8_t number)"));
     c.line("{");
-    if !pools_here.is_empty() {
+    if !pools_here.is_empty() || has_events {
         c.line("    uint16_t i;");
+    }
+    if !pools_here.is_empty() {
         c.line("    uint8_t n;");
+    }
+    if !pools_here.is_empty() || has_events {
         c.line("");
     }
     for pool in &empty {
@@ -388,6 +432,25 @@ fn spawn_function(c: &mut C, model: &Model, map: &str) {
         if !columns.iter().any(|(_, n)| n == "shown") {
             c.line("        a->shown = 1;");
         }
+        c.line("    }");
+    }
+    // the events spawn, once every actor is in its slot
+    for (pi, pool) in model.pools.iter().enumerate() {
+        let events = &spawned[pi];
+        if events.is_empty() || !pool.kinds.iter().any(|&k| model.kinds[k].spawns.iter().any(|s| s.map == map)) {
+            continue;
+        }
+        let t = type_name(pool);
+        c.line(format!("    for (i = 0; i < {}_POOL_SIZE; i++) {{", upper(&pool.name)));
+        c.line(format!("        {t} *a = &{}_pool[i];", pool.name));
+        c.line("");
+        c.line("        switch (a->kind) {");
+        for (kind, f) in events {
+            c.line(format!("        case {kind}:"));
+            c.line(format!("            {f}(a);"));
+            c.line("            break;");
+        }
+        c.line("        }");
         c.line("    }");
     }
     c.line("}");
@@ -455,7 +518,7 @@ fn save_functions(c: &mut C, mark: &[u8], saved: &[&crate::Variable]) {
     c.line("}");
 }
 
-fn sprite_functions(c: &mut C, model: &Model, sprites: usize) {
+fn sprite_functions(c: &mut C, model: &Model, sprites: usize, behaviour: &Compiled) {
     c.line("");
     c.line("/* --- the animations: the tile of every frame, and where each animation's frames start ------------ */");
     let tiles: Vec<String> = model.anims.iter().flat_map(|a| a.tiles.iter().map(|t| t.to_string())).collect();
@@ -511,20 +574,72 @@ fn sprite_functions(c: &mut C, model: &Model, sprites: usize) {
     c.line("    }");
     c.line("}");
     c.line("");
+    // the animations that play by the clock: each group of the same time and length shows one frame now
+    let mut groups: Vec<(u8, usize)> = Vec::new();
+    for a in &model.anims {
+        if let Some(t) = a.time
+            && !groups.contains(&(t, a.tiles.len()))
+        {
+            groups.push((t, a.tiles.len()));
+        }
+    }
+    if !groups.is_empty() {
+        c.line("");
+        c.line("uint16_t assets_clock;");
+        let of: Vec<String> = model
+            .anims
+            .iter()
+            .map(|a| a.time.map_or(0, |t| groups.iter().position(|g| *g == (t, a.tiles.len())).map_or(0, |i| i + 1)).to_string())
+            .collect();
+        c.line("/* Which group of time and length each animation plays in by the clock (from 1), 0 for none: its frame is the actor's. */");
+        c.line("static const uint8_t ANIM_CLOCK[ANIM_COUNT] = {");
+        for chunk in of.chunks(16) {
+            c.line(format!("    {},", chunk.join(", ")));
+        }
+        c.line("};");
+    }
+    for l in behaviour.looks.iter().flatten() {
+        c.line("");
+        c.line("/* How an actor looks now: what its kind and its state say. */");
+        for x in l {
+            c.line(x);
+        }
+    }
+    c.line("");
     c.line("void assets_sprites(int16_t dx, int16_t dy)");
     c.line("{");
     c.line("    uint8_t i;");
+    if groups.len() == 1 {
+        let (t, n) = groups[0];
+        c.line(format!("    uint8_t now = (uint8_t)((assets_clock / {t}) % {n});   /* {t} ticks a frame, {n} frames */"));
+    } else if !groups.is_empty() {
+        c.line(format!("    uint8_t now[{}];", groups.len() + 1));
+        c.line("");
+        c.line("    now[0] = 0;");
+        for (i, (t, n)) in groups.iter().enumerate() {
+            c.line(format!("    now[{}] = (uint8_t)((assets_clock / {t}) % {n});   /* {t} ticks a frame, {n} frames */", i + 1));
+        }
+    }
     let mut first = 0;
-    for pool in &model.pools {
+    for (pi, pool) in model.pools.iter().enumerate() {
         let t = type_name(pool);
+        let look = behaviour.looks.get(pi).is_some_and(|l| l.is_some());
         c.line("");
         c.line(format!("    for (i = 0; i < {}_POOL_SIZE; i++) {{", upper(&pool.name)));
-        c.line(format!("        const {t} *a = &{}_pool[i];", pool.name));
+        c.line(format!("        {}{t} *a = &{}_pool[i];", if look { "" } else { "const " }, pool.name));
         let o = if first == 0 { "(uint16_t)(i * 4)".to_string() } else { format!("(uint16_t)({} + i * 4)", first * 4) };
         c.line(format!("        uint16_t o = {o};"));
         c.line("");
         c.line("        if (a->shown) {");
-        c.line("            put(o, (int16_t)(a->x + dx), (int16_t)(a->y + dy), ANIM_TILE[ANIM_START[a->anim] + a->frame], a->palette);");
+        if look {
+            c.line(format!("            look_{}(a);", pool.name));
+        }
+        let frame = match groups.len() {
+            0 => "a->frame".to_string(),
+            1 => "(ANIM_CLOCK[a->anim] ? now : a->frame)".to_string(),
+            _ => "(ANIM_CLOCK[a->anim] ? now[ANIM_CLOCK[a->anim]] : a->frame)".to_string(),
+        };
+        c.line(format!("            put(o, (int16_t)(a->x + dx), (int16_t)(a->y + dy), ANIM_TILE[ANIM_START[a->anim] + {frame}], a->palette);"));
         c.line("        } else {");
         c.line("            assets_oam[o + 1] = SDEVKIT_OAM_HIDE_Y;");
         c.line("        }");

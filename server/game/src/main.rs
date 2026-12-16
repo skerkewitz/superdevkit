@@ -1,14 +1,15 @@
-//! `superdevkit-game PROJECT OUT [--assets FOLDER]... [--level FILE NAME]...`: the asset files of the
-//! project's folder PROJECT, in the FOLDERs of `[assets]`, to `OUT/assets.h` and `OUT/assets.c`; the level
-//! files of `[levels]` with their C names. It prints what the C holds; on an error it prints the message
-//! after "error: " and ends with 1.
+//! `superdevkit-game PROJECT OUT [--assets FOLDER]... [--level FILE NAME]... [--library DIR] [--include DIR]...`:
+//! the asset files of the project's folder PROJECT, in the FOLDERs of `[assets]`, to `OUT/assets.h` and
+//! `OUT/assets.c`; the level files of `[levels]` with their C names; the kit's `lib/include`, whose
+//! `sdevkit/game/` is the library of conditions and actions; the folders of the game's headers. It prints
+//! what the C holds; on an error it prints the message after "error: " and ends with 1.
 
 use std::path::Path;
 use std::process::ExitCode;
 
 use superdevkit_game::{Input, LevelFile, build};
 
-const USAGE: &str = "usage: superdevkit-game PROJECT OUT [--assets FOLDER]... [--level FILE NAME]...";
+const USAGE: &str = "usage: superdevkit-game PROJECT OUT [--assets FOLDER]... [--level FILE NAME]... [--library DIR] [--include DIR]...";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -19,10 +20,14 @@ fn main() -> ExitCode {
     let (root, out) = (Path::new(&args[0]), Path::new(&args[1]));
     let mut folders = Vec::new();
     let mut maps = Vec::new();
+    let mut library = None;
+    let mut includes = Vec::new();
     let mut rest = args[2..].iter();
     while let Some(a) = rest.next() {
         match (a.as_str(), rest.next()) {
             ("--assets", Some(f)) => folders.push(f.clone()),
+            ("--library", Some(d)) => library = Some(Path::new(d).to_path_buf()),
+            ("--include", Some(d)) => includes.push(d.clone()),
             ("--level", Some(file)) => match rest.next() {
                 Some(name) => maps.push(LevelFile { file: file.clone(), name: name.clone() }),
                 None => {
@@ -36,7 +41,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    let written = build(&Input { root, folders: &folders, maps: &maps }).map_err(|f| f.0).and_then(|o| {
+    let written = build(&Input { root, folders: &folders, maps: &maps, library: library.as_deref(), includes: &includes }).map_err(|f| f.0).and_then(|o| {
         std::fs::create_dir_all(out)
             .and_then(|()| write_if_changed(&out.join("assets.h"), &o.header))
             .and_then(|()| write_if_changed(&out.join("assets.c"), &o.source))

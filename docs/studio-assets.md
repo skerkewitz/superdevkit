@@ -138,7 +138,9 @@ Menus, text pages and dialogue belong to the dialogue the brainstorm left for la
 | Sound effect | `sfx.json` (`[sound] sfx`), the BRR Lab |
 | Song | `[sound] music`, Krautrecker's songs |
 | Settings | `superdevkit.toml` |
-| Animation, path, timeline, actor kind, behaviour, events, cell rules, trigger, scene, status line, effects, scene flow, variables, save data, font, text | nothing yet: each game writes them in C |
+| Animation, actor kind, variables, save data | the asset files of the CatchMe slice's first step ([studio-asset-files.md](studio-asset-files.md)) |
+| States, events, the behaviour "walk", conditions and actions | the slice's second step: the actor files' `states`, `on` and `walk`, the library `sdevkit/game/` |
+| Path, timeline, cell rules, trigger, scene, status line, effects, scene flow, font, text | nothing yet: each game writes them in C |
 
 ## Songs and sound effects
 

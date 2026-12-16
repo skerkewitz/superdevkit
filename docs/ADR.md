@@ -116,7 +116,7 @@ document of its subject.
 | ADR-6G426G3P | [Rachael's S-DSP is a port of ares's, checked sample for sample against blargg's](adr/6G426G3P-rachael-s-s-dsp-is-a-port-of-ares-s-checked-sample.md) | Accepted | 2026-11-30 |
 | ADR-6GC705EG | [Parts of loops judged by the finished worst case, each on its own](adr/6GC705EG-parts-of-loops-judged-by-the-finished-worst-case.md) | Accepted | 2026-12-03 |
 | ADR-6GEDNF5K | [dampf's constexpr supports scalar integer objects only](adr/6GEDNF5K-dampf-s-constexpr-supports-scalar-integer-objects.md) | Accepted | 2026-12-04 |
-| ADR-6GEZY5ZV | [The library has three tiers: bare metal, easy, optional](adr/6GEZY5ZV-the-library-has-three-tiers-bare-metal-easy.md) | Accepted; amends ADR-6FNPPCSX | 2026-12-05 |
+| ADR-6GEZY5ZV | [The library has three tiers: bare metal, easy, optional](adr/6GEZY5ZV-the-library-has-three-tiers-bare-metal-easy.md) | Accepted; amends ADR-6FNPPCSX; amended by ADR-6HDA8774 | 2026-12-05 |
 | ADR-6GF58DQR | [Pair loops use measured budgets, DAMPF_AT_MOST deferred](adr/6GF58DQR-pair-loops-use-measured-budgets-dampf-at-most.md) | Accepted | 2026-12-05 |
 | ADR-6GF5DXN6 | [Unbounded loop patterns and what would bound them](adr/6GF5DXN6-unbounded-loop-patterns-and-what-would-bound-them.md) | Accepted | 2026-12-05 |
 | ADR-6GF6JD3A | [dampf writes C types in .dbg func and sym, with cc65 encoding](adr/6GF6JD3A-dampf-writes-c-types-in-dbg-func-and-sym-with-cc65.md) | Accepted | 2026-12-05 |
@@ -152,6 +152,8 @@ document of its subject.
 | ADR-6HBXCFGN | [dampfr's emulator maps only LoROM, and HiROM comes back with the compiler that needs it](adr/6HBXCFGN-dampfr-s-emulator-maps-only-lorom-and-hirom-comes.md) | Accepted; amends ADR-6HBNK8N7 | 2026-12-16 |
 | ADR-6HCWVW94 | [The studio offers assets in layers that compile to C, with scenes and actor kinds apart](adr/6HCWVW94-the-studio-offers-assets-in-layers-that-compile-to.md) | Accepted | 2026-12-16 |
 | ADR-6HCXJQ9H | [The studio gets a pixel art editor of its own, after the asset model's first slice](adr/6HCXJQ9H-the-studio-gets-a-pixel-art-editor-of-its-own.md) | Accepted | 2026-12-16 |
+| ADR-6HDA8774 | [The studio's conditions and actions are annotated C functions in sdevkit/game/](adr/6HDA8774-the-studio-s-conditions-and-actions-are-annotated.md) | Accepted; amends ADR-6GEZY5ZV | 2026-12-16 |
+| ADR-6HDA87MF | [An actor kind's behaviour is states and events of rows, with formulas, compiled to C](adr/6HDA87MF-an-actor-kind-s-behaviour-is-states-and-events-of.md) | Accepted | 2026-12-16 |
 | ADR-6HDA8QTS | [Test code in dampfr's sources is a file of its own and not counted as code](adr/6HDA8QTS-test-code-in-dampfr-s-sources-is-a-file-of-its-own.md) | Accepted; amends ADR-6HBRXJ9A | 2026-12-16 |
 
 ## Former numbers

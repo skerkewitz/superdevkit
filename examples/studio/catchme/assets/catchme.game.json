@@ -8,7 +8,14 @@
     "score": [0, 99999999],
     "best": { "range": [0, 99999999], "start": 5000, "saved": true },
     "lives": [0, 9],
-    "level": [1, 99]
+    "level": [1, 99],
+    "scared_left": [0, 420],
+    "phase": [0, 65535],
+    "scatter": [0, 1],
+    "was_scatter": [0, 1],
+    "door_x": [0, 15],
+    "door_y": [0, 12]
   },
-  "save": "CM"
+  "save": "CM",
+  "headers": ["catchme.h"]
 }

@@ -6,14 +6,23 @@
 //! - `*.game.json`, one a project: the pools of actors and the kinds each holds, the variables, the mark
 //!   of the save RAM;
 //! - `*.anim.json`: a sheet of sprites and the animations made of its cells;
-//! - `*.actor.json`: a kind of actor, its fields and which objects of a level file spawn it.
+//! - `*.actor.json`: a kind of actor: its fields, which objects of a level file spawn it, and its behaviour
+//!   (the module `behaviour`): its states, its events of rows with formulas (the module `formula`), its
+//!   look, and the behaviour "walk".
+//!
+//! The rows call the conditions, values and actions of the library: C functions with a `@studio` line
+//! (the module `library`), the kit's in `lib/include/sdevkit/game/` and the game's in the headers its game
+//! file names.
 //!
 //! [`build`] reads and checks them and writes `assets.h` and `assets.c` (the module `generate`): each pool a
 //! struct of exactly its fields and an array, a spawn function for each level file that spawns actors,
 //! the animations as tables, the sprites of the pools, the variables, and the save RAM's layout. The C is
 //! what a person writes for the SNES, in the kit's subset of C.
 
+mod behaviour;
+mod formula;
 mod generate;
+mod library;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -40,6 +49,10 @@ pub struct Input<'a> {
     pub folders: &'a [String],
     /// the level files of `[levels]`
     pub maps: &'a [LevelFile],
+    /// the kit's `lib/include`, whose `sdevkit/game/` holds the library of conditions and actions
+    pub library: Option<&'a Path>,
+    /// the folders of the game's headers, relative to `root`, where the headers of the game file are found
+    pub includes: &'a [String],
 }
 
 /// The C [`build`] writes, and a line that says what it holds.
@@ -52,7 +65,9 @@ pub struct Output {
 /// Reads and checks the asset files, and makes the C.
 pub fn build(input: &Input) -> Result<Output, Failure> {
     let model = read(input)?;
-    Ok(generate::generate(&model))
+    behaviour::check(&model, model.walk_map.as_ref())?;
+    let compiled = behaviour::compile(&model, &model.library, model.walk_map.as_ref())?;
+    Ok(generate::generate(&model, &compiled))
 }
 
 // --- the model ------------------------------------------------------------------------------------------
@@ -160,8 +175,11 @@ pub(crate) struct Spawn {
 #[derive(Debug, Clone)]
 pub(crate) struct Kind {
     pub name: String,
+    /// its file, as messages show it
+    pub file: String,
     pub fields: Vec<Field>,
     pub spawns: Vec<Spawn>,
+    pub behaviour: behaviour::Behaviour,
 }
 
 #[derive(Debug, Clone)]
@@ -179,6 +197,8 @@ pub(crate) struct Anim {
     pub name: String,
     /// the tile of each frame: its first 8 x 8 tile in the sprites' VRAM
     pub tiles: Vec<u16>,
+    /// ticks a frame shows, when it plays by the clock
+    pub time: Option<u8>,
     pub file: String,
 }
 
@@ -202,6 +222,12 @@ pub(crate) struct Model {
     pub save_mark: Option<Vec<u8>>,
     /// the level files any kind spawns from, in the order of `[levels]`
     pub maps: Vec<String>,
+    /// the conditions, values and actions of the library and of the game's headers
+    pub library: Vec<library::Entry>,
+    /// the headers of the game file, which assets.c includes
+    pub headers: Vec<String>,
+    /// the level file the walking kinds walk on
+    pub walk_map: Option<behaviour::WalkMap>,
 }
 
 // --- reading ---------------------------------------------------------------------------------------------
@@ -396,7 +422,7 @@ fn read(input: &Input) -> Result<Model, Failure> {
         kinds.push(read_actor(input, name, file, &anims, &mut maps)?);
     }
     check_choices(&kinds, &actor_files)?;
-    let (mut pools, variables, save_mark) = read_game(&game, &kinds, &actor_files)?;
+    let (mut pools, variables, save_mark, header_names) = read_game(&game, &kinds, &actor_files)?;
     // the kinds in the order of the pools and their lists: KIND_* count in that order
     let order: Vec<usize> = pools.iter().flat_map(|p| p.kinds.iter().copied()).collect();
     for p in &mut pools {
@@ -410,12 +436,38 @@ fn read(input: &Input) -> Result<Model, Failure> {
     }
     check_spawn_counts(&game, &pools, &kinds, &maps)?;
 
+    check_one_counts(&pools, &kinds, &maps)?;
+
+    // the map the walkers walk on: one for all of them
+    let mut walk_map: Option<behaviour::WalkMap> = None;
+    for k in &kinds {
+        let Some(w) = &k.behaviour.walk else { continue };
+        if let Some(other) = &walk_map {
+            if other.name != w.map {
+                return Err(Failure(format!(
+                    "{}:{}: {} walks on {}, and another kind on {}: the kinds walk on one map",
+                    k.file, w.line, k.name, w.map, other.name
+                )));
+            }
+            continue;
+        }
+        let info = match maps.get(input, &w.map) {
+            Some(r) => r?.clone(),
+            None => return Err(Failure(format!("{}:{}: walk: no level file called {} in [levels] of superdevkit.toml", k.file, w.line, w.map))),
+        };
+        if !info.cell.is_power_of_two() || info.cell > 128 {
+            return Err(Failure(format!("{}:{}: the cells of {} are {} pixels; walk takes cells of 8, 16, 32, 64 or 128", k.file, w.line, info.file, info.cell)));
+        }
+        walk_map = Some(behaviour::WalkMap { name: w.map.clone(), kinds: info.kinds.clone(), cell: info.cell });
+    }
+
     let mut used_maps: Vec<String> = Vec::new();
     for m in input.maps {
-        if kinds.iter().any(|k| k.spawns.iter().any(|s| s.map == m.name)) {
+        if kinds.iter().any(|k| k.spawns.iter().any(|s| s.map == m.name)) || walk_map.as_ref().is_some_and(|w| w.name == m.name) {
             used_maps.push(m.name.clone());
         }
     }
+    let (library, headers) = read_library(input, &game, &header_names)?;
     Ok(Model {
         folders: input.folders.to_vec(),
         game_file: game.shown.clone(),
@@ -425,6 +477,9 @@ fn read(input: &Input) -> Result<Model, Failure> {
         variables,
         save_mark,
         maps: used_maps,
+        library,
+        headers,
+        walk_map,
     })
 }
 
@@ -478,7 +533,8 @@ fn read_anims(root: &Path, files: &[(String, File)]) -> Result<Vec<Anim>, Failur
             if let Some(other) = anims.iter().find(|x| &x.name == name) {
                 return Err(file.fail(a.line, format!("there is another animation called {name}, in {}", other.file)));
             }
-            let am = file.object(a, &format!("the animation {name}"), &["frames"])?;
+            let am = file.object(a, &format!("the animation {name}"), &["frames", "time"])?;
+            let time = json::get(am, "time").map(|t| file.int_in(t, &format!("the time of {name} (ticks a frame shows)"), 1, 255).map(|n| n as u8)).transpose()?;
             let frames_v = json::get(am, "frames").ok_or_else(|| file.fail(a.line, format!("the animation {name} has no \"frames\"")))?;
             let frames = frames_v
                 .array()
@@ -493,7 +549,7 @@ fn read_anims(root: &Path, files: &[(String, File)]) -> Result<Vec<Anim>, Failur
                 }
                 tiles.push(tile as u16);
             }
-            anims.push(Anim { name: name.clone(), tiles, file: file.shown.clone() });
+            anims.push(Anim { name: name.clone(), tiles, time, file: file.shown.clone() });
         }
     }
     if anims.len() > 256 {
@@ -509,6 +565,10 @@ fn read_anims(root: &Path, files: &[(String, File)]) -> Result<Vec<Anim>, Failur
 #[derive(Debug, Clone)]
 struct MapInfo {
     file: String,
+    /// its kinds of cell, in their order
+    kinds: Vec<String>,
+    /// a cell's size in pixels
+    cell: u32,
     types: Vec<ObjectType>,
     /// level by level: how many objects of each type
     counts: Vec<HashMap<String, usize>>,
@@ -584,6 +644,19 @@ fn read_map(root: &Path, file: &str) -> Result<MapInfo, Failure> {
             types.push(ObjectType { name: tname.clone(), fields, line });
         }
     }
+    let mut kinds = Vec::new();
+    if let Some(kv) = json::get(m, "kinds") {
+        for k in kv.array().ok_or_else(|| bad(kv.line))? {
+            match k.object().and_then(|km| json::get(km, "name")).map(|v| &v.v) {
+                Some(V::Str(n)) => kinds.push(n.clone()),
+                _ => return Err(bad(k.line)),
+            }
+        }
+    }
+    let cell = match json::get(m, "cell") {
+        Some(c) => f.int(c, "the size of a cell")? as u32,
+        None => 8,
+    };
     let mut counts = Vec::new();
     let mut names = Vec::new();
     if let Some(levels) = json::get(m, "levels") {
@@ -603,14 +676,15 @@ fn read_map(root: &Path, file: &str) -> Result<MapInfo, Failure> {
             counts.push(c);
         }
     }
-    Ok(MapInfo { file: f.shown.clone(), types, counts, names })
+    Ok(MapInfo { file: f.shown.clone(), kinds, cell, types, counts, names })
 }
 
 // --- kinds of actor ---------------------------------------------------------------------------------------------
 
 fn read_actor(input: &Input, name: &str, file: &File, anims: &[Anim], maps: &mut MapCache) -> Result<Kind, Failure> {
-    let m = file.object(&file.json, "a file of a kind of actor", &["actor", "fields", "spawn"])?;
+    let m = file.object(&file.json, "a file of a kind of actor", &["actor", "one", "fields", "walk", "look", "on", "states", "spawn"])?;
     file.version(m, "actor")?;
+    let behaviour = behaviour::read(file, m)?;
     let mut fields: Vec<Field> = Vec::new();
     if let Some(fv) = json::get(m, "fields") {
         for (fname, spec) in fv.object().ok_or_else(|| file.fail(fv.line, "\"fields\" is an object { \"name\": [0, 9], ... }"))? {
@@ -624,8 +698,23 @@ fn read_actor(input: &Input, name: &str, file: &File, anims: &[Anim], maps: &mut
             if fields.iter().any(|f| &f.name == fname) {
                 return Err(file.fail(spec.line, format!("the field {fname} comes twice")));
             }
+            if fname == "state" {
+                return Err(file.fail(spec.line, "state is the actor's state, one of its \"states\"; a field of its own needs another name"));
+            }
+            if behaviour.walk.is_some() && behaviour::walk_fields().iter().any(|w| &w.name == fname) {
+                return Err(file.fail(spec.line, format!("{fname} is walk's: an actor that walks has dir (right, up, left, down, none) and sub (0 to 255)")));
+            }
             fields.push(Field { name: fname.clone(), ty: file.ty(spec, &format!("the field {fname}"))? });
         }
+    }
+    if behaviour.walk.is_some() {
+        fields.extend(behaviour::walk_fields());
+    }
+    if !behaviour.states.is_empty() {
+        if behaviour.states.len() > 256 {
+            return Err(file.fail(file.json.line, "at most 256 states: an actor's state is a byte"));
+        }
+        fields.push(Field { name: "state".to_string(), ty: Type::Range(0, 255) });
     }
     let mut spawns = Vec::new();
     if let Some(sv) = json::get(m, "spawn") {
@@ -706,7 +795,7 @@ fn read_actor(input: &Input, name: &str, file: &File, anims: &[Anim], maps: &mut
             spawns.push(Spawn { map: map.clone(), types });
         }
     }
-    Ok(Kind { name: name.to_string(), fields, spawns })
+    Ok(Kind { name: name.to_string(), file: file.shown.clone(), fields, spawns, behaviour })
 }
 
 fn head_names() -> String {
@@ -780,10 +869,10 @@ fn check_choices(kinds: &[Kind], actor_files: &[(String, File)]) -> Result<(), F
 
 // --- the game file ---------------------------------------------------------------------------------------------
 
-type GameParts = (Vec<Pool>, Vec<Variable>, Option<Vec<u8>>);
+type GameParts = (Vec<Pool>, Vec<Variable>, Option<Vec<u8>>, Vec<(String, usize)>);
 
 fn read_game(file: &File, kinds: &[Kind], actor_files: &[(String, File)]) -> Result<GameParts, Failure> {
-    let m = file.object(&file.json, "the game file", &["game", "pools", "variables", "save"])?;
+    let m = file.object(&file.json, "the game file", &["game", "pools", "variables", "save", "headers"])?;
     file.version(m, "game")?;
     let mut pools: Vec<Pool> = Vec::new();
     let mut in_pool: Vec<Option<String>> = vec![None; kinds.len()];
@@ -897,7 +986,87 @@ fn read_game(file: &File, kinds: &[Kind], actor_files: &[(String, File)]) -> Res
     if save_mark.is_some() && !variables.iter().any(|v| v.saved) {
         return Err(file.fail(file.json.line, "\"save\" is given, and no variable is \"saved\": true"));
     }
-    Ok((pools, variables, save_mark))
+    let mut headers = Vec::new();
+    if let Some(hv) = json::get(m, "headers") {
+        for h in hv.array().ok_or_else(|| file.fail(hv.line, "\"headers\" is a list of the game's headers, as C includes them: [\"catchme.h\"]"))? {
+            headers.push((file.string(h, "a header")?.to_string(), h.line));
+        }
+    }
+    Ok((pools, variables, save_mark, headers))
+}
+
+/// The entries of the kit's library and of the game's headers, and the include names of the game's.
+fn read_library(input: &Input, game: &File, header_names: &[(String, usize)]) -> Result<(Vec<library::Entry>, Vec<String>), Failure> {
+    let mut entries: Vec<library::Entry> = Vec::new();
+    let add = |found: Vec<library::Entry>, entries: &mut Vec<library::Entry>| -> Result<(), Failure> {
+        for e in found {
+            if let Some(other) = entries.iter().find(|x| x.name == e.name) {
+                return Err(Failure(format!("{}: {} is an entry of the menus already, at {}", e.at, e.name, other.at)));
+            }
+            entries.push(e);
+        }
+        Ok(())
+    };
+    if let Some(lib) = input.library {
+        let dir = lib.join("sdevkit").join("game");
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .map_err(|e| Failure(format!("{}: {e}", dir.display())))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "h"))
+            .collect();
+        files.sort();
+        for f in files {
+            let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let include = format!("sdevkit/game/{name}");
+            add(library::read_header(&f, &include, &include)?, &mut entries)?;
+        }
+    }
+    let mut headers = Vec::new();
+    for (h, line) in header_names {
+        let Some(path) = input.includes.iter().map(|d| input.root.join(d).join(h)).find(|p| p.is_file()) else {
+            return Err(game.fail(
+                *line,
+                format!("no header {h} in the folders of the game's headers ({})", if input.includes.is_empty() { "none".to_string() } else { input.includes.join(", ") }),
+            ));
+        };
+        add(library::read_header(&path, h, &shown(input.root, &path))?, &mut entries)?;
+        headers.push(h.clone());
+    }
+    Ok((entries, headers))
+}
+
+/// A kind with one actor has it in every level that spawns into its pool, so that its slot is fixed.
+fn check_one_counts(pools: &[Pool], kinds: &[Kind], maps: &MapCache) -> Result<(), Failure> {
+    for pool in pools {
+        let spawning: Vec<&str> = {
+            let mut v: Vec<&str> = Vec::new();
+            for &k in &pool.kinds {
+                for s in &kinds[k].spawns {
+                    if !v.contains(&s.map.as_str()) {
+                        v.push(&s.map);
+                    }
+                }
+            }
+            v
+        };
+        for &k in pool.kinds.iter().filter(|&&k| kinds[k].behaviour.one) {
+            let kind = &kinds[k];
+            for map in &spawning {
+                let info = &maps.read[*map];
+                let types: Vec<&str> = kind.spawns.iter().filter(|s| s.map == *map).flat_map(|s| s.types.iter().map(|t| t.object.as_str())).collect();
+                for (level, c) in info.counts.iter().enumerate() {
+                    let n: usize = types.iter().map(|t| c.get(*t).copied().unwrap_or(0)).sum();
+                    if n != 1 {
+                        return Err(Failure(format!(
+                            "{}: {} has \"one\": true, and the level \"{}\" of {} spawns {n} of it; a kind with one actor has one in every level that spawns into its pool",
+                            kind.file, kind.name, info.names[level], info.file
+                        )));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A level spawns no more actors into a pool than it holds.

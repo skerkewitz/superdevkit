@@ -182,7 +182,9 @@ Later, bigger pieces (an ADR when decided):
   the assets and how they relate: [studio-assets.md](studio-assets.md); the slice's plan, in four steps:
   [studio-catchme-slice.md](studio-catchme-slice.md)). Step 1, the data, is done: animations, kinds of
   actor, pools, spawn points, variables and save RAM as asset files ([studio-asset-files.md](studio-asset-files.md)),
-  `examples/studio/catchme` built from them; next, step 2, the behaviour.
+  `examples/studio/catchme` built from them. Step 2, the behaviour, is done: states, events of rows with
+formulas, the behaviour "walk" and the library of conditions and actions in `sdevkit/game/` (ADR-6HDA87MF,
+ADR-6HDA8774); CatchMe's mouse and cats are rows. Next, step 3, the game: scenes.
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES
