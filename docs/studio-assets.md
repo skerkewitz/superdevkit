@@ -65,7 +65,9 @@ Screens            scene
 The game           scene flow · variables · save data · settings
 ```
 
-**What people make.** Pictures (PNG), samples (WAV), songs (Krautrecker's), text.
+**What people make.** Pictures (PNG), samples (WAV), songs (Krautrecker's), text. Pictures are drawn
+in any tool, and later in the studio's own pixel art editor, which also imports Aseprite's files
+(ADR-6HCXJQ9H).
 
 **SNES resources.** Palettes, tiles of 2, 4 or 8 bits a pixel, sprite tiles, tile maps, mode-7
 pictures, BRR samples. The build makes them from what people make and says why when the SNES cannot

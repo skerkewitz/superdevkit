@@ -163,7 +163,8 @@ Later, bigger pieces (an ADR when decided):
   and the API with the look of every cell, and the Maps view with its explorer and the editor's core
   (painting, filling, undo, the kinds and numbers of a level); the layer behind and the objects wait for the
   asset model below (ADR-6HCWVW94), the rules, colours and new things may come before; Krautrecker as a
-  package, its editor in a tab; then the Pixel Lab and the explorer. Open: how the studio gets into the
+  package, its editor in a tab; then a pixel art editor after the asset model's first slice (ADR-6HCXJQ9H),
+  and the explorer. Open: how the studio gets into the
   release (until then `tools/brr_lab.html` and `tools/map_lab.html` stay), the room the songs of Krautrecker's leave for the effects
   in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the

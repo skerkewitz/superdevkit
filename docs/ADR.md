@@ -150,6 +150,7 @@ document of its subject.
 | ADR-6HBNK8N7 | [Java leaves the kit, and dampf goes only once its tests are moved to dampfr](adr/6HBNK8N7-java-leaves-the-kit-and-dampf-goes-only-once-its.md) | Accepted; amends ADR-6F0R624X, ADR-6F60Z9QJ, ADR-6H7WYDFK; amended by ADR-6HBRXJ9A | 2026-12-15 |
 | ADR-6HBRXJ9A | [Each crate of dampfr has a floor for the lines its own tests run, and the floors only rise](adr/6HBRXJ9A-each-crate-of-dampfr-has-a-floor-for-the-lines-its.md) | Accepted; amends ADR-6HBNK8N7 | 2026-12-15 |
 | ADR-6HCWVW94 | [The studio offers assets in layers that compile to C, with scenes and actor kinds apart](adr/6HCWVW94-the-studio-offers-assets-in-layers-that-compile-to.md) | Accepted | 2026-12-16 |
+| ADR-6HCXJQ9H | [The studio gets a pixel art editor of its own, after the asset model's first slice](adr/6HCXJQ9H-the-studio-gets-a-pixel-art-editor-of-its-own.md) | Accepted | 2026-12-16 |
 
 ## Former numbers
 
