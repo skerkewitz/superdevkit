@@ -1,0 +1,23 @@
+# CatchMe made with the studio's assets (docs/studio-catchme-slice.md): the same game as examples/catchme,
+# its actors, animations, variables and save RAM in the asset files of assets/, which superdevkit build
+# turns into build/gen/assets.c and assets.h. superdevkit build snes makes the ROM, superdevkit run plays it.
+name = "catchme"
+kit = "../../.."              # the kit's repository, which this example is part of
+sram = 7                      # the high score (assets/catchme.game.json: "save")
+sources = ["src"]
+
+[graphics]
+tiles = ["assets/maze_gfx.png", "assets/sprites_gfx.png"]
+palette = [
+    "assets/pal_ginger.png", "assets/pal_black.png", "assets/pal_white.png",
+    "assets/pal_brown.png", "assets/pal_scared.png", "assets/pal_hot.png",
+]
+
+[levels]                      # edited with the studio's Map Lab: build/gen/maze.h
+maps = ["assets/maze.map.json"]
+
+[assets]                      # the studio's asset files: build/gen/assets.c and assets.h
+folders = ["assets"]
+
+[sound]
+music = ["assets/music/chase.wav"]   # MUSIC_CHASE

@@ -373,7 +373,8 @@ fn resolve_expr<F: FnMut(&str) -> Option<i64>>(e: &Expr, lookup: &mut F) -> Opti
 fn fits(bank: i32, bytes: i32) -> Result<(), String> {
     let room = snes::variable_bytes(bank);
     if bytes > room {
-        return Err(format!("the variables in bank ${:02X} take {} bytes, more than its {}", bank, bytes, room));
+        return Err(format!("the variables in bank ${:02X} take {} bytes, more than its {}", bank, snes::grouped(bytes.into()),
+            snes::grouped(room.into())));
     }
     Ok(())
 }
@@ -388,25 +389,4 @@ fn offset(address: i64) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::asm::assembler::assemble;
-
-    #[test]
-    fn link_tiny_assembly() {
-        let src = concat!(
-            "        .export dampf_entry\n",
-            "dampf_entry = _main\n",
-            "        .segment \"STARTUP\"\n",
-            "_main:\n",
-            "        rtl\n",
-        );
-        let obj = assemble("t.s", src, &[]).unwrap();
-        let banks: Vec<Vec<String>> = vec![vec![]];
-        let image = link(vec![obj], &banks).unwrap();
-        // ROM padded to 1 bank = 32KB.
-        assert_eq!(image.rom.len(), 0x8000);
-        // At offset 0 (bank $80, start of STARTUP), we expect 0x6B (RTL).
-        assert_eq!(image.rom[0], 0x6B);
-    }
-}
+mod tests;

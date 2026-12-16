@@ -4,7 +4,8 @@ The server of superdevkit studio (ADR-6HB88C5F): a small web server on this mach
 studio's app ([studio/](../studio/README.md)) and a REST API on the files of one project folder. Rust, a
 Cargo workspace of its own; the program is `superdevkit-studio`. The workspace also holds the kit's sound
 converter in Rust ([sfx/](sfx/README.md)), which the BRR Lab uses, its level converter ([map/](map/README.md)),
-which the Map Lab uses, and the JSON reader both share (`json/`).
+which the Map Lab uses, the asset compiler ([game/](game/README.md)), which `superdevkit build` runs for a
+project with `[assets]`, and the JSON reader they share (`json/`).
 
 ```
 cargo run -- path/to/game            # or, in the game's folder: cargo run --manifest-path .../server/Cargo.toml

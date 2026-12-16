@@ -103,7 +103,10 @@ public final class Build {
         return all;
     }
 
-    /** The conversions: every picture, every level file, then the music and the sound effects, into build/gen. */
+    /**
+     * The conversions: every picture, every level file, the asset files of [assets], then the music and the
+     * sound effects, into build/gen.
+     */
     public static List<Step> assets(Project p) {
         List<Step> steps = new ArrayList<>();
         Path gen = p.gen();
@@ -127,6 +130,9 @@ public final class Build {
                     throw new Failure(e.getMessage());
                 }
             }));
+        }
+        if (!p.assets().isEmpty()) {
+            steps.add(game(p));
         }
         if (!p.music().isEmpty()) {
             List<Path> files = p.music().stream().map(t -> p.path(t.file())).toList();
@@ -188,6 +194,51 @@ public final class Build {
         return steps;
     }
 
+    /**
+     * The asset files of [assets] to build/gen/assets.c and assets.h, by superdevkit-game (ADR-6HCWVW94), a
+     * program of the kit like dampfr: it reads the asset files and the level files they spawn actors from.
+     * What it prints is the step's report, its errors (status 1) the step's failure.
+     */
+    static Step game(Project p) {
+        List<Path> needs = new ArrayList<>();
+        for (String f : p.assets()) {
+            needs.add(p.path(f));
+        }
+        return new Step("game", String.join(" ", p.assets()) + " build/gen/assets.c, assets.h", needs, out -> {
+            Path program;
+            try {
+                program = Kit.of(p).game();
+            } catch (Project.Error e) {
+                throw new Failure(e.getMessage());
+            }
+            List<String> cmd = new ArrayList<>(List.of(program.toString(), p.dir().toString(), p.gen().toString()));
+            for (String f : p.assets()) {
+                cmd.addAll(List.of("--assets", f));
+            }
+            for (Project.LevelFile m : p.maps()) {
+                cmd.addAll(List.of("--level", m.file(), m.name()));
+            }
+            Process process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            process.getOutputStream().close();
+            String text = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            int status;
+            try {
+                status = process.waitFor();
+            } catch (InterruptedException e) {
+                process.destroyForcibly();
+                Thread.currentThread().interrupt();
+                throw new Failure("interrupted");
+            }
+            if (status == 0) {
+                text.lines().forEach(l -> out.println("    " + l));
+            } else if (status == 1) {
+                throw new Failure(String.join("\n", text.lines().map(l -> l.startsWith("error: ") ? l.substring(7) : l).toList()));
+            } else {
+                throw new Failure(program + " ended with status " + status + (text.isBlank() ? "" : ":\n" + text.strip()));
+            }
+        });
+    }
+
     /** The songs of Krautrecker's among the tracks, read from their zips; null for the other tracks. */
     static List<Krautrecker.Song> songs(Project p) throws Sfx.Failure, IOException {
         List<Krautrecker.Song> songs = new ArrayList<>();
@@ -232,6 +283,9 @@ public final class Build {
         }
         if (!p.music().isEmpty()) {
             generated.add(p.gen().resolve("music.c"));
+        }
+        if (!p.assets().isEmpty()) {
+            generated.add(p.gen().resolve("assets.c"));
         }
         // in the order of their names, as dampf takes a folder's files (ConfigFile.sources)
         generated.sort(null);

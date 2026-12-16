@@ -148,10 +148,11 @@ document of its subject.
 | ADR-6HBDC88Z | [The studio converts sound effects with a Rust port of the kit's converter, held to the Java byte for byte](adr/6HBDC88Z-the-studio-converts-sound-effects-with-a-rust-port.md) | Accepted | 2026-12-15 |
 | ADR-6HBMHPER | [The Map Lab comes into the studio in stages, its looks from a Rust port of the level converter](adr/6HBMHPER-the-map-lab-comes-into-the-studio-in-stages-its.md) | Accepted; amended by ADR-6HCWVW94 | 2026-12-15 |
 | ADR-6HBNK8N7 | [Java leaves the kit, and dampf goes only once its tests are moved to dampfr](adr/6HBNK8N7-java-leaves-the-kit-and-dampf-goes-only-once-its.md) | Accepted; amends ADR-6F0R624X, ADR-6F60Z9QJ, ADR-6H7WYDFK; amended by ADR-6HBRXJ9A, ADR-6HBXCFGN | 2026-12-15 |
-| ADR-6HBRXJ9A | [Each crate of dampfr has a floor for the lines its own tests run, and the floors only rise](adr/6HBRXJ9A-each-crate-of-dampfr-has-a-floor-for-the-lines-its.md) | Accepted; amends ADR-6HBNK8N7 | 2026-12-15 |
+| ADR-6HBRXJ9A | [Each crate of dampfr has a floor for the lines its own tests run, and the floors only rise](adr/6HBRXJ9A-each-crate-of-dampfr-has-a-floor-for-the-lines-its.md) | Accepted; amends ADR-6HBNK8N7; amended by ADR-6HDA8QTS | 2026-12-15 |
 | ADR-6HBXCFGN | [dampfr's emulator maps only LoROM, and HiROM comes back with the compiler that needs it](adr/6HBXCFGN-dampfr-s-emulator-maps-only-lorom-and-hirom-comes.md) | Accepted; amends ADR-6HBNK8N7 | 2026-12-16 |
 | ADR-6HCWVW94 | [The studio offers assets in layers that compile to C, with scenes and actor kinds apart](adr/6HCWVW94-the-studio-offers-assets-in-layers-that-compile-to.md) | Accepted | 2026-12-16 |
 | ADR-6HCXJQ9H | [The studio gets a pixel art editor of its own, after the asset model's first slice](adr/6HCXJQ9H-the-studio-gets-a-pixel-art-editor-of-its-own.md) | Accepted | 2026-12-16 |
+| ADR-6HDA8QTS | [Test code in dampfr's sources is a file of its own and not counted as code](adr/6HDA8QTS-test-code-in-dampfr-s-sources-is-a-file-of-its-own.md) | Accepted; amends ADR-6HBRXJ9A | 2026-12-16 |
 
 ## Former numbers
 

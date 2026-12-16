@@ -367,6 +367,39 @@ val dampfrClippy = tasks.register("dampfrClippy") {
     }
 }
 
+// dampfrTestsApart: a test module in a crate's src is a file of its own (`#[cfg(test)] mod tests;` with the module in
+// tests.rs next to its source), never a block inside the source: dampfrOwnCoverage leaves out the files named tests.rs
+// and those in tests/, so test code does not count as code that is tested (ADR-6HDA8QTS).
+val dampfrTestsApart = tasks.register("dampfrTestsApart") {
+    val sources = fileTree(dampfrWorkspace) { include("*/src/**/*.rs") }
+    val done = layout.buildDirectory.file("dampfrTestsApart/done.txt")
+    group = "verification"
+    description = "Checks that every test module in dampfr's src is a file of its own"
+    inputs.files(sources)
+    outputs.file(done)
+    doLast {
+        val inline = Regex("""^\s*(pub(\([^)]*\))?\s+)?mod\s+\w+\s*\{""")
+        val found = mutableListOf<String>()
+        for (file in sources.files.sorted()) {
+            val lines = file.readLines()
+            for ((i, line) in lines.withIndex()) {
+                if (line.trim() != "#[cfg(test)]") continue
+                // the item the attribute is on, past further attributes and comments
+                val item = lines.drop(i + 1).firstOrNull { val t = it.trim(); t.isNotEmpty() && !t.startsWith("#[") && !t.startsWith("//") }
+                if (item != null && inline.containsMatchIn(item)) {
+                    found += "${file.relativeTo(dampfrWorkspace.asFile).invariantSeparatorsPath}:${i + 1}"
+                }
+            }
+        }
+        if (found.isNotEmpty()) {
+            throw GradleException("dampfrTestsApart: a test module inside a source file counts as code to test in " +
+                "dampfrOwnCoverage. Move it to tests.rs next to its source and write `mod tests;` in its place:\n" +
+                found.joinToString("\n") { "  $it" })
+        }
+        done.get().asFile.writeText("${sources.files.size} files\n")
+    }
+}
+
 // dampfrOwnCoverage: the share of each crate's lines that dampfr's own tests run: `cargo test` alone, without the
 // programs of the tasks below, which check what they run only by comparing with dampf (ADR-6HBRXJ9A). No crate
 // may fall below its floor in compiler/dampfr/coverage-floors.txt; a pull request that adds tests raises the floor
@@ -1016,7 +1049,7 @@ val dampfrEmuDiff = gate("dampfrEmuDiff", "Runs dampf's ROMs of the execution te
 subprojects {
     plugins.withId("java") {
         tasks.named("check") {
-            dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrOwnCoverage, dampfrFrontendDiff, dampfrPreprocessDiff,
+            dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrTestsApart, dampfrOwnCoverage, dampfrFrontendDiff, dampfrPreprocessDiff,
                 dampfrMirTextDiff, dampfrMirRunDiff, dampfrMirOptDiff, dampfrMirAnalysisDiff,
                 dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff, dampfrLirRunDiff,
                 dampfrWeightsDiff, dampfrFrameLayoutDiff, dampfrTimingDiff,

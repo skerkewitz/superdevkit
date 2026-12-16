@@ -13,6 +13,18 @@ pub fn variable_bytes(bank: i32) -> i32 {
     VARIABLES_END - (if bank == VARIABLE_BANK { VARIABLES_START } else { SECOND_VARIABLES_START })
 }
 
+/// A number with commas between its thousands, as dampf's messages about RAM write it (Java's `%,d`).
+pub fn grouped(n: i64) -> String {
+    let digits = n.to_string();
+    let first = (digits.len() - 1) % 3 + 1;
+    let (mut out, mut rest) = (digits[..first].to_string(), &digits[first..]);
+    while !rest.is_empty() {
+        out = format!("{out},{}", &rest[..3]);
+        rest = &rest[3..];
+    }
+    out
+}
+
 /// Direct-page constants. The frame starts at FRAME_START (0x20); addresses in
 /// `[FRAME_START, DIRECT_PAGE)` reach via direct-page addressing (D = 0 in main code, or
 /// relative to the page in an interrupt context).
@@ -54,3 +66,4 @@ pub fn rom_data() -> Reach { Reach::Long }
 
 /// An address given as a number (a pointer made from a constant, e.g. an I/O register): long.
 pub fn number_reach() -> Reach { Reach::Long }
+

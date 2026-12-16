@@ -1,0 +1,21 @@
+{
+  "anim": 1,
+  "sheet": "assets/sprites_gfx.png",
+  "size": 16,
+  "animations": {
+    "mouse_right": { "frames": [0, 1] },
+    "mouse_up": { "frames": [2, 3] },
+    "mouse_left": { "frames": [4, 5] },
+    "mouse_down": { "frames": [6, 7] },
+    "cat_right": { "frames": [8, 9] },
+    "cat_up": { "frames": [10, 11] },
+    "cat_left": { "frames": [12, 13] },
+    "cat_down": { "frames": [14, 15] },
+    "scared": { "frames": [16, 17] },
+    "eyes_right": { "frames": [18] },
+    "eyes_up": { "frames": [19] },
+    "eyes_left": { "frames": [20] },
+    "eyes_down": { "frames": [21] },
+    "cheese": { "frames": [22] }
+  }
+}
