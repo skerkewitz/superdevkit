@@ -5,8 +5,8 @@
 # frontend 97.8, mir 92.5. Left out until a build downloads them: the tests of the single-step suites of the 65816
 # and the SPC700 (`..._matches_the_suite`), which run only where the suites are in ~/.cache/dampf; with them emu
 # reached 84.0 on 2026-12-15.
-asm 89.5
-codegen 86.9
+asm 89.8
+codegen 87.4
 emu 36.4
 frontend 75.3
 mir 77.9
