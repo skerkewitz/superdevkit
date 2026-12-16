@@ -230,7 +230,7 @@ impl RedundantLoads {
 
     /// A load of A that starts a loop's body, whose only way in is the loop's test. Moves at most
     /// one load; returns 1 if it moved one.
-    fn hoist_over_test(&self, f: &mut LFunction) -> usize {
+    pub fn hoist_over_test(&self, f: &mut LFunction) -> usize {
         let entries = reg_contents::entries(f);
         let flags_out = self.flags_live_out(f);
         let a_live = self.a_live_out(f);
