@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { badName, baseName, extension, fileKind, isInside, join, parent } from './paths';
+import { badName, baseName, extension, fileKind, imageType, isInside, join, parent } from './paths';
 
 describe('paths in the project', () => {
+  it('gives every picture its media type, so the browser shows it in a tab of its own', () => {
+    expect(imageType('assets/hero.png')).toBe('image/png');
+    expect(imageType('a/B.JPG')).toBe('image/jpeg');
+    expect(imageType('logo.svg')).toBe('image/svg+xml');
+    expect(imageType('x.webp')).toBe('image/webp');
+    expect(imageType('x.bmp')).toBe('image/bmp');
+    expect(fileKind('x.bmp')).toEqual({ view: 'image' });
+    expect(fileKind('x.json')).not.toEqual({ view: 'image' });
+  });
+
   it('join and split', () => {
     expect(join('', 'src')).toBe('src');
     expect(join('src', 'main.c')).toBe('src/main.c');

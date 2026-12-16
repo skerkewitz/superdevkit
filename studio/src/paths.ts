@@ -52,7 +52,18 @@ const LANGUAGES: Record<string, Language> = {
   txt: 'plain', cfg: 'plain', ld: 'plain', gitignore: 'plain', py: 'plain', sh: 'plain', html: 'plain', css: 'plain',
 };
 
-const IMAGES = new Set(['png', 'gif', 'jpg', 'jpeg', 'svg', 'bmp', 'webp']);
+/** The pictures the browser shows, with their media types. */
+const IMAGES: Record<string, string> = {
+  png: 'image/png', gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', bmp: 'image/bmp', webp: 'image/webp',
+};
+
+/**
+ * The media type of a picture, for the object URL its tab shows: the tab's <img> guesses without one, but
+ * the browser's own tab ("Open image in new tab") shows the bytes as text.
+ */
+export function imageType(path: string): string {
+  return IMAGES[extension(path)] ?? 'application/octet-stream';
+}
 
 /** The extension of a path, in lower case ("" without). A name like `.gitignore` is its own extension. */
 export function extension(path: string): string {
@@ -67,7 +78,7 @@ export function extension(path: string): string {
  */
 export function fileKind(path: string, head?: Uint8Array): FileKind {
   const ext = extension(path);
-  if (IMAGES.has(ext)) return { view: 'image' };
+  if (Object.hasOwn(IMAGES, ext)) return { view: 'image' };
   const language = LANGUAGES[ext];
   if (language) return { view: 'text', language };
   if (head && head.subarray(0, 8000).includes(0)) return { view: 'binary' };

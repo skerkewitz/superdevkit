@@ -17,7 +17,7 @@ What it does so far:
   colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
   the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
   Mesen. Stop ends the build, or the game it started.
-- a bar of views on the far left: Project (the files, as above) and Sound;
+- a bar of views on the far left: Project (the files, as above), Sound and Maps;
 - Sound: the BRR Lab on the project's `sfx.json` (`[sound] sfx`; a project has one). The sound explorer in
   the sidebar lists the effects with their numbers and sizes (add, reorder, remove) and the WAV files no
   effect uses; the Lab beside it has the file's voices, the audio RAM it takes and the build's errors,
@@ -28,9 +28,20 @@ What it does so far:
   in the Project view work on the studio's one copy of the file: each sees the other's changes, and one
   Save (Ctrl+S in either) writes them; a dot on ♪ says that it is not saved. Changes on disk reach the Lab
   as they reach the editor, and a project without the file can make it, one effect for each WAV file.
+- Maps: the Map Lab on the project's level files (`*.map.json`, tools/map_lab.md), the second of its four
+  stages (ADR-6HBMHPER). The level explorer in the sidebar lists the level files, says when superdevkit.toml
+  does not list one yet, and shows the levels of the open file. The Lab beside it draws the chosen level with
+  the looks the server's converter chooses, has the kinds with their looks and counts (red for a kind a level
+  has once, when it has none or several) and the level's numbers, and the build's verdict, a mistake linked to
+  its line in the Project view. Painting (B) and filling (F) with the left button, erasing with the right,
+  taking the kind under the pointer with the middle one, `1` to `9` for a kind, the grid (G), the zoom, undo
+  and redo (Ctrl+Z, Ctrl+Y). A painted cell shows its kind's own look at once and its real one, with its
+  neighbours', when the server has answered. A kind a level has once moves where it is painted. The Lab
+  and a tab of the file share one copy, as for `sfx.json`, and a save changes only the lines that changed. The
+  layer behind and the objects are not drawn yet (stage 3); `tools/map_lab.html` has them.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
-the project's own game. Next: the Map Lab (roadmap, "`superdevkit studio`, the next steps").
+the project's own game. Next: the Map Lab's stages 3 and 4 (roadmap, "`superdevkit studio`, the next steps").
 
 ## Working on it
 
@@ -65,6 +76,8 @@ In Gradle, `studioWebCheck` runs `npm ci` when needed, the build and the tests; 
 | `src/Editor.tsx` | CodeMirror with the studio's colours |
 | `src/SoundLab.tsx` | the Sound view: its state (`useSound`), the sound explorer and the BRR Lab |
 | `src/sfx.ts` | sfx.json read and written in the kit's layout, and the lab's rules that need no converter |
+| `src/MapLab.tsx` | the Maps view: its state (`useMaps`, with the server's looks, the pictures and undo), the level explorer and the Map Lab |
+| `src/maps.ts` | level files read and written as tools/map_lab.html writes them, and the edits of cells (paint, fill, the line of a stroke) |
 | `src/api.ts` | the client of the server's API |
 | `src/paths.ts` | paths in the project, and how a file is shown |
 | `src/studio.css` | the look; the colours are Krautrecker's, so the tracker fits in when it moves here |
