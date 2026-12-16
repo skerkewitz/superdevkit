@@ -159,9 +159,10 @@ Later, bigger pieces (an ADR when decided):
   changes on disk shown at once, the game built and run with the kit's command (its output in a panel,
   errors linked to their lines, the web build in a tab), and the BRR Lab, which converts with the kit's
   converter in Rust (ADR-6HBDC88Z), so what is heard is what the SNES plays. Next, in this order: the Map Lab
-  as a view of the app, in four stages (ADR-6HBMHPER), of which the first is built: the level converter in
-  Rust and the API with the look of every cell; then the view with its explorer and the editor's core, the
-  layer behind and the objects, the rules, colours and new things; Krautrecker as a
+  as a view of the app, in four stages (ADR-6HBMHPER), of which two are built: the level converter in Rust
+  and the API with the look of every cell, and the Maps view with its explorer and the editor's core
+  (painting, filling, undo, the kinds and numbers of a level); next the layer behind and the objects, then the
+  rules, colours and new things; Krautrecker as a
   package, its editor in a tab; then the Pixel Lab and the explorer. Open: how the studio gets into the
   release (until then `tools/brr_lab.html` and `tools/map_lab.html` stay), the room the songs of Krautrecker's leave for the effects
   in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
@@ -171,6 +172,13 @@ Later, bigger pieces (an ADR when decided):
   CatchMe's mazes, with the house, the tunnels and the cheese, come from its file alone.
   Open in the page: the numbers every level has, a wall of 16 `edges` and the order of the kinds are still
   made in the file.
+- **The studio's asset model.** Assets that build on each other (image, sprite, animation, actor, map
+  with spawn points and triggers) and behaviour made from drop-downs (state machines, behaviours with
+  numbers, "if … then …" rows), all compiled to C, each part optional and never slower than
+  hand-written code; for someone who makes pixel art and does not program. First a thin slice:
+  CatchMe made again in the studio, next to the hand-written one, then Steinschlag and Er-Tüp. The
+  Map Lab's objects wait for it ([brainstorm](brainstorm/studio-asset-model_2026-12-16.md); the
+  assets and how they relate: [studio-assets.md](studio-assets.md)).
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES
