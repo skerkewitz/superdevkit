@@ -66,6 +66,9 @@ What it does so far:
   row), the frames before and after it faintly (onion skin), and its animations: their frames, their ticks a
   frame, and the chosen one playing as the game plays it. Undo and redo of every stroke (Ctrl+Z, Ctrl+Y), Save
   (Ctrl+S) writes the PNGs that changed and the sprite file. The Game view's page of a sprite file opens it here.
+  The explorer lists the Aseprite files (`.aseprite`, `.ase`) too: one chosen shows the sprite file it becomes
+  (`aseprite.ts`, ADR-6HE5WV09), its name and its sprites' size to choose, and what changes on the way, and
+  Make the sprite file writes it and opens it.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
 the project's own game. Next: the studio tried by the person it is for, the Game view and the Pixels view, and the editor's next
