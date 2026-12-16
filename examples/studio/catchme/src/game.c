@@ -8,7 +8,10 @@
  *
  * It mixes the layers and the core: the registers, the copies and the buttons pressed go through
  * the layers. The six sprites are the actors of the pools (assets.h): game_tick draws them from
- * the actors once at its end (assets_sprites), and game_vblank copies just those slots.
+ * the actors once at its end (assets_sprites), and game_vblank copies just those slots. What the
+ * actors do is their files' (assets/*.actor.json): game_tick calls their ticks (mouse_tick,
+ * cat_tick), and keeps the clocks the cats go by: the phases of chasing and scattering, the
+ * chili's time.
  *
  * VRAM: the background tiles from word 0x0000, the background map at 0x1000 (32 x 32 entries),
  * the sprite tiles at 0x4000. CGRAM: background palette 0 (colours 0..15), sprite palettes 0..6
@@ -42,20 +45,11 @@ constexpr uint16_t MAP_BYTES     = 32 * 32 * 2;
 static uint8_t state;
 static uint16_t timer;
 static uint8_t frame;
-static uint16_t rng = 0xACE1;
 static uint8_t extra_given;
 static uint8_t caught_in_row;          /* cats caught on one chili: 200, 400, 800, 1600 */
 static uint8_t eaten;                  /* crumbs eaten in this level, for the cheese */
 static uint16_t cheese_left;           /* frames the cheese stays */
 static uint8_t blink, blink_dirty;     /* the walls blink after a level, and a level has its maze's colours; queued for the vertical blank */
-
-/* A 16-bit linear feedback shift register: the same seed gives the same game. */
-uint16_t random16()
-{
-    uint16_t bit = (uint16_t)(((rng >> 0) ^ (rng >> 2) ^ (rng >> 3) ^ (rng >> 5)) & 1);
-    rng = (uint16_t)((rng >> 1) | (bit << 15));
-    return rng;
-}
 
 /* --- the debug view (the desktop's; empty on the SNES) ---------------------------------------- */
 static uint8_t dbg_cats_frozen;        /* the cats stand still */
@@ -77,8 +71,8 @@ static void debug_boxes()
     sdevkit_dbg_box(mouse.x, (int16_t)(mouse.y + MAZE_TOP), 16, 16, 3);
     for (i = 0; i < CATS; i++) {
         const Actor *c = &cats[i];
-        if (c->mode != MODE_HOME && c->mode != MODE_EYES) {
-            sdevkit_dbg_box(c->x, (int16_t)(c->y + MAZE_TOP), 16, 16, c->mode == MODE_SCARED ? 2 : 0);
+        if (c->state != CAT_HOME && c->state != CAT_EYES) {
+            sdevkit_dbg_box(c->x, (int16_t)(c->y + MAZE_TOP), 16, 16, c->state == CAT_SCARED ? 2 : 0);
         }
     }
 }
@@ -108,6 +102,27 @@ static void add_score(uint16_t points)
         assets_save();
     }
     hud();
+}
+
+/* --- the actors ------------------------------------------------------------------------------ */
+static void actors_hide()
+{
+    uint8_t i;
+
+    for (i = 0; i <= CATS; i++) {
+        actor_pool[i].shown = 0;
+    }
+}
+
+/* A chili: the cats that chase are scared for a while, shorter level by level (cat.actor.json, scare). */
+static void actors_scare()
+{
+    uint8_t i;
+
+    scared_left = (uint16_t)(level < 8 ? 420 - level * 40 : 120);
+    for (i = 0; i < CATS; i++) {
+        cat_scare(&cats[i]);
+    }
 }
 
 /* --- the title ------------------------------------------------------------------------------- */
@@ -145,14 +160,16 @@ static void title_parade()
     mouse.x = x;
     mouse.y = 136;
     mouse.dir = DIR_RIGHT;
+    mouse.shown = 1;
     for (i = 0; i < CATS; i++) {
         cats[i].x = (int16_t)(x - 40 - i * 20);
         cats[i].y = 136;
         cats[i].dir = DIR_RIGHT;
-        cats[i].mode = MODE_CHASE;
+        cats[i].state = CAT_CHASE;
+        cats[i].shown = 1;
     }
     scared_left = 0;
-    actors_draw(frame);
+    assets_clock = frame;
     text(10, 17, (timer & 32) ? "           " : "PRESS START", 1);
 }
 
@@ -162,7 +179,11 @@ static void ready()
     sdevkit_music_play(MUSIC_CHASE);
     state = ST_READY;
     timer = 120;
-    actors_reset();                      /* the cheese too, hidden */
+    maze_spawn(maze_number);             /* the cheese too, hidden */
+    scared_left = 0;
+    phase = 0;
+    was_scatter = 1;
+    assets_clock = 0;                    /* the actors' first step while "READY!" stands */
     caught_in_row = 0;
     cheese_left = 0;
     text(13, 19, "READY!", 1);
@@ -223,13 +244,13 @@ static uint8_t collisions()
 
     for (i = 0; i < CATS; i++) {
         Actor *c = &cats[i];
-        if (c->mode == MODE_HOME || c->mode == MODE_EYES || !touches(c, mouse.x, mouse.y)) {
+        if (c->state == CAT_HOME || c->state == CAT_EYES || !touches(c, mouse.x, mouse.y)) {
             continue;
         }
-        if (c->mode == MODE_SCARED) {
+        if (c->state == CAT_SCARED) {
             add_score((uint16_t)(200u << (caught_in_row < 3 ? caught_in_row : 3)));
             caught_in_row++;
-            c->mode = MODE_EYES;
+            c->state = CAT_EYES;
         } else {
             return 1;
         }
@@ -248,7 +269,7 @@ static uint8_t collisions()
 /* --- the frame rhythm ------------------------------------------------------------------------ */
 void game_init(uint16_t seed)
 {
-    rng = (uint16_t)(rng ^ seed);
+    sdevkit_random_state = (uint16_t)(sdevkit_random_state ^ seed);
     sdevkit_ppu.bgmode = SDEVKIT_BG_MODE1;
     sdevkit_ppu.tm = SDEVKIT_BG1_ENABLE | SDEVKIT_OBJ_ENABLE;
     sdevkit_ppu.bgnba[0] = SDEVKIT_BGNBA(VRAM_BG_TILES, 0);
@@ -288,21 +309,29 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
         timer++;
         title_parade();
         if (pressed & SDEVKIT_KEY_START) {
-            rng = (uint16_t)(rng ^ timer);
+            sdevkit_random_state = (uint16_t)(sdevkit_random_state ^ timer);
             new_game();
         }
         break;
     case ST_READY:
-        actors_draw(0);
+        assets_clock = 0;
         if (--timer == 0) {
             maze_draw_cells(6, 9, 8);        /* what "READY!" covered */
             state = ST_PLAY;
         }
         break;
     case ST_PLAY:
-        mouse_move(sdevkit_input.pad[0]);
+        mouse_tick(&mouse);
         if (!dbg_cats_frozen) {
-            cats_move();
+            phase++;                     /* the cats chase, or go to their corners */
+            scatter = (uint8_t)((phase % 1620) < 420);
+            if (scared_left > 0) {
+                scared_left--;
+            }
+            for (i = 0; i < CATS; i++) {
+                cat_tick(&cats[i]);
+            }
+            was_scatter = scatter;
         }
         debug_boxes();
         if (dbg_clear_level) {
@@ -318,11 +347,11 @@ void game_tick(const uint16_t pad[SDEVKIT_PADS])
             actors_hide();
             cheese.shown = 0;
         }
-        actors_draw(frame);
+        assets_clock = frame;
         break;
     case ST_DYING:                     /* the mouse spins, the cats are gone */
         mouse.dir = (uint8_t)((timer >> 2) & 3);
-        actors_draw(0);
+        assets_clock = 0;
         for (i = 0; i < CATS; i++) {
             cats[i].shown = 0;
         }

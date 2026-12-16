@@ -1,6 +1,7 @@
 # CatchMe made with the studio: the plan of the first slice
 
-Status: plan, 2026-12-16; step 1, the data, done (what it found is [below](#what-step-1-found)). The studio's asset model (ADR-6HCWVW94, [studio-assets.md](studio-assets.md))
+Status: plan, 2026-12-16; step 1, the data, and step 2, the behaviour, done (what they found is
+[below](#what-step-1-found)). The studio's asset model (ADR-6HCWVW94, [studio-assets.md](studio-assets.md))
 is tried first on one small game, made again through every layer of the model: CatchMe, next to
 the hand-written one. This page says what each part of CatchMe becomes, which files the studio
 version has, what the build makes of them, and in which steps it is built.
@@ -96,7 +97,7 @@ Each step is a pull request, and after each the two CatchMes show the same pictu
    spawn points from the level file, variables and save data; `superdevkit-game` and its call from
    the build; the sprites drawn from the pools. The behaviour and the game's course stay C, written
    against the generated header: an actor kind written in C, which the model allows.
-2. **The behaviour.** States and events in the actor files, the behaviour "walk the grid", the
+2. **The behaviour** (done). States and events in the actor files, the behaviour "walk the grid", the
    library of conditions and actions. `actors.c` goes.
 3. **The game.** Scenes, the play scene's states, variables in events, the status line, text, the
    song. `game.c` and `maze.c` go.
@@ -137,10 +138,61 @@ new start at once. That frame is the model's, and stays.
   animation changes when a state does, and that work becomes the drawing's.
 - The ROM and the RAM are smaller: the generated sprite table has the six slots, not the whole OAM.
 - CatchMe animates every actor by one counter (`frame >> 3`) and shows the first step while "READY!"
-  stands, so the format has no time for an animation yet. Step 2 brings it.
+  stands, so the format has no time for an animation yet. Step 2 brings it: `time`, by the clock
+  `assets_clock` the game counts.
 - A cat's palette changes with its mode, so its own colour is a field (`fur`) that the C copies into
   `palette`. An animation with a palette of its own (the scared cat, the eyes) would leave only the
   cat's own colour to the actor.
 - The title's parade needs the actors before a maze is played: the title spawns the first maze
   (`maze_spawn(0)`) for its cast.
 - The save RAM has the build's layout (mark, saved variables, check byte), 7 bytes against CatchMe's 8.
+
+## What step 2 found
+
+The mouse and the cats are rows now (ADR-6HDA87MF), and `actors.c` is gone. The studio CatchMe still shows the
+plain one's pictures at every screenshot of the check. In 8,000 ticks of random input, the only pictures that
+differ are the first frames of "READY!" that step 1 already found. Three longer runs had copies of both games
+patched so that no cat catches the mouse: 30,000 ticks from level 1 (every chili eaten), and 20,000 ticks each
+from levels 5 and 9 (faster cats, the tunnel). They gave the same pictures at every third tick.
+
+| | plain | studio |
+| --- | --- | --- |
+| work per tick (master cycles, the check's 1,500 ticks) | 45,352 | 48,803 (+7.6 %) |
+| busiest 60 ticks | 142,068 | 142,243 (+0.1 %) |
+| ROM, bytes used | 41,624 | 41,757 |
+| RAM, bytes | 4,199 | 3,736 |
+
+- The cats' rows cost what the hand-written C cost: `cat_tick` 5,631 cycles a tick against `cats_move`'s
+  5,866, and `sdevkit_grid_towards` 397 against `towards`'s 509. The mouse costs a little more (3,409
+  against 3,015), since its rows read the joypad twice (below).
+- Most of the extra cost is in the drawing (13,393 against the plain `actors_draw`'s 11,323). It works out
+  each shown actor's look every tick, a `switch` on its kind and its state, and looks up the animation's
+  clock. The plain game chooses the tile with less work. A look that is written only when the state or the
+  direction changes would save most of it. That is for a later step, measured on more than one game.
+- `game_tick` costs more (3,485 against 2,092) because the clocks the cats go by moved there from `actors.c`.
+
+What the model cannot say yet, and stays C in `game.c` until scenes (step 3):
+
+- **Game-wide clocks.** The phases of chasing and scattering, and the chili's time, are variables the game
+  counts each tick. "Every cat turns round when the phase changes" needs the phase of the tick before
+  (`was_scatter`). A variable counted by the scene, with an event when it changes, would say this directly.
+- **The map's cells.** Eating a crumb or a chili (`eat`), the tunnel (`maze_tunnel`) and the cell a walker
+  may enter (`maze_cell`) are the game's C, called through its own `@studio` entries. They wait for events
+  on kinds of cell.
+- **Touching.** A cat catching the mouse and the mouse taking the cheese are still `collisions` in `game.c`.
+- **Where the door is.** `door_x` and `door_y` are variables the game sets from the maze. They belong to the
+  level file, as an object or a marked cell.
+
+What writing the rows showed:
+
+- A row cannot keep a value for the rows after it. The mouse calls `pad_dir(0)` twice, once to test it and
+  once to keep it. A local value of the event ("let") would give one call, and is cheap to add.
+- `cat_right + dir` picks an animation by counting from the first of four. That works only because the
+  animations are in the same order as the directions. An animation with a version for each direction would
+  say it plainly, and the studio could check it.
+- The palettes are numbers (`5` for the eyes, `3` and `5` for the flashing). The sprites' palettes need
+  names, as animations have.
+- A kind with one actor (`one`) is what makes `mouse.cell_x` possible in a formula. It needs the kind first in
+  its pool and one actor in every level, which the build checks.
+- Turning back the cats when the mouse eats a chili is an event (`scare`) that `game.c` sends. Step 3's
+  events of cells and of the scene will send it instead.

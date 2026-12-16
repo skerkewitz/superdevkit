@@ -218,6 +218,16 @@ public final class Build {
             for (Project.LevelFile m : p.maps()) {
                 cmd.addAll(List.of("--level", m.file(), m.name()));
             }
+            Kit kit;
+            try {
+                kit = Kit.of(p);
+            } catch (Project.Error e) {
+                throw new Failure(e.getMessage());
+            }
+            cmd.addAll(List.of("--library", kit.lib().resolve("include").toString()));
+            for (Path i : p.includeDirs()) {
+                cmd.addAll(List.of("--include", i.toString()));
+            }
             Process process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
             process.getOutputStream().close();
             String text = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

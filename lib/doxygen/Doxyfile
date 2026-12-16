@@ -28,6 +28,8 @@ WARN_IF_UNDOCUMENTED   = YES
 WARN_IF_DOC_ERROR      = YES
 WARN_NO_PARAMDOC       = YES
 WARN_AS_ERROR          = FAIL_ON_WARNINGS
+# @studio: an entry of the studio's menus (lib/include/sdevkit/game, ADR-6HDA8774)
+ALIASES                = "studio=@par In the studio's menus:^^"
 GENERATE_HTML          = YES
 GENERATE_LATEX         = NO
 GENERATE_TREEVIEW      = YES

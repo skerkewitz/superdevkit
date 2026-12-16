@@ -25,8 +25,8 @@ enum {
 
 /* --- the kinds of actor: an actor's kind ------------------------------------------------------- */
 enum { KIND_NONE, KIND_MOUSE, KIND_CAT, KIND_CHEESE };
+enum { WANT_RIGHT, WANT_UP, WANT_LEFT, WANT_DOWN, WANT_NONE }; /* want */
 enum { DIR_RIGHT, DIR_UP, DIR_LEFT, DIR_DOWN, DIR_NONE }; /* dir */
-enum { MODE_HOME, MODE_LEAVING, MODE_CHASE, MODE_SCARED, MODE_EYES }; /* mode */
 enum { CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_LEFT, CORNER_BOTTOM_RIGHT }; /* corner */
 enum { CHASE_DIRECT, CHASE_AHEAD, CHASE_WANDER, CHASE_SHY }; /* chase */
 
@@ -40,13 +40,15 @@ typedef struct {
     uint8_t frame;          /* its frame, from 0 */
     uint8_t palette;        /* the sprite palette, 0 to 7 */
     uint8_t shown;          /* 0: hidden, as a free slot is */
+    uint8_t want;           /* WANT_* (mouse) */
     uint8_t dir;            /* DIR_* */
-    uint8_t sub;            /* 0 to 63 */
-    uint8_t mode;           /* MODE_* (cat) */
+    uint8_t sub;            /* 0 to 255 */
     uint8_t corner;         /* CORNER_* (cat) */
+    uint8_t corner_x;       /* 0 to 15 (cat) */
+    uint8_t corner_y;       /* 0 to 12 (cat) */
     uint8_t chase;          /* CHASE_* (cat) */
     uint8_t fur;            /* 0 to 7 (cat) */
-    uint8_t spare;          /* unused: the PC's size of the struct */
+    uint8_t state;          /* the state: CAT_* (cat) */
 } Actor;
 constexpr uint8_t ACTOR_POOL_SIZE = 5;
 extern Actor actor_pool[ACTOR_POOL_SIZE];
@@ -65,6 +67,20 @@ typedef struct {
 constexpr uint8_t BONUS_POOL_SIZE = 1;
 extern Bonus bonus_pool[BONUS_POOL_SIZE];
 
+/* --- the behaviours: states, events, walking ------------------------------------------------------ */
+
+/* --- walking on the map maze ----------------------------------------------------------------------- */
+/* The game's: the kind of the cell (x, y) of the map maze now, its number in MAZE_KIND_LIST; off the map, what the game says. */
+uint8_t maze_cell(int8_t x, int8_t y);
+enum { MAZE_KIND_EMPTY, MAZE_KIND_WALL, MAZE_KIND_CRUMB, MAZE_KIND_CHILI, MAZE_KIND_DOOR, MAZE_KIND_HOUSE };   /* the kinds of cell of maze, in a formula cell(x, y) = house */
+#define mouse (actor_pool[0])   /* the one mouse */
+void mouse_tick(Actor *a);   /* a tick of an actor mouse: its rows of tick, then it walks */
+
+enum { CAT_HOME, CAT_LEAVING, CAT_CHASE, CAT_SCARED, CAT_EYES };   /* the states of cat: its state */
+void cat_scare(Actor *a);   /* an actor cat: its rows of the event scare */
+void cat_tick(Actor *a);   /* a tick of an actor cat: its rows of tick, then it walks */
+#define cheese (bonus_pool[0])   /* the one cheese */
+
 /* The actors that level `number` (from 0) of the level file maze spawns: their pools start anew, every slot free and every field 0, then each object of the level fills the next slot. */
 void maze_spawn(uint8_t number);
 
@@ -73,6 +89,12 @@ extern uint32_t score;      /* 0 to 99999999 */
 extern uint32_t best;       /* 0 to 99999999, from 5000, saved */
 extern uint8_t lives;       /* 0 to 9 */
 extern uint8_t level;       /* 1 to 99, from 1 */
+extern uint16_t scared_left; /* 0 to 420 */
+extern uint16_t phase;      /* 0 to 65535 */
+extern uint8_t scatter;     /* 0 to 1 */
+extern uint8_t was_scatter; /* 0 to 1 */
+extern uint8_t door_x;      /* 0 to 15 */
+extern uint8_t door_y;      /* 0 to 12 */
 
 /* --- the save RAM: "CM", best (4 bytes), a check byte, the sum of the bytes before it --- */
 constexpr uint16_t ASSETS_SAVE_BYTES = 7;
@@ -84,6 +106,8 @@ void assets_save();
 /* --- the sprites: one slot of the sprite table for each slot of the pools, in the pools' order --- */
 /* Every slot's sprite from its actor: one that is shown at (x + dx, y + dy) on the screen, with the frame of its animation and its palette; any other hidden. */
 void assets_sprites(int16_t dx, int16_t dy);
+/* The ticks the animations with a time play by: the game counts it, and holds it at 0 for their first frame. */
+extern uint16_t assets_clock;
 /* In the vblank handler: the 6 slots into OAM. */
 void assets_sprites_copy();
 
