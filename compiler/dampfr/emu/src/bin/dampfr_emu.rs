@@ -1,5 +1,5 @@
-//! `dampfr-emu` CLI: runs ROMs and prints the state each one ends in, for `dampfrEmuDiff`, which compares
-//! it with the state `java-side/EmuState.java` gives.
+//! `dampfr-emu` CLI: runs ROMs and prints the state each one ends in. `dampfrCoverage` runs the execution
+//! tests' ROMs through it.
 
 use std::env;
 use std::fs;

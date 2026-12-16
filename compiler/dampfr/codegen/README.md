@@ -121,9 +121,6 @@ its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h
 - `dampfrArgumentsDiff` — runs every command line of `compiler/dampfr/codegen/fixtures/arguments/cases.txt`
   (`--replace`, `--opt-limit`, assembly against its C body) with both compilers: what they print, the
   exit code and the ROM must be the same.
-- `dampfrEmuDiff` — runs the ROMs `dampfrRomDiff` wrote with dampf in dampf's emulator and in `dampfr-emu`: they
-  must end at the same clock, with the same cycles, registers, RAM and audio RAM. `fixtures/rom/asm_sound.c` starts
-  the sound processor.
 - `dampfrTimingDiff` — the best and worst case of every function of every exec test, computed by dampfr from
   dampf's code (`java-side/TimingDump.java`), so without dampfr's code generator.
 - `dampfrLirRawMirRunDiff` — the same with the MIR optimizer off. It only reports and is not part

@@ -42,9 +42,12 @@ How it is checked:
 - In dampfr-codegen, `tests/cycle_table_against_emulator.rs` and
   `tests/master_cycles_against_emulator.rs` check the compiler's cycle table and
   access model against this CPU, opcode by opcode.
-- `./gradlew dampfrEmuDiff` runs dampf's ROMs of all execution tests and fixtures in both
-  emulators and compares clock, cycles, accesses, interrupts, registers, RAM and
-  audio RAM.
+- `tests/registers.rs`: the console around the CPU as programs use it: the end at
+  `$21FB`, WRAM in banks `$7E`/`$7F` and its mirror, each region's speed with and
+  without FastROM, the sound ports, SLHV/OPVCT/STAT78, HVBJOY against the master
+  clock, the registers that are not modelled, the time of a DMA and the divider.
+  Until then `dampfrEmuDiff` compared the end state of every execution test's ROM
+  with dampf's emulator; it is gone.
 
 ## Layout
 
@@ -58,7 +61,7 @@ How it is checked:
   protocol, the audio RAM, the timers and I/O registers, and the SPC700 run up to the CPU's clock.
 - `src/spc700.rs` — `Spc700`, mirroring `dampf.emu.Spc700`, with the `SpcBus` trait.
 - `src/bin/dampfr_emu.rs` — the `dampfr-emu` CLI; `dampfr-emu state <rom>...` prints how a
-  ROM ends, `java-side/EmuState.java` does the same in dampf's emulator.
+  ROM ends (`dampfrCoverage` runs the execution tests' ROMs through it).
 - `tests/` — integration tests.
 
 Files mirror the Java structure so a side-by-side read of `Cpu65816.java` and
