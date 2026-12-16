@@ -42,6 +42,13 @@ jobs:
       - name: The Rust of server/rust-toolchain.toml (the studio's server)
         run: rustup toolchain install && cargo --version
         working-directory: server
+      # dampfr-emu's tests run the SingleStepTests suites at the commits in that file (about 100 MB, ADR-6HED5ARN).
+      # A pull request finds them in the cache single-step.yml fills on develop, or in its own from an earlier run.
+      - name: The single-step suites of compiler/dampfr/emu/single-step-suites.txt
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/dampf/single-step
+          key: single-step-${{ hashFiles('compiler/dampfr/emu/single-step-suites.txt') }}
       - run: ./gradlew build
       - if: failure()
         uses: actions/upload-artifact@v4
