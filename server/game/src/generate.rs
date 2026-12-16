@@ -1,6 +1,7 @@
 //! The C of a checked [`Model`]: `assets.h` and `assets.c`.
 
 use crate::behaviour::Compiled;
+use crate::scene::SceneC;
 use crate::{HEAD, Kind, Model, Output, Pool, SPARE, Set, SpawnType, Type, upper_id};
 
 /// Lines of C.
@@ -38,20 +39,12 @@ fn struct_fields(pool: &Pool, kinds: &[Kind]) -> Vec<(String, String, String)> {
             .iter()
             .filter(move |f| f.ty.bytes() == bytes)
             .map(|f| {
-                let who: Vec<&str> = pool
-                    .kinds
-                    .iter()
-                    .filter(|&&k| kinds[k].fields.iter().any(|x| x.name == f.name))
-                    .map(|&k| kinds[k].name.as_str())
-                    .collect();
+                let who: Vec<&str> =
+                    pool.kinds.iter().filter(|&&k| kinds[k].fields.iter().any(|x| x.name == f.name)).map(|&k| kinds[k].name.as_str()).collect();
                 let what = match &f.ty {
                     _ if f.name == "state" => {
-                        let of: Vec<String> = pool
-                            .kinds
-                            .iter()
-                            .filter(|&&k| !kinds[k].behaviour.states.is_empty())
-                            .map(|&k| format!("{}_*", upper(&kinds[k].name)))
-                            .collect();
+                        let of: Vec<String> =
+                            pool.kinds.iter().filter(|&&k| !kinds[k].behaviour.states.is_empty()).map(|&k| format!("{}_*", upper(&kinds[k].name))).collect();
                         format!("the state: {}", of.join(", "))
                     }
                     Type::Range(lo, hi) => format!("{lo} to {hi}"),
@@ -138,7 +131,7 @@ fn spawn_value(kind: &Kind, t: &SpawnType, column: &str) -> String {
     }
 }
 
-pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
+pub(crate) fn generate(model: &Model, behaviour: &Compiled, scenes: &SceneC) -> Output {
     let mut h = C::default();
     let mut c = C::default();
     let from = format!(
@@ -158,10 +151,16 @@ pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
     for m in &model.maps {
         c.line(format!("#include \"{m}.h\""));
     }
-    for i in &behaviour.includes {
+    let mut includes: Vec<&String> = Vec::new();
+    for i in scenes.includes.iter().chain(&behaviour.includes) {
+        if !includes.contains(&i) {
+            includes.push(i);
+        }
+    }
+    for i in &includes {
         c.line(format!("#include \"{i}\""));
     }
-    for i in model.headers.iter().filter(|h| !behaviour.includes.contains(h)) {
+    for i in model.headers.iter().filter(|h| !includes.contains(h)) {
         c.line(format!("#include \"{i}\""));
     }
 
@@ -224,7 +223,7 @@ pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
             c.line(format!("{} {}_pool[{}_POOL_SIZE];", type_name(pool), pool.name, upper(&pool.name)));
         }
     }
-    if behaviour.includes.iter().any(|i| i.starts_with("sdevkit/game/")) {
+    if includes.iter().any(|i| i.starts_with("sdevkit/game/")) {
         c.line("uint16_t sdevkit_random_state = 0xACE1;   /* sdevkit/game/random.h */");
     }
 
@@ -235,6 +234,12 @@ pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
         for l in &behaviour.header {
             h.line(l);
         }
+    }
+    for l in &scenes.header {
+        h.line(l);
+    }
+    for l in &scenes.top {
+        c.line(l);
     }
     for l in &behaviour.source {
         c.line(l);
@@ -257,12 +262,17 @@ pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
         c.line("");
         for v in &model.variables {
             let Type::Range(lo, hi) = v.ty else { continue };
-            let decl = format!("extern {} {};", v.ty.c(), v.name);
-            h.line(format!("{decl}{}/* {lo} to {hi}{}{} */", pad(&decl, 28), if v.start != 0 { format!(", from {}", v.start) } else { String::new() }, if v.saved { ", saved" } else { "" }));
+            let decl = format!("extern {} {};", v.c(), v.name);
+            h.line(format!(
+                "{decl}{}/* {lo} to {hi}{}{} */",
+                pad(&decl, 28),
+                if v.start != 0 { format!(", from {}", v.start) } else { String::new() },
+                if v.saved { ", saved" } else { "" }
+            ));
             if v.start != 0 {
-                c.line(format!("{} {} = {};", v.ty.c(), v.name, c_number(v.start)));
+                c.line(format!("{} {} = {};", v.c(), v.name, c_number(v.start)));
             } else {
-                c.line(format!("{} {};", v.ty.c(), v.name));
+                c.line(format!("{} {};", v.c(), v.name));
             }
         }
     }
@@ -271,9 +281,9 @@ pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
     let mut save_bytes = 0;
     if let Some(mark) = &model.save_mark {
         let saved: Vec<_> = model.variables.iter().filter(|v| v.saved).collect();
-        save_bytes = mark.len() + saved.iter().map(|v| v.ty.bytes()).sum::<usize>() + 1;
+        save_bytes = mark.len() + saved.iter().map(|v| v.bytes()).sum::<usize>() + 1;
         let layout: Vec<String> = std::iter::once(format!("\"{}\"", String::from_utf8_lossy(mark)))
-            .chain(saved.iter().map(|v| format!("{} ({} {})", v.name, v.ty.bytes(), if v.ty.bytes() == 1 { "byte" } else { "bytes" })))
+            .chain(saved.iter().map(|v| format!("{} ({} {})", v.name, v.bytes(), if v.bytes() == 1 { "byte" } else { "bytes" })))
             .chain(std::iter::once("a check byte, the sum of the bytes before it".to_string()))
             .collect();
         h.line("");
@@ -301,6 +311,9 @@ pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
         h.line("void assets_sprites_copy();");
         sprite_functions(&mut c, model, sprites, behaviour);
     }
+    for l in &scenes.bottom {
+        c.line(l);
+    }
 
     h.line("");
     h.line("#endif");
@@ -319,7 +332,23 @@ pub(crate) fn generate(model: &Model, behaviour: &Compiled) -> Output {
         if model.variables.len() == 1 { "variable" } else { "variables" },
         if save_bytes > 0 { format!(", {save_bytes} bytes of save RAM") } else { String::new() }
     );
-    Output { header: h.0, source: c.0, summary }
+    // a table of the walls by state that no code reads (the kind's rows read them in one state each) goes
+    let (_, passes) = crate::behaviour::passes(model);
+    let mut source = c.0;
+    for table in passes.iter().filter_map(|p| p.table.as_ref()) {
+        if source.matches(&format!("{table}[")).count() == 1 {
+            let def = format!("static const uint8_t {table}[");
+            let lines: Vec<&str> = source.lines().collect();
+            if let Some(i) = lines.iter().position(|l| l.starts_with(&def)) {
+                // the line, its comment before it and the empty line before that
+                let from = if i >= 2 && lines[i - 1].starts_with("/*") && lines[i - 2].is_empty() { i - 2 } else { i };
+                let mut kept: Vec<&str> = lines[..from].to_vec();
+                kept.extend(&lines[i + 1..]);
+                source = kept.join("\n") + "\n";
+            }
+        }
+    }
+    Output { header: h.0, source, summary }
 }
 
 /// Spaces after `s` up to column `to`, at least one.
@@ -373,7 +402,12 @@ fn spawn_function(c: &mut C, model: &Model, map: &str, spawned: &[Vec<(String, S
                 params.push("p_y".to_string());
             }
             params.extend(st.map_fields.iter().map(|f| format!("p_{f}")));
-            let mut values = vec!["p_level".to_string(), format!("KIND_{}", upper(&kind.name)), "p_x".to_string(), if st.line { "0".to_string() } else { "p_y".to_string() }];
+            let mut values = vec![
+                "p_level".to_string(),
+                format!("KIND_{}", upper(&kind.name)),
+                "p_x".to_string(),
+                if st.line { "0".to_string() } else { "p_y".to_string() },
+            ];
             values.extend(columns.iter().map(|(_, n)| spawn_value(kind, st, n)));
             c.line(format!("#define {mac}({}) {{ {} }},", params.join(", "), values.join(", ")));
             lists.push(format!("{}_{}_LIST({mac})", upper(map), upper(&st.object)));
@@ -388,11 +422,8 @@ fn spawn_function(c: &mut C, model: &Model, map: &str, spawned: &[Vec<(String, S
         pools_here.push((pool, row_type, table, columns));
     }
     c.line("");
-    let has_events = model
-        .pools
-        .iter()
-        .enumerate()
-        .any(|(pi, p)| !spawned[pi].is_empty() && p.kinds.iter().any(|&k| model.kinds[k].spawns.iter().any(|s| s.map == map)));
+    let has_events =
+        model.pools.iter().enumerate().any(|(pi, p)| !spawned[pi].is_empty() && p.kinds.iter().any(|&k| model.kinds[k].spawns.iter().any(|s| s.map == map)));
     c.line(format!("void {map}_spawn(uint8_t number)"));
     c.line("{");
     if !pools_here.is_empty() || has_events {
@@ -496,8 +527,8 @@ fn save_functions(c: &mut C, mark: &[u8], saved: &[&crate::Variable]) {
     c.line("    }");
     let mut at = mark.len();
     for v in saved {
-        c.line(format!("    memcpy(&{}, s + {at}, {});", v.name, v.ty.bytes()));
-        at += v.ty.bytes();
+        c.line(format!("    memcpy(&{}, s + {at}, {});", v.name, v.bytes()));
+        at += v.bytes();
     }
     c.line("    return true;");
     c.line("}");
@@ -511,8 +542,8 @@ fn save_functions(c: &mut C, mark: &[u8], saved: &[&crate::Variable]) {
     }
     let mut at = mark.len();
     for v in saved {
-        c.line(format!("    memcpy(s + {at}, &{}, {});", v.name, v.ty.bytes()));
-        at += v.ty.bytes();
+        c.line(format!("    memcpy(s + {at}, &{}, {});", v.name, v.bytes()));
+        at += v.bytes();
     }
     c.line("    s[ASSETS_SAVE_BYTES - 1] = save_sum(s);");
     c.line("}");
@@ -586,11 +617,8 @@ fn sprite_functions(c: &mut C, model: &Model, sprites: usize, behaviour: &Compil
     if !groups.is_empty() {
         c.line("");
         c.line("uint16_t assets_clock;");
-        let of: Vec<String> = model
-            .anims
-            .iter()
-            .map(|a| a.time.map_or(0, |t| groups.iter().position(|g| *g == (t, a.tiles.len())).map_or(0, |i| i + 1)).to_string())
-            .collect();
+        let of: Vec<String> =
+            model.anims.iter().map(|a| a.time.map_or(0, |t| groups.iter().position(|g| *g == (t, a.tiles.len())).map_or(0, |i| i + 1)).to_string()).collect();
         c.line("/* Which group of time and length each animation plays in by the clock (from 1), 0 for none: its frame is the actor's. */");
         c.line("static const uint8_t ANIM_CLOCK[ANIM_COUNT] = {");
         for chunk in of.chunks(16) {

@@ -5,12 +5,27 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use superdevkit_studio::jobs::{JobError, JobRequest, Jobs};
+use superdevkit_studio::jobs::{JobError, JobInfo, JobRequest, Jobs};
 use superdevkit_studio::{Project, ServerEvent};
 use tokio::sync::broadcast;
+
+/// Writing a stand-in and starting or stopping a process take turns. The tests run side by side, and a
+/// process started while another test's stand-in is open for writing holds it open until it runs its own
+/// program: starting that stand-in then fails with "Text file busy".
+static TURNS: Mutex<()> = Mutex::new(());
+
+fn start(jobs: &Arc<Jobs>, request: &JobRequest) -> Result<JobInfo, JobError> {
+    let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    jobs.start(request)
+}
+
+fn stop(jobs: &Jobs) -> bool {
+    let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    jobs.stop()
+}
 
 /// A project, and a stand-in for `superdevkit` that runs `script` (sh) with the arguments in "$@".
 fn setup(script: &str) -> (tempfile::TempDir, PathBuf, Arc<Jobs>, broadcast::Receiver<ServerEvent>) {
@@ -19,8 +34,11 @@ fn setup(script: &str) -> (tempfile::TempDir, PathBuf, Arc<Jobs>, broadcast::Rec
     std::fs::create_dir(&project).unwrap();
     std::fs::write(project.join("superdevkit.toml"), "name = \"game\"\n").unwrap();
     let command = dir.path().join("superdevkit");
-    std::fs::write(&command, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+    {
+        let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::write(&command, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let root = Project::open(&project).unwrap().root().to_path_buf();
     let (events, received) = broadcast::channel(256);
     let jobs = Arc::new(Jobs::new(Some(command), &root, events));
@@ -51,7 +69,7 @@ fn lines(events: &[(String, serde_json::Value)]) -> Vec<String> {
 #[tokio::test]
 async fn a_build_runs_the_kit_command_in_the_project_folder() {
     let (_dir, root, jobs, mut events) = setup(r#"echo "args: $*"; echo "in: $(pwd -P)"; echo "$(pwd -P)/src/game.c:3:1: error: oops" >&2; exit 0"#);
-    let job = jobs.start(&request("build", "web")).unwrap();
+    let job = start(&jobs, &request("build", "web")).unwrap();
     assert!(job.running);
     assert_eq!(job.lines[0], "$ superdevkit build web .");
     let seen = until_end(&mut events).await;
@@ -72,7 +90,7 @@ async fn a_build_runs_the_kit_command_in_the_project_folder() {
 #[tokio::test]
 async fn a_failed_build_reports_its_exit_code_and_debug_passes_on() {
     let (_dir, _root, jobs, mut events) = setup(r#"echo "args: $*"; exit 3"#);
-    jobs.start(&JobRequest { command: "build".into(), target: "snes".into(), debug: true }).unwrap();
+    start(&jobs, &JobRequest { command: "build".into(), target: "snes".into(), debug: true }).unwrap();
     let seen = until_end(&mut events).await;
     assert_eq!(lines(&seen), ["args: build snes --debug ."]);
     assert_eq!(seen.last().unwrap().1["exit"], 3);
@@ -82,8 +100,8 @@ async fn a_failed_build_reports_its_exit_code_and_debug_passes_on() {
 async fn one_job_at_a_time_and_stop_ends_it_with_what_it_started() {
     // the job starts a child of its own, as the kit's run starts the game's window
     let (dir, _root, jobs, mut events) = setup(r#"sleep 60 & echo $! > "$0.child"; echo started; wait"#);
-    jobs.start(&request("run", "linux")).unwrap();
-    assert_eq!(jobs.start(&request("build", "web")).unwrap_err(), JobError::Busy);
+    start(&jobs, &request("run", "linux")).unwrap();
+    assert_eq!(start(&jobs, &request("build", "web")).unwrap_err(), JobError::Busy);
     // wait until it has started its child
     let child_file = dir.path().join("superdevkit.child");
     for _ in 0..100 {
@@ -93,13 +111,13 @@ async fn one_job_at_a_time_and_stop_ends_it_with_what_it_started() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let child: u32 = std::fs::read_to_string(&child_file).unwrap().trim().parse().unwrap();
-    assert!(jobs.stop());
+    assert!(stop(&jobs));
     let seen = until_end(&mut events).await;
     assert_eq!(seen.last().unwrap().1["stopped"], true);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!Path::new(&format!("/proc/{child}")).exists() || zombie(child), "the job's child was stopped too");
-    assert!(!jobs.stop(), "nothing runs any more");
-    jobs.start(&request("build", "web")).unwrap();
+    assert!(!stop(&jobs), "nothing runs any more");
+    start(&jobs, &request("build", "web")).unwrap();
 }
 
 /// Whether a process has ended but was not collected yet.
@@ -110,11 +128,11 @@ fn zombie(pid: u32) -> bool {
 #[tokio::test]
 async fn what_the_kit_cannot_do_is_refused() {
     let (_dir, _root, jobs, _events) = setup("exit 0");
-    assert!(matches!(jobs.start(&request("clean", "snes")), Err(JobError::Invalid(_))));
-    assert!(matches!(jobs.start(&request("build", "gameboy")), Err(JobError::Invalid(_))));
-    assert!(matches!(jobs.start(&request("build", "snes; rm -rf /")), Err(JobError::Invalid(_))));
+    assert!(matches!(start(&jobs, &request("clean", "snes")), Err(JobError::Invalid(_))));
+    assert!(matches!(start(&jobs, &request("build", "gameboy")), Err(JobError::Invalid(_))));
+    assert!(matches!(start(&jobs, &request("build", "snes; rm -rf /")), Err(JobError::Invalid(_))));
     // the studio shows the web build itself
-    assert!(matches!(jobs.start(&request("run", "web")), Err(JobError::Invalid(_))));
+    assert!(matches!(start(&jobs, &request("run", "web")), Err(JobError::Invalid(_))));
     let none = Arc::new(Jobs::new(None, Path::new("."), broadcast::channel(4).0));
-    assert!(matches!(none.start(&request("build", "web")), Err(JobError::NoCommand(_))));
+    assert!(matches!(start(&none, &request("build", "web")), Err(JobError::NoCommand(_))));
 }

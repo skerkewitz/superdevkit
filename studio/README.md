@@ -17,7 +17,7 @@ What it does so far:
   colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
   the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
   Mesen. Stop ends the build, or the game it started.
-- a bar of views on the far left: Project (the files, as above), Sound and Maps;
+- a bar of views on the far left: Project (the files, as above), Sound, Maps and Game;
 - Sound: the BRR Lab on the project's `sfx.json` (`[sound] sfx`; a project has one). The sound explorer in
   the sidebar lists the effects with their numbers and sizes (add, reorder, remove) and the WAV files no
   effect uses; the Lab beside it has the file's voices, the audio RAM it takes and the build's errors,
@@ -40,10 +40,25 @@ What it does so far:
   and a tab of the file share one copy, as for `sfx.json`, and a save changes only the lines that changed. The
   layer behind and the objects are not drawn yet: they wait for the studio's asset model (ADR-6HCWVW94), and
   `tools/map_lab.html` has them.
+- Game: the game's asset files ([docs/studio-asset-files.md](../docs/studio-asset-files.md)) as pages
+  (ADR-6HDRD33B). The explorer in the sidebar lists the game file, the scenes in the game's order and the kinds
+  of actor in the pools' order (+ Scene and + Actor make one), and says whether the build takes the files, or
+  its first mistake. The page beside it shows the chosen file: a kind's pool, one actor or many, hitbox,
+  fields, walking, look and spawn points; a scene's map, variables and texts; the game's scenes, pools,
+  variables (saved, on the debug menu) and change events. A kind and a scene have their states as a list, with
+  a drawing above (a box a state, an arrow for each "go to" of their rows, with its row's condition; click a
+  box to choose the state), and the events of the chosen state, or of every state, with their rows as
+  sentences: "if [condition] then", "otherwise if", "set [what] to [value]", "go to [state]", "for each
+  [kind]", each moved, removed and added in place. A condition or a value is a formula: as it is typed it
+  offers the names the place may use, the actor's fields, the variables, the states, the choices, the
+  animations, the kinds of cell and the library's entries with what they do (↑ ↓ and Enter or Tab take one).
+  After each change the server checks the files as the build does, and the mistake is shown on its row. Undo
+  and redo (Ctrl+Z, Ctrl+Y outside a field), Save (Ctrl+S); the page and a tab of the file share one copy, as
+  for the other views. The screen, the fonts and the animations stay text for now.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
-the project's own game. Next: the studio's asset model (ADR-6HCWVW94, [docs/studio-assets.md](../docs/studio-assets.md)),
-first CatchMe made again with it.
+the project's own game. Next: CatchMe's Game view tried by the person the studio is for
+([docs/studio-catchme-slice.md](../docs/studio-catchme-slice.md)), then the pixel art editor.
 
 ## Working on it
 

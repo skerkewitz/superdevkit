@@ -152,6 +152,84 @@ impl Project {
         })
     }
 
+    /// The folders of the asset files, `folders` of `[assets]`.
+    pub fn asset_folders(&self) -> Vec<String> {
+        self.strings(self.table().get("assets").and_then(|a| a.get("folders")))
+    }
+
+    /// The folders of the game's headers: `include`, else the folders of `sources` (a C file names its
+    /// folder), as Project.java's includeDirs has them; relative to the project folder.
+    pub fn include_dirs(&self) -> Vec<String> {
+        let table = self.table();
+        if let Some(include) = table.get("include") {
+            return self.strings(Some(include));
+        }
+        let mut out: Vec<String> = Vec::new();
+        for s in self.strings(table.get("sources")) {
+            let dir = if s.ends_with(".c") { s.rsplit_once('/').map_or(String::new(), |(d, _)| d.to_owned()) } else { s };
+            if !out.contains(&dir) {
+                out.push(dir);
+            }
+        }
+        out
+    }
+
+    /// The C names of the pictures of `[graphics]`: `name`, else the file's name without ".png".
+    pub fn graphic_names(&self) -> Vec<String> {
+        let table = self.table();
+        let Some(graphics) = table.get("graphics").and_then(|g| g.as_table()) else { return vec![] };
+        let mut keys: Vec<&String> = graphics.keys().collect();
+        keys.sort();
+        let mut out = Vec::new();
+        for key in keys {
+            for g in graphics[key].as_array().into_iter().flatten() {
+                let name = match (g.as_str(), g.get("name").and_then(|n| n.as_str())) {
+                    (_, Some(n)) => n.to_owned(),
+                    (Some(file), None) => {
+                        let last = file.rsplit('/').next().unwrap_or(file);
+                        last.strip_suffix(".png").unwrap_or(last).to_owned()
+                    }
+                    (None, None) => {
+                        let Some(file) = g.get("png").and_then(|p| p.as_str()) else { continue };
+                        let last = file.rsplit('/').next().unwrap_or(file);
+                        last.strip_suffix(".png").unwrap_or(last).to_owned()
+                    }
+                };
+                out.push(name);
+            }
+        }
+        out
+    }
+
+    /// The names of the songs of `[sound] music`: `name`, else the file's name without its extension.
+    pub fn song_names(&self) -> Vec<String> {
+        let table = self.table();
+        let Some(music) = table.get("sound").and_then(|s| s.get("music")).and_then(|m| m.as_array()) else { return vec![] };
+        music
+            .iter()
+            .filter_map(|t| {
+                if let Some(n) = t.get("name").and_then(|n| n.as_str()) {
+                    return Some(n.to_owned());
+                }
+                let file = t.as_str().or_else(|| t.get("file")?.as_str())?;
+                let last = file.rsplit('/').next().unwrap_or(file);
+                Some(last.rsplit_once('.').map_or(last, |(n, _)| n).to_owned())
+            })
+            .collect()
+    }
+
+    /// The kit folder `kit` names, relative to the project folder; None without one.
+    pub fn kit_folder(&self) -> Option<PathBuf> {
+        let kit = self.table().get("kit")?.as_str()?.to_owned();
+        Some(self.root.join(kit))
+    }
+
+    fn strings(&self, v: Option<&toml::Value>) -> Vec<String> {
+        v.and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| x.trim_start_matches("./").trim_end_matches('/').to_owned()).collect())
+            .unwrap_or_default()
+    }
+
     /// The name of the project folder.
     pub fn folder_name(&self) -> String {
         self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()

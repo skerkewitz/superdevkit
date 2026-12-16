@@ -1,0 +1,113 @@
+{
+  "scene": 1,
+  "map": { "file": "maze", "level": "level - 1", "at": [0, 16] },
+  "variables": {
+    "eaten": [0, 255],
+    "caught_in_row": [0, 255],
+    "blink": [0, 1]
+  },
+  "text": [
+    { "at": [1, 0], "text": "SCORE" },
+    { "at": [7, 0], "number": "score", "digits": 6 },
+    { "at": [16, 0], "text": "HI", "font": "yellow" },
+    { "at": [19, 0], "number": "best", "digits": 6 },
+    { "at": [1, 1], "text": "LIVES" },
+    { "at": [7, 1], "number": "lives", "digits": 1 },
+    { "at": [16, 1], "text": "LEVEL" },
+    { "at": [22, 1], "number": "level", "digits": 2 }
+  ],
+  "states": {
+    "ready": {
+      "still": true,
+      "text": [{ "at": [13, 19], "text": "READY!", "font": "yellow" }],
+      "on": {
+        "enter": [
+          { "do": "play_song(chase)" },
+          { "set": "scared_left", "to": 0 },
+          { "set": "phase", "to": 0 },
+          { "set": "scatter", "to": 1 },
+          { "do": "spawn()" },
+          { "set": "caught_in_row", "to": 0 }
+        ],
+        "tick": [
+          { "if": "time = 120", "then": [{ "go": "play" }] }
+        ]
+      }
+    },
+    "play": {
+      "on": {
+        "tick": [
+          { "tick": "mouse" },
+          {
+            "if": "cats_frozen = 0",
+            "then": [
+              { "set": "phase", "to": "phase + 1" },
+              { "if": "scared_left > 0", "then": [{ "set": "scared_left", "to": "scared_left - 1" }] },
+              { "set": "scatter", "to": "phase % 1620 < 420" },
+              { "tick": "cat" }
+            ]
+          },
+          { "if": "clear_level = 1", "then": [{ "set": "clear_level", "to": 0 }, { "go": "clear" }], "stop": true },
+          { "do": "touches()" },
+          {
+            "if": "state = play",
+            "then": [
+              { "tick": "cheese" },
+              { "if": "count(crumb) + count(chili) = 0", "then": [{ "go": "clear" }] }
+            ]
+          }
+        ]
+      }
+    },
+    "dying": {
+      "still": true,
+      "on": {
+        "tick": [
+          { "set": "mouse.dir", "to": "(91 - time) / 4 % 4" },
+          { "each": "cat", "then": [{ "set": "shown", "to": 0 }] },
+          {
+            "if": "time = 90",
+            "then": [
+              { "set": "lives", "to": "lives - 1" },
+              { "if": "lives = 0", "then": [{ "go": "over" }] },
+              { "otherwise": true, "then": [{ "go": "ready" }] }
+            ]
+          }
+        ]
+      }
+    },
+    "clear": {
+      "on": {
+        "enter": [
+          { "set": "mouse.shown", "to": 0 },
+          { "each": "cat", "then": [{ "set": "shown", "to": 0 }] },
+          { "set": "cheese.shown", "to": 0 }
+        ],
+        "tick": [
+          {
+            "if": "time % 16 = 9",
+            "then": [
+              { "set": "blink", "to": "1 - blink" },
+              { "if": "blink = 1", "then": [{ "do": "colours(1, 5, 250, 250, 250)" }] },
+              { "otherwise": true, "then": [{ "do": "map_colours()" }] }
+            ]
+          },
+          { "if": "time = 120", "then": [{ "set": "level", "to": "level + 1" }, { "scene": "play" }] }
+        ]
+      }
+    },
+    "over": {
+      "text": [{ "at": [11, 19], "text": "GAME OVER", "font": "yellow" }],
+      "on": {
+        "enter": [
+          { "do": "stop_song()" },
+          { "set": "mouse.shown", "to": 0 },
+          { "each": "cat", "then": [{ "set": "shown", "to": 0 }] }
+        ],
+        "tick": [
+          { "if": "time = 180", "then": [{ "scene": "title" }] }
+        ]
+      }
+    }
+  }
+}
