@@ -2,10 +2,12 @@
  * The Pixels view (docs/studio-pixel-editor.md, ADR-6HE1YR61): the pixel art editor on the project's sprite
  * files and pictures. The explorer lists them; the editor draws on a picture, or on a sprite file's frames in
  * layers, with its palette in the SNES's colours and its animations played beside. The model is pixels.ts; the
- * pixels come from the server as the build reads them, and Save writes the PNGs and the sprite file.
+ * pixels come from the server as the build reads them, and Save writes the PNGs and the sprite file. An
+ * Aseprite file becomes a sprite file (aseprite.ts, ADR-6HE5WV09).
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ApiError, type Api, type PixelFiles } from './api';
+import { importAseprite, readAseprite, sizesFor, type AseFile } from './aseprite';
 import { baseName, parent } from './paths';
 import {
   addRow, base64Bytes, encodePng, fill, flatten, frameAt, frameCount, FIRST_PALETTE, fromSnes, hex, layerPng, line, neighbours,
@@ -13,6 +15,13 @@ import {
 } from './pixels';
 
 const decoder = new TextDecoder();
+
+export const isAseprite = (path: string): boolean => /\.(aseprite|ase)$/i.test(path);
+
+/** Where a new sprite file goes: the first folder of [assets], else beside the others. */
+function newFolder(files: PixelFiles | null): string {
+  return files?.folders[0] ?? (files?.sprites[0] ? parent(files.sprites[0]) : '');
+}
 
 // --- the document: loading, changing, undoing, saving ---------------------------------------------------------
 
@@ -34,6 +43,10 @@ export interface Pixels {
   save: () => Promise<void>;
   reload: () => void;
   create: (name: string, size: number) => Promise<void>;
+  /** writes a new sprite file and its layers, and opens it */
+  make: (doc: PixelDoc) => Promise<void>;
+  /** counts the changes on disk of the open Aseprite file, which the import page reads again */
+  asepriteVersion: number;
 }
 
 async function loadDoc(api: Api, path: string): Promise<PixelDoc | string> {
@@ -81,6 +94,7 @@ export function usePixels({ api, active, refresh, onError }: {
   const [saved, setSaved] = useState<PixelDoc | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [changedOnDisk, setChangedOnDisk] = useState(false);
+  const [asepriteVersion, setAsepriteVersion] = useState(0);
   const [history, setHistory] = useState<{ past: PixelDoc[]; future: PixelDoc[] }>({ past: [], future: [] });
   const now = useRef({ doc, saved, path });
   now.current = { doc, saved, path };
@@ -116,8 +130,9 @@ export function usePixels({ api, active, refresh, onError }: {
     setPath(p);
     now.current.path = p;
     setDoc(null);
+    setSaved(null);
     setProblem(null);
-    void load(p);
+    if (!isAseprite(p)) void load(p);
   }, [load]);
 
   // a change on disk: taken when there is none here, else said
@@ -129,6 +144,10 @@ export function usePixels({ api, active, refresh, onError }: {
     if (!p) return;
     const mine = [p, ...(d?.layers.map((l) => l.png) ?? [])];
     if (!refresh.dirs.has('') && !mine.some((f) => refresh.dirs.has(f))) return;
+    if (isAseprite(p)) {
+      setAsepriteVersion((v) => v + 1);
+      return;
+    }
     void loadDoc(api, p).then((fresh) => {
       if (now.current.path !== p) return;
       if (typeof fresh === 'string') {
@@ -185,38 +204,41 @@ export function usePixels({ api, active, refresh, onError }: {
     }
   }, [api, onError]);
 
+  const make = useCallback(async (d: PixelDoc) => {
+    try {
+      for (const l of d.layers) await api.write(l.png, await encodePng(d.width, d.height, d.palette, l.pixels));
+      await api.write(d.path, spriteText(d));
+      list();
+      setPath(d.path);
+      now.current.path = d.path;
+      setProblem(null);
+      setDoc(d);
+      setSaved(d);
+      setHistory({ past: [], future: [] });
+    } catch (e) {
+      onError(`Making ${d.path}: ${(e as Error).message}`);
+    }
+  }, [api, list, onError]);
+
   /** A new sprite file of one row of frames and one layer, in the first folder of [assets]. */
   const create = useCallback(async (name: string, size: number) => {
-    const folder = files?.folders[0] ?? (files?.sprites[0] ? parent(files.sprites[0]) : '');
+    const folder = newFolder(files);
     const dir = folder === '' ? '' : `${folder.replace(/\/$/, '')}/`;
     const file = `${dir}${name}.sprite.json`;
     if (files?.sprites.includes(file)) {
       onError(`${file} is there already`);
       return;
     }
-    const d: PixelDoc = {
+    await make({
       kind: 'sprite', path: file, width: 128, height: size, palette: FIRST_PALETTE, alpha: [],
       layers: [{ name: 'art', png: `${dir}${name}.png`, shown: true, pixels: new Uint8Array(128 * size) }],
       size, animations: [], json: { sprite: 1 },
-    };
-    try {
-      await api.write(d.layers[0].png, await encodePng(d.width, d.height, d.palette, d.layers[0].pixels));
-      await api.write(file, spriteText(d));
-      list();
-      setPath(file);
-      now.current.path = file;
-      setProblem(null);
-      setDoc(d);
-      setSaved(d);
-      setHistory({ past: [], future: [] });
-    } catch (e) {
-      onError(`Making ${file}: ${(e as Error).message}`);
-    }
-  }, [api, files, list, onError]);
+    });
+  }, [files, make, onError]);
 
   return {
     files, path, open, doc, problem, dirty: doc !== null && doc !== saved, changedOnDisk, change, undo, redo,
-    canUndo: history.past.length > 0, canRedo: history.future.length > 0, save, reload: () => path && void load(path), create,
+    canUndo: history.past.length > 0, canRedo: history.future.length > 0, save, reload: () => path && void load(path), create, make, asepriteVersion,
   };
 }
 
@@ -236,7 +258,7 @@ export function PixelExplorer({ pixels }: { pixels: Pixels }) {
   const entry = (p: string, note?: string, off = false) => (
     <li key={p}>
       <div className={`map-file${p === path ? ' selected' : ''}${off ? ' off' : ''}`} onClick={() => pixels.open(p)} title={p}>
-        <span className="map-file-name">{baseName(p).replace(/\.sprite\.json$|\.png$/i, '')}{p === path && dirty ? ' •' : ''}</span>
+        <span className="map-file-name">{baseName(p).replace(/\.sprite\.json$|\.png$|\.aseprite$|\.ase$/i, '')}{p === path && dirty ? ' •' : ''}</span>
         {note && <span className="note">{note}</span>}
       </div>
     </li>
@@ -250,6 +272,10 @@ export function PixelExplorer({ pixels }: { pixels: Pixels }) {
       <ul className="map-files">
         {files?.pictures.map((p) => entry(p.path, !p.indexed ? 'no palette' : p.height === 1 ? `palette, ${p.width} colours` : `${p.width} × ${p.height}`, !p.indexed))}
       </ul>
+      {files && files.aseprite.length > 0 && <>
+        <div className="toolbar"><span className="sidebar-title">Aseprite files</span></div>
+        <ul className="map-files">{files.aseprite.map((p) => entry(p, 'to import'))}</ul>
+      </>}
     </div>
   );
 }
@@ -423,6 +449,7 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
   }, [pixels]);
 
   if (!path) return <div className="empty">Choose a sprite file or a picture on the left.</div>;
+  if (isAseprite(path)) return <AsepriteImport key={path} path={path} pixels={pixels} api={api} />;
   if (problem) return <div className="empty">{problem}</div>;
   if (!doc || !shown || !view) return <div className="empty">reading…</div>;
 
@@ -655,6 +682,75 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
             )}
           </>}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// --- importing Aseprite's files ---------------------------------------------------------------------------------
+
+/** An Aseprite file: what it holds, the sprite file it becomes, and the button that makes it. */
+function AsepriteImport({ path, pixels, api }: { path: string; pixels: Pixels; api: Api }) {
+  const [ase, setAse] = useState<AseFile | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  // the size of the game's other sprites, which the build wants of all of them
+  const [theirs, setTheirs] = useState<number | null>(null);
+  const [size, setSize] = useState<number | null>(null);
+  const other = pixels.files?.sprites[0];
+  useEffect(() => {
+    if (!other) return;
+    let live = true;
+    api.read(other).then((b) => {
+      const s = readSprite(new TextDecoder().decode(b));
+      if (live && typeof s !== 'string') setTheirs(s.size);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [api, other]);
+  const [name, setName] = useState(() => baseName(path).replace(/\.(aseprite|ase)$/i, '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^([0-9])/, 'a_$1'));
+  useEffect(() => {
+    let live = true;
+    api.read(path).then((b) => readAseprite(b)).then((a) => {
+      if (live) {
+        setAse(a);
+        setFailed(null);
+      }
+    }).catch((e) => { if (live) setFailed((e as Error).message); });
+    return () => { live = false; };
+  }, [api, path, pixels.asepriteVersion]);
+  if (failed) return <div className="empty">{path} cannot be read: {failed}.</div>;
+  if (!ase) return <div className="empty">reading…</div>;
+  const okName = /^[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+  const fits = sizesFor(ase);
+  const chosen = size ?? (theirs !== null && fits.includes(theirs) ? theirs : fits[0]);
+  const result = okName ? importAseprite(ase, name, newFolder(pixels.files), chosen) : 'the name is no C name: letters a to z, digits and _, not first a digit';
+  const taken = typeof result === 'string' ? [] : [result.doc.path, ...result.doc.layers.map((l) => l.png)].filter((p) => p === result.doc.path
+    ? pixels.files?.sprites.includes(p) : pixels.files?.pictures.some((x) => x.path === p));
+  const mode = ase.depth === 8 ? `indexed, ${ase.palette.length} colours` : ase.depth === 16 ? 'grey' : 'RGBA';
+  const images = ase.layers.filter((l) => l.type === 0).length;
+  return (
+    <div className="pixel-lab">
+      <div className="lab-bar">
+        <h2>{baseName(path)} <span className="note">Aseprite, {ase.width} x {ase.height}, {mode}, {ase.frames.length} {ase.frames.length === 1 ? 'frame' : 'frames'}, {images} {images === 1 ? 'layer' : 'layers'}, {ase.tags.length} {ase.tags.length === 1 ? 'tag' : 'tags'}</span></h2>
+      </div>
+      <div className="lab-panel pixel-import">
+        <p>It becomes a sprite file: its frames the cells of a sheet, its layers the layers, its tags the animations. The Aseprite file stays as it is.</p>
+        <label>Name <input value={name} onChange={(e) => setName(e.target.value.trim())} /></label>
+        {fits.length > 0 && (
+          <label>Sprites of <select value={chosen} onChange={(e) => setSize(Number(e.target.value))}>
+            {fits.map((s) => <option key={s} value={s}>{s} x {s}</option>)}
+          </select> pixels{theirs !== null && chosen !== theirs && <span className="bad"> — the game’s other sprites are {theirs} x {theirs}, and the build takes one size</span>}</label>
+        )}
+        {typeof result === 'string' ? <p className="bad">It cannot become a sprite file: {result}.</p> : <>
+          <p className="note">{result.doc.path}, with {result.doc.layers.map((l) => l.png).join(', ')}; sprites of {result.doc.size} x {result.doc.size}, {result.doc.palette.length} colours; the animations {result.doc.animations.map((a) => `${a.name} (${a.frames.join(', ')})`).join(', ')}.</p>
+          {result.notes.length > 0 && <ul className="pixel-notes">{result.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+          <div className="pixel-frames">
+            {Array.from({ length: ase.frames.length }, (_, f) => (
+              <div key={f} className="pixel-frame"><Thumb doc={result.doc} frame={f} colours={result.doc.palette} zoom={Math.max(1, Math.floor(48 / result.doc.size))} /><span>{f}</span></div>
+            ))}
+          </div>
+          {taken.length > 0 && <p className="bad">{taken.join(', ')} {taken.length === 1 ? 'is' : 'are'} there already: choose another name.</p>}
+          <div className="toolbar"><button className="primary" disabled={taken.length > 0} onClick={() => void pixels.make(result.doc)}>Make the sprite file</button></div>
+        </>}
       </div>
     </div>
   );

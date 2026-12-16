@@ -1,5 +1,6 @@
 //! The Pixels view's list of what it draws (ADR-6HE1YR61): the project's sprite files and its PNGs, each with its
-//! size and whether it has a palette, which the editor needs to draw on it. The pixels themselves come from
+//! size and whether it has a palette, which the editor needs to draw on it, and Aseprite's files, which it
+//! imports (ADR-6HE5WV09). The pixels themselves come from
 //! `GET /api/map/picture`, and the editor writes the files with `PUT /api/files`.
 
 use std::path::Path as FsPath;
@@ -29,6 +30,8 @@ pub struct PixelFiles {
     folders: Vec<String>,
     sprites: Vec<String>,
     pictures: Vec<Picture>,
+    /// Aseprite's files (`.aseprite`, `.ase`)
+    aseprite: Vec<String>,
 }
 
 pub async fn files(State(state): State<AppState>) -> Response {
@@ -46,7 +49,8 @@ pub async fn files(State(state): State<AppState>) -> Response {
                 Some(Picture { path: p.clone(), width, height, indexed })
             })
             .collect();
-        PixelFiles { folders: state.project.asset_folders(), sprites, pictures }
+        let aseprite = found.iter().filter(|p| is_aseprite(p)).cloned().collect();
+        PixelFiles { folders: state.project.asset_folders(), sprites, pictures, aseprite }
     });
     match work.await {
         Ok(f) => Json(f).into_response(),
@@ -64,10 +68,15 @@ fn walk(dir: &FsPath, rel: &str, found: &mut Vec<String>) {
         let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
         if kind.is_dir() && !name.starts_with('.') && !SKIPPED.contains(&name.as_str()) {
             walk(&e.path(), &path, found);
-        } else if kind.is_file() && (name.ends_with(".sprite.json") || name.to_ascii_lowercase().ends_with(".png")) {
+        } else if kind.is_file() && (name.ends_with(".sprite.json") || name.to_ascii_lowercase().ends_with(".png") || is_aseprite(&name)) {
             found.push(path);
         }
     }
+}
+
+fn is_aseprite(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.ends_with(".aseprite") || n.ends_with(".ase")
 }
 
 /// A PNG's width, height and whether it has a palette (colour type 3), from its chunks before the pixels.

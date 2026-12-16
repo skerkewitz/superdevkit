@@ -1,7 +1,7 @@
 # The studio's pixel art editor: the plan
 
 Status: plan, 2026-12-16; stages 1 and 2 done, in one pull request (what they found is
-[below](#what-stages-1-and-2-found)). The studio gets a pixel art editor of its own (ADR-6HCXJQ9H), after the asset model's first slice ([studio-catchme-slice.md](studio-catchme-slice.md)), with
+[below](#what-stages-1-and-2-found)), and stage 3 ([what it found](#what-stage-3-found)). The studio gets a pixel art editor of its own (ADR-6HCXJQ9H), after the asset model's first slice ([studio-catchme-slice.md](studio-catchme-slice.md)), with
 Aseprite's features as its model and the studio's look. This page says what it draws, which files it keeps,
 what the build makes of them, and the stages it is built in.
 
@@ -98,11 +98,12 @@ Each stage is a pull request.
    the tools, the palette, zoom and grids, undo, save.
 2. **Frames and animations** (done). The frame strip, the animations of a sprite file edited and played, onion
    skin, the layers.
-3. **Aseprite's files.** An `.aseprite` file imported as a sprite file: its layers, frames, tags and palette.
+3. **Aseprite's files** (done). An `.aseprite` file imported as a sprite file: its layers, frames, tags and
+   palette, its colours kept as they are (ADR-6HE5WV09).
 4. **Selections and the rest** as the artist asks: selecting, moving and flipping pixels, shading, a pencil of
    more than one pixel, frames moved and removed, the animation played on the canvas.
 
-What the artist who tries it asks for decides the order after stage 2.
+What the artist who tries it asks for decides the order after stage 3.
 
 ## What is likely to show up
 
@@ -129,3 +130,17 @@ What the artist who tries it asks for decides the order after stage 2.
 - The editor takes the colours of a sprite file from the file, not from its layers' PNGs; it writes the file's
   palette into every layer when the colours change, so that any tool shows the layers right.
 - The person the studio is for has not drawn with it yet.
+
+## What stage 3 found
+
+- The Pixels view lists the project's Aseprite files; choosing one shows what it becomes (the files, the
+  sprites' size, the colours, the animations, the frames) and what changes on the way, before anything is
+  written. Aseprite's own test sprites (indexed, RGBA, groups, linked cels, tags in every direction, a tilemap)
+  read as Aseprite shows them.
+- The first try made sprites of the smallest size the frames fit in: 8 x 8 for a sprite of 4 x 4, and the
+  Game view's check refused the game, whose sprites are 16 x 16. The size is chosen now, the game's first.
+- An import is made once; making it again over the sprite file it made is refused. If the artist keeps drawing
+  in Aseprite, importing again into the same sprite file (keeping its animations' uses) is the next thing to
+  build.
+- Frame times differ within a tag in Aseprite and not in a sprite file; the commonest wins, and the page says
+  so.
