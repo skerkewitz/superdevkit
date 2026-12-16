@@ -70,13 +70,13 @@ is the number of test methods.
 | `dampf.backend` | 8 | | 8 | | | |
 | `dampf.target` | 4 | | 4 | | | |
 | `dampf.asm` | 2 | 1 | 1 | | | |
-| `dampf.emu` | 11 | 3 | 5 | | | 3 |
+| `dampf.emu` | 11 | 4 | 4 | | | 3 |
 | `dampf.lib` | 9 | | 2 | | | 7 |
 | `dampf.snes` | 1 | | 1 | | | |
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **31** | **75** | **1** | **1** | **32** |
+| **all** | **140** | **32** | **74** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -245,7 +245,7 @@ oracle tests compare with clang, not with dampf.
 | ExampleBenchTest | 1 | the benchmark behind `dev/bench_examples.sh` | nothing | port, with the benchmark; needs ExampleCheck |
 | ExampleCheckMainTest | 1 | ExampleCheck's command line writes the checksums and the sound log | nothing | port: needs ExampleCheck and SoundLog |
 | InterruptTest | 9 | NMI, the V and H timers, the I flag, on hand-assembled ROMs | dampfrEmuDiff (with dampf) | port: `emu/tests/interrupts.rs`; needs the scanline, a vblank count, a run with interrupts and a hook |
-| MappingTest | 4 | LoROM, save RAM, HiROM | nothing; no gate runs HiROM or save RAM | port; HiROM: open question 6 |
+| MappingTest | 4 | LoROM, save RAM, HiROM | `emu/tests/mapping.rs`: the LoROM and save RAM cases | covered; HiROM is dropped from dampfr-emu (ADR-6HBXCFGN) |
 | MultiplierTest | 3 | the multiplier's timing | dampfrEmuDiff (with dampf) | port, small |
 | RachaelDriverTest | 1 | Krautrecker's driver on Rachael against a Mesen recording | | kit; no dampf |
 | RachaelDspTest | 2 | Rachael's DSP against blargg's | | kit; no dampf |
@@ -368,7 +368,8 @@ Moving the compiler's tests is not all. These still need dampf's Java code and m
 
 The user accepted the proposals of questions 1 to 5 and 7 when approving this plan (2026-12-15). Each is
 written down as a record in the pull request that acts on it; question 1 is a record that supersedes
-ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Question 6 is still open.
+ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Question 6 was decided later:
+dampfr-emu drops HiROM (ADR-6HBXCFGN).
 
 1. **The naive code generator.** dampfr has neither the naive code generator nor the block layout from a
    profile (`--backend`, `--block-counts` are refused by name). ExecutionTest and RandomProgramTest build
@@ -389,7 +390,8 @@ ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Que
    dampfr's are the only ones it has, and dampfrRomDiff already showed they give dampf's ROMs. Proposal:
    keep the comparison as long as cc65 is in CI, since it is the only independent check of the assembler.
 6. **HiROM.** MappingTest has a HiROM case from the time of the Calypsi benchmark, which is no longer used.
-   Keep HiROM in dampfr-emu, or drop it?
+   Keep HiROM in dampfr-emu, or drop it? Decided: dropped, with MappingTest's port (ADR-6HBXCFGN). It comes
+   back with the compiler's ROM layout if a game ever needs functions or constant objects over 32 KB.
 7. **What stays Java until the command is Rust.** The command's own tests are kit. Either the command builds
    with dampfr and calls ExampleCheck in Rust before dampf goes, or `dampf.emu` and the tools stay as a
    small Java project until the command is rewritten. Proposal: the first, because ExampleCheck has to be
@@ -409,9 +411,10 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    crate. They raise the coverage of dampfr's own tests, mir's first (64.1 %). The first of them adds
    `dampfrOwnCoverage`, the floors below which no crate's own coverage may fall (ADR-6HBRXJ9A); each pull
    request after it raises the floor of its crate to what it reached.
-2. **dampfr-emu's API and its tests.** The instruction hook, `peek`, scanline and vblank count; InterruptTest,
-   MappingTest, MultiplierTest, CycleTableAgainstEmulator, MasterCyclesAgainstEmulator; the download of the
-   single-step suites; then dampfrEmuDiff goes.
+2. **dampfr-emu's API and its tests.** The instruction hook, scanline and vblank count; InterruptTest,
+   MultiplierTest, CycleTableAgainstEmulator, MasterCyclesAgainstEmulator; the download of the
+   single-step suites; then dampfrEmuDiff goes. MappingTest and `peek` came earlier, with the decision on HiROM
+   (ADR-6HBXCFGN).
 3. **The runner and the execution tests.** The PC reference with PcReferenceTest's tests, the globals, the run;
    ExecutionTest's MIR ROM against clang, ConstAddressTest, Timing, and InterruptCheck on dampfr-emu; then
    dampfrLirRunDiff goes. Most later batches build on this one.
