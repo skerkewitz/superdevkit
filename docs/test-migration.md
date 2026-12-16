@@ -66,7 +66,7 @@ is the number of test methods.
 | `dampf.frontend.pp` | 5 | | 4 | | 1 | |
 | `dampf.exec` | 24 | | 23 | 1 | | |
 | `dampf.mir` | 28 | 20 | 8 | | | |
-| `dampf.lir` | 10 | 3 | 7 | | | |
+| `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | | 8 | | | |
 | `dampf.target` | 4 | 2 | 2 | | | |
 | `dampf.asm` | 2 | 2 | | | | |
@@ -76,7 +76,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **33** | **73** | **1** | **1** | **32** |
+| **all** | **140** | **37** | **69** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -168,14 +168,14 @@ compile a program or run the emulator. None reads a stored file.
 
 | Class | Tests | Checks | dampfr today | Decision |
 |---|---:|---|---|---|
-| ByteLoopsTest | 9 | `SEP`/`REP` leave a loop; six shapes where nothing changes | `byte_loops.rs`: 6 tests of helpers and one loop | port: the 9 cases into `byte_loops.rs` |
-| DeadStoresTest | 3 | a store moves to the way that reads it | `dead_stores.rs`: 8, other shapes | port |
+| ByteLoopsTest | 9 | `SEP`/`REP` leave a loop; six shapes where nothing changes | `codegen/tests/byte_loops.rs`: the same 9; `byte_loops.rs` has 6 tests of helpers | covered |
+| DeadStoresTest | 3 | a store moves to the way that reads it | `codegen/tests/dead_stores.rs`: the same 3; `dead_stores.rs` has 8 other shapes | covered |
 | HighByteZeroTest | 5 | the high byte known to be 0, with the verifier after each | `high_byte_zero.rs`: 13; overlap unclear | port; the verifier: open question 2 |
 | LirTest | 16 | blocks, jump tables, unnamed labels, print and parse, the verifier's errors, BranchRelax, Peephole, KnownCarry, ByteStretches | the parser, printer and passes have tests of the same changes on other inputs; no verifier | port: blocks and tables into the asm crate, the edge cases, the verifier |
 | LOperandTest | 2 | 30 operand forms read typed and print back | `operand.rs`: the 30 forms and the frame places, besides its own | covered |
-| PeepholeTest | 8 | comparisons with 0 | `peephole.rs`: one shape each | port |
+| PeepholeTest | 8 | comparisons with 0 | `codegen/tests/peephole.rs`: the same 8 | covered |
 | PlaceCheckTest | 9 | reads of places not written, writes over live values | `place_check/tests.rs`: 8 of the 9 with the same items | covered; the ninth uses Java's `LCopy`, which dampfr does not model |
-| RedundantLoadsTest | 7 | loads that move or become transfers, and where they may not | `redundant_loads.rs`: the moves, not the refusals | port |
+| RedundantLoadsTest | 7 | loads that move or become transfers, and where they may not | `codegen/tests/redundant_loads.rs`: the same 7, the refusals included | covered |
 | RegContentsTest | 4 | what a register holds after transfers, calls and stores | `reg_contents.rs`: the same 4, and 6 other cases | covered |
 | WidthsTest | 6 | the width chosen by the minimum cut, with the verifier | `widths.rs`: 12 on helpers | port |
 | InterruptContextsTest | 10 | handlers' copies, errors, context pages, no multiplier; in the emulator, the stub saves and restores everything, nested NMI, entry and exit cycles | `context_copies.rs`, `contexts/tests.rs`, the driver and timing tests cover the copies and pages; the emulator part only in dampfrLirRunDiff | port: the emulator part (`codegen/tests/`), the five error messages, the timing row |
