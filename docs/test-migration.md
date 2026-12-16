@@ -67,7 +67,7 @@ is the number of test methods.
 | `dampf.exec` | 24 | | 23 | 1 | | |
 | `dampf.mir` | 28 | 20 | 8 | | | |
 | `dampf.lir` | 10 | 1 | 9 | | | |
-| `dampf.backend` | 8 | | 8 | | | |
+| `dampf.backend` | 8 | 1 | 7 | | | |
 | `dampf.target` | 4 | | 4 | | | |
 | `dampf.asm` | 2 | 1 | 1 | | | |
 | `dampf.emu` | 11 | 4 | 4 | | | 3 |
@@ -76,7 +76,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **28** | **78** | **1** | **1** | **32** |
+| **all** | **140** | **29** | **77** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -181,7 +181,7 @@ compile a program or run the emulator. None reads a stored file.
 | InterruptContextsTest | 10 | handlers' copies, errors, context pages, no multiplier; in the emulator, the stub saves and restores everything, nested NMI, entry and exit cycles | `context_copies.rs`, `contexts/tests.rs`, the driver and timing tests cover the copies and pages; the emulator part only in dampfrLirRunDiff | port: the emulator part (`codegen/tests/`), the five error messages, the timing row |
 | MultiplyByConstantTest | 4 | `x*256` and up use `XBA` | `arith_selection.rs`: `x*8` only | port |
 | PlaceColouringTest | 8 | places shared and coalesced | `place_colouring.rs` covers 4 of the 8 | port: the other 4 |
-| RegisterChoiceTest | 25 | X or Y for places | `register_choice/tests.rs`: 50, mostly of helpers; one Java case | port: 23 cases |
+| RegisterChoiceTest | 25 | X or Y for places | `codegen/tests/register_choice.rs`: 23 cases; `register_choice/tests.rs` has a blank-line case and 49 more, mostly of helpers | covered; the other blank-line case checks Java's object identity, which dampfr does not use |
 | SwitchTableTest | 5 | when a switch becomes a table; `switch_table.c` has its tables | `switch_selection.rs`: the mechanism | port |
 | TimingTest | 5 | a long loop's head count, line costs, `MVN` per byte | `timing.rs`, `master_cycles.rs` (`MVN`) | port: the head count and the line costs |
 | VariableBanksTest | 4 | what goes to bank `$7F` | `variable_banks.rs`: 3 | port: equal sizes, passing over one, the message at its place |
