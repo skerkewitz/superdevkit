@@ -140,7 +140,7 @@ mod tests {
         assert_eq!(speed(0x80_8000, false), SLOW);
         // $7E:0000 — WRAM bank 0, SLOW.
         assert_eq!(speed(0x7E_0000, true), SLOW);
-        // $C0:0000 — HiROM, FastROM.
+        // $C0:0000 — a bank from $C0 up, FastROM.
         assert_eq!(speed(0xC0_0000, true), FAST);
         assert_eq!(speed(0xC0_0000, false), SLOW);
     }

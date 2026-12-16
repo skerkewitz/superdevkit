@@ -2,8 +2,8 @@
 
 Java leaves the kit, and dampf, the compiler in Java, goes only once its tests are moved to dampfr, the
 same compiler in Rust (ADR-6HBNK8N7). This file is the list that says, for every Java test class, what
-happens to it, and the order in which the work is done. No test is moved yet: this is the plan, for review.
-A pull request that moves a class changes its row here.
+happens to it, and the order in which the work is done. A pull request that moves a class changes its row
+here, to "covered".
 
 The facts below were measured on develop at `d27f2528` (2026-12-15): counts with `grep` and `wc`, the
 coverage with `./gradlew dampfrCoverage` and with the same report over dampfr's own tests alone. Where
@@ -65,18 +65,18 @@ is the number of test methods.
 | `dampf.frontend` | 7 | | 7 | | | |
 | `dampf.frontend.pp` | 5 | | 4 | | 1 | |
 | `dampf.exec` | 24 | | 23 | 1 | | |
-| `dampf.mir` | 28 | | 28 | | | |
+| `dampf.mir` | 28 | 20 | 8 | | | |
 | `dampf.lir` | 10 | 3 | 7 | | | |
 | `dampf.backend` | 8 | | 8 | | | |
 | `dampf.target` | 4 | 2 | 2 | | | |
 | `dampf.asm` | 2 | 2 | | | | |
-| `dampf.emu` | 11 | 3 | 5 | | | 3 |
+| `dampf.emu` | 11 | 4 | 4 | | | 3 |
 | `dampf.lib` | 9 | | 2 | | | 7 |
 | `dampf.snes` | 1 | | 1 | | | |
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **12** | **94** | **1** | **1** | **32** |
+| **all** | **140** | **33** | **73** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -132,34 +132,34 @@ call. The four MIR gates compare whole programs and are not replaced by these (s
 
 | Class | Tests | Checks | dampfr today | Decision |
 |---|---:|---|---|---|
-| AbsDiffTest | 3 | `abs_diff` for every relation and order | nothing | port: `mir/tests/` |
-| ByteLoadsTest | 2 | a shifted 16-bit load becomes a byte load | nothing | port |
-| CollapseTest | 7 | a nest over a table becomes one loop | nothing | port |
-| CompareSumTest | 3 | a 32-bit compare with a sum becomes a fit test and a 16-bit compare | nothing | port |
-| ConstLoadsTest | 4 | loads from const globals fold at every width | nothing | port |
+| AbsDiffTest | 3 | `abs_diff` for every relation and order | `mir/tests/abs_diff.rs`: the same cases | covered |
+| ByteLoadsTest | 2 | a shifted 16-bit load becomes a byte load | `mir/tests/byte_loads.rs`: the same cases | covered |
+| CollapseTest | 7 | a nest over a table becomes one loop | `mir/tests/collapse.rs`: the same cases | covered |
+| CompareSumTest | 3 | a 32-bit compare with a sum becomes a fit test and a 16-bit compare | `mir/tests/compare_sum.rs`: the same cases | covered |
+| ConstLoadsTest | 4 | loads from const globals fold at every width | `mir/tests/const_loads.rs`: the same cases | covered |
 | CountedLoopsTest | 10 | the loop analysis: every spelling family, 2,000 random loops in the interpreter | dampfrMirAnalysisDiff (with dampf) | port: `mir/tests/counted_loops.rs`; needs the value hook and a seeded generator |
-| DeadLoopsTest | 5 | loops without effect go when proved finite | nothing | port |
+| DeadLoopsTest | 5 | loops without effect go when proved finite | `mir/tests/dead_loops.rs`: the same cases | covered |
 | GvnTest | 6 | the optimizer without inlining: loads, calls, store forwarding | `passes.rs`: three Gvn cases | port: needs the optimizer without inlining |
-| HintsTest | 2 | a `DAMPF_RANGE` check gives its range; a hint that does not hold stops the interpreter | `hints.rs` has the first | port, small |
-| IndexParamsTest | 1 | a byte index parameter becomes 16 bits | nothing | port |
+| HintsTest | 2 | a `DAMPF_RANGE` check gives its range; a hint that does not hold stops the interpreter | `hints.rs` the first, `mir/tests/hints.rs` the second | covered |
+| IndexParamsTest | 1 | a byte index parameter becomes 16 bits | `mir/tests/index_params.rs`: the same case | covered |
 | InductionTest | 8 | induction variables, with the ranges checker | nothing | port: needs the value hook, the ranges checker, the optimizer without inlining |
-| InlineTest | 3 | inlining and the ranges an inlined φ keeps | nothing | port |
-| LicmTest | 4 | what leaves the loop and what stays | `passes.rs`: the load cases | port: the cases that stay, the hint, the interpreter checks |
+| InlineTest | 3 | inlining and the ranges an inlined φ keeps | `mir/tests/inline.rs`: the same cases | covered |
+| LicmTest | 4 | what leaves the loop and what stays | `passes.rs` the load cases, `mir/tests/licm.rs` the other three | covered |
 | MirTextTest | 4 | print, parse, verify and print again, for every exec test and example | `parser.rs`: 9 exec programs | port: all exec programs; the examples wait for the example tests |
-| NarrowTest | 9 | the optimizer narrows to 16 and 8 bits | `constants.rs` touches one case | port |
+| NarrowTest | 9 | the optimizer narrows to 16 and 8 bits | `mir/tests/narrow.rs`: the same cases | covered |
 | ObjectBoundsTest | 2 | the interpreter stops an access outside its object | nothing; dampfr's interpreter has no object check | port, after the object check (open question 3) |
 | PassLimitTest | 1 | the pass limit on `pair_loops.c` | `pass_limit.rs`: the counter | port: needs the last application readable |
 | PointerParamsTest | 1 | a pointer parameter becomes an offset | nothing | port: needs the optimizer without inlining |
-| PointerRematTest | 1 | a pointer sum gets a copy on its rare path | `passes.rs`: the same program | port: add the interpreter comparison |
-| RangeChecksTest | 2 | test chains become one range check | nothing | port |
+| PointerRematTest | 1 | a pointer sum gets a copy on its rare path | `passes.rs` the copy, `mir/tests/pointer_remat.rs` the interpreter comparison | covered |
+| RangeChecksTest | 2 | test chains become one range check | `mir/tests/range_checks.rs`: the same cases | covered |
 | RangesTest | 8 | the range analysis | dampfrMirAnalysisDiff (with dampf) | port: needs the ranges checker |
-| ReachableTest | 3 | dead code over the whole program, several roots | `reachable.rs`: two cases | port: the second root, addresses in initializers |
-| ReturnsTest | 1 | a block that only returns is copied into its predecessors | `passes.rs`: jump and branch | port: the switch, the interpreter check |
-| ScheduleTest | 4 | the order of a block for the one accumulator | `passes.rs`: two other cases | port |
-| SimplifyTest | 6 | the canonical form, rule by rule, on 21 edge values | `passes.rs`: C1, C2 | port |
-| SinkComparesTest | 1 | a comparison is computed again before each branch | `passes.rs` | port: the interpreter check |
-| SplitWordsTest | 5 | 32-bit operations become 16-bit halves | `passes.rs`: the first two | port: the last three |
-| StrengthReduceTest | 3 | multiply, divide and remainder by every constant 0 to 300 | `passes.rs`: six single constants | port |
+| ReachableTest | 3 | dead code over the whole program, several roots | `mir/tests/reachable.rs`: the same cases | covered |
+| ReturnsTest | 1 | a block that only returns is copied into its predecessors | `mir/tests/returns.rs`: the same case | covered |
+| ScheduleTest | 4 | the order of a block for the one accumulator | `mir/tests/schedule.rs`: the same cases | covered |
+| SimplifyTest | 6 | the canonical form, rule by rule, on 21 edge values | `mir/tests/simplify.rs`: the same cases | covered |
+| SinkComparesTest | 1 | a comparison is computed again before each branch | `mir/tests/sink_compares.rs`: the same case | covered |
+| SplitWordsTest | 5 | 32-bit operations become 16-bit halves | `passes.rs` the first two, `mir/tests/split_words.rs` the last three | covered |
+| StrengthReduceTest | 3 | multiply, divide and remainder by every constant 0 to 300 | `mir/tests/strength_reduce.rs`: the same constants and inputs | covered |
 
 ### `dampf.lir`, `dampf.backend`, `dampf.target`, `dampf.asm`: the code generator
 
@@ -245,7 +245,7 @@ oracle tests compare with clang, not with dampf.
 | ExampleBenchTest | 1 | the benchmark behind `dev/bench_examples.sh` | nothing | port, with the benchmark; needs ExampleCheck |
 | ExampleCheckMainTest | 1 | ExampleCheck's command line writes the checksums and the sound log | nothing | port: needs ExampleCheck and SoundLog |
 | InterruptTest | 9 | NMI, the V and H timers, the I flag, on hand-assembled ROMs | dampfrEmuDiff (with dampf) | port: `emu/tests/interrupts.rs`; needs the scanline, a vblank count, a run with interrupts and a hook |
-| MappingTest | 4 | LoROM, save RAM, HiROM | nothing; no gate runs HiROM or save RAM | port; HiROM: open question 6 |
+| MappingTest | 4 | LoROM, save RAM, HiROM | `emu/tests/mapping.rs`: the LoROM and save RAM cases | covered; HiROM is dropped from dampfr-emu (ADR-6HBXCFGN) |
 | MultiplierTest | 3 | the multiplier's timing | dampfrEmuDiff (with dampf) | port, small |
 | RachaelDriverTest | 1 | Krautrecker's driver on Rachael against a Mesen recording | | kit; no dampf |
 | RachaelDspTest | 2 | Rachael's DSP against blargg's | | kit; no dampf |
@@ -368,7 +368,8 @@ Moving the compiler's tests is not all. These still need dampf's Java code and m
 
 The user accepted the proposals of questions 1 to 5 and 7 when approving this plan (2026-12-15). Each is
 written down as a record in the pull request that acts on it; question 1 is a record that supersedes
-ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Question 6 is still open.
+ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Question 6 was decided later:
+dampfr-emu drops HiROM (ADR-6HBXCFGN).
 
 1. **The naive code generator.** dampfr has neither the naive code generator nor the block layout from a
    profile (`--backend`, `--block-counts` are refused by name). ExecutionTest and RandomProgramTest build
@@ -389,7 +390,8 @@ ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Que
    dampfr's are the only ones it has, and dampfrRomDiff already showed they give dampf's ROMs. Proposal:
    keep the comparison as long as cc65 is in CI, since it is the only independent check of the assembler.
 6. **HiROM.** MappingTest has a HiROM case from the time of the Calypsi benchmark, which is no longer used.
-   Keep HiROM in dampfr-emu, or drop it?
+   Keep HiROM in dampfr-emu, or drop it? Decided: dropped, with MappingTest's port (ADR-6HBXCFGN). It comes
+   back with the compiler's ROM layout if a game ever needs functions or constant objects over 32 KB.
 7. **What stays Java until the command is Rust.** The command's own tests are kit. Either the command builds
    with dampfr and calls ExampleCheck in Rust before dampf goes, or `dampf.emu` and the tools stay as a
    small Java project until the command is rewritten. Proposal: the first, because ExampleCheck has to be
@@ -409,9 +411,10 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    crate. They raise the coverage of dampfr's own tests, mir's first (64.1 %). The first of them adds
    `dampfrOwnCoverage`, the floors below which no crate's own coverage may fall (ADR-6HBRXJ9A); each pull
    request after it raises the floor of its crate to what it reached.
-2. **dampfr-emu's API and its tests.** The instruction hook, `peek`, scanline and vblank count; InterruptTest,
-   MappingTest, MultiplierTest, CycleTableAgainstEmulator, MasterCyclesAgainstEmulator; the download of the
-   single-step suites; then dampfrEmuDiff goes.
+2. **dampfr-emu's API and its tests.** The instruction hook, scanline and vblank count; InterruptTest,
+   MultiplierTest, CycleTableAgainstEmulator, MasterCyclesAgainstEmulator; the download of the
+   single-step suites; then dampfrEmuDiff goes. MappingTest and `peek` came earlier, with the decision on HiROM
+   (ADR-6HBXCFGN).
 3. **The runner and the execution tests.** The PC reference with PcReferenceTest's tests, the globals, the run;
    ExecutionTest's MIR ROM against clang, ConstAddressTest, Timing, and InterruptCheck on dampfr-emu; then
    dampfrLirRunDiff goes. Most later batches build on this one.
