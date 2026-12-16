@@ -56,6 +56,14 @@ impl Snes {
 
     /// Resets and runs, with interrupts, until the program writes $21FB.
     pub fn run(&mut self, limit: i64) -> Stop {
+        self.run_with(limit, |_, _| {})
+    }
+
+    /// [`Snes::run`] with a hook called before every instruction, after an interrupt's entry: the
+    /// first instruction of a handler is seen with the CPU already in it. The hook sees the
+    /// instruction's address in `cpu.pbr` and `cpu.pc`, and the console's state, such as the line
+    /// ([`SnesBus::scanline`]). As `Snes.run(limit, steps)` in dampf's emulator.
+    pub fn run_with(&mut self, limit: i64, mut before: impl FnMut(&Cpu65816, &SnesBus)) -> Stop {
         self.cpu.reset(&mut self.bus);
         while !self.bus.done {
             if self.bus.master >= limit {
@@ -68,6 +76,7 @@ impl Snes {
             } else if self.bus.irq_flag && !self.cpu.i {
                 self.cpu.interrupt(&mut self.bus, IRQ_VECTOR[mode]);
             }
+            before(&self.cpu, &self.bus);
             self.cpu.step(&mut self.bus);
         }
         Stop::Done
@@ -90,6 +99,8 @@ pub struct SnesBus {
     // the picture's timing: the line the PPU is at, the counter latched by SLHV
     line_clock: i64,
     scanline: u32,
+    /// The vertical blanks begun since power-on.
+    vblanks: u64,
     latched_line: u32,
     opvct_high: bool,
     auto_joypad: bool,
@@ -136,6 +147,7 @@ impl SnesBus {
             master: 0,
             line_clock: 0,
             scanline: 0,
+            vblanks: 0,
             latched_line: 0,
             opvct_high: false,
             auto_joypad: false,
@@ -161,7 +173,16 @@ impl SnesBus {
         }
     }
 
-    /// The index into the save RAM for an address of banks $70-$7D (and $F0-$FD), below $8000.
+    /// The line the picture is at, 0..261.
+    pub fn scanline(&self) -> u32 {
+        self.scanline
+    }
+
+    /// How many vertical blanks have begun since power-on.
+    pub fn vblanks(&self) -> u64 {
+        self.vblanks
+    }
+
     /// The cartridge's save RAM: empty when the header announces none.
     pub fn sram(&self) -> &[u8] {
         &self.sram
@@ -193,6 +214,7 @@ impl SnesBus {
         }
     }
 
+    /// The index into the save RAM for an address of banks $70-$7D (and $F0-$FD), below $8000.
     fn sram_index(&self, bank: u32, offset: u32) -> Option<usize> {
         let b = bank & 0x7F;
         let there = !self.sram.is_empty() && (0x70..=0x7D).contains(&b) && offset < 0x8000;
@@ -214,6 +236,7 @@ impl SnesBus {
             self.line_clock -= LINE - REFRESH;
             self.scanline = (self.scanline + 1) % LINES;
             if self.scanline == VBLANK_FIRST_LINE {
+                self.vblanks += 1;
                 self.nmi_flag = true;
                 self.nmi_pending |= self.nmi_enabled;
             } else if self.scanline == 0 {

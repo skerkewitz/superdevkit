@@ -33,6 +33,15 @@ How it is checked:
   flags, memory and every bus cycle in order; 161,095 tests, all pass).
 - The unit tests of `src/apu.rs` are those of dampf's `ApuTest`: timers, the
   boot code's registers, CONTROL, the DSP's registers and the boot ROM.
+- `tests/interrupts.rs` (dampf's `InterruptTest`): the NMI, the V and H timers,
+  RDNMI and TIMEUP, the I flag and the entry's 8 cycles, on hand-assembled ROMs,
+  through `Snes::run_with`, which calls a hook before every instruction, and the
+  bus's `scanline()` and `vblanks()`.
+- `tests/multiplier.rs` (dampf's `MultiplierTest`): the multiplier's timing.
+- `tests/mapping.rs`: LoROM and the save RAM.
+- In dampfr-codegen, `tests/cycle_table_against_emulator.rs` and
+  `tests/master_cycles_against_emulator.rs` check the compiler's cycle table and
+  access model against this CPU, opcode by opcode.
 - `./gradlew dampfrEmuDiff` runs dampf's ROMs of all execution tests and fixtures in both
   emulators and compares clock, cycles, accesses, interrupts, registers, RAM and
   audio RAM.

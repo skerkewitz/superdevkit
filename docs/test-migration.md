@@ -81,15 +81,15 @@ is the number of test methods.
 | `dampf.mir` | 28 | 20 | 8 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | 5 | 3 | | | |
-| `dampf.target` | 4 | 2 | 2 | | | |
+| `dampf.target` | 4 | 4 | | | | |
 | `dampf.asm` | 2 | 2 | | | | |
-| `dampf.emu` | 11 | 4 | 4 | | | 3 |
+| `dampf.emu` | 11 | 6 | 2 | | | 3 |
 | `dampf.lib` | 9 | | 2 | | | 7 |
 | `dampf.snes` | 1 | | 1 | | | |
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **51** | **55** | **1** | **1** | **32** |
+| **all** | **140** | **55** | **51** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -200,8 +200,8 @@ compile a program or run the emulator. None reads a stored file.
 | VariableBanksTest | 4 | what goes to bank `$7F` | `codegen/tests/variable_banks.rs`: the same 4, the message from `dampfr compile` | covered |
 | WeightsTest | 2 | block weights of a nested loop | `codegen/tests/weights.rs`: the same 2 | covered |
 | Cycles65816Test | 6 | values of the cycle table from the data sheet | `cycles65816.rs`: the same values, and the rules | covered |
-| CycleTableAgainstEmulatorTest | 1 | every opcode's cycles against the emulator | nothing | port: `codegen/tests/`; dampfr-emu has what it needs |
-| MasterCyclesAgainstEmulatorTest | 3 | the memory accesses of every opcode against the emulator | `master_cycles.rs` covers two of the three | port: the comparison with the emulator |
+| CycleTableAgainstEmulatorTest | 1 | every opcode's cycles against the emulator | `codegen/tests/cycle_table_against_emulator.rs`: the same case | covered |
+| MasterCyclesAgainstEmulatorTest | 3 | the memory accesses of every opcode against the emulator | `codegen/tests/master_cycles_against_emulator.rs`: the same 3 | covered |
 | SnesTargetTest | 4 | `runtime.s` agrees with the target's constants | `asm/src/snes.rs`: the same 4 | covered |
 | AsmFunctionTest | 18 | what a `DAMPF_ASM` function reads and refuses | `asm/tests/asm_function.rs`: the same cases and values | covered |
 | LinkerTest | 3 | the linker's RAM layout and two errors | `linker.rs`: the same 3; the port found that dampfr wrote the sizes in the second message without commas | covered |
@@ -257,9 +257,9 @@ oracle tests compare with clang, not with dampf.
 | Spc700SingleStepTest | 1 | the SPC700 against its suite | `emu/tests/spc700_single_step.rs` | covered, but see below |
 | ExampleBenchTest | 1 | the benchmark behind `dev/bench_examples.sh` | nothing | port, with the benchmark; needs ExampleCheck |
 | ExampleCheckMainTest | 1 | ExampleCheck's command line writes the checksums and the sound log | nothing | port: needs ExampleCheck and SoundLog |
-| InterruptTest | 9 | NMI, the V and H timers, the I flag, on hand-assembled ROMs | dampfrEmuDiff (with dampf) | port: `emu/tests/interrupts.rs`; needs the scanline, a vblank count, a run with interrupts and a hook |
+| InterruptTest | 9 | NMI, the V and H timers, the I flag, on hand-assembled ROMs | `emu/tests/interrupts.rs`: the same 9, through `Snes::run_with`, `scanline()` and `vblanks()` | covered |
 | MappingTest | 4 | LoROM, save RAM, HiROM | `emu/tests/mapping.rs`: the LoROM and save RAM cases | covered; HiROM is dropped from dampfr-emu (ADR-6HBXCFGN) |
-| MultiplierTest | 3 | the multiplier's timing | dampfrEmuDiff (with dampf) | port, small |
+| MultiplierTest | 3 | the multiplier's timing | `emu/tests/multiplier.rs`: the same 3 | covered |
 | RachaelDriverTest | 1 | Krautrecker's driver on Rachael against a Mesen recording | | kit; no dampf |
 | RachaelDspTest | 2 | Rachael's DSP against blargg's | | kit; no dampf |
 | RachaelSpc700Test | 3 | Rachael's SPC700 against dampf's | | kit; its oracle becomes dampfr-emu's SPC700 |
@@ -343,13 +343,13 @@ or into a small crate if the tests of several crates need it. The PC side needs 
 warning test needs gcc.
 
 **dampfr-emu.** It already models everything dampf's emulator models (neither has a PPU, DMA copying or
-the DSP's sound). It lacks:
-- a hook before every instruction inside `Snes::run`, with interrupts (Java's `run(limit, StepListener)`):
-  the timing checks, the cycle measurements, InterruptTest and the InterruptCheck of dampfrLirRunDiff need it;
+the DSP's sound). `peek` and `sram()` came with the decision on HiROM; the hook before every instruction,
+with interrupts (`Snes::run_with`, Java's `run(limit, StepListener)`), `scanline()` and `vblanks()` came
+with batch 2. The timing checks, the cycle measurements and the InterruptCheck of dampfrLirRunDiff will use
+the hook too. It lacks:
 - ExampleCheck, the player of `check.txt` (pads, the `$21FC`/`$21FD` protocol, the checksums per tick,
   budgets), with SoundLog, the upload hash and the APU's message hook;
-- a listener for the debug ports `$21FA` to `$21FF` (it only knows `$21FB`), `peek`, `sram()`, `scanline()`
-  and `vblanks()`;
+- a listener for the debug ports `$21FA` to `$21FF` (it only knows `$21FB`);
 - the tools ExampleBench, ExampleProfile and RomDiff.
 
 **dampfr-mir.** A run of the optimised MIR, the optimizer without inlining, the verifier after every pass
