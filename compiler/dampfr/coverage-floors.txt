@@ -5,8 +5,8 @@
 # (dampfrCoverage on 2026-12-16): asm 90.4, codegen 95.2, emu 96.8, frontend 97.6, mir 92.7. Left out until a build
 # downloads them: the tests of the single-step suites of the 65816 and the SPC700 (`..._matches_the_suite`), which
 # run only where the suites are in ~/.cache/dampf.
-asm 88.7
-codegen 83.9
+asm 88.8
+codegen 84.3
 emu 33.0
 frontend 74.4
 mir 77.8
