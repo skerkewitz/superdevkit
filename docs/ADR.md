@@ -146,9 +146,11 @@ document of its subject.
 | ADR-6HB88C5F | [superdevkit studio is a Rust server in server/ and a React app in studio/, on one project folder](adr/6HB88C5F-superdevkit-studio-is-a-rust-server-in-server-and.md) | Accepted | 2026-12-15 |
 | ADR-6HBAH9FZ | [dampfr follows the path rules of Java on the system it runs on, Windows included](adr/6HBAH9FZ-dampfr-follows-the-path-rules-of-java-on-the.md) | Accepted | 2026-12-15 |
 | ADR-6HBDC88Z | [The studio converts sound effects with a Rust port of the kit's converter, held to the Java byte for byte](adr/6HBDC88Z-the-studio-converts-sound-effects-with-a-rust-port.md) | Accepted | 2026-12-15 |
-| ADR-6HBMHPER | [The Map Lab comes into the studio in stages, its looks from a Rust port of the level converter](adr/6HBMHPER-the-map-lab-comes-into-the-studio-in-stages-its.md) | Accepted | 2026-12-15 |
+| ADR-6HBMHPER | [The Map Lab comes into the studio in stages, its looks from a Rust port of the level converter](adr/6HBMHPER-the-map-lab-comes-into-the-studio-in-stages-its.md) | Accepted; amended by ADR-6HCWVW94 | 2026-12-15 |
 | ADR-6HBNK8N7 | [Java leaves the kit, and dampf goes only once its tests are moved to dampfr](adr/6HBNK8N7-java-leaves-the-kit-and-dampf-goes-only-once-its.md) | Accepted; amends ADR-6F0R624X, ADR-6F60Z9QJ, ADR-6H7WYDFK; amended by ADR-6HBRXJ9A | 2026-12-15 |
 | ADR-6HBRXJ9A | [Each crate of dampfr has a floor for the lines its own tests run, and the floors only rise](adr/6HBRXJ9A-each-crate-of-dampfr-has-a-floor-for-the-lines-its.md) | Accepted; amends ADR-6HBNK8N7 | 2026-12-15 |
+| ADR-6HCWVW94 | [The studio offers assets in layers that compile to C, with scenes and actor kinds apart](adr/6HCWVW94-the-studio-offers-assets-in-layers-that-compile-to.md) | Accepted | 2026-12-16 |
+| ADR-6HCXJQ9H | [The studio gets a pixel art editor of its own, after the asset model's first slice](adr/6HCXJQ9H-the-studio-gets-a-pixel-art-editor-of-its-own.md) | Accepted | 2026-12-16 |
 
 ## Former numbers
 

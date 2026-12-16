@@ -38,10 +38,12 @@ What it does so far:
   and redo (Ctrl+Z, Ctrl+Y). A painted cell shows its kind's own look at once and its real one, with its
   neighbours', when the server has answered. A kind a level has once moves where it is painted. The Lab
   and a tab of the file share one copy, as for `sfx.json`, and a save changes only the lines that changed. The
-  layer behind and the objects are not drawn yet (stage 3); `tools/map_lab.html` has them.
+  layer behind and the objects are not drawn yet: they wait for the studio's asset model (ADR-6HCWVW94), and
+  `tools/map_lab.html` has them.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
-the project's own game. Next: the Map Lab's stages 3 and 4 (roadmap, "`superdevkit studio`, the next steps").
+the project's own game. Next: the studio's asset model (ADR-6HCWVW94, [docs/studio-assets.md](../docs/studio-assets.md)),
+first CatchMe made again with it.
 
 ## Working on it
 
