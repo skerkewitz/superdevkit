@@ -1,5 +1,5 @@
 # The studio's asset compiler (server/game/README.md, ADR-6HCWVW94): the asset files of a project
-# (*.game.json, *.anim.json, *.actor.json) to C, build/gen/game.h and game.c. superdevkit build runs the
+# (*.game.json, *.sprite.json, *.anim.json, *.actor.json, *.scene.json) to C, build/gen/game.h and game.c. superdevkit build runs the
 # program superdevkit-game for a project with [assets]; the studio's server will use the same crate.
 [package]
 name = "superdevkit-game"
@@ -9,6 +9,7 @@ edition = "2024"
 [dependencies]
 superdevkit-json = { path = "../json" }
 superdevkit-map = { path = "../map" }
+miniz_oxide = "0.8"
 
 [[bin]]
 name = "superdevkit-game"

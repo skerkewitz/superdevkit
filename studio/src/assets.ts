@@ -260,10 +260,12 @@ export function placeOf(message: string): { path: string; line: number | null; t
 }
 
 /** The kind of an asset file by its second extension, and its name. */
-export function assetOf(path: string): { kind: 'game' | 'anim' | 'actor' | 'scene'; name: string } | null {
-  const m = /(?:^|\/)([^/]+)\.(game|anim|actor|scene)\.json$/.exec(path);
-  return m ? { kind: m[2] as 'game' | 'anim' | 'actor' | 'scene', name: m[1] } : null;
+export function assetOf(path: string): { kind: AssetKind; name: string } | null {
+  const m = /(?:^|\/)([^/]+)\.(game|anim|sprite|actor|scene)\.json$/.exec(path);
+  return m ? { kind: m[2] as AssetKind, name: m[1] } : null;
 }
+
+export type AssetKind = 'game' | 'anim' | 'sprite' | 'actor' | 'scene';
 
 /** A name a formula may use, with what it is, for the completion. */
 export interface Name {

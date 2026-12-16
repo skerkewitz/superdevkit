@@ -104,16 +104,21 @@ public final class Build {
     }
 
     /**
-     * The conversions: every picture, every level file, the asset files of [assets], then the music and the
-     * sound effects, into build/gen.
+     * The conversions: the asset files of [assets] first, as they write the sprite files' sheets, then every
+     * picture, every level file, the music and the sound effects, into build/gen.
      */
     public static List<Step> assets(Project p) {
         List<Step> steps = new ArrayList<>();
         Path gen = p.gen();
+        if (!p.assets().isEmpty()) {
+            steps.add(game(p));
+        }
         for (Project.Graphic g : p.graphics()) {
             String mode = g.mode().name().toLowerCase(java.util.Locale.ROOT);
             String first = g.mode() == Png2Snes.Mode.MODE7 ? " " + g.first() : "";
-            steps.add(new Step("png", mode + " " + g.png() + " " + g.name() + " build/gen" + first, List.of(p.path(g.png())),
+            // a sprite file's sheet is there once the asset compiler has run
+            Path needs = p.path(g.sprite() == null ? g.png() : g.sprite());
+            steps.add(new Step("png", mode + " " + g.png() + " " + g.name() + " build/gen" + first, List.of(needs),
                     out -> {
                         try {
                             Png2Snes.convert(g.mode(), p.path(g.png()), g.name(), gen, g.first());
@@ -130,9 +135,6 @@ public final class Build {
                     throw new Failure(e.getMessage());
                 }
             }));
-        }
-        if (!p.assets().isEmpty()) {
-            steps.add(game(p));
         }
         if (!p.music().isEmpty()) {
             List<Path> files = p.music().stream().map(t -> p.path(t.file())).toList();

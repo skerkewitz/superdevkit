@@ -156,7 +156,7 @@ pub struct MapFile {
 }
 
 /// Folders where no level file is looked for: what the build makes, and packages.
-const SKIPPED: &[&str] = &["build", "node_modules", "target"];
+pub(crate) const SKIPPED: &[&str] = &["build", "node_modules", "target"];
 
 pub async fn files(State(state): State<AppState>) -> Response {
     let work = tokio::task::spawn_blocking(move || {

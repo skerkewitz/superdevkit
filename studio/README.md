@@ -17,7 +17,7 @@ What it does so far:
   colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
   the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
   Mesen. Stop ends the build, or the game it started.
-- a bar of views on the far left: Project (the files, as above), Sound, Maps and Game;
+- a bar of views on the far left: Project (the files, as above), Sound, Maps, Game and Pixels;
 - Sound: the BRR Lab on the project's `sfx.json` (`[sound] sfx`; a project has one). The sound explorer in
   the sidebar lists the effects with their numbers and sizes (add, reorder, remove) and the WAV files no
   effect uses; the Lab beside it has the file's voices, the audio RAM it takes and the build's errors,
@@ -55,10 +55,21 @@ What it does so far:
   After each change the server checks the files as the build does, and the mistake is shown on its row. Undo
   and redo (Ctrl+Z, Ctrl+Y outside a field), Save (Ctrl+S); the page and a tab of the file share one copy, as
   for the other views. The screen, the fonts and the animations stay text for now.
+- Pixels: the pixel art editor ([docs/studio-pixel-editor.md](../docs/studio-pixel-editor.md), ADR-6HE1YR61) on
+  the project's sprite files and indexed PNGs, which the explorer lists (+ Sprite makes a sprite file in the
+  first folder of `[assets]`). It draws on a sprite's frame, or on the whole picture, zoomed, with a grid of
+  pixels and one of 8 x 8 tiles: pencil (B; a stroke stays a pixel wide), eraser (E), fill (G), line (L),
+  rectangle (U), picker (I), the left button with the first colour, the right one with the second (X swaps
+  them). The colours are the picture's palette, each set in the SNES's 0 to 31 a channel; a sheet can be shown
+  in a palette strip of the project, as the game shows it in other palettes. A sprite file has its layers (shown
+  or not, added, moved, taken away), its frames in a strip below (`,` and `.` step through them; + row adds a
+  row), the frames before and after it faintly (onion skin), and its animations: their frames, their ticks a
+  frame, and the chosen one playing as the game plays it. Undo and redo of every stroke (Ctrl+Z, Ctrl+Y), Save
+  (Ctrl+S) writes the PNGs that changed and the sprite file. The Game view's page of a sprite file opens it here.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
-the project's own game. Next: CatchMe's Game view tried by the person the studio is for
-([docs/studio-catchme-slice.md](../docs/studio-catchme-slice.md)), then the pixel art editor.
+the project's own game. Next: the studio tried by the person it is for, the Game view and the Pixels view, and the editor's next
+stages ([docs/studio-pixel-editor.md](../docs/studio-pixel-editor.md)).
 
 ## Working on it
 

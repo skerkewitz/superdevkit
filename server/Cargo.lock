@@ -658,6 +658,7 @@ dependencies = [
 name = "superdevkit-game"
 version = "0.1.0"
 dependencies = [
+ "miniz_oxide",
  "superdevkit-json",
  "superdevkit-map",
  "tempfile",

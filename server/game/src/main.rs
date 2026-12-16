@@ -1,6 +1,6 @@
 //! `superdevkit-game PROJECT OUT [--assets FOLDER]... [--level FILE NAME]... [--library DIR] [--include DIR]...
 //! [--graphic NAME]... [--song NAME]...`: the asset files of the project's folder PROJECT, in the FOLDERs of
-//! `[assets]`, to `OUT/assets.h` and `OUT/assets.c`; the level files of `[levels]` with their C names; the
+//! `[assets]`, to `OUT/assets.h` and `OUT/assets.c`, and the sheet of each sprite file to `OUT/sprites/NAME.png`; the level files of `[levels]` with their C names; the
 //! kit's `lib/include`, whose `sdevkit/game/` is the library of conditions and actions; the folders of the
 //! game's headers; the C names of the pictures of `[graphics]` and of the songs of `[sound]`. It prints what
 //! the C holds; on an error it prints the message after "error: " and ends with 1.
@@ -53,6 +53,13 @@ fn main() -> ExitCode {
             std::fs::create_dir_all(out)
                 .and_then(|()| write_if_changed(&out.join("assets.h"), &o.header))
                 .and_then(|()| write_if_changed(&out.join("assets.c"), &o.source))
+                .and_then(|()| {
+                    // the sprite files' sheets, which the build converts as pictures
+                    if !o.sheets.is_empty() {
+                        std::fs::create_dir_all(out.join("sprites"))?;
+                    }
+                    o.sheets.iter().try_for_each(|s| write_if_changed(&out.join("sprites").join(format!("{}.png", s.name)), s.png()))
+                })
                 .map(|()| o.summary)
                 .map_err(|e| e.to_string())
         });
@@ -70,8 +77,9 @@ fn main() -> ExitCode {
 
 /// Writes the file only when its text changes, so a build that follows sees it as new only then; through a
 /// file beside it, so a reader never sees half of it.
-fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
-    if std::fs::read_to_string(path).is_ok_and(|old| old == text) {
+fn write_if_changed(path: &Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let text = text.as_ref();
+    if std::fs::read(path).is_ok_and(|old| old == text) {
         return Ok(());
     }
     let tmp = path.with_extension("tmp");

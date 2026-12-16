@@ -228,13 +228,31 @@ class ProjectTest {
         Project p = project(head + "[levels]\nmaps = [\"a/maze.map.json\"]\n[assets]\nfolders = [\"a\", \"more\"]\n");
         assertEquals(List.of("a", "more"), p.assets());
         assertTrue(p.generates());
-        // after the level files, whose headers assets.c includes
-        assertEquals(List.of("a/maze.map.json maze build/gen", "a more build/gen/assets.c, assets.h"),
+        // first, as it writes the sprite files' sheets
+        assertEquals(List.of("a more build/gen/assets.c, assets.h", "a/maze.map.json maze build/gen"),
                 Build.assets(p).stream().map(Build.Step::line).toList());
         assertEquals(List.of(p.gen().resolve("assets.c")), Build.gameSources(project(head.replace("src", "") + "[assets]\nfolders = [\"a\"]\n")));
         assertTrue(error(head + "[assets]\nfolders = []\n").contains("[assets] folders names the folders"));
         assertTrue(error(head + "[assets]\nfolder = [\"a\"]\n").contains("unknown key 'folder'"));
         assertTrue(error(head + "[graphics]\ntiles = [\"a/assets.png\"]\n[assets]\nfolders = [\"a\"]\n").contains("a picture is called assets"));
+    }
+
+    @Test
+    void spriteFilesBecomePictures() throws Exception {
+        String head = "name = \"g\"\nkit = \"..\"\n[assets]\nfolders = [\"a\"]\n";
+        Files.createDirectories(tmp.resolve("a/more"));
+        Files.createDirectories(tmp.resolve("a/.old"));
+        Files.writeString(tmp.resolve("a/more/hero.sprite.json"), "{}");
+        Files.writeString(tmp.resolve("a/.old/old.sprite.json"), "{}");
+        Project p = project(head + "[graphics]\ntiles = [\"a/maze.png\"]\n");
+        assertEquals(List.of(new Project.Graphic(Png2Snes.Mode.TILES, "a/maze.png", "maze", 1),
+                new Project.Graphic(Png2Snes.Mode.TILES, "build/gen/sprites/hero.png", "hero", 1, "a/more/hero.sprite.json")), p.graphics());
+        // the asset compiler writes the sheet before it is converted; until then the build needs the sprite file
+        List<Build.Step> steps = Build.assets(p);
+        assertEquals(List.of("game", "png", "png"), steps.stream().map(Build.Step::tool).toList());
+        assertEquals("tiles build/gen/sprites/hero.png hero build/gen", steps.get(2).line());
+        assertEquals(List.of(tmp.resolve("a/more/hero.sprite.json")), steps.get(2).needs());
+        assertTrue(error(head + "[graphics]\ntiles = [\"b/hero.png\"]\n").contains("[graphics] b/hero.png and the sprite file a/more/hero.sprite.json are both called hero"));
     }
 
     @Test

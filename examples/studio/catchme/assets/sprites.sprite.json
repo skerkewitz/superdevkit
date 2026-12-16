@@ -1,7 +1,25 @@
 {
-  "anim": 1,
-  "sheet": "assets/sprites_gfx.png",
+  "sprite": 1,
   "size": 16,
+  "palette": [
+    "#000000",
+    "#18141e",
+    "#606076",
+    "#9898b0",
+    "#d4d4e4",
+    "#fafafa",
+    "#f488a8",
+    "#b84a70",
+    "#0e0a12",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000"
+  ],
+  "layers": [{ "name": "art", "png": "assets/sprites.png" }],
   "animations": {
     "mouse_right": { "frames": [0, 1], "time": 8 },
     "mouse_up": { "frames": [2, 3], "time": 8 },

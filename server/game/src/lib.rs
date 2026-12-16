@@ -6,6 +6,8 @@
 //! - `*.game.json`, one a project: the pools of actors and the kinds each holds, the variables, the mark
 //!   of the save RAM;
 //! - `*.anim.json`: a sheet of sprites and the animations made of its cells;
+//! - `*.sprite.json`: a sheet of sprites drawn in layers, its palette and its animations (the module
+//!   `sprite`), whose sheet the build makes;
 //! - `*.actor.json`: a kind of actor: its fields, which objects of a level file spawn it, and its behaviour
 //!   (the module `behaviour`): its states, its events of rows with formulas (the module `formula`), its
 //!   look, and the behaviour "walk".
@@ -25,8 +27,10 @@ mod generate;
 mod library;
 mod menus;
 mod scene;
+mod sprite;
 
 pub use menus::{MenuEntry, MenuMap, Menus, menus};
+pub use sprite::Sheet;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -70,6 +74,8 @@ pub struct Output {
     pub header: String,
     pub source: String,
     pub summary: String,
+    /// the sheets of the sprite files, which the build writes as `sprites/NAME.png` and converts as pictures
+    pub sheets: Vec<Sheet>,
 }
 
 /// Reads and checks the asset files, and makes the C.
@@ -81,7 +87,9 @@ pub fn build(input: &Input) -> Result<Output, Failure> {
     let compiled = behaviour::compile(&model, &model.library, model.map.as_ref())?;
     let (_, passes) = behaviour::passes(&model);
     let scenes = scene::generate(&model, &model.library, &passes, &compiled)?;
-    Ok(generate::generate(&model, &compiled, &scenes))
+    let mut output = generate::generate(&model, &compiled, &scenes);
+    output.sheets = model.sheets;
+    Ok(output)
 }
 
 /// Reads and checks the asset files as [`build`] does, without writing the C: the first mistake, if any.
@@ -294,6 +302,8 @@ pub(crate) struct Model {
     pub setters: Vec<String>,
     /// a sprite's size in pixels
     pub sprite_size: u32,
+    /// the sheets of the sprite files
+    pub sheets: Vec<Sheet>,
 }
 
 impl Model {
@@ -406,7 +416,7 @@ fn shown(root: &Path, path: &Path) -> String {
     rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
 }
 
-const SUFFIXES: [&str; 4] = [".game.json", ".anim.json", ".actor.json", ".scene.json"];
+const SUFFIXES: [&str; 5] = [".game.json", ".anim.json", ".sprite.json", ".actor.json", ".scene.json"];
 
 /// The asset files in the folders, sorted by their paths; folders whose names start with a dot are skipped.
 fn asset_files(input: &Input) -> Result<Vec<PathBuf>, Failure> {
@@ -448,7 +458,8 @@ fn asset_name(path: &Path) -> String {
 
 fn read(input: &Input) -> Result<Model, Failure> {
     let mut games = Vec::new();
-    let mut anim_files = Vec::new();
+    // the animation and sprite files, in the order of their paths; true for a sprite file
+    let mut sheet_files = Vec::new();
     let mut actor_files = Vec::new();
     let mut scene_files = Vec::new();
     for path in asset_files(input)? {
@@ -461,7 +472,9 @@ fn read(input: &Input) -> Result<Model, Failure> {
         if p.ends_with(".game.json") {
             games.push((name, file));
         } else if p.ends_with(".anim.json") {
-            anim_files.push((name, file));
+            sheet_files.push((name, file, false));
+        } else if p.ends_with(".sprite.json") {
+            sheet_files.push((name, file, true));
         } else if p.ends_with(".scene.json") {
             scene_files.push((name, file));
         } else {
@@ -485,7 +498,12 @@ fn read(input: &Input) -> Result<Model, Failure> {
         }
     };
 
-    let (anims, sprite_size) = read_anims(input.root, &anim_files)?;
+    let (anims, sprite_size, sheets) = read_anims(input.root, &sheet_files)?;
+    // the screen names the sprite files' sheets as it names the pictures of [graphics]
+    let mut graphics = input.graphics.to_vec();
+    if !graphics.is_empty() {
+        graphics.extend(sheets.iter().map(|s| s.name.clone()).filter(|n| !input.graphics.contains(n)));
+    }
     let mut kinds = Vec::new();
     let mut maps = MapCache::default();
     for (name, file) in &actor_files {
@@ -496,7 +514,7 @@ fn read(input: &Input) -> Result<Model, Failure> {
     }
     check_choices(&kinds, &actor_files)?;
     let GameParts { mut pools, mut variables, save_mark, headers: header_names, screen, fonts, scenes: scene_names, on: game_on } =
-        read_game(&game, &kinds, &actor_files, input.graphics)?;
+        read_game(&game, &kinds, &actor_files, &graphics)?;
     // the kinds in the order of the pools and their lists: KIND_* count in that order
     let order: Vec<usize> = pools.iter().flat_map(|p| p.kinds.iter().copied()).collect();
     for p in &mut pools {
@@ -506,7 +524,7 @@ fn read(input: &Input) -> Result<Model, Failure> {
     }
     let kinds: Vec<Kind> = order.iter().map(|&i| kinds[i].clone()).collect();
     if !pools.is_empty() && anims.is_empty() {
-        return Err(game.fail(game.json.line, "the actors of the pools are drawn from animations, and there is no animation file (*.anim.json)"));
+        return Err(game.fail(game.json.line, "the actors of the pools are drawn from animations, and there is no sprite file (*.sprite.json) nor animation file (*.anim.json)"));
     }
     check_spawn_counts(&game, &pools, &kinds, &maps)?;
 
@@ -625,6 +643,7 @@ fn read(input: &Input) -> Result<Model, Failure> {
         game_on,
         setters: Vec::new(),
         sprite_size,
+        sheets,
     };
     for (n, _) in &model.game_on {
         if let Some(v) = n.strip_prefix("change ")
@@ -639,15 +658,27 @@ fn read(input: &Input) -> Result<Model, Failure> {
 
 // --- animations ---------------------------------------------------------------------------------------------
 
-fn read_anims(root: &Path, files: &[(String, File)]) -> Result<(Vec<Anim>, u32), Failure> {
+fn read_anims(root: &Path, files: &[(String, File, bool)]) -> Result<(Vec<Anim>, u32, Vec<Sheet>), Failure> {
     let mut anims: Vec<Anim> = Vec::new();
     let mut sizes: Vec<(usize, String)> = Vec::new();
-    for (_, file) in files {
-        let m = file.object(&file.json, "an animation file", &["anim", "sheet", "size", "first", "animations"])?;
-        file.version(m, "anim")?;
-        let sheet_v = json::get(m, "sheet").ok_or_else(|| file.fail(file.json.line, "\"sheet\" is missing: the PNG of the sprites"))?;
-        let sheet = file.string(sheet_v, "\"sheet\"")?;
-        let image = superdevkit_map::png::read_file(&root.join(sheet), Path::new(sheet)).map_err(|e| file.fail(sheet_v.line, e))?;
+    let mut sheets = Vec::new();
+    for (name, file, is_sprite) in files {
+        // the sheet: its size, the line its messages point to, and how they name it
+        let (m, width, height, sheet_line, sheet) = if *is_sprite {
+            let m = file.object(&file.json, "a sprite file", &["sprite", "size", "first", "palette", "layers", "animations"])?;
+            file.version(m, "sprite")?;
+            let (s, line) = sprite::read_sheet(root, name, file, m)?;
+            let r = (m, s.width, s.height, line, format!("the sheet of {}", file.shown));
+            sheets.push(s);
+            r
+        } else {
+            let m = file.object(&file.json, "an animation file", &["anim", "sheet", "size", "first", "animations"])?;
+            file.version(m, "anim")?;
+            let sheet_v = json::get(m, "sheet").ok_or_else(|| file.fail(file.json.line, "\"sheet\" is missing: the PNG of the sprites"))?;
+            let sheet = file.string(sheet_v, "\"sheet\"")?;
+            let image = superdevkit_map::png::read_file(&root.join(sheet), Path::new(sheet)).map_err(|e| file.fail(sheet_v.line, e))?;
+            (m, image.width, image.height, sheet_v.line, sheet.to_string())
+        };
         let size = match json::get(m, "size") {
             Some(v) => {
                 let s = file.int(v, "\"size\"")?;
@@ -670,20 +701,18 @@ fn read_anims(root: &Path, files: &[(String, File)]) -> Result<(Vec<Anim>, u32),
             Some(v) => file.int_in(v, "\"first\" (the sheet's first tile among the sprites' 512)", 0, 511)? as usize,
             None => 0,
         };
-        if image.width % size != 0 || image.height % size != 0 || image.width == 0 || image.height == 0 {
-            return Err(
-                file.fail(sheet_v.line, format!("{sheet} is {} x {} pixels, not a whole number of sprites of {size} x {size}", image.width, image.height))
-            );
+        if width % size != 0 || height % size != 0 || width == 0 || height == 0 {
+            return Err(file.fail(sheet_line, format!("{sheet} is {width} x {height} pixels, not a whole number of sprites of {size} x {size}")));
         }
         // the SNES takes the tiles of a larger sprite from rows of 16 tiles: a sheet of 128 pixels
-        if size > 8 && image.width != 128 {
+        if size > 8 && width != 128 {
             return Err(file.fail(
-                sheet_v.line,
-                format!("{sheet} is {} pixels wide; a sheet of sprites larger than 8 x 8 is 128 pixels wide, as the SNES lays out their tiles", image.width),
+                sheet_line,
+                format!("{sheet} is {width} pixels wide; a sheet of sprites larger than 8 x 8 is 128 pixels wide, as the SNES lays out their tiles"),
             ));
         }
-        let across = image.width / size;
-        let cells = across * (image.height / size);
+        let across = width / size;
+        let cells = across * (height / size);
         let tiles_per = size / 8;
         let anims_v = json::get(m, "animations").ok_or_else(|| file.fail(file.json.line, "\"animations\" is missing"))?;
         let list = anims_v.object().ok_or_else(|| file.fail(anims_v.line, "\"animations\" is an object { \"name\": { ... } }"))?;
@@ -715,7 +744,7 @@ fn read_anims(root: &Path, files: &[(String, File)]) -> Result<(Vec<Anim>, u32),
     if anims.len() > 256 {
         return Err(Failure(format!("{} animations; an actor's anim is a byte, so at most 256", anims.len())));
     }
-    Ok((anims, sizes.first().map_or(8, |(s, _)| *s as u32)))
+    Ok((anims, sizes.first().map_or(8, |(s, _)| *s as u32), sheets))
 }
 
 // --- level files -----------------------------------------------------------------------------------------------

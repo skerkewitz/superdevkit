@@ -348,7 +348,7 @@ pub(crate) fn generate(model: &Model, behaviour: &Compiled, scenes: &SceneC) -> 
             }
         }
     }
-    Output { header: h.0, source, summary }
+    Output { header: h.0, source, summary, sheets: Vec::new() }
 }
 
 /// Spaces after `s` up to column `to`, at least one.

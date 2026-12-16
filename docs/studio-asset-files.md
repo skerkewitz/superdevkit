@@ -6,7 +6,7 @@ level file, variables and the save RAM; a kind's states, its events of rows with
 behaviour "walk"; the screen, the fonts and the scenes, with their states, texts and events. The model behind
 them is [studio-assets.md](studio-assets.md) (ADR-6HCWVW94); how behaviour is written, ADR-6HDA87MF; the
 library of conditions and actions the rows call, ADR-6HDA8774; scenes, the events of changes and touches, and
-the frame rhythm the build writes, ADR-6HDNJ4W5.
+the frame rhythm the build writes, ADR-6HDNJ4W5; sprite files, which the pixel art editor draws, ADR-6HE1YR61.
 
 A project names the folders of its asset files in `superdevkit.toml`:
 
@@ -30,7 +30,8 @@ format, `"actor": 1`, so that a later kit can read an old file.
 | File | Holds | How many |
 | --- | --- | --- |
 | `NAME.game.json` | the pools of actors and the kinds each holds, the variables and their events, the save RAM's mark, the game's headers; the screen, the fonts and the list of scenes | one a project |
-| `NAME.anim.json` | a sheet of sprites and the animations made of its cells | any |
+| `NAME.sprite.json` | a sheet of sprites drawn in layers, its palette, and the animations made of its frames | any |
+| `NAME.anim.json` | the animations made of the cells of a sheet of `[graphics]` | any |
 | `NAME.actor.json` | a kind of actor: its fields, which objects of which level files spawn it, and its behaviour | any |
 | `NAME.scene.json` | a scene: the map it plays, its texts, its variables, its events and states | any, each named in the game file |
 
@@ -42,8 +43,8 @@ format, `"actor": 1`, so that a later kit can read an old file.
   "screen": {
     "mode": 1,
     "bg1": { "tiles": "maze_gfx", "tiles_at": "0x0000", "map_at": "0x1000" },
-    "sprites": { "tiles": "sprites_gfx", "at": "0x4000" },
-    "palettes": { "bg": ["maze"], "sprites": ["sprites_gfx", "pal_ginger", "pal_black"] }
+    "sprites": { "tiles": "sprites", "at": "0x4000" },
+    "palettes": { "bg": ["maze"], "sprites": ["sprites", "pal_ginger", "pal_black"] }
   },
   "fonts": { "white": { "tile": 32, "letters": " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:." } },
   "scenes": ["title", "play"],
@@ -81,12 +82,49 @@ The range of a number chooses its C type, the smallest that holds it: `uint8_t`,
 the signed ones when the range goes below 0. Nothing checks the range while the game runs; the C keeps a
 value inside it.
 
+## Sprite files
+
+A sprite file is the sheet of sprites the studio's Pixels view draws ([studio-pixel-editor.md](studio-pixel-editor.md)),
+with its palette and its animations:
+
+```json
+{
+  "sprite": 1,
+  "size": 16,
+  "palette": [
+    "#000000",
+    "#18141e",
+    "#606076"
+  ],
+  "layers": [{ "name": "art", "png": "assets/sprites.png" }, { "name": "shadow", "png": "assets/sprites.shadow.png" }],
+  "animations": {
+    "mouse_right": { "frames": [0, 1], "time": 8 },
+    "cheese": { "frames": [22] }
+  }
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `size`, `first`, `animations` | as in an animation file, below |
+| `palette` | the colours, `"#rrggbb"`, 1 to 16; colour 0 is the transparent one |
+| `layers` | the layers, the bottom one first: `name`; `png`, an indexed PNG of the whole sheet, its pixels the numbers of the file's colours; `shown`, `false` to leave it out of the sheet |
+
+All layers of a file have the same size. The build flattens the shown layers, the upper over the lower where
+its pixel is not 0, into `build/gen/sprites/NAME.png`, with the file's colours (the layers' own palettes do not
+count), and converts it as a picture of `[graphics] tiles` called NAME: the screen names it, `superdevkit.toml`
+does not list it, and no picture of `[graphics]` may have its name. A pixel of a colour the palette does not
+have is a mistake, with its place: `assets/sprites.png: the pixel at 5, 12 is colour 9, and the palette has 8
+colours`. The sheet's size follows the rules of an animation file's `sheet`.
+
 ## Animation files
+
+An animation file gives a sheet of `[graphics]`, drawn with any tool, its animations:
 
 ```json
 {
   "anim": 1,
-  "sheet": "assets/sprites_gfx.png",
+  "sheet": "assets/maze_gfx.png",
   "size": 16,
   "animations": {
     "mouse_right": { "frames": [0, 1], "time": 8 },
@@ -382,5 +420,5 @@ work: a shown actor, after its look has set its anim, frame and palette, at (x +
 its animation's frame and its palette, a small
 sprite of priority 3; any other slot hidden. `assets_sprites_copy`, in `game_vblank`, copies those slots
 into OAM and names them to the checks (`sdevkit_dbg_hash`). With scenes the build sets OBSEL, so that the small
-sprite is the animations' `size` (all animation files have one size then); without, the game does, and copies
+sprite is the animations' `size` (all sprite and animation files have one size then); without, the game does, and copies
 the sheet into VRAM itself.

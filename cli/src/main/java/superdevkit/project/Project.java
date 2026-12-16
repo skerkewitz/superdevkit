@@ -31,8 +31,9 @@ import superdevkit.gfx.Png2Snes;
  * [levels]                      # level files of the Map Lab to C headers into build/gen (superdevkit map)
  * maps = ["assets/stage1.map.json", { map = "assets/caves.map.json", name = "caves" }]
  *
- * [assets]                      # the studio's asset files (*.game.json, *.anim.json, *.actor.json) in these
- * folders = ["assets"]          # folders, to build/gen/assets.c and assets.h (superdevkit-game, ADR-6HCWVW94)
+ * [assets]                      # the studio's asset files (*.game.json, *.sprite.json, *.actor.json, ...) in these
+ * folders = ["assets"]          # folders, to build/gen/assets.c and assets.h (superdevkit-game, ADR-6HCWVW94);
+ *                               # a sprite file's sheet becomes a picture of its name (ADR-6HE1YR61)
  *
  * [sound]
  * sfx = "assets/sfx/sfx.json"   # the sound effects (superdevkit sfx): build/gen/sfx.c and sfx.h
@@ -69,8 +70,18 @@ public record Project(Path dir, String name, String version, String kit, String 
     public static final String DAMPF = "dampf";
     public static final String DAMPFR = "dampfr";
 
-    /** One picture to convert: how, the PNG, its C name, and for mode 7 its first CGRAM colour. */
-    public record Graphic(Png2Snes.Mode mode, String png, String name, int first) {}
+    /**
+     * One picture to convert: how, the PNG, its C name, for mode 7 its first CGRAM colour, and the sprite file
+     * whose sheet the asset compiler writes as the PNG, or null for a picture of [graphics].
+     */
+    public record Graphic(Png2Snes.Mode mode, String png, String name, int first, String sprite) {
+        public Graphic(Png2Snes.Mode mode, String png, String name, int first) {
+            this(mode, png, name, first, null);
+        }
+    }
+
+    /** Where the asset compiler writes a sprite file's sheet. */
+    public static final String SHEETS = "build/gen/sprites/";
 
     /** A level file and its name: NAME.h, whose macros start with the name in capitals. */
     public record LevelFile(String file, String name) {}
@@ -156,6 +167,20 @@ public record Project(Path dir, String name, String version, String kit, String 
         List<String> assets = strings(a, "folders");
         if (a.containsKey("folders") && assets.isEmpty()) {
             throw new Error(FILE + ": [assets] folders names the folders of the asset files ([\"assets\"])");
+        }
+        for (String sprite : spriteFiles(dir, assets)) {
+            String spriteName = Path.of(sprite).getFileName().toString();
+            String sname = spriteName.substring(0, spriteName.length() - ".sprite.json".length());
+            for (Graphic other : graphics) {
+                if (other.name().equals(sname)) {
+                    throw new Error(FILE + ": [graphics] " + other.png() + " and the sprite file " + sprite + " are both called " + sname
+                            + " (give the picture a name: { png = ..., name = ... })");
+                }
+            }
+            // the asset compiler checks the name; one that is no C name fails there
+            if (sname.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                graphics.add(new Graphic(Png2Snes.Mode.TILES, SHEETS + sname + ".png", sname, 1, sprite));
+            }
         }
         if (sources.isEmpty() && assets.isEmpty()) {
             throw new Error(FILE + ": 'sources' names the game's C files or folders ([\"src\"]); a game made of asset files alone has [assets]");
@@ -255,6 +280,30 @@ public record Project(Path dir, String name, String version, String kit, String 
         return new Project(dir, name, version, kit, compiler, (int) sram, List.copyOf(sources),
                 include == null ? null : List.copyOf(include), List.copyOf(graphics), List.copyOf(maps), List.copyOf(assets), sfx,
                 List.copyOf(music), List.copyOf(before), Map.copyOf(defines));
+    }
+
+    /** The sprite files (*.sprite.json) of the asset folders, sorted, without folders whose names start with a dot. */
+    private static List<String> spriteFiles(Path dir, List<String> folders) throws IOException {
+        List<String> found = new ArrayList<>();
+        for (String f : folders) {
+            Path folder = dir.resolve(f);
+            if (!Files.isDirectory(folder)) {
+                continue;
+            }
+            try (var walk = Files.walk(folder)) {
+                for (Path x : walk.filter(Files::isRegularFile).toList()) {
+                    Path rel = dir.relativize(x);
+                    boolean hidden = false;
+                    for (Path part : folder.relativize(x)) {
+                        hidden |= part.toString().startsWith(".");
+                    }
+                    if (!hidden && x.getFileName().toString().endsWith(".sprite.json")) {
+                        found.add(rel.toString().replace('\\', '/'));
+                    }
+                }
+            }
+        }
+        return found.stream().sorted().distinct().toList();
     }
 
     /** The order the build converts in: tiles, tiles2, tiles8, palette, mode7 (as in the old build scripts). */

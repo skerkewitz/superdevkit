@@ -47,9 +47,10 @@ examples/studio/catchme/
   superdevkit.toml          the project, its pinned pictures, [assets]
   check.txt                 the hand-written one's input and screenshots
   assets/
-    maze_gfx.png sprites_gfx.png pal_*.png maze.map.json   as in examples/catchme
+    maze_gfx.png pal_*.png maze.map.json   as in examples/catchme
     catchme.game.json       the pools of actors, the variables (score, lives, level, best: saved), the save RAM
-    sprites.anim.json       the animations, made of the cells of sprites_gfx.png
+    sprites.sprite.json     the sprites: their palette, one layer (sprites.png, examples/catchme's sprites_gfx.png)
+                            and the animations made of its frames (ADR-6HE1YR61; at first sprites.anim.json)
     mouse.actor.json        the actor kinds: fields and spawn points,
     cat.actor.json            and (from the second step) states and events
     cheese.actor.json
@@ -58,7 +59,7 @@ examples/studio/catchme/
 ```
 
 The files are JSON, as the level files and `sfx.json` are. The build finds them by their second
-extension (`.game.json`, `.anim.json`, `.actor.json`, `.scene.json`) in the folders that
+extension (`.game.json`, `.sprite.json`, `.anim.json`, `.actor.json`, `.scene.json`) in the folders that
 `[assets]` in `superdevkit.toml` names; a file's name without its extensions is the asset's name,
 and a C name. Each file starts with its format and version (`"actor": 1`), as level files start
 with `"map_lab": 1`, so a later version of the studio can read an old file. The formats are in

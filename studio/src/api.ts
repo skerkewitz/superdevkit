@@ -99,6 +99,16 @@ export interface MapPicture {
   pixels: string;
 }
 
+/** What the Pixels view draws (GET /api/pixels/files, server/src/pixels.rs). */
+export interface PixelFiles {
+  /** the folders of [assets], where a new sprite file goes */
+  folders: string[];
+  /** the sprite files (*.sprite.json) */
+  sprites: string[];
+  /** the PNGs, with their size and whether they have a palette */
+  pictures: { path: string; width: number; height: number; indexed: boolean }[];
+}
+
 /** A build or a run of the game (server/src/jobs.rs). */
 /** The Game view's check of the asset files (server/src/game.rs). */
 export interface GameCheck {
@@ -261,6 +271,11 @@ export class Api {
   /** A picture of the project as the build reads it. */
   async mapPicture(path: string): Promise<MapPicture> {
     return (await this.request('GET', `/api/map/picture?path=${encodeURIComponent(path)}`)).json();
+  }
+
+  /** The sprite files and pictures the Pixels view draws. */
+  async pixelFiles(): Promise<PixelFiles> {
+    return (await this.request('GET', '/api/pixels/files')).json();
   }
 
   /** The asset files checked as the build checks them, with the texts not saved yet in place of their files. */

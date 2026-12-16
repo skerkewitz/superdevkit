@@ -20,7 +20,7 @@ function model(): Model {
     if (a.kind === 'game') m.game = v;
     if (a.kind === 'actor') m.kinds.set(a.name, v);
     if (a.kind === 'scene') m.scenes.set(a.name, v);
-    if (a.kind === 'anim') m.anims.push(...Object.keys(v.animations as JsonObject));
+    if (a.kind === 'anim' || a.kind === 'sprite') m.anims.push(...Object.keys(v.animations as JsonObject));
   }
   m.menus = {
     entries: [
