@@ -373,8 +373,10 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
 - **dampfr's own checks**, part of `./gradlew build` next to the `dampfr...Diff` tasks (all of them in
   `compiler/dampfr/gates.gradle.kts`): `dampfrTest` runs
   its unit tests in a debug build, where Rust checks every calculation for an overflow (with
-  dampfr's emulator against the SingleStepTests suites of the 65816 and the SPC700, from the files
-  dampf's tests downloaded), and
+  dampfr's emulator against the SingleStepTests suites of the 65816 and the SPC700, which
+  `dampfrSingleStepSuites` downloads once, about 100 MB, at the commits in
+  `compiler/dampfr/emu/single-step-suites.txt` into `~/.cache/dampf/single-step`, and CI keeps in its cache,
+  ADR-6HED5ARN), and
   `dampfrClippy` lets no warning of clippy through; `dampfrOwnCoverage` fails when the share of a crate's
   lines that these unit tests run, without the programs of the `dampfr...Diff` tasks, falls below its floor
   in `compiler/dampfr/coverage-floors.txt` (ADR-6HBRXJ9A; it needs `llvm-profdata` and `llvm-cov`, which CI
