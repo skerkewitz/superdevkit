@@ -373,7 +373,8 @@ fn resolve_expr<F: FnMut(&str) -> Option<i64>>(e: &Expr, lookup: &mut F) -> Opti
 fn fits(bank: i32, bytes: i32) -> Result<(), String> {
     let room = snes::variable_bytes(bank);
     if bytes > room {
-        return Err(format!("the variables in bank ${:02X} take {} bytes, more than its {}", bank, bytes, room));
+        return Err(format!("the variables in bank ${:02X} take {} bytes, more than its {}", bank, snes::grouped(bytes.into()),
+            snes::grouped(room.into())));
     }
     Ok(())
 }

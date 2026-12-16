@@ -16,6 +16,7 @@ pub struct Held(Vec<LOperand>);
 impl Held {
     pub fn contains(&self, op: &LOperand) -> bool { self.0.contains(op) }
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn len(&self) -> usize { self.0.len() }
     fn clear(&mut self) { self.0.clear() }
 
     fn add(&mut self, op: &LOperand) {
