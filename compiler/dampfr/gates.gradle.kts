@@ -50,6 +50,31 @@ fun cargo(log: File, vararg arguments: String, environment: Map<String, String> 
     return process.start().waitFor()
 }
 
+// what a program prints, run in dampfr's workspace; that it fails is an error of the task
+fun printed(task: String, vararg command: String): String {
+    val process = ProcessBuilder(*command).directory(dampfrWorkspace.asFile).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+    return process.inputStream.bufferedReader().readText().also {
+        if (process.waitFor() != 0) throw GradleException("$task: ${command.first()} failed; see above")
+    }
+}
+
+// llvm-profdata and llvm-cov, which read what a build with `-C instrument-coverage` counted: those of rustup's
+// component llvm-tools for the Rust that Cargo uses here, else the system's on PATH (they must be of an LLVM as
+// new as Rust's); null without them
+fun llvmTools(): Pair<String, String>? {
+    fun said(vararg command: String) = runCatching {
+        ProcessBuilder(*command).directory(dampfrWorkspace.asFile).start().inputStream.bufferedReader().readText()
+    }.getOrDefault("")
+    val host = said("rustc", "-vV").lines().firstOrNull { it.startsWith("host: ") }?.removePrefix("host: ")
+    val rustTools = File(said("rustc", "--print", "sysroot").trim(), "lib/rustlib/$host/bin")
+    val (profdata, cov) = listOf("llvm-profdata", "llvm-cov").map { tool ->
+        (listOf(rustTools) + System.getenv("PATH").split(File.pathSeparator).map { File(it) })
+            .map { it.resolve(tool) }.firstOrNull { it.canExecute() }?.path
+    }
+    return if (profdata != null && cov != null) profdata to cov else null
+}
+val llvmToolsHint = "`rustup component add llvm-tools` in compiler/dampfr, or the system's package llvm"
+
 // all that the unit tests and clippy read: the workspace, and what it includes or opens of dampf
 fun dampfrSources() = files(
     fileTree(dampfrWorkspace) { exclude("target/**", "**/*.class", "**/*.md") },
@@ -339,6 +364,98 @@ val dampfrClippy = tasks.register("dampfrClippy") {
             throw GradleException("dampfrClippy: clippy reports the above")
         }
         println("dampfrClippy: Rust $version is not the $pinned of rust-toolchain.toml, so these warnings do not fail the build")
+    }
+}
+
+// dampfrOwnCoverage: the share of each crate's lines that dampfr's own tests run: `cargo test` alone, without the
+// programs of the tasks below, which check what they run only by comparing with dampf (ADR-6HBRXJ9A). No crate
+// may fall below its floor in compiler/dampfr/coverage-floors.txt; a pull request that adds tests raises the floor
+// of its crate to what it reached. The tests run in a debug build with counters, in a target folder of its own
+// (build/dampfrOwnCoverage/target). Without llvm-cov the task is skipped, but not in CI.
+val dampfrOwnCoverage = tasks.register("dampfrOwnCoverage") {
+    val floorsFile = dampfrWorkspace.file("coverage-floors.txt").asFile
+    val work = layout.buildDirectory.dir("dampfrOwnCoverage")
+    val summary = layout.buildDirectory.file("dampfrOwnCoverage/summary.txt")
+    group = "verification"
+    description = "Checks that dampfr's own tests run as much of each crate as compiler/dampfr/coverage-floors.txt asks"
+    inputs.files(dampfrSources())
+    inputs.property("rust", rustVersion)
+    outputs.file(summary)
+    onlyIf {
+        cargoAvailable() && (llvmTools() != null || run {
+            val problem = "dampfrOwnCoverage needs llvm-profdata and llvm-cov: $llvmToolsHint"
+            if (inCi) {
+                logger.error(problem)
+                throw GradleException(problem)
+            }
+            logger.warn("$problem; skipped")
+            false
+        })
+    }
+    doLast {
+        val (profdata, cov) = llvmTools()!!
+        val dir = work.get().asFile
+        val counts = dir.resolve("counts").also { it.deleteRecursively(); it.mkdirs() }
+        // (%8m: the processes add their counts to eight files instead of writing one each)
+        val environment = mapOf("RUSTFLAGS" to "-C instrument-coverage", "CARGO_TARGET_DIR" to dir.resolve("target").path,
+            "LLVM_PROFILE_FILE" to counts.resolve("%8m.profraw").path)
+        val log = dir.resolve("cargo.txt")
+        val test = arrayOf("test", "--workspace", "--lib", "--bins", "--tests")
+        // the single-step suites of the 65816 and the SPC700 are only on machines that downloaded them, and no build
+        // does yet: without their two tests (`..._matches_the_suite`) the count is the same everywhere, CI included
+        if (cargo(log, *test, "--no-fail-fast", "--", "--skip", "matches_the_suite", environment = environment) != 0) {
+            throw GradleException("dampfrOwnCoverage: cargo test failed; dampfrTest says which test, $log all of it")
+        }
+        // the programs of the tests, which hold the counters' places; Cargo names them
+        cargo(log, *test, "--no-run", "--message-format=json", environment = environment)
+        val programs = log.readLines().mapNotNull { Regex("\"executable\":\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
+        val data = dir.resolve("all.profdata").path
+        printed("dampfrOwnCoverage", profdata, "merge", "-sparse", "-o", data, *counts.listFiles()!!.map { it.path }.toTypedArray())
+        val export = printed("dampfrOwnCoverage", cov, "export", "-summary-only", programs.first(),
+            *programs.drop(1).flatMap { listOf("-object", it) }.toTypedArray(), "-instr-profile=$data",
+            "-ignore-filename-regex=/tests/|/tests\\.rs$|/rustc/|/\\.cargo/")
+
+        // the lines of each crate, and those the tests ran
+        val lines = sortedMapOf<String, Pair<Int, Int>>()
+        @Suppress("UNCHECKED_CAST")
+        val files = ((groovy.json.JsonSlurper().parseText(export) as Map<String, Any>)["data"] as List<Map<String, Any>>)
+            .first()["files"] as List<Map<String, Any>>
+        for (file in files) {
+            val crate = File(file["filename"] as String).relativeTo(dampfrWorkspace.asFile).invariantSeparatorsPath.substringBefore('/')
+            @Suppress("UNCHECKED_CAST")
+            val counted = (file["summary"] as Map<String, Map<String, Number>>)["lines"]!!
+            val (all, run) = lines[crate] ?: (0 to 0)
+            lines[crate] = (all + counted["count"]!!.toInt()) to (run + counted["covered"]!!.toInt())
+        }
+        // a share in tenths of a per cent, rounded down, as the floors are written
+        fun share(all: Int, run: Int) = (run * 1000L / all) / 10.0
+
+        val floors = floorsFile.readLines().map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }
+            .associate { line -> line.split(Regex("\\s+")).let { it[0] to it[1].toDouble() } }
+        val problems = mutableListOf<String>()
+        val text = StringBuilder("crate      lines     run   share   floor\n")
+        for ((crate, counted) in lines) {
+            val (all, run) = counted
+            val reached = share(all, run)
+            val floor = floors[crate]
+            text.append("%-9s %6d  %6d  %5.1f %%  %s\n".format(crate, all, run, reached, floor?.let { "%5.1f %%".format(it) } ?: "none"))
+            when {
+                floor == null -> problems += "$crate has no floor in ${floorsFile.name}: add it with ${"%.1f".format(reached)}"
+                reached < floor -> problems += "$crate: its own tests run ${"%.1f".format(reached)} % of its lines, below its floor of " +
+                    "${"%.1f".format(floor)} %. Add tests for the new code, or bring back the ones taken away"
+                reached > floor -> text.append("  (${"%.1f".format(reached)} is above the floor: raise it in ${floorsFile.name})\n")
+            }
+        }
+        floors.keys.filter { it !in lines }.forEach { problems += "${floorsFile.name} names $it, which is no crate of dampfr" }
+        val total = lines.values.fold(0 to 0) { a, b -> (a.first + b.first) to (a.second + b.second) }
+        text.append("%-9s %6d  %6d  %5.1f %%\n".format("all", total.first, total.second, share(total.first, total.second)))
+        println()
+        println("dampfrOwnCoverage: the lines of each crate that dampfr's own tests run")
+        text.lines().filter { it.isNotEmpty() }.forEach { println("  $it") }
+        if (problems.isNotEmpty()) {
+            throw GradleException("dampfrOwnCoverage:\n" + problems.joinToString("\n") { "  $it" })
+        }
+        summary.get().asFile.writeText(text.toString())
     }
 }
 
@@ -899,7 +1016,7 @@ val dampfrEmuDiff = gate("dampfrEmuDiff", "Runs dampf's ROMs of the execution te
 subprojects {
     plugins.withId("java") {
         tasks.named("check") {
-            dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrFrontendDiff, dampfrPreprocessDiff,
+            dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrOwnCoverage, dampfrFrontendDiff, dampfrPreprocessDiff,
                 dampfrMirTextDiff, dampfrMirRunDiff, dampfrMirOptDiff, dampfrMirAnalysisDiff,
                 dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff, dampfrLirRunDiff,
                 dampfrWeightsDiff, dampfrFrameLayoutDiff, dampfrTimingDiff,
@@ -924,20 +1041,8 @@ tasks.register("dampfrCoverage") {
     dependsOn(dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrPreprocessDiff, dampfrTimingDiff)
     onlyIf { cargoAvailable() }
     doLast {
-        fun output(vararg command: String): String {
-            val process = ProcessBuilder(*command).directory(dampfrWorkspace.asFile).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-            return process.inputStream.bufferedReader().readText().also {
-                if (process.waitFor() != 0) throw GradleException("dampfrCoverage: ${command.first()} failed; see above")
-            }
-        }
-        val rust = output("rustc", "-vV").lines().associate { it.substringBefore(": ") to it.substringAfter(": ") }
-        val rustTools = File(output("rustc", "--print", "sysroot").trim(), "lib/rustlib/${rust["host"]}/bin")
-        val (profdata, cov) = listOf("llvm-profdata", "llvm-cov").map { tool ->
-            (listOf(rustTools) + System.getenv("PATH").split(File.pathSeparator).map { File(it) })
-                .map { it.resolve(tool) }.firstOrNull { it.canExecute() }?.path
-                ?: throw GradleException("dampfrCoverage needs $tool of LLVM ${rust["LLVM version"]} or newer: " +
-                    "`rustup component add llvm-tools`, or the system's package llvm")
-        }
+        fun output(vararg command: String) = printed("dampfrCoverage", *command)
+        val (profdata, cov) = llvmTools() ?: throw GradleException("dampfrCoverage needs llvm-profdata and llvm-cov: $llvmToolsHint")
 
         val work = layout.buildDirectory.dir("dampfrCoverage").get().asFile
         val report = layout.buildDirectory.dir("reports/dampfrCoverage").get().asFile

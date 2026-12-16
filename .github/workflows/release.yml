@@ -69,6 +69,7 @@ jobs:
         if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/')
         run: |
           sudo apt-get install -y -q cc65 clang
+          (cd compiler/dampfr && rustup component add llvm-tools)
           ./gradlew build
       - run: ./gradlew releaseZip
       - name: Check the zip (Linux)

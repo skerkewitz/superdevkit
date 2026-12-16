@@ -30,6 +30,12 @@ something could not be settled from the code, the row says "unclear".
   | emu | 2,012 | 84.1 % | 96.6 % |
   | all | 37,510 | 78.9 % | 94.6 % |
 
+  Since then, `dampfrOwnCoverage` holds each crate to a floor that starts at its share in the column "Own
+  tests", rounded down to a tenth (codegen 86.2 %), and that only rises (ADR-6HBRXJ9A). The aim is the last
+  column. emu's 84.1 % came from a machine that had the single-step suites of the 65816 and the SPC700 in its
+  cache, which no build downloads yet (batch 2): without their two tests it is 31.2 %, and all of dampfr
+  76.0 %. That is where emu's floor starts.
+
 - **The Java side.** 140 classes in `compiler/dampf/src/test/java` (128) and `cli/src/test/java` (12),
   21,213 lines, with 590 methods marked `@Test`, `@ParameterizedTest` or `@TestFactory`. Together they ran
   1,601 tests in the last full build (16 skipped).
@@ -360,6 +366,10 @@ Moving the compiler's tests is not all. These still need dampf's Java code and m
 
 ## Open questions for the review
 
+The user accepted the proposals of questions 1 to 5 and 7 when approving this plan (2026-12-15). Each is
+written down as a record in the pull request that acts on it; question 1 is a record that supersedes
+ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Question 6 is still open.
+
 1. **The naive code generator.** dampfr has neither the naive code generator nor the block layout from a
    profile (`--backend`, `--block-counts` are refused by name). ExecutionTest and RandomProgramTest build
    every program with the naive one as an independent second ROM (ADR-6F0R6FT6). Porting it means 1,746 lines
@@ -396,7 +406,9 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    PlaceColouring, RegisterChoice, SwitchTable's plans, Timing, VariableBanks, Weights, Cycles65816,
    Linker, SnesTarget); the front end (AllErrors, AstBuilder, Constexpr, ParserTest, PlainChar,
    PreprocessorTest, PreprocessTest, ConfigFile, LibraryDefines, Budget's gap). Several pull requests by
-   crate. They raise the coverage of dampfr's own tests, mir's first (64.1 %).
+   crate. They raise the coverage of dampfr's own tests, mir's first (64.1 %). The first of them adds
+   `dampfrOwnCoverage`, the floors below which no crate's own coverage may fall (ADR-6HBRXJ9A); each pull
+   request after it raises the floor of its crate to what it reached.
 2. **dampfr-emu's API and its tests.** The instruction hook, `peek`, scanline and vblank count; InterruptTest,
    MappingTest, MultiplierTest, CycleTableAgainstEmulator, MasterCyclesAgainstEmulator; the download of the
    single-step suites; then dampfrEmuDiff goes.
