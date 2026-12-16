@@ -9,4 +9,4 @@ asm 89.2
 codegen 86.2
 emu 31.2
 frontend 75.3
-mir 64.1
+mir 77.9
