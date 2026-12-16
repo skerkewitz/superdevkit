@@ -35,7 +35,7 @@ tasks.test {
     dependsOn(tasks.installDist)   // BrrLabTest compares the labs with the installed superdevkit sfx and png
     // DampfrBuildTest builds the examples with the kit's library through dampf and the dampfr Cargo built
     inputs.files(rootProject.fileTree("compiler/dampfr/target/release") { include("dampfr", "dampfr.exe") })
-    inputs.files(rootProject.fileTree("examples") { exclude("*/build/**") }, rootProject.fileTree("lib"))
+    inputs.files(rootProject.fileTree("examples") { exclude("*/build/**", "studio/*/build/**") }, rootProject.fileTree("lib"))
     filter { isFailOnNoMatchingTests = false }   // `./gradlew test --tests X`: X may be the compiler's
     timeout.set(Duration.ofMinutes(10))
 }
@@ -58,6 +58,7 @@ val sourceStamp = tasks.register<JavaExec>("sourceStamp") {
     inputs.files(rootProject.files("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts", "compiler/dampf/build.gradle.kts"))
     inputs.files(rootProject.fileTree("cli/src/main"), rootProject.fileTree("compiler/dampf/src/main"))
     inputs.files(rootProject.fileTree("compiler/dampfr") { exclude("target/**") })
+    inputs.files(rootProject.files("server/Cargo.lock"), rootProject.fileTree("server") { include("game/**", "json/**", "map/**") })
     outputs.file(out)
 }
 
@@ -70,12 +71,14 @@ distributions {
             from(project(":dampf").tasks.named("startScripts")) { into("bin") }
             // dampfr, for a project with compiler = "dampfr" (ADR-6HB5FPXW), where Cargo built it
             from(rootProject.file("compiler/dampfr/target/release")) { into("bin"); include("dampfr", "dampfr.exe") }
+            // the studio's asset compiler, for a project with [assets] (ADR-6HCWVW94), where Cargo built it
+            from(rootProject.file("server/target/release")) { into("bin"); include("superdevkit-game", "superdevkit-game.exe") }
             from(project(":dampf").file("src/main/resources/dampf/include")) { into("include") }
             // the kit, so that the installation is a superdevkit home with all a game needs
             // (ADR-6F60Z9QJ): the library, the tools, the examples, dev/replay.sh (a recording on the SNES side)
             from(rootProject.file("lib")) { into("lib") }
             from(rootProject.file("tools")) { into("tools"); exclude("**/__pycache__/**", "lab_test/**") }
-            from(rootProject.file("examples")) { into("examples"); exclude("*/build/**", "**/__pycache__/**") }
+            from(rootProject.file("examples")) { into("examples"); exclude("*/build/**", "studio/*/build/**", "**/__pycache__/**") }
             from(rootProject.file("dev")) {
                 into("dev")
                 include("replay.sh")
@@ -106,7 +109,7 @@ distributions {
 }
 
 tasks.installDist {
-    dependsOn(":dampfrBuild")   // skipped without Cargo: then the installation has no dampfr
+    dependsOn(":dampfrBuild", ":studioGameBuild")   // skipped without Cargo: then the installation has no dampfr, no superdevkit-game
     destinationDir = rootProject.layout.buildDirectory.dir("install/superdevkit").get().asFile
     // Gradle recognises an earlier installation by its lib/ folder, which is java/ here, and would
     // refuse to install again: the folder is this task's alone, so it is emptied first
@@ -171,10 +174,13 @@ tasks.register<Zip>("releaseZip") {
         from(resources.text.fromString(text)) { rename { "VERSION" } }
     }
     val arch = System.getProperty("os.arch")
-    // every zip has dampfr (ADR-6HB5FPXW, ADR-6HBAH9FZ)
-    val dampfr = rootProject.layout.buildDirectory.file("install/superdevkit/bin/" + if (onWindows) "dampfr.exe" else "dampfr").get().asFile
+    // every zip has dampfr (ADR-6HB5FPXW, ADR-6HBAH9FZ) and the studio's asset compiler (ADR-6HCWVW94)
+    val exe = if (onWindows) ".exe" else ""
+    val dampfr = rootProject.layout.buildDirectory.file("install/superdevkit/bin/dampfr$exe").get().asFile
+    val game = rootProject.layout.buildDirectory.file("install/superdevkit/bin/superdevkit-game$exe").get().asFile
     doFirst {
         check(arch == "amd64") { "a release is for x64, this machine is $arch" }
         check(dampfr.isFile) { "a release has dampfr, and Cargo did not build it: install Rust (rustup)" }
+        check(game.isFile) { "a release has superdevkit-game, and Cargo did not build it: install Rust (rustup)" }
     }
 }

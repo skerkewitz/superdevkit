@@ -1,0 +1,10 @@
+{
+  "actor": 1,
+  "fields": {
+    "dir": ["right", "up", "left", "down", "none"],
+    "sub": [0, 63]
+  },
+  "spawn": {
+    "maze": { "mouse": {} }
+  }
+}
