@@ -1,6 +1,7 @@
 {
   "actor": 1,
   "one": true,
+  "hitbox": [4, 4, 8, 8],
   "fields": {
     "want": ["right", "up", "left", "down", "none"]
   },
@@ -22,7 +23,31 @@
       { "if": "want = reverse(dir)", "then": [{ "set": "dir", "to": "want" }] }
     ],
     "cell": [
-      { "if": "cell_x >= 0 and cell_x < map_width", "then": [{ "do": "eat(cell_x, cell_y)" }] },
+      {
+        "if": "cell_x >= 0 and cell_x < map_width",
+        "then": [
+          {
+            "if": "cell(cell_x, cell_y) = crumb",
+            "then": [
+              { "set": "cell(cell_x, cell_y)", "to": "empty" },
+              { "set": "score", "to": "score + 10" },
+              { "set": "eaten", "to": "eaten + 1" },
+              { "if": "eaten = 40 or eaten = 80", "then": [{ "set": "cheese.left", "to": 540 }] }
+            ]
+          },
+          {
+            "otherwise": true,
+            "if": "cell(cell_x, cell_y) = chili",
+            "then": [
+              { "set": "cell(cell_x, cell_y)", "to": "empty" },
+              { "set": "score", "to": "score + 50" },
+              { "set": "caught_in_row", "to": 0 },
+              { "set": "scared_left", "to": "if(level < 8, 420 - level * 40, 120)" },
+              { "each": "cat", "then": [{ "send": "scare" }] }
+            ]
+          }
+        ]
+      },
       { "if": "want != none and can_go(want)", "then": [{ "set": "dir", "to": "want" }] }
     ]
   },

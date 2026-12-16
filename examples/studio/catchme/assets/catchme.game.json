@@ -1,5 +1,19 @@
 {
   "game": 1,
+  "screen": {
+    "mode": 1,
+    "bg1": { "tiles": "maze_gfx", "tiles_at": "0x0000", "map_at": "0x1000" },
+    "sprites": { "tiles": "sprites_gfx", "at": "0x4000" },
+    "palettes": {
+      "bg": ["maze"],
+      "sprites": ["sprites_gfx", "pal_ginger", "pal_black", "pal_white", "pal_brown", "pal_scared", "pal_hot"]
+    }
+  },
+  "fonts": {
+    "white": { "tile": 32, "letters": " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:." },
+    "yellow": { "tile": 80, "letters": " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!-:." }
+  },
+  "scenes": ["title", "play"],
   "pools": {
     "actor": { "size": 5, "kinds": ["mouse", "cat"] },
     "bonus": { "size": 1, "kinds": ["cheese"] }
@@ -8,14 +22,26 @@
     "score": [0, 99999999],
     "best": { "range": [0, 99999999], "start": 5000, "saved": true },
     "lives": [0, 9],
-    "level": [1, 99],
+    "level": { "range": [1, 99], "start": 1 },
+    "extra_given": [0, 1],
     "scared_left": [0, 420],
     "phase": [0, 65535],
     "scatter": [0, 1],
-    "was_scatter": [0, 1],
-    "door_x": [0, 15],
-    "door_y": [0, 12]
+    "cats_frozen": { "range": [0, 1], "debug": "toggle" },
+    "clear_level": { "range": [0, 1], "debug": "action" },
+    "start_level": { "range": [1, 20], "start": 1, "debug": "range" }
   },
-  "save": "CM",
-  "headers": ["catchme.h"]
+  "on": {
+    "change score": [
+      { "if": "extra_given = 0 and score >= 10000", "then": [{ "set": "extra_given", "to": 1 }, { "set": "lives", "to": "lives + 1" }] },
+      { "if": "score > best", "then": [{ "set": "best", "to": "score" }, { "do": "save()" }] }
+    ],
+    "change scared_left": [
+      { "if": "scared_left = 0", "then": [{ "each": "cat", "then": [{ "if": "state = scared", "then": [{ "go": "chase" }] }] }] }
+    ],
+    "change scatter": [
+      { "each": "cat", "then": [{ "if": "state = chase", "then": [{ "set": "dir", "to": "reverse(dir)" }] }] }
+    ]
+  },
+  "save": "CM"
 }

@@ -12,7 +12,7 @@
  *
  * @code
  * if (pressed & SDEVKIT_KEY_START) {
- *     sdevkit_random_state ^= timer;
+ *     sdevkit_mix_random(timer);
  * }
  * @endcode
  *
@@ -37,6 +37,21 @@ static inline uint16_t sdevkit_random()
     s = (uint16_t)((s >> 1) | (bit << 15));
     sdevkit_random_state = s;
     return s;
+}
+
+/**
+ * @brief Mixes a value into the register's state, as the tick a player presses Start: the numbers
+ *        that follow differ from game to game. A state that would become 0 stays as it is.
+ * @param value the value
+ * @studio action mix_random(value): mixes the value into the random numbers that follow, as the time a player pressed Start
+ */
+static inline void sdevkit_mix_random(uint16_t value)
+{
+    uint16_t s = (uint16_t)(sdevkit_random_state ^ value);
+
+    if (s != 0) {
+        sdevkit_random_state = s;
+    }
 }
 
 #endif

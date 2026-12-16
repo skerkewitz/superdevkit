@@ -18,7 +18,7 @@ import superdevkit.gfx.Png2Snes;
  * kit = "../.."                 # a superdevkit folder (working on the kit and a game at once)
  * compiler = "dampfr"          # the SNES build's compiler: "dampf" (if not given) or "dampfr", dampf in Rust
  * sram = 8                      # bytes of battery-backed save RAM (sdevkit_sram), 0 to 32768
- * sources = ["src"]             # the game's C files and folders, for every target
+ * sources = ["src"]             # the game's C files and folders, for every target; none when [assets] makes the game
  * include = ["src"]             # its header folders; the sources' folders if not given
  *
  * [graphics]                    # PNG files to C into build/gen (superdevkit png)
@@ -123,9 +123,6 @@ public record Project(Path dir, String name, String version, String kit, String 
             throw new Error(FILE + ": 'sram' is the bytes of save RAM, 0 to 32768");
         }
         List<String> sources = strings(t, "sources");
-        if (sources.isEmpty()) {
-            throw new Error(FILE + ": 'sources' names the game's C files or folders ([\"src\"])");
-        }
         List<String> include = t.containsKey("include") ? strings(t, "include") : null;
         List<Graphic> graphics = new ArrayList<>();
         Map<String, Object> g = table(t, "graphics");
@@ -159,6 +156,9 @@ public record Project(Path dir, String name, String version, String kit, String 
         List<String> assets = strings(a, "folders");
         if (a.containsKey("folders") && assets.isEmpty()) {
             throw new Error(FILE + ": [assets] folders names the folders of the asset files ([\"assets\"])");
+        }
+        if (sources.isEmpty() && assets.isEmpty()) {
+            throw new Error(FILE + ": 'sources' names the game's C files or folders ([\"src\"]); a game made of asset files alone has [assets]");
         }
         Map<String, Object> s = table(t, "sound");
         unknown(s, SOUND, "[sound] ");

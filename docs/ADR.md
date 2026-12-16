@@ -155,6 +155,7 @@ document of its subject.
 | ADR-6HDA8774 | [The studio's conditions and actions are annotated C functions in sdevkit/game/](adr/6HDA8774-the-studio-s-conditions-and-actions-are-annotated.md) | Accepted; amends ADR-6GEZY5ZV | 2026-12-16 |
 | ADR-6HDA87MF | [An actor kind's behaviour is states and events of rows, with formulas, compiled to C](adr/6HDA87MF-an-actor-kind-s-behaviour-is-states-and-events-of.md) | Accepted | 2026-12-16 |
 | ADR-6HDA8QTS | [Test code in dampfr's sources is a file of its own and not counted as code](adr/6HDA8QTS-test-code-in-dampfr-s-sources-is-a-file-of-its-own.md) | Accepted; amends ADR-6HBRXJ9A | 2026-12-16 |
+| ADR-6HDNJ4W5 | [Scenes, change and touch events, and the game's frame rhythm from asset files](adr/6HDNJ4W5-scenes-change-and-touch-events-and-the-game-s.md) | Accepted | 2026-12-16 |
 
 ## Former numbers
 

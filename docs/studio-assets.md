@@ -140,7 +140,8 @@ Menus, text pages and dialogue belong to the dialogue the brainstorm left for la
 | Settings | `superdevkit.toml` |
 | Animation, actor kind, variables, save data | the asset files of the CatchMe slice's first step ([studio-asset-files.md](studio-asset-files.md)) |
 | States, events, the behaviour "walk", conditions and actions | the slice's second step: the actor files' `states`, `on` and `walk`, the library `sdevkit/game/` |
-| Path, timeline, cell rules, trigger, scene, status line, effects, scene flow, font, text | nothing yet: each game writes them in C |
+| Scene, scene flow, status line, font, text, trigger (as events of touches and changes) | the slice's third step: the scene files, the game file's `screen`, `fonts`, `scenes` and `on` (ADR-6HDNJ4W5) |
+| Path, timeline, cell rules, effects | nothing yet: each game writes them in C |
 
 ## Songs and sound effects
 
