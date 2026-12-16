@@ -74,7 +74,7 @@ is the number of test methods.
 
 | Package | Classes | covered | port | reference | obsolete | kit |
 |---|---:|---:|---:|---:|---:|---:|
-| `dampf` (top level) | 16 | 2 | 7 | | | 7 |
+| `dampf` (top level) | 16 | 4 | 5 | | | 7 |
 | `dampf.frontend` | 7 | 6 | 1 | | | |
 | `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
 | `dampf.exec` | 24 | | 23 | 1 | | |
@@ -89,7 +89,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **49** | **57** | **1** | **1** | **32** |
+| **all** | **140** | **51** | **55** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -232,8 +232,8 @@ oracle tests compare with clang, not with dampf.
 | Class | Tests | Checks | dampfr today | Decision |
 |---|---:|---|---|---|
 | AsmDeclarationTest | 8 | `DAMPF_ASM` end to end: linked, timed, checked against its C body, banks, `--replace` | `codegen/tests/asm_functions.rs`, `asm_attr.rs`; the C-body check only in the gates | port: `codegen/tests/asm_check.rs` |
-| BudgetTest | 5 | `DAMPF_BUDGET`: within, near, over, no worst case, on a definition | `timing_report/tests.rs`, `driver/tests.rs` | covered; one assert for "on a definition" would close the gap |
-| ConfigFileTest | 7 | argument files | `driver/tests.rs` most of it | port: three cases |
+| BudgetTest | 5 | `DAMPF_BUDGET`: within, near, over, no worst case, on a definition | `timing_report/tests.rs`, `driver/tests.rs`; `codegen/tests/driver.rs`: on a definition | covered |
+| ConfigFileTest | 7 | argument files | `codegen/tests/argument_file.rs`: the same 7 | covered |
 | DesktopIsolationTest | 3 | desktop and web builds give a game only the console API | nothing | kit; uses the command, not dampf |
 | DesktopStartOptionsTest | 5 | the desktop program's options | nothing | kit; uses `dampf.emu.ExampleCheck.parse` |
 | ExamplesTest | 1 | the 12 examples build, have no overflow warning and play their `check.txt` in the emulator; desktop and web play the same | dampfrExamplesDiff (with dampf) | kit, but the compiler's main end-to-end test; calls dampf through the command, and ExampleCheck |
@@ -241,7 +241,7 @@ oracle tests compare with clang, not with dampf.
 | InlinedWithoutCodeTest | 2 | a function inlined at every call has no code but its timing row | `driver/tests.rs` the row and budget | port: the label and code checks |
 | IrqCheckTest | 3 | `dev/irq_check` plays the same on all platforms | nothing | kit; calls dampf through ExamplesTest |
 | IrqWindowTest | 6 | the IRQ window's room and errors, end to end | `irq_window/tests.rs`: 9; the end-to-end messages only in the gates | port |
-| LibraryDefinesTest | 1 | `--lib` files get no `-D` but `SDEVKIT_SRAM_SIZE` | `driver/tests.rs` the lists, no compile | port, small |
+| LibraryDefinesTest | 1 | `--lib` files get no `-D` but `SDEVKIT_SRAM_SIZE` | `codegen/tests/driver.rs`: the same case, built by `dampfr build` | covered |
 | ModesPictureTest | 1 | Mesen's pictures of `examples/modes` equal the desktop's | nothing | kit; needs Mesen |
 | MusicCheckTest | 2 | `dev/music_check` plays the same; the driver in the emulator | nothing | kit; the second part could run in dampfr-emu once it reports port writes |
 | PublishedDataTest | 2 | `dev/publish_check` plays the same; the store order of the ready byte | nothing | kit; the store order is a codegen test to port (unclear where it belongs) |

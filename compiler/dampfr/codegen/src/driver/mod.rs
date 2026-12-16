@@ -10,7 +10,7 @@
 //! Exit codes: 0 written, 1 an error in the program, 2 wrong arguments, all as Java's, and 3 for a
 //! program with something that is not ported to dampfr yet, for which Java has no counterpart.
 
-mod argument_file;
+pub mod argument_file;
 mod arguments;
 mod check;
 mod compiler;

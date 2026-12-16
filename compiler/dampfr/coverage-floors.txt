@@ -6,7 +6,7 @@
 # downloads them: the tests of the single-step suites of the 65816 and the SPC700 (`..._matches_the_suite`), which
 # run only where the suites are in ~/.cache/dampf.
 asm 88.8
-codegen 84.3
+codegen 84.4
 emu 33.0
-frontend 85.6
+frontend 85.7
 mir 77.8
