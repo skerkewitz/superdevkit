@@ -158,8 +158,9 @@ Why three levels and not more, and why HIR waits: ADR
 Almost everything is plain 65816: the IR, width analysis, direct page frames, instruction
 selection. SNES specifics live in one target module:
 
-- the memory map: direct page and stack in the first 8 KB of bank 0, WRAM, LoROM/HiROM (the
-  current layout is in [memory-map.md](memory-map.md); dampf builds LoROM only);
+- the memory map: direct page and stack in the first 8 KB of bank 0, WRAM, LoROM (the current
+  layout is in [memory-map.md](memory-map.md); the kit builds LoROM only, and dampfr's emulator maps
+  nothing else, ADR-6HBXCFGN);
 - the cost of each memory access in cycles (FastROM, WRAM and I/O registers differ); the
   optimizer and the timing analysis need these ([timing.md](timing.md));
 - the multiply and divide registers.
