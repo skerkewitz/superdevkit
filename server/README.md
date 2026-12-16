@@ -5,7 +5,7 @@ studio's app ([studio/](../studio/README.md)) and a REST API on the files of one
 Cargo workspace of its own; the program is `superdevkit-studio`. The workspace also holds the kit's sound
 converter in Rust ([sfx/](sfx/README.md)), which the BRR Lab uses, its level converter ([map/](map/README.md)),
 which the Map Lab uses, the asset compiler ([game/](game/README.md)), which `superdevkit build` runs for a
-project with `[assets]`, and the JSON reader they share (`json/`).
+project with `[assets]` and the Game view checks with, and the JSON reader they share (`json/`).
 
 ```
 cargo run -- path/to/game            # or, in the game's folder: cargo run --manifest-path .../server/Cargo.toml
@@ -53,6 +53,17 @@ after the rows, such as an object of no type, keeps the looks. The pictures are 
 and must lie in the project; `GET /api/map/picture` gives a picture's pixels, so the page draws a sheet in any
 palette.
 
+## The Game view's check
+
+The page checks no asset file itself: `src/game.rs` checks the project's asset files (with the texts the page
+has not saved in place of their files) as the build checks them, with the crate `superdevkit-game`
+(ADR-6HDRD33B), and answers with the build's first mistake and what the view's menus offer: the library's
+entries with what they do, the level files' kinds of cell and types of object, the pictures, the songs and the
+joypad's buttons. It takes from `superdevkit.toml` what the build passes the asset compiler (`[assets]`,
+`[levels]`, the folders of the game's headers, the names of `[graphics]` and `[sound] music`), by the rules of
+`Project.java`, and the kit's library from `kit`, else from the installation of the kit's command. The library
+and the level files are the only files it reads outside the project's API, and it gives only their names back.
+
 ## The project folder is the studio's world
 
 Every path of the API is relative to the project folder and made of plain names: no `..`, no `.`, no
@@ -94,6 +105,7 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 | `POST /api/map/looks` | `{"path", "text"}`: the level file at `path`, or `text` in its place, checked as the build checks it: `{"read", "errors", "name", "listed", "cell", "sheets", "looks", "levels"}`; `name` is its header's (the one in `[levels]`, else the file's), `listed` whether `[levels]` has it, `sheets` `[{"name", "file", "width", "height", "blocks", "palette"}]`, `looks` `[{"kind", "sheet", "palette", "block", "x", "y", "tiles"}]` (`x`, `y`: mirrored), `levels` `[{"width", "height", "cells"}]` with a number into `looks` a cell, or null for a level the build refuses, `kinds` each kind's look as a cell of its own; without `read`, no looks |
 | `GET /api/map/files` | the project's level files, `[{"path", "name", "listed"}]`: every `*.map.json` not in a hidden folder, `build`, `node_modules` or `target`, the name of its header, and whether `[levels]` lists it |
 | `GET /api/map/picture?path=` | a PNG of the project: `{"width", "height", "palette", "pixels"}`, the palette as `[r, g, b, a]` a colour (null when it has none), the pixels as base64, a byte a pixel when it has a palette, else four; 422 for a file that is no PNG the build reads |
+| `POST /api/game/check` | `{"texts": {path: text}}`: the asset files of `[assets]` checked as the build checks them, each text in place of its file: `{"files", "error", "menus"}`; `files` the asset files' paths, `error` the build's first mistake as it prints it (`path:line: text`) or null, `menus` `{"entries", "maps", "graphics", "songs", "buttons"}`, the entries `[{"name", "kind", "asks", "text", "from"}]` (`kind` condition, value or action; `from` the header, or "built in"), the maps `[{"name", "file", "cells", "objects"}]` |
 | `GET /game/<path>` | the project's web build, `build/web` (`/game/` is its `index.html`), never cached; without the token, since the page loads its own files |
 
 Errors answer `{"error": "…"}` with 400 (not a path in the project), 401 (no token), 403 (outside the

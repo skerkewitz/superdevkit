@@ -13,6 +13,7 @@ default-members = [".", "json", "sfx", "map", "game"]
 [dependencies]
 superdevkit-sfx = { path = "sfx" }
 superdevkit-map = { path = "map" }
+superdevkit-game = { path = "game" }
 axum = "0.8.9"
 futures-util = "0.3.34"
 getrandom = "0.4.4"

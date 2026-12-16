@@ -3,6 +3,7 @@
  * token of the address the server printed: the page takes it from `?token=` once, keeps it for the tab
  * and takes it out of the address bar, so it is not in the history or a shared screenshot.
  */
+import type { Menus } from './assets';
 
 export interface ProjectInfo {
   name: string;
@@ -99,6 +100,15 @@ export interface MapPicture {
 }
 
 /** A build or a run of the game (server/src/jobs.rs). */
+/** The Game view's check of the asset files (server/src/game.rs). */
+export interface GameCheck {
+  /** the asset files of [assets] */
+  files: string[];
+  /** the build's first mistake, as it prints it, or null */
+  error: string | null;
+  menus: Menus;
+}
+
 export interface Job {
   id: number;
   command: 'build' | 'run';
@@ -251,6 +261,11 @@ export class Api {
   /** A picture of the project as the build reads it. */
   async mapPicture(path: string): Promise<MapPicture> {
     return (await this.request('GET', `/api/map/picture?path=${encodeURIComponent(path)}`)).json();
+  }
+
+  /** The asset files checked as the build checks them, with the texts not saved yet in place of their files. */
+  async gameCheck(texts: Record<string, string>): Promise<GameCheck> {
+    return (await this.request('POST', '/api/game/check', JSON.stringify({ texts }), 'application/json')).json();
   }
 
   /** Listens to the server's events; returns the way to stop. */

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use superdevkit_game::{Input, LevelFile, Output, build};
+use superdevkit_game::{Input, LevelFile, Output, build, check, files, menus};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -90,8 +90,17 @@ impl Project {
     fn build(&self) -> Result<Output, String> {
         let maps = [LevelFile { file: "assets/stage.map.json".into(), name: "stage".into() }];
         let library = repo().join("lib/include");
-        build(&Input { root: self.dir.path(), folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &["src".to_string()] })
-            .map_err(|f| f.0)
+        build(&Input {
+            root: self.dir.path(),
+            folders: &["assets".to_string()],
+            maps: &maps,
+            library: Some(&library),
+            includes: &["src".to_string()],
+            graphics: &[],
+            songs: &[],
+            texts: &[],
+        })
+        .map_err(|f| f.0)
     }
 
     fn fails(&self) -> String {
@@ -185,7 +194,7 @@ fn the_messages() {
         (
             "assets/game.game.json",
             "{\n  \"game\": 1,\n  \"pool\": {}\n}",
-            "assets/game.game.json:3: the game file has no 'pool' (it has game, pools, variables, save, headers)",
+            "assets/game.game.json:3: the game file has no 'pool' (it has game, pools, variables, save, headers, screen, fonts, scenes, on)",
         ),
         ("assets/game.game.json", r#"{ "pools": {} }"#, "assets/game.game.json:1: \"game\": 1 is missing, the version of the format"),
         (
@@ -318,7 +327,17 @@ fn the_studio_catchme() {
     let root = repo().join("examples/studio/catchme");
     let maps = [LevelFile { file: "assets/maze.map.json".into(), name: "maze".into() }];
     let library = repo().join("lib/include");
-    let o = build(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &["src".to_string()] }).unwrap();
+    let o = build(&Input {
+        root: &root,
+        folders: &["assets".to_string()],
+        maps: &maps,
+        library: Some(&library),
+        includes: &[],
+        graphics: &["maze_gfx", "sprites_gfx", "pal_ginger", "pal_black", "pal_white", "pal_brown", "pal_scared", "pal_hot"].map(String::from),
+        songs: &["chase".to_string()],
+        texts: &[],
+    })
+    .unwrap();
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     for (name, text) in [("assets.h", &o.header), ("assets.c", &o.source)] {
         let file = golden.join(name);
@@ -328,6 +347,50 @@ fn the_studio_catchme() {
         }
         assert_eq!(&std::fs::read_to_string(&file).unwrap(), text, "{name}: GAME_GOLDEN=1 cargo test writes it anew");
     }
+}
+
+/// The studio's Game view: what its menus offer for CatchMe, and the check of a file's unsaved text.
+#[test]
+fn the_menus_and_unsaved_texts() {
+    let root = repo().join("examples/studio/catchme");
+    let maps = [LevelFile { file: "assets/maze.map.json".into(), name: "maze".into() }];
+    let library = repo().join("lib/include");
+    let graphics = ["maze_gfx", "sprites_gfx"].map(String::from);
+    let songs = ["chase".to_string()];
+    let input = |texts: &[(String, String)]| -> Result<(), superdevkit_game::Failure> {
+        check(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &graphics, songs: &songs, texts })
+    };
+    let m = menus(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &graphics, songs: &songs, texts: &[] });
+    let entry = |n: &str| m.entries.iter().find(|e| e.name == n).unwrap_or_else(|| panic!("no entry {n}"));
+    assert_eq!(entry("towards").kind, "value");
+    assert_eq!(entry("towards").asks, ["tx", "ty"]);
+    assert_eq!(entry("towards").from, "sdevkit/game/grid.h");
+    assert!(entry("towards").text.contains("nearest"));
+    assert_eq!(entry("pressed").kind, "condition");
+    assert_eq!(entry("play_song").kind, "action");
+    assert_eq!(entry("count").from, "built in");
+    assert_eq!(entry("touches").kind, "action");
+    assert_eq!(m.maps.len(), 1);
+    assert_eq!(m.maps[0].name, "maze");
+    assert!(m.maps[0].cells.iter().any(|c| c == "crumb"));
+    assert!(m.maps[0].objects.iter().any(|o| o == "ginger"));
+    assert_eq!(m.songs, ["chase"]);
+    assert!(m.buttons.iter().any(|b| b == "start"));
+    assert_eq!(
+        files(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &graphics, songs: &songs, texts: &[] })
+            .unwrap()
+            .iter()
+            .filter(|f| f.ends_with(".scene.json"))
+            .collect::<Vec<_>>(),
+        ["assets/play.scene.json", "assets/title.scene.json"]
+    );
+    // the files as they are, then with an unsaved text in place of one
+    assert!(input(&[]).is_ok());
+    let cheese = std::fs::read_to_string(root.join("assets/cheese.actor.json")).unwrap();
+    let broken = cheese.replacen("{ \"set\": \"left\", \"to\": 0 }", "{ \"go\": \"melting\" }", 1);
+    assert_ne!(broken, cheese);
+    let e = input(&[("assets/cheese.actor.json".to_string(), broken)]).unwrap_err();
+    assert!(e.0.starts_with("assets/cheese.actor.json:8:"), "{}", e.0);
 }
 
 // --- behaviour ---------------------------------------------------------------------------------------------
@@ -422,6 +485,8 @@ fn behaving() -> Project {
 fn states_rows_and_walking() {
     let o = behaving().build().unwrap();
     let (h, c) = (&o.header, &o.source);
+    // the bat's walls by state: each row reads them in its state, so the table goes
+    assert!(!c.contains("BAT_PASS"), "{c}");
     for line in [
         "uint8_t stage_cell(int8_t x, int8_t y);",
         "enum { STAGE_KIND_EMPTY, STAGE_KIND_WALL, STAGE_KIND_DOOR };   /* the kinds of cell of stage, in a formula cell(x, y) = door */",
@@ -441,7 +506,6 @@ fn states_rows_and_walking() {
         // the walls: the hero's and the resting bat's, the flying bat's
         "    { 0, 1, 1 },   /* wall, door */",
         "    { 0, 1, 0 },   /* wall */",
-        "static const uint8_t BAT_PASS[2] = { 1, 0 };",
         // a row that stops the event
         "    if ((a->state == BAT_FLY) && (timer == 0)) {\n        a->state = BAT_REST;\n        return;\n    }",
         // otherwise with an if, and without
@@ -490,29 +554,73 @@ fn the_messages_of_behaviour() {
     let towards = format!("src/game.h:1: towards is an entry of the menus already, at {}", at("towards"));
     let cases: Vec<(&str, String, &str)> = vec![
         ("assets/bat.actor.json", bat("timer = 0", "timer = = 0"), "assets/bat.actor.json:6: state = fly and timer = = 0: '=' cannot stand here"),
-        ("assets/bat.actor.json", bat("timer = 0", "clouds = 0"), "assets/bat.actor.json:6: state = fly and clouds = 0: there is no field, variable, choice, state or animation called clouds here"),
-        ("assets/bat.actor.json", bat("\"go\": \"rest\"", "\"go\": \"sleep\""), "assets/bat.actor.json:6: go sleep: bat has no state called sleep (it has fly, rest)"),
+        (
+            "assets/bat.actor.json",
+            bat("timer = 0", "clouds = 0"),
+            "assets/bat.actor.json:6: state = fly and clouds = 0: there is no field, variable, choice, state or animation called clouds here",
+        ),
+        (
+            "assets/bat.actor.json",
+            bat("\"go\": \"rest\"", "\"go\": \"sleep\""),
+            "assets/bat.actor.json:6: go sleep: bat has no state called sleep (it has fly, rest)",
+        ),
         (
             "assets/bat.actor.json",
             bat("{ \"if\": \"hero.cell_x < cell_x\"", "{ \"otherwise\": true, \"if\": \"hero.cell_x < cell_x\""),
             "assets/bat.actor.json:15: an otherwise row follows a row with an if",
         ),
-        ("assets/bat.actor.json", bat("\"wrap\": true, \"speed\": 8", "\"wrap\": true"), "assets/bat.actor.json:4: walk has no \"speed\": sixteenths of a pixel a tick (the state fly has none)"),
-        ("assets/bat.actor.json", bat("\"passes\": [\"door\"]", "\"passes\": [\"water\"]"), "assets/bat.actor.json: water is no kind of cell of the map stage (it has empty, wall, door)"),
-        ("assets/bat.actor.json", bat("\"fields\": { \"wait\": [0, 300] }", "\"fields\": { \"wait\": [0, 300], \"dir\": [0, 3] }"), "assets/bat.actor.json:3: dir is walk's: an actor that walks has dir (right, up, left, down, none) and sub (0 to 255)"),
-        ("assets/bat.actor.json", bat("\"fields\": { \"wait\": [0, 300] }", "\"fields\": { \"wait\": [0, 300], \"state\": [0, 3] }"), "assets/bat.actor.json:3: state is the actor's state, one of its \"states\"; a field of its own needs another name"),
+        (
+            "assets/bat.actor.json",
+            bat("\"wrap\": true, \"speed\": 8", "\"wrap\": true"),
+            "assets/bat.actor.json:4: walk has no \"speed\": sixteenths of a pixel a tick (the state fly has none)",
+        ),
+        (
+            "assets/bat.actor.json",
+            bat("\"passes\": [\"door\"]", "\"passes\": [\"water\"]"),
+            "assets/bat.actor.json: water is no kind of cell of the map stage (it has empty, wall, door)",
+        ),
+        (
+            "assets/bat.actor.json",
+            bat("\"fields\": { \"wait\": [0, 300] }", "\"fields\": { \"wait\": [0, 300], \"dir\": [0, 3] }"),
+            "assets/bat.actor.json:3: dir is walk's: an actor that walks has dir (right, up, left, down, none) and sub (0 to 255)",
+        ),
+        (
+            "assets/bat.actor.json",
+            bat("\"fields\": { \"wait\": [0, 300] }", "\"fields\": { \"wait\": [0, 300], \"state\": [0, 3] }"),
+            "assets/bat.actor.json:3: state is the actor's state, one of its \"states\"; a field of its own needs another name",
+        ),
         ("assets/bat.actor.json", bat("reverse(dir)", "reverse()"), &reverse),
         ("assets/bat.actor.json", bat("reverse(dir)", "hit(1)"), "assets/bat.actor.json:7: hit(1): hit is an action: a row does it, { \"do\": \"hit(...)\" }"),
-        ("assets/bat.actor.json", bat("\"speed\": 0", "\"speed\": \"min(wander(), 3)\""), "assets/bat.actor.json:22: min(wander(), 3): min takes no calls, since it reads its values twice: give the call's value to a field first"),
-        ("assets/bat.actor.json", bat("hero.cell_x < cell_x", "bat.x < cell_x"), "assets/bat.actor.json:15: bat.x < cell_x: bat.x: the game may have many of bat; a formula names only a kind with \"one\": true"),
+        (
+            "assets/bat.actor.json",
+            bat("\"speed\": 0", "\"speed\": \"min(wander(), 3)\""),
+            "assets/bat.actor.json:22: min(wander(), 3): min takes no calls, since it reads its values twice: give the call's value to a field first",
+        ),
+        (
+            "assets/bat.actor.json",
+            bat("hero.cell_x < cell_x", "bat.x < cell_x"),
+            "assets/bat.actor.json:15: bat.x < cell_x: bat.x: the game may have many of bat; a formula names only a kind with \"one\": true",
+        ),
         (
             "assets/bat.actor.json",
             r#"{ "actor": 1, "on": { "cell": [{ "set": "frame", "to": 1 }] }, "spawn": { "stage": { "bat": {} } } }"#.to_string(),
             "assets/bat.actor.json: the event cell is walk's, when the actor stands on a cell, and bat does not walk",
         ),
-        ("assets/hero.actor.json", hero("{ \"do\": \"hit(cell_x)\" }", "{ \"do\": \"can_go(up)\" }"), "assets/hero.actor.json:11: can_go(up): can_go is a condition, not an action: use it in a formula"),
-        ("assets/hero.actor.json", hero("\"map\": \"stage\"", "\"map\": \"cave\""), "assets/hero.actor.json:5: walk: no level file called cave in [levels] of superdevkit.toml"),
-        ("assets/hero.actor.json", hero("\"one\": true,", "\"one\": false,"), "assets/bat.actor.json:15: hero.cell_x < cell_x: hero.cell_x: the game may have many of hero; a formula names only a kind with \"one\": true"),
+        (
+            "assets/hero.actor.json",
+            hero("{ \"do\": \"hit(cell_x)\" }", "{ \"do\": \"can_go(up)\" }"),
+            "assets/hero.actor.json:11: can_go(up): can_go is a condition, not an action: use it in a formula",
+        ),
+        (
+            "assets/hero.actor.json",
+            hero("\"map\": \"stage\"", "\"map\": \"cave\""),
+            "assets/hero.actor.json:5: walk: no level file called cave in [levels] of superdevkit.toml",
+        ),
+        (
+            "assets/hero.actor.json",
+            hero("\"one\": true,", "\"one\": false,"),
+            "assets/bat.actor.json:15: hero.cell_x < cell_x: hero.cell_x: the game may have many of hero; a formula names only a kind with \"one\": true",
+        ),
         ("src/game.h", "/* @studio action towards(x): twice */\nvoid twice(int8_t x);\n".to_string(), &towards),
     ];
     for (file, text, message) in cases {
@@ -535,9 +643,253 @@ fn a_kind_with_one_actor() {
         "assets/hero.actor.json: hero has \"one\": true, and comes after a kind of many in the pool actor: the kinds with one actor come first, each in its slot"
     );
     let p = behaving();
-    p.write("assets/stage.map.json", &WALLS.replace(r#"{ "type": "hero", "x": 0, "y": 0 }"#, r#"{ "type": "bat", "x": 0, "y": 0 }"#).replace("\"count\": [1, 1]", "\"count\": [0, 1]"));
+    p.write(
+        "assets/stage.map.json",
+        &WALLS.replace(r#"{ "type": "hero", "x": 0, "y": 0 }"#, r#"{ "type": "bat", "x": 0, "y": 0 }"#).replace("\"count\": [1, 1]", "\"count\": [0, 1]"),
+    );
     assert_eq!(
         p.fails(),
         "assets/hero.actor.json: hero has \"one\": true, and the level \"two\" of assets/stage.map.json spawns 0 of it; a kind with one actor has one in every level that spawns into its pool"
     );
+}
+
+const SCENE_MAP: &str = r##"{
+  "map_lab": 1,
+  "cell": 16,
+  "kinds": [
+    { "char": " ", "name": "empty" },
+    { "char": "#", "name": "wall", "edges": 1 },
+    { "char": "-", "name": "door", "tiles": [5, 6, null, null] }
+  ],
+  "objects": {
+    "hero": { "snap": 16, "count": [1, 1] },
+    "bat": { "snap": 16 }
+  },
+  "levels": [
+    { "name": "one", "rows": ["# -"], "objects": [{ "type": "hero", "x": 16, "y": 0 }, { "type": "bat", "x": 32, "y": 0 }] },
+    { "name": "two", "rows": ["   "], "objects": [{ "type": "hero", "x": 0, "y": 0 }] }
+  ]
+}
+"##;
+
+const SCENE_GAME: &str = r#"{
+  "game": 1,
+  "screen": {
+    "bg1": { "tiles": "bg", "tiles_at": 0, "map_at": "0x1000" },
+    "sprites": { "tiles": "spr", "at": "0x4000" },
+    "palettes": { "bg": ["stage"], "sprites": ["spr"] }
+  },
+  "fonts": { "white": { "tile": 32, "letters": " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" } },
+  "scenes": ["menu", "round"],
+  "pools": { "actor": { "size": 4, "kinds": ["hero", "bat"] } },
+  "variables": {
+    "score": [0, 999],
+    "timer": [0, 60],
+    "lives": { "range": [0, 9], "start": 3 },
+    "frozen": { "range": [0, 1], "debug": "toggle" },
+    "first": { "range": [1, 20], "start": 1, "debug": "range" }
+  },
+  "on": { "change score": [{ "if": "score >= 100", "then": [{ "set": "lives", "to": "lives + 1" }] }] },
+  "headers": ["game.h"]
+}"#;
+
+const MENU: &str = r#"{
+  "scene": 1,
+  "text": [{ "at": [10, 12], "text": "PRESS START", "shown": "time % 64 < 32" }],
+  "on": { "tick": [{ "if": "pressed(0, start)", "then": [{ "do": "mix_random(time)" }, { "set": "score", "to": 0 }, { "scene": "round" }] }] }
+}"#;
+
+const ROUND: &str = r#"{
+  "scene": 1,
+  "map": { "file": "stage", "level": "lives - 1", "at": [0, 16] },
+  "variables": { "hits": [0, 9] },
+  "text": [{ "at": [1, 0], "text": "SCORE" }, { "at": [7, 0], "number": "score", "digits": 3 }],
+  "states": {
+    "ready": {
+      "still": true,
+      "text": [{ "at": [2, 2], "text": "READY" }],
+      "on": { "enter": [{ "do": "spawn()" }], "tick": [{ "if": "time = 60", "then": [{ "go": "play" }] }] }
+    },
+    "play": {
+      "on": {
+        "tick": [
+          { "tick": "hero" },
+          { "tick": "bat" },
+          { "do": "touches()" },
+          { "if": "count(door) = 0", "then": [{ "scene": "menu" }] },
+          { "each": "bat", "then": [{ "if": "wait > 0", "then": [{ "set": "cell(cell_x, cell_y)", "to": "empty" }] }] }
+        ]
+      }
+    }
+  }
+}"#;
+
+/// The small project with scenes: a menu, and a round that is ready, then played until a bat touches the hero.
+fn scened() -> Project {
+    let p = behaving();
+    p.write("assets/stage.map.json", SCENE_MAP);
+    p.write("assets/game.game.json", SCENE_GAME);
+    p.write("assets/menu.scene.json", MENU);
+    p.write("assets/round.scene.json", ROUND);
+    assert!(BAT.contains("\"scare\": "));
+    p.write(
+        "assets/bat.actor.json",
+        &BAT.replacen("\"scare\": ", "\"touch hero\": [{ \"set\": \"hits\", \"to\": \"hits + 1\" }, { \"go\": \"round.ready\" }],\n    \"scare\": ", 1)
+            .replacen("\"fields\"", "\"hitbox\": [4, 4, 8, 8],\n  \"fields\"", 1),
+    );
+    p
+}
+
+#[test]
+fn scenes_texts_and_changes() {
+    let o = scened().build().unwrap();
+    let (h, c) = (&o.header, &o.source);
+    for line in [
+        "enum { SCENE_MENU, SCENE_ROUND };",
+        "enum { SCENE_ROUND_READY, SCENE_ROUND_PLAY };   /* the states of round */",
+        "extern uint8_t hits;        /* 0 to 9 */",
+        // a range of the debug menu is the int16_t it takes
+        "extern int16_t first;       /* 1 to 20, from 1 */",
+    ] {
+        assert!(h.contains(line), "{line}\n{h}");
+    }
+    for line in [
+        // the screen, the debug menu, the first scene
+        "    sdevkit_ppu.bgsc[0] = SDEVKIT_BGSC(0x1000, SDEVKIT_SC_32x32);",
+        "    sdevkit_ppu.obsel = SDEVKIT_OBSEL(0x4000, SDEVKIT_OBJ_SIZE16_L32);",
+        "    sdevkit_cgram_copy(0, STAGE_COLOURS[0][0], sizeof STAGE_COLOURS[0]);",
+        "    sdevkit_cgram_copy(128, spr_pal, SPR_PAL_SIZE);",
+        "    sdevkit_dbg_toggle(\"frozen\", &frozen);",
+        "    sdevkit_dbg_range(\"first\", &first, 1, 20);",
+        "    menu_enter();\n    sdevkit_vram_copy(0x1000, bg_map, sizeof bg_map);",
+        // the map: a level by a formula, its looks, a cell set by a row, a count
+        "    stage_load((uint8_t)((uint8_t)(lives - 1) % STAGE_LEVEL_COUNT));",
+        "static const int16_t STAGE_EDGES[STAGE_KIND_COUNT] = { -1, 1, -1 };",
+        "    { 5, 6, 0, 0 },   /* door */",
+        "                stage_set_cell((int8_t)(a1->x >> 4), (int8_t)(a1->y >> 4), STAGE_KIND_EMPTY);",
+        "        if (stage_count[STAGE_KIND_DOOR] == 0) {\n            assets_next_scene = SCENE_MENU;\n        }",
+        // a scene's variable starts anew in it
+        "    assets_scene = SCENE_ROUND;\n    assets_state = ASSETS_NO_SCENE;\n    hits = 0;",
+        // texts: a number redrawn when its variable changes, then the change event's rows
+        "    score = v;\n    if (assets_scene == SCENE_ROUND) {\n        put_number(7, score, 3, 33);\n    }\n    if (score >= 100) {\n        lives = (uint8_t)(lives + 1);\n    }",
+        "static const uint16_t TEXT_MENU_0[11] = { 58, 60, 47, 61, 61, 32, 61, 62, 43, 60, 62 };   /* PRESS START */",
+        // a text with "shown": first tested after a tick, spaces while hidden
+        "    if (assets_scene == SCENE_MENU && (text_shown[0] != 2 || assets_time != 0)) {",
+        "                put_fill(394, 32, 11);",
+        // leaving a state: the map's cells under its text, tile 0 beside the map
+        "    case SCENE_ROUND_READY:\n        for (int8_t x = 1; x <= 2; x++) {\n            stage_draw_cell(x, 0);\n        }\n        put_fill(70, 0, 1);",
+        // the library's pad and random numbers, the scene that follows
+        "    if (sdevkit_pressed(0, SDEVKIT_KEY_START)) {\n        sdevkit_mix_random(assets_time);\n        assets_set_score(0);\n        assets_next_scene = SCENE_ROUND;",
+        // tick a kind, touches, a touch event that goes to a scene's state from an actor
+        "        hero_tick(&hero);",
+        "            bat_tick(a1);",
+        "        if (a->kind == KIND_BAT && dx > -12 && dx < 12 && dy > -12 && dy < 12) {\n            bat_touch_hero(a);",
+        "    hits = (uint8_t)(hits + 1);\n    if (assets_scene == SCENE_ROUND) {\n        round_go(SCENE_ROUND_READY);\n    }",
+        // the clock stands in a tick that starts in a still state
+        "    uint8_t still = (uint8_t)(assets_scene == SCENE_ROUND && (assets_state == SCENE_ROUND_READY));",
+        "    assets_clock = still ? 0 : assets_ticks;",
+    ] {
+        assert!(c.contains(line), "{line}\n{c}");
+    }
+}
+
+#[test]
+fn the_messages_of_scenes() {
+    let swap = |text: &str, from: &str, to: &str| {
+        assert!(text.contains(from), "{from}");
+        text.replacen(from, to, 1)
+    };
+    let cases: Vec<(&str, String, &str)> = vec![
+        (
+            "assets/game.game.json",
+            swap(SCENE_GAME, "\"scenes\": [\"menu\", \"round\"]", "\"scenes\": [\"menu\", \"round\", \"boss\"]"),
+            "assets/game.game.json:9: there is no scene called boss (no boss.scene.json)",
+        ),
+        (
+            "assets/game.game.json",
+            swap(SCENE_GAME, "\"scenes\": [\"menu\", \"round\"]", "\"scenes\": [\"menu\"]"),
+            "assets/round.scene.json: the game file's \"scenes\" does not name round",
+        ),
+        ("assets/menu.scene.json", swap(MENU, "PRESS START", "Press start"), "assets/menu.scene.json:3: the font white has no letter 'r'"),
+        (
+            "assets/round.scene.json",
+            swap(ROUND, ", \"digits\": 3", ""),
+            "assets/round.scene.json:5: a number has \"digits\": how many it shows",
+        ),
+        (
+            "assets/round.scene.json",
+            swap(ROUND, "\"number\": \"score\"", "\"number\": \"points\""),
+            "assets/round.scene.json:5: the number points: there is no variable called points",
+        ),
+        (
+            "assets/game.game.json",
+            swap(SCENE_GAME, "\"change score\"", "\"change points\""),
+            "assets/game.game.json: the event change points: there is no variable called points",
+        ),
+        (
+            "assets/game.game.json",
+            swap(SCENE_GAME, "\"then\": [{ \"set\": \"lives\", \"to\": \"lives + 1\" }] }] }", "\"then\": [{ \"set\": \"lives\", \"to\": \"lives + 1\" }] }], \"change lives\": [{ \"set\": \"score\", \"to\": 0 }] }"),
+            "assets/game.game.json: the event change score sets score again, by way of change lives: a change would never end",
+        ),
+        (
+            "assets/game.game.json",
+            swap(SCENE_GAME, "\"debug\": \"toggle\"", "\"debug\": \"slider\""),
+            "assets/game.game.json:15: \"debug\" is toggle, action or range, how the debug menu shows it, not slider",
+        ),
+        (
+            "assets/game.game.json",
+            swap(SCENE_GAME, "\"frozen\": { \"range\": [0, 1]", "\"frozen\": { \"range\": [0, 2]"),
+            "assets/game.game.json:15: frozen is a toggle or an action of the debug menu, 0 or 1: its range is [0, 1]",
+        ),
+        (
+            "assets/game.game.json",
+            swap(SCENE_GAME, "\"screen\"", "\"old_screen\""),
+            "assets/game.game.json:3: the game file has no 'old_screen' (it has game, pools, variables, save, headers, screen, fonts, scenes, on)",
+        ),
+        (
+            "assets/round.scene.json",
+            swap(ROUND, "\"go\": \"play\"", "\"go\": \"over\""),
+            "assets/round.scene.json:10: go over: the scene round has no state called over",
+        ),
+        (
+            "assets/round.scene.json",
+            swap(ROUND, "{ \"tick\": \"bat\" }", "{ \"send\": \"scare\" }"),
+            "assets/round.scene.json:16: send scare: no actor acts here to send it to: send it in each",
+        ),
+        (
+            "assets/round.scene.json",
+            swap(ROUND, "\"variables\": { \"hits\": [0, 9] }", "\"variables\": { \"score\": [0, 9] }"),
+            "assets/round.scene.json: the variable score is the game file's already; a variable has one name in the whole game",
+        ),
+        (
+            "assets/round.scene.json",
+            swap(ROUND, "\"file\": \"stage\"", "\"file\": \"cave\""),
+            "assets/round.scene.json:3: the scene plays cave, and the game stage: a game has one map",
+        ),
+        (
+            "assets/bat.actor.json",
+            swap(BAT, "\"scare\": ", "\"touch bat\": [], \"scare\": "),
+            "assets/bat.actor.json: the event touch bat: an actor touches the one actor of a kind with \"one\": true, and bat is none",
+        ),
+        (
+            "assets/bat.actor.json",
+            swap(BAT, "\"scare\": ", "\"change score\": [], \"scare\": "),
+            "assets/bat.actor.json:7: the event 'change score': an event's name is a C name, or touch KIND, when the actor touches the one actor of KIND",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (file, text, message) in cases {
+        let p = scened();
+        p.write(file, &text);
+        match p.build() {
+            Ok(_) => wrong.push(format!("built, and should have failed with: {message}")),
+            Err(e) if e != message => wrong.push(format!("{e}\n  (expected {message})")),
+            Err(_) => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // a scene needs the screen
+    let p = scened();
+    p.write("assets/game.game.json", &swap(SCENE_GAME, "\"screen\": {", "\"unused\": {").replace("\"unused\": {\n    \"bg1\": { \"tiles\": \"bg\", \"tiles_at\": 0, \"map_at\": \"0x1000\" },\n    \"sprites\": { \"tiles\": \"spr\", \"at\": \"0x4000\" },\n    \"palettes\": { \"bg\": [\"stage\"], \"sprites\": [\"spr\"] }\n  },\n", ""));
+    assert_eq!(p.fails(), "assets/menu.scene.json: a scene plays on the screen the game file sets up, and it has no \"screen\"");
 }

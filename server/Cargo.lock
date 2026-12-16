@@ -695,6 +695,7 @@ dependencies = [
  "notify",
  "serde",
  "serde_json",
+ "superdevkit-game",
  "superdevkit-map",
  "superdevkit-sfx",
  "tempfile",

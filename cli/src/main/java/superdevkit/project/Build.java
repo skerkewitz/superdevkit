@@ -228,6 +228,12 @@ public final class Build {
             for (Path i : p.includeDirs()) {
                 cmd.addAll(List.of("--include", i.toString()));
             }
+            for (Project.Graphic g : p.graphics()) {
+                cmd.addAll(List.of("--graphic", g.name()));
+            }
+            for (Project.Track t : p.music()) {
+                cmd.addAll(List.of("--song", t.name()));
+            }
             Process process = new ProcessBuilder(cmd).redirectErrorStream(true).start();
             process.getOutputStream().close();
             String text = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
