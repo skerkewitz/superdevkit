@@ -1,0 +1,48 @@
+{
+  "scene": 1,
+  "map": { "file": "maze", "level": 0, "at": [0, 16], "drawn": false },
+  "text": [
+    { "at": [12, 6], "text": "CATCHME", "font": "yellow" },
+    { "at": [6, 9], "text": "A SUPERDEVKIT EXAMPLE" },
+    { "at": [5, 12], "text": "EAT THE CRUMBS. A CHILI" },
+    { "at": [5, 13], "text": "LETS YOU CATCH THE CATS." },
+    { "at": [10, 17], "text": "PRESS START", "font": "yellow", "shown": "time % 64 < 32" },
+    { "at": [10, 22], "text": "HI", "font": "yellow" },
+    { "at": [13, 22], "number": "best", "digits": 6 }
+  ],
+  "on": {
+    "enter": [
+      { "do": "spawn()" },
+      { "set": "mouse.shown", "to": 0 },
+      { "each": "cat", "then": [{ "set": "shown", "to": 0 }] }
+    ],
+    "tick": [
+      { "set": "mouse.x", "to": "time * 2 % 400 - 72" },
+      { "set": "mouse.y", "to": 136 },
+      { "set": "mouse.dir", "to": "right" },
+      { "set": "mouse.shown", "to": 1 },
+      {
+        "each": "cat",
+        "then": [
+          { "set": "x", "to": "mouse.x - 40 - nr * 20" },
+          { "set": "y", "to": 136 },
+          { "set": "dir", "to": "right" },
+          { "go": "chase" },
+          { "set": "shown", "to": 1 }
+        ]
+      },
+      { "set": "scared_left", "to": 0 },
+      {
+        "if": "pressed(0, start)",
+        "then": [
+          { "do": "mix_random(time)" },
+          { "set": "score", "to": 0 },
+          { "set": "lives", "to": 3 },
+          { "set": "level", "to": "start_level" },
+          { "set": "extra_given", "to": 0 },
+          { "scene": "play" }
+        ]
+      }
+    ]
+  }
+}

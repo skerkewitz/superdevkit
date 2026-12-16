@@ -1,7 +1,7 @@
 # CatchMe made with the studio: the plan of the first slice
 
-Status: plan, 2026-12-16; step 1, the data, and step 2, the behaviour, done (what they found is
-[below](#what-step-1-found)). The studio's asset model (ADR-6HCWVW94, [studio-assets.md](studio-assets.md))
+Status: plan, 2026-12-16; step 1, the data, step 2, the behaviour, and step 3, the game, done (what they
+found is [below](#what-step-1-found)). The studio's asset model (ADR-6HCWVW94, [studio-assets.md](studio-assets.md))
 is tried first on one small game, made again through every layer of the model: CatchMe, next to
 the hand-written one. This page says what each part of CatchMe becomes, which files the studio
 version has, what the build makes of them, and in which steps it is built.
@@ -86,8 +86,8 @@ The C it writes looks like what a person writes for the SNES:
 - the events' conditions and actions as C functions of a library in the kit
   (`lib/include/sdevkit/game/`), each with a comment that declares it for the studio's menus;
   small ones `static inline`, so that a condition costs what the same test written by hand costs;
-- the variables as globals, those of a scene sharing memory with the other scenes', and the saved
-  ones laid out in save RAM with a check byte, as CatchMe does by hand.
+- the variables as globals, a scene's own set to their start when it is entered, and the saved ones
+  laid out in save RAM with a check byte, as CatchMe does by hand.
 
 ## The steps
 
@@ -99,7 +99,7 @@ Each step is a pull request, and after each the two CatchMes show the same pictu
    against the generated header: an actor kind written in C, which the model allows.
 2. **The behaviour** (done). States and events in the actor files, the behaviour "walk the grid", the
    library of conditions and actions. `actors.c` goes.
-3. **The game.** Scenes, the play scene's states, variables in events, the status line, text, the
+3. **The game** (done). Scenes, the play scene's states, variables in events, the status line, text, the
    song. `game.c` and `maze.c` go.
 4. **The studio.** Views for actor kinds (states and events) and scenes, shaped with the person the
    studio is for.
@@ -196,3 +196,63 @@ What writing the rows showed:
   its pool and one actor in every level, which the build checks.
 - Turning back the cats when the mouse eats a chili is an event (`scare`) that `game.c` sends. Step 3's
   events of cells and of the scene will send it instead.
+
+## What step 3 found
+
+The game is scenes now (ADR-6HDNJ4W5): `title.scene.json` and `play.scene.json`, the screen and the fonts in the
+game file, and events on the changes of variables and on touches. `game.c`, `maze.c` and `catchme.h` are gone,
+and the project has no C of its own. In 8,000 ticks of random input, 7,992 of the 7,999 pictures are the plain
+one's, byte for byte; the other seven are the first frames of "READY!" again. The three runs without catching
+(30,000 ticks from level 1, 20,000 each from levels 5 and 9) gave the same pictures at every third tick.
+
+| | plain | studio |
+| --- | --- | --- |
+| work per tick (master cycles, the check's 1,500 ticks) | 45,352 | 40,685 (−10.3 %) |
+| busiest 60 ticks | 142,068 | 72,623 (−48.9 %) |
+| ROM, bytes used | 41,624 | 43,184 |
+| RAM, bytes | 4,199 | 3,807 |
+
+- The studio CatchMe is now faster than the plain one, because of the status line. The plain game redraws
+  the whole line, its words and all four numbers, whenever the score changes: about 580,000 cycles on a tick
+  the mouse eats a crumb. The studio one redraws only the score (and the high score when it grows): about
+  222,000. That is still
+  two thirds of a frame: each digit is a 32-bit division. Printing digits faster is worth a later step.
+- The ROM grows by 1,560 bytes: the map's drawing is the build's general one (tables of tiles and edges for
+  every kind), each text is a table of tiles, and every variable with a change event has its own function.
+- The cats cost less (`cat_tick` 4,732 cycles a tick against 5,631 in step 2), since the checks of the
+  scared time and the scatter phase left their tick for the change events. `play_tick`, the round's rows with
+  the clocks and the touches, costs 7,990.
+
+How step 2's gaps were closed:
+
+- **Game-wide clocks.** `phase` and `scared_left` are variables the play state's tick counts. "Every cat turns
+  round when the phase changes" is `change scatter`, so `was_scatter` is gone; "scared cats calm down when the
+  chili's time runs out" is `change scared_left`. The order of the rows matters, as it does in C: the chili's
+  time counts down before the phase sets `scatter`, so a cat that calms down on the same tick also turns.
+- **The map's cells.** A scene plays the map, and the build keeps its cells: the mouse's `cell` event sets
+  the cell to `empty`, `count(crumb) + count(chili) = 0` ends the level, and `cell(x, y)` reads round the map's
+  edge, which is the tunnel: `cell(0, cell_y) != wall`.
+- **Touching.** Hitboxes and `touch mouse` on the cat and the cheese, run by `touches()` in the play state.
+  The plain game's "closer than 8 pixels" is a box of `[4, 4, 8, 8]` on both actors. Without a box on the
+  mouse, its box was the whole sprite, and the cats caught it from further away than in the plain game.
+- **Where the door is.** `find_x(door)` and `find_y(door)`, the first door cell of the level.
+
+What writing the scenes showed:
+
+- The animation clock goes by the state a tick starts in, as the plain game's does: the tick a cat catches
+  the mouse still animates, and the tick "READY!" ends still stands. The planned rule, the state at the end of
+  the tick, gave two more one-frame differences.
+- The plain game draws its sprites inside each state's code, before a state changes in the same tick. That
+  is why it shows the old sprites on the first frame of "READY!"; the studio draws them at the end of the
+  tick, so the sprites and the background change in the same frame.
+- A text that blinks ("PRESS START") is tested from the first tick of its scene on, not on the tick the scene
+  is entered, as the plain game draws it in the title's tick.
+- The title's parade needs a cat's place in the line (`x = mouse.x - 40 - nr * 20`). A loop over the cats
+  has no number of its own, so the cats got a field `nr`, which their spawn sets. An `each` that counts would
+  say it without a field.
+- The points for eating cats one after another (200, 400, 800, 1600) are nested `if`s. A list to pick from by
+  a number would read better.
+- The plain game's debug view draws boxes around the actors (`sdevkit_dbg_box`). The scenes cannot say that
+  yet; the debug menu's switches are variables with `debug`.
+- The screen's setup (VRAM addresses, palettes) is in the game file, since the slice pins the SNES's
+  resources. The studio placing them itself is a later step.

@@ -184,7 +184,10 @@ Later, bigger pieces (an ADR when decided):
   actor, pools, spawn points, variables and save RAM as asset files ([studio-asset-files.md](studio-asset-files.md)),
   `examples/studio/catchme` built from them. Step 2, the behaviour, is done: states, events of rows with
 formulas, the behaviour "walk" and the library of conditions and actions in `sdevkit/game/` (ADR-6HDA87MF,
-ADR-6HDA8774); CatchMe's mouse and cats are rows. Next, step 3, the game: scenes.
+ADR-6HDA8774); CatchMe's mouse and cats are rows. Step 3, the game, is done: scenes with states, texts and
+fonts, change events of variables, touch events, the screen's setup, and the frame rhythm the build writes
+(ADR-6HDNJ4W5); CatchMe has no C left. Next, step 4, the studio: views for actor kinds and scenes, shaped with
+the person the studio is for.
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES
