@@ -66,17 +66,17 @@ is the number of test methods.
 | `dampf.frontend.pp` | 5 | | 4 | | 1 | |
 | `dampf.exec` | 24 | | 23 | 1 | | |
 | `dampf.mir` | 28 | 20 | 8 | | | |
-| `dampf.lir` | 10 | 5 | 5 | | | |
+| `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | | 8 | | | |
-| `dampf.target` | 4 | | 4 | | | |
-| `dampf.asm` | 2 | 1 | 1 | | | |
+| `dampf.target` | 4 | 2 | 2 | | | |
+| `dampf.asm` | 2 | 2 | | | | |
 | `dampf.emu` | 11 | 4 | 4 | | | 3 |
 | `dampf.lib` | 9 | | 2 | | | 7 |
 | `dampf.snes` | 1 | | 1 | | | |
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **32** | **74** | **1** | **1** | **32** |
+| **all** | **140** | **37** | **69** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -172,11 +172,11 @@ compile a program or run the emulator. None reads a stored file.
 | DeadStoresTest | 3 | a store moves to the way that reads it | `codegen/tests/dead_stores.rs`: the same 3; `dead_stores.rs` has 8 other shapes | covered |
 | HighByteZeroTest | 5 | the high byte known to be 0, with the verifier after each | `high_byte_zero.rs`: 13; overlap unclear | port; the verifier: open question 2 |
 | LirTest | 16 | blocks, jump tables, unnamed labels, print and parse, the verifier's errors, BranchRelax, Peephole, KnownCarry, ByteStretches | the parser, printer and passes have tests of the same changes on other inputs; no verifier | port: blocks and tables into the asm crate, the edge cases, the verifier |
-| LOperandTest | 2 | 30 operand forms read typed and print back | `operand.rs`: 10 forms | port: the table of 30 |
+| LOperandTest | 2 | 30 operand forms read typed and print back | `operand.rs`: the 30 forms and the frame places, besides its own | covered |
 | PeepholeTest | 8 | comparisons with 0 | `codegen/tests/peephole.rs`: the same 8 | covered |
 | PlaceCheckTest | 9 | reads of places not written, writes over live values | `place_check/tests.rs`: 8 of the 9 with the same items | covered; the ninth uses Java's `LCopy`, which dampfr does not model |
 | RedundantLoadsTest | 7 | loads that move or become transfers, and where they may not | `codegen/tests/redundant_loads.rs`: the same 7, the refusals included | covered |
-| RegContentsTest | 4 | what a register holds after transfers, calls and stores | `reg_contents.rs`: 6, other cases | port |
+| RegContentsTest | 4 | what a register holds after transfers, calls and stores | `reg_contents.rs`: the same 4, and 6 other cases | covered |
 | WidthsTest | 6 | the width chosen by the minimum cut, with the verifier | `widths.rs`: 12 on helpers | port |
 | InterruptContextsTest | 10 | handlers' copies, errors, context pages, no multiplier; in the emulator, the stub saves and restores everything, nested NMI, entry and exit cycles | `context_copies.rs`, `contexts/tests.rs`, the driver and timing tests cover the copies and pages; the emulator part only in dampfrLirRunDiff | port: the emulator part (`codegen/tests/`), the five error messages, the timing row |
 | MultiplyByConstantTest | 4 | `x*256` and up use `XBA` | `arith_selection.rs`: `x*8` only | port |
@@ -186,12 +186,12 @@ compile a program or run the emulator. None reads a stored file.
 | TimingTest | 5 | a long loop's head count, line costs, `MVN` per byte | `timing.rs`, `master_cycles.rs` (`MVN`) | port: the head count and the line costs |
 | VariableBanksTest | 4 | what goes to bank `$7F` | `variable_banks.rs`: 3 | port: equal sizes, passing over one, the message at its place |
 | WeightsTest | 2 | block weights of a nested loop | `weights.rs`: single loops | port: the nested case |
-| Cycles65816Test | 6 | values of the cycle table from the data sheet | `cycles65816.rs`: the rules | port: the values, or covered once the next one is ported |
+| Cycles65816Test | 6 | values of the cycle table from the data sheet | `cycles65816.rs`: the same values, and the rules | covered |
 | CycleTableAgainstEmulatorTest | 1 | every opcode's cycles against the emulator | nothing | port: `codegen/tests/`; dampfr-emu has what it needs |
 | MasterCyclesAgainstEmulatorTest | 3 | the memory accesses of every opcode against the emulator | `master_cycles.rs` covers two of the three | port: the comparison with the emulator |
-| SnesTargetTest | 4 | `runtime.s` agrees with the target's constants | nothing | port: `asm/src/snes.rs` |
+| SnesTargetTest | 4 | `runtime.s` agrees with the target's constants | `asm/src/snes.rs`: the same 4 | covered |
 | AsmFunctionTest | 18 | what a `DAMPF_ASM` function reads and refuses | `asm/tests/asm_function.rs`: the same cases and values | covered |
-| LinkerTest | 3 | the linker's RAM layout and two errors | `linker.rs`: one test; the messages are untested | port |
+| LinkerTest | 3 | the linker's RAM layout and two errors | `linker.rs`: the same 3; the port found that dampfr wrote the sizes in the second message without commas | covered |
 
 ### `dampf.frontend` and `dampf.frontend.pp`: the front end and the preprocessor
 
