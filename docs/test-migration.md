@@ -76,7 +76,7 @@ is the number of test methods.
 |---|---:|---:|---:|---:|---:|---:|
 | `dampf` (top level) | 16 | 2 | 7 | | | 7 |
 | `dampf.frontend` | 7 | 5 | 2 | | | |
-| `dampf.frontend.pp` | 5 | | 4 | | 1 | |
+| `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
 | `dampf.exec` | 24 | | 23 | 1 | | |
 | `dampf.mir` | 28 | 20 | 8 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
@@ -89,7 +89,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **47** | **59** | **1** | **1** | **32** |
+| **all** | **140** | **48** | **58** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -223,7 +223,7 @@ oracle tests compare with clang, not with dampf.
 | PreprocessorTest | 2 | a missing header and `#line` are errors at their line | `frontend/tests/preprocessor.rs`: the same 2 | covered |
 | Concurrently | 0 | helper: runs clang checks in a thread pool | | obsolete: `cargo test` runs tests in parallel |
 | OracleTest | 1 | the preprocessor gives clang's tokens at clang's file and line, for 177 files | dampfrPreprocessDiff (with dampf) | port: `frontend/tests/oracle.rs`; needs clang |
-| PreprocessTest | 21 | the C99 examples, `#if`, `#embed`, refused features, errors | the 21 cases in `cases.txt`, compared with dampf | port, with the expectations from the Java source |
+| PreprocessTest | 21 | the C99 examples, `#if`, `#embed`, refused features, errors | `frontend/tests/preprocess.rs`: the same 21, with the expectations from the Java source; the 21 cases in `cases.txt` are compared with dampf | covered |
 | RandomMacros | 0 | generator of macro programs | its source is compiled into dampfrPreprocessDiff | port: `java_random.rs` already copies `java.util.Random` |
 | RandomMacrosTest | 1 | 300 seeds against clang | dampfrPreprocessDiff (with dampf) | port: needs clang |
 
