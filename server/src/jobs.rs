@@ -83,6 +83,12 @@ impl Jobs {
         self.command.is_some()
     }
 
+    /// The folder of the installation the kit's command is in (its bin/'s parent).
+    pub fn installation(&self) -> Option<PathBuf> {
+        let command = self.command.as_ref()?;
+        Some(command.parent()?.parent()?.to_path_buf())
+    }
+
     /// The current or last job.
     pub fn current(&self) -> Option<JobInfo> {
         self.state.lock().expect("jobs").job.clone()

@@ -283,3 +283,86 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .map-grid { position: absolute; inset: 0; pointer-events: none;
   background-image: linear-gradient(to right, rgba(255,255,255,.25) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,.25) 1px, transparent 1px); }
 .map-status { min-height: 18px; padding-top: 4px; }
+
+/* the Game view (GameView.tsx, Rows.tsx, StateGraph.tsx) */
+.game-explorer .toolbar { display: flex; align-items: center; gap: 6px; }
+.game-explorer .toolbar button { margin-left: auto; font-size: 12px; padding: 0 6px; }
+.game-verdict { padding: 4px 10px 8px; font-size: 12px; }
+.game-verdict .ok { color: var(--success-bright); }
+.game-verdict.bad button.link { color: var(--danger-text); text-align: left; }
+.game-lab h3 { font-size: 13px; margin: 0; font-weight: 600; }
+.game-error { border-color: var(--danger-soft); }
+.game-error .lab-errors { padding-left: 0; }
+.game-table { border-collapse: collapse; font-size: 13px; margin: 4px 0 6px; }
+.game-table th { text-align: left; font-weight: 500; color: var(--text-muted); font-size: 12px; padding: 2px 6px; }
+.game-table td { padding: 2px 6px; vertical-align: middle; }
+.game-table tr.marked td { background: var(--danger-soft); }
+.lab input.wide { width: 22em; }
+.game-table input { width: 11em; }
+.lab .game-table input[type='number'] { width: 92px; }
+.game-scenes { margin: 4px 0; padding-left: 22px; font-family: var(--mono); font-size: 13px; }
+.game-scenes button { margin-left: 6px; padding: 0 5px; font-size: 11px; }
+.spawn-map { margin: 4px 0 8px; }
+.spawn-type { padding-left: 16px; font-size: 13px; }
+.spawn-type input { width: 7em; }
+
+/* states: the drawing, the list, the chosen one */
+.state-drawing { overflow-x: auto; margin: 4px 0 8px; }
+.state-graph text { fill: var(--text); font: 12px var(--mono); }
+.state-box rect { fill: var(--raised); stroke: var(--divider); }
+.state-box { cursor: pointer; }
+.state-box.other rect { fill: none; stroke-dasharray: 4 3; }
+.state-box.other text { fill: var(--text-muted); }
+.state-box.on rect { stroke: var(--primary); fill: var(--primary-soft); }
+.state-box:hover rect { stroke: var(--text-muted); }
+.state-edge path { fill: none; stroke: var(--secondary); stroke-width: 1.3; opacity: 0.8; }
+.state-edge text { fill: var(--text-muted); font-size: 10px; }
+.state-edge.any path { stroke-dasharray: 3 3; opacity: 0.5; }
+.state-edge:hover path { opacity: 1; stroke-width: 2; }
+.state-arrow-head { fill: var(--secondary); }
+.states { display: flex; gap: 12px; align-items: flex-start; }
+.state-list { list-style: none; margin: 0; padding: 0; min-width: 130px; border-right: 1px solid var(--border); }
+.state-list li { padding: 3px 8px; cursor: pointer; font-family: var(--mono); font-size: 13px; border-radius: 4px 0 0 4px; }
+.state-list li:hover { background: var(--hover); }
+.state-list li.selected { background: var(--selected); color: var(--primary); }
+.state-list li.state-add { cursor: default; background: none; padding-top: 6px; }
+.state-page { flex: 1; min-width: 0; }
+
+/* events and rows, as sentences */
+.events { margin-top: 6px; }
+.event { border-top: 1px solid var(--border); padding: 6px 0 4px; }
+.event-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 2px; }
+.event-head b { font-family: var(--mono); color: var(--primary); font-weight: 500; }
+.event-when { color: var(--text-muted); font-size: 12px; }
+.items { padding-left: 2px; }
+.item { position: relative; padding: 1px 0; }
+.item.action, .row-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.item.action { flex-wrap: wrap; }
+.item.action > .nested { flex-basis: 100%; }
+.sentence { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.nested { margin-left: 22px; padding-left: 8px; border-left: 1px solid var(--divider); }
+.row-word { color: var(--text-muted); font-size: 12px; }
+.row-test, .action-word { font-weight: 600; }
+.lab select.row-test, .lab select.action-word { background: var(--raised); color: var(--secondary); border-color: transparent; }
+.lab select.unknown { border-color: var(--warning); }
+.row-stop { color: var(--text-muted); font-size: 12px; }
+.row-tools { display: inline-flex; gap: 2px; margin-left: auto; opacity: 0; }
+.item:hover > .row-tools, .item:hover > .row-head > .row-tools, .event-head:hover .row-tools, .row-tools:focus-within { opacity: 1; }
+.row-tools button { padding: 0 5px; font-size: 11px; }
+.item.marked > .row-head, .item.action.marked, .items.marked, .event.marked { background: var(--danger-soft); border-radius: 4px; }
+.row-error { color: var(--danger-text); font-size: 12px; margin: 2px 0 4px 4px; white-space: pre-wrap; }
+.lab select.add-item { margin: 2px 0; background: none; border-style: dashed; color: var(--text-muted); font-size: 12px; }
+.item.unknown code { font-size: 12px; }
+
+/* a formula, with its completion */
+.formula { position: relative; display: inline-block; }
+.lab .formula input { font-family: var(--mono); font-size: 12.5px; }
+.lab .formula.target input { color: var(--code-type); }
+.completion {
+  position: absolute; top: 100%; left: 0; z-index: 20; list-style: none; margin: 2px 0 0; padding: 3px 0; min-width: 260px; max-width: 520px;
+  background: var(--raised); border: 1px solid var(--divider); border-radius: 5px; box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+}
+.completion li { display: flex; gap: 10px; padding: 2px 8px; cursor: pointer; align-items: baseline; }
+.completion li.on, .completion li:hover { background: var(--selected); }
+.completion-name { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.completion .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

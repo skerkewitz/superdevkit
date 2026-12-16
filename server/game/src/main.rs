@@ -47,7 +47,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    let written = build(&Input { root, folders: &folders, maps: &maps, library: library.as_deref(), includes: &includes, graphics: &graphics, songs: &songs })
+    let written = build(&Input { root, folders: &folders, maps: &maps, library: library.as_deref(), includes: &includes, graphics: &graphics, songs: &songs, texts: &[] })
         .map_err(|f| f.0)
         .and_then(|o| {
             std::fs::create_dir_all(out)

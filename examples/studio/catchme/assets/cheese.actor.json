@@ -12,7 +12,5 @@
       { "set": "shown", "to": "left > 0" }
     ]
   },
-  "spawn": {
-    "maze": { "cheese": { "anim": "cheese", "palette": 6, "shown": false } }
-  }
+  "spawn": { "maze": { "cheese": { "anim": "cheese", "palette": 6, "shown": false } } }
 }

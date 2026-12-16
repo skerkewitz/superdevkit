@@ -23,7 +23,10 @@ mod behaviour;
 mod formula;
 mod generate;
 mod library;
+mod menus;
 mod scene;
+
+pub use menus::{MenuEntry, MenuMap, Menus, menus};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -58,6 +61,8 @@ pub struct Input<'a> {
     pub graphics: &'a [String],
     /// the C names of the songs of `[sound]`, which play_song takes
     pub songs: &'a [String],
+    /// texts that stand for files, by their paths as the messages show them (the studio's unsaved files)
+    pub texts: &'a [(String, String)],
 }
 
 /// The C [`build`] writes, and a line that says what it holds.
@@ -77,6 +82,16 @@ pub fn build(input: &Input) -> Result<Output, Failure> {
     let (_, passes) = behaviour::passes(&model);
     let scenes = scene::generate(&model, &model.library, &passes, &compiled)?;
     Ok(generate::generate(&model, &compiled, &scenes))
+}
+
+/// Reads and checks the asset files as [`build`] does, without writing the C: the first mistake, if any.
+pub fn check(input: &Input) -> Result<(), Failure> {
+    build(input).map(|_| ())
+}
+
+/// The asset files of the folders of `[assets]`, by their paths as the messages show them.
+pub fn files(input: &Input) -> Result<Vec<String>, Failure> {
+    Ok(asset_files(input)?.iter().map(|p| shown(input.root, p)).collect())
 }
 
 // --- the model ------------------------------------------------------------------------------------------
@@ -375,9 +390,12 @@ impl File {
     }
 }
 
-fn read_file(root: &Path, path: &Path) -> Result<File, Failure> {
-    let shown = shown(root, path);
-    let text = std::fs::read_to_string(path).map_err(|e| Failure(format!("{shown}: {e}")))?;
+fn read_file(input: &Input, path: &Path) -> Result<File, Failure> {
+    let shown = shown(input.root, path);
+    let text = match input.texts.iter().find(|(p, _)| *p == shown) {
+        Some((_, t)) => t.clone(),
+        None => std::fs::read_to_string(path).map_err(|e| Failure(format!("{shown}: {e}")))?,
+    };
     let json = json::parse(&text).map_err(|e| Failure(format!("{shown}: {e}")))?;
     Ok(File { shown, json })
 }
@@ -435,7 +453,7 @@ fn read(input: &Input) -> Result<Model, Failure> {
     let mut scene_files = Vec::new();
     for path in asset_files(input)? {
         let name = asset_name(&path);
-        let file = read_file(input.root, &path)?;
+        let file = read_file(input, &path)?;
         if !is_c_name(&name) {
             return Err(Failure(format!("{}: '{name}' is no C name; the name of the file before its extensions is the asset's", file.shown)));
         }
@@ -740,7 +758,7 @@ impl MapCache {
     fn get(&mut self, input: &Input, name: &str) -> Option<Result<&MapInfo, Failure>> {
         let lf = input.maps.iter().find(|m| m.name == name)?;
         if !self.read.contains_key(name) {
-            match read_map(input.root, &lf.file) {
+            match read_map(input, &lf.file) {
                 Ok(info) => {
                     self.read.insert(name.to_string(), info);
                 }
@@ -768,8 +786,8 @@ pub(crate) fn upper_id(name: &str) -> String {
     s.strip_suffix('_').unwrap_or(s).to_string()
 }
 
-fn read_map(root: &Path, file: &str) -> Result<MapInfo, Failure> {
-    let f = read_file(root, &root.join(file))?;
+fn read_map(input: &Input, file: &str) -> Result<MapInfo, Failure> {
+    let f = read_file(input, &input.root.join(file))?;
     let bad = |line: usize| f.fail(line, "not a level file as superdevkit map reads it; its build says why");
     let m = f.json.object().ok_or_else(|| bad(f.json.line))?;
     let mut types = Vec::new();

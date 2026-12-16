@@ -29,7 +29,9 @@
           { "do": "spawn()" },
           { "set": "caught_in_row", "to": 0 }
         ],
-        "tick": [{ "if": "time = 120", "then": [{ "go": "play" }] }]
+        "tick": [
+          { "if": "time = 120", "then": [{ "go": "play" }] }
+        ]
       }
     },
     "play": {
@@ -102,7 +104,9 @@
           { "set": "mouse.shown", "to": 0 },
           { "each": "cat", "then": [{ "set": "shown", "to": 0 }] }
         ],
-        "tick": [{ "if": "time = 180", "then": [{ "scene": "title" }] }]
+        "tick": [
+          { "if": "time = 180", "then": [{ "scene": "title" }] }
+        ]
       }
     }
   }

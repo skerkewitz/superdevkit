@@ -37,10 +37,25 @@
       { "if": "score > best", "then": [{ "set": "best", "to": "score" }, { "do": "save()" }] }
     ],
     "change scared_left": [
-      { "if": "scared_left = 0", "then": [{ "each": "cat", "then": [{ "if": "state = scared", "then": [{ "go": "chase" }] }] }] }
+      {
+        "if": "scared_left = 0",
+        "then": [
+          {
+            "each": "cat",
+            "then": [
+              { "if": "state = scared", "then": [{ "go": "chase" }] }
+            ]
+          }
+        ]
+      }
     ],
     "change scatter": [
-      { "each": "cat", "then": [{ "if": "state = chase", "then": [{ "set": "dir", "to": "reverse(dir)" }] }] }
+      {
+        "each": "cat",
+        "then": [
+          { "if": "state = chase", "then": [{ "set": "dir", "to": "reverse(dir)" }] }
+        ]
+      }
     ]
   },
   "save": "CM"

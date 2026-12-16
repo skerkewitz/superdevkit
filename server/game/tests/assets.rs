@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use superdevkit_game::{Input, LevelFile, Output, build};
+use superdevkit_game::{Input, LevelFile, Output, build, check, files, menus};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -98,6 +98,7 @@ impl Project {
             includes: &["src".to_string()],
             graphics: &[],
             songs: &[],
+            texts: &[],
         })
         .map_err(|f| f.0)
     }
@@ -334,6 +335,7 @@ fn the_studio_catchme() {
         includes: &[],
         graphics: &["maze_gfx", "sprites_gfx", "pal_ginger", "pal_black", "pal_white", "pal_brown", "pal_scared", "pal_hot"].map(String::from),
         songs: &["chase".to_string()],
+        texts: &[],
     })
     .unwrap();
     let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
@@ -345,6 +347,50 @@ fn the_studio_catchme() {
         }
         assert_eq!(&std::fs::read_to_string(&file).unwrap(), text, "{name}: GAME_GOLDEN=1 cargo test writes it anew");
     }
+}
+
+/// The studio's Game view: what its menus offer for CatchMe, and the check of a file's unsaved text.
+#[test]
+fn the_menus_and_unsaved_texts() {
+    let root = repo().join("examples/studio/catchme");
+    let maps = [LevelFile { file: "assets/maze.map.json".into(), name: "maze".into() }];
+    let library = repo().join("lib/include");
+    let graphics = ["maze_gfx", "sprites_gfx"].map(String::from);
+    let songs = ["chase".to_string()];
+    let input = |texts: &[(String, String)]| -> Result<(), superdevkit_game::Failure> {
+        check(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &graphics, songs: &songs, texts })
+    };
+    let m = menus(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &graphics, songs: &songs, texts: &[] });
+    let entry = |n: &str| m.entries.iter().find(|e| e.name == n).unwrap_or_else(|| panic!("no entry {n}"));
+    assert_eq!(entry("towards").kind, "value");
+    assert_eq!(entry("towards").asks, ["tx", "ty"]);
+    assert_eq!(entry("towards").from, "sdevkit/game/grid.h");
+    assert!(entry("towards").text.contains("nearest"));
+    assert_eq!(entry("pressed").kind, "condition");
+    assert_eq!(entry("play_song").kind, "action");
+    assert_eq!(entry("count").from, "built in");
+    assert_eq!(entry("touches").kind, "action");
+    assert_eq!(m.maps.len(), 1);
+    assert_eq!(m.maps[0].name, "maze");
+    assert!(m.maps[0].cells.iter().any(|c| c == "crumb"));
+    assert!(m.maps[0].objects.iter().any(|o| o == "ginger"));
+    assert_eq!(m.songs, ["chase"]);
+    assert!(m.buttons.iter().any(|b| b == "start"));
+    assert_eq!(
+        files(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &graphics, songs: &songs, texts: &[] })
+            .unwrap()
+            .iter()
+            .filter(|f| f.ends_with(".scene.json"))
+            .collect::<Vec<_>>(),
+        ["assets/play.scene.json", "assets/title.scene.json"]
+    );
+    // the files as they are, then with an unsaved text in place of one
+    assert!(input(&[]).is_ok());
+    let cheese = std::fs::read_to_string(root.join("assets/cheese.actor.json")).unwrap();
+    let broken = cheese.replacen("{ \"set\": \"left\", \"to\": 0 }", "{ \"go\": \"melting\" }", 1);
+    assert_ne!(broken, cheese);
+    let e = input(&[("assets/cheese.actor.json".to_string(), broken)]).unwrap_err();
+    assert!(e.0.starts_with("assets/cheese.actor.json:8:"), "{}", e.0);
 }
 
 // --- behaviour ---------------------------------------------------------------------------------------------

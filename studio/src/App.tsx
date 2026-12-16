@@ -2,17 +2,20 @@
  * The studio: a bar of views on the far left, and the output of the last build or run at the bottom. The
  * Project view has the project's files on the left and the open files as tabs on the right; the game's web
  * build is a tab too. The Sound view has the sound explorer and the BRR Lab (SoundLab.tsx) on the project's
- * sfx.json; the Maps view the level explorer and the Map Lab (MapLab.tsx) on a level file. Everything goes through the server's API; what changes on disk (an agent writing, the build)
+ * sfx.json; the Maps view the level explorer and the Map Lab (MapLab.tsx) on a level file; the Game view the
+ * game's asset files, its scenes and kinds of actor, as pages (GameView.tsx). Everything goes through the server's API; what changes on disk (an agent writing, the build)
  * and what a job prints reach the page by its events, so the tree, the open files, the Lab and the output
  * stay current.
  *
  * The studio keeps one copy of each file it has open, a document: the tabs show some of them, and the
- * Sound and Maps views work on the documents of sfx.json and the open level file, with a tab or without. So the text in a tab and the Lab
+ * Sound, Maps and Game views work on the documents of sfx.json, the open level file and the asset files, with a tab or without. So the text in a tab and the Lab
  * see each other's changes, and one Save writes them.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Api, ApiError, type Job, type ProjectInfo } from './api';
+import { assetOf } from './assets';
 import { Editor, type Goto } from './Editor';
+import { GameExplorer, GameLab, useGame, type GameText } from './GameView';
 import { MapExplorer, MapLab, useMaps } from './MapLab';
 import { Output } from './Output';
 import { SoundExplorer, SoundLab, useSound } from './SoundLab';
@@ -41,7 +44,7 @@ interface OpenFile {
   goto?: Goto;
 }
 
-type View = 'project' | 'sound' | 'maps';
+type View = 'project' | 'sound' | 'maps' | 'game';
 
 const decoder = new TextDecoder();
 
@@ -196,7 +199,7 @@ export function App({ api }: { api: Api }) {
   const close = (path: string) => {
     const tab = docs.find((t) => t.path === path);
     // (the Sound and Maps views keep the documents of sfx.json and the open level file, with their changes)
-    const kept = path === project?.sfx || path === mapPath;
+    const kept = path === project?.sfx || path === mapPath || game.files.includes(path);
     if (!kept && tab && tab.text !== tab.saved && !window.confirm(`${baseName(path)} has changes that are not saved. Close it anyway?`)) return;
     if (tab?.imageUrl) URL.revokeObjectURL(tab.imageUrl);
     const rest = kept ? docs.map((t) => (t.path === path ? { ...t, tab: false } : t)) : docs.filter((t) => t.path !== path);
@@ -326,6 +329,26 @@ export function App({ api }: { api: Api }) {
   });
   const dirtyMaps = useMemo(() => new Set(docs.filter((t) => t.path.endsWith('.map.json') && t.text !== t.saved).map((t) => t.path)), [docs]);
 
+  // the Game view: the documents of every asset file, read when the view is first shown
+  const gameTexts = useMemo(() => {
+    const out = new Map<string, GameText>();
+    for (const d of docs) if (d.kind.view === 'text' && assetOf(d.path)) out.set(d.path, { text: d.text, saved: d.saved });
+    return out;
+  }, [docs]);
+  const game = useGame({ api, active: view === 'game', texts: gameTexts, onChange: setText, refresh: refresh.count, onError: fail });
+  const dirtyGame = useMemo(() => new Set([...gameTexts].filter(([, t]) => t.text !== t.saved).map(([p]) => p)), [gameTexts]);
+  useEffect(() => {
+    if (view !== 'game') return;
+    let live = true;
+    for (const path of game.files) {
+      if (docs.some((t) => t.path === path)) continue;
+      readFile(path).then((file) => {
+        if (live) setDocs((old) => (old.some((t) => t.path === path) ? old : [...old, { ...file, tab: false, revision: 0, onDisk: 'same' }]));
+      }).catch(report);
+    }
+    return () => { live = false; };
+  }, [view, game.files, docs, readFile, report]);
+
   /** Makes the project's sfx.json, one effect for each WAV file in its folder. */
   const createSfx = async () => {
     if (sfxPath === null) return;
@@ -391,11 +414,17 @@ export function App({ api }: { api: Api }) {
             onClick={() => setView('maps')}
             title="Maps: the Map Lab on the level files"
           >▦{dirtyMaps.size > 0 && <span className="activity-dot" aria-label="not saved" />}</button>
+          <button
+            className={view === 'game' ? 'on' : ''}
+            onClick={() => setView('game')}
+            title="Game: the scenes and the kinds of actor, their states and events"
+          >◆{dirtyGame.size > 0 && <span className="activity-dot" aria-label="not saved" />}</button>
         </nav>
         <aside className="sidebar">
           {view === 'sound' && sound && <SoundExplorer sound={sound} />}
           {view === 'sound' && !sound && <p className="note sidebar-note">No sound effects in this project.</p>}
           {view === 'maps' && <MapExplorer maps={maps} dirty={dirtyMaps} onOpen={setMapPath} />}
+          {view === 'game' && <GameExplorer game={game} dirty={dirtyGame} api={api} onError={fail} />}
           {view === 'project' && <>
           <div className="toolbar">
             <button onClick={() => void create(false)} title="New file">+ File</button>
@@ -465,6 +494,26 @@ export function App({ api }: { api: Api }) {
             ) : (
               <div className="empty">{mapPath === null ? 'Choose a level file on the left.' : 'reading…'}</div>
             )
+          )}
+          {view === 'game' && (
+            <div className="file">
+              {(() => {
+                const d = docs.find((t) => t.path === game.path);
+                return d && d.onDisk !== 'same' && (
+                  <div className="notice">
+                    {d.onDisk === 'changed'
+                      ? <>{d.path} was changed on disk. <button onClick={() => void reload(d.path)}>Take the disk’s</button> or save to keep yours.</>
+                      : <>{d.path} was removed on disk. Saving writes it again.</>}
+                  </div>
+                );
+              })()}
+              <GameLab
+                game={game}
+                dirty={game.path !== null && dirtyGame.has(game.path)}
+                onSave={() => game.path && void save(game.path)}
+                onPlace={(path, line) => void open(path, line)}
+              />
+            </div>
           )}
           {view === 'project' && <>
           <nav className="tabs">
