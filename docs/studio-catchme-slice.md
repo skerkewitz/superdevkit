@@ -1,6 +1,6 @@
 # CatchMe made with the studio: the plan of the first slice
 
-Status: plan, 2026-12-16; step 1, the data, step 2, the behaviour, and step 3, the game, done (what they
+Status: plan, 2026-12-16; all four steps done: the data, the behaviour, the game and the studio (what they
 found is [below](#what-step-1-found)). The studio's asset model (ADR-6HCWVW94, [studio-assets.md](studio-assets.md))
 is tried first on one small game, made again through every layer of the model: CatchMe, next to
 the hand-written one. This page says what each part of CatchMe becomes, which files the studio
@@ -101,7 +101,7 @@ Each step is a pull request, and after each the two CatchMes show the same pictu
    library of conditions and actions. `actors.c` goes.
 3. **The game** (done). Scenes, the play scene's states, variables in events, the status line, text, the
    song. `game.c` and `maze.c` go.
-4. **The studio.** Views for actor kinds (states and events) and scenes, shaped with the person the
+4. **The studio** (done). Views for actor kinds (states and events) and scenes, shaped with the person the
    studio is for.
 
 Then the slice is measured and reported, and the pixel art editor follows (ADR-6HCXJQ9H).
@@ -256,3 +256,25 @@ What writing the scenes showed:
   yet; the debug menu's switches are variables with `debug`.
 - The screen's setup (VRAM addresses, palettes) is in the game file, since the slice pins the SNES's
   resources. The studio placing them itself is a later step.
+
+## What step 4 found
+
+The studio has a Game view now (ADR-6HDRD33B): CatchMe's game file, scenes and kinds of actor as pages, the
+states drawn from their rows, the rows as sentences with formula fields that complete names. The server checks
+every change with the asset compiler, so the view and the build never disagree. The view changes nothing about
+what the build makes: CatchMe's files are only written in the view's form (one line a row of an event; what is
+short on one line), and the C made of them is the same.
+
+- The person the studio is for has not tried it yet. That is the slice's last open point, and the most
+  important one: whether a pixel artist reads "otherwise if chase = ahead: set dir to towards(mouse.cell_x + 3 *
+  step_x(mouse.dir), ...)" as a sentence or as code.
+- The formulas carry most of the logic, and they are the part that is still text. Completion helps with the
+  names; it cannot say what `towards` wants. The entries' texts from the `@studio` lines show in the
+  completion, so their wording matters now.
+- The build stops at its first mistake, so the view can show only one at a time. For a person typing a formula,
+  a check of the formula alone, as it is typed, would answer sooner.
+- Renaming is the weak spot: a state's rename changes the "go to" of its file, not the formulas that name it
+  (`state = chase`) nor other files (`play.dying`). A field or a variable is renamed in its table only. A
+  rename that follows every use needs the build's names, which the server could give.
+- The screen, the fonts and the animations stay text: their editors belong to the build placing the SNES's
+  resources itself and to the pixel art editor.

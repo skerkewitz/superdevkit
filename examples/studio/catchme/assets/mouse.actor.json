@@ -2,16 +2,8 @@
   "actor": 1,
   "one": true,
   "hitbox": [4, 4, 8, 8],
-  "fields": {
-    "want": ["right", "up", "left", "down", "none"]
-  },
-  "walk": {
-    "map": "maze",
-    "walls": ["wall", "door", "house"],
-    "wrap": true,
-    "stop_at_walls": true,
-    "speed": "min(15 + level, 23)"
-  },
+  "fields": { "want": ["right", "up", "left", "down", "none"] },
+  "walk": { "map": "maze", "walls": ["wall", "door", "house"], "wrap": true, "stop_at_walls": true, "speed": "min(15 + level, 23)" },
   "look": { "anim": "mouse_right + dir", "palette": "if(scared_left > 0, 6, 0)" },
   "on": {
     "spawn": [
@@ -51,7 +43,5 @@
       { "if": "want != none and can_go(want)", "then": [{ "set": "dir", "to": "want" }] }
     ]
   },
-  "spawn": {
-    "maze": { "mouse": {} }
-  }
+  "spawn": { "maze": { "mouse": {} } }
 }
