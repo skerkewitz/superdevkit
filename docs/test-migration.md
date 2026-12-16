@@ -67,7 +67,7 @@ is the number of test methods.
 | `dampf.exec` | 24 | | 23 | 1 | | |
 | `dampf.mir` | 28 | 20 | 8 | | | |
 | `dampf.lir` | 10 | 1 | 9 | | | |
-| `dampf.backend` | 8 | | 8 | | | |
+| `dampf.backend` | 8 | 4 | 4 | | | |
 | `dampf.target` | 4 | | 4 | | | |
 | `dampf.asm` | 2 | 1 | 1 | | | |
 | `dampf.emu` | 11 | 4 | 4 | | | 3 |
@@ -76,7 +76,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **28** | **78** | **1** | **1** | **32** |
+| **all** | **140** | **32** | **74** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -180,12 +180,12 @@ compile a program or run the emulator. None reads a stored file.
 | WidthsTest | 6 | the width chosen by the minimum cut, with the verifier | `widths.rs`: 12 on helpers | port |
 | InterruptContextsTest | 10 | handlers' copies, errors, context pages, no multiplier; in the emulator, the stub saves and restores everything, nested NMI, entry and exit cycles | `context_copies.rs`, `contexts/tests.rs`, the driver and timing tests cover the copies and pages; the emulator part only in dampfrLirRunDiff | port: the emulator part (`codegen/tests/`), the five error messages, the timing row |
 | MultiplyByConstantTest | 4 | `x*256` and up use `XBA` | `arith_selection.rs`: `x*8` only | port |
-| PlaceColouringTest | 8 | places shared and coalesced | `place_colouring.rs` covers 4 of the 8 | port: the other 4 |
+| PlaceColouringTest | 8 | places shared and coalesced | `codegen/tests/place_colouring.rs`: the same 8, Java's `LCopy` as dampfr's pair of copy instructions | covered |
 | RegisterChoiceTest | 25 | X or Y for places | `register_choice/tests.rs`: 50, mostly of helpers; one Java case | port: 23 cases |
-| SwitchTableTest | 5 | when a switch becomes a table; `switch_table.c` has its tables | `switch_selection.rs`: the mechanism | port |
-| TimingTest | 5 | a long loop's head count, line costs, `MVN` per byte | `timing.rs`, `master_cycles.rs` (`MVN`) | port: the head count and the line costs |
-| VariableBanksTest | 4 | what goes to bank `$7F` | `variable_banks.rs`: 3 | port: equal sizes, passing over one, the message at its place |
-| WeightsTest | 2 | block weights of a nested loop | `weights.rs`: single loops | port: the nested case |
+| SwitchTableTest | 5 | when a switch becomes a table; `switch_table.c` has its tables | `codegen/tests/switch_table.rs`: the 4 plans | port: the tables of `switch_table.c`, with the execution tests (batch 3) |
+| TimingTest | 5 | a long loop's head count, line costs, `MVN` per byte | `codegen/tests/timing.rs`: the same 5 | covered |
+| VariableBanksTest | 4 | what goes to bank `$7F` | `codegen/tests/variable_banks.rs`: the same 4, the message from `dampfr compile` | covered |
+| WeightsTest | 2 | block weights of a nested loop | `codegen/tests/weights.rs`: the same 2 | covered |
 | Cycles65816Test | 6 | values of the cycle table from the data sheet | `cycles65816.rs`: the rules | port: the values, or covered once the next one is ported |
 | CycleTableAgainstEmulatorTest | 1 | every opcode's cycles against the emulator | nothing | port: `codegen/tests/`; dampfr-emu has what it needs |
 | MasterCyclesAgainstEmulatorTest | 3 | the memory accesses of every opcode against the emulator | `master_cycles.rs` covers two of the three | port: the comparison with the emulator |
