@@ -408,3 +408,7 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .pixel-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .pixel-chip { display: inline-flex; gap: 2px; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; font: 12px var(--mono); }
 .pixel-lab .grow, .pixel-layers .grow, .pixel-anims .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pixel-import { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.pixel-import p { margin: 0; }
+.pixel-import .bad { color: var(--warning); }
+.pixel-notes { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-muted); }

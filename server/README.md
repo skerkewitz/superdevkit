@@ -69,7 +69,8 @@ and the level files are the only files it reads outside the project's API, and i
 The pixel art editor (ADR-6HE1YR61) draws on the project's sprite files and indexed PNGs. `src/pixels.rs` lists
 them, with each PNG's size and whether it has a palette, and the folders of `[assets]`, where a new sprite file
 goes. The pixels come from `GET /api/map/picture` as the build reads them; the page writes the PNGs (it encodes
-them itself) and the sprite file with `PUT /api/files`. Whether the build takes a sprite file is the Game view's
+them itself) and the sprite file with `PUT /api/files`. It imports Aseprite's files itself too (ADR-6HE5WV09),
+reading their bytes with `GET /api/files`. Whether the build takes a sprite file is the Game view's
 check, as for every asset file.
 
 ## The project folder is the studio's world
@@ -114,7 +115,7 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 | `GET /api/map/files` | the project's level files, `[{"path", "name", "listed"}]`: every `*.map.json` not in a hidden folder, `build`, `node_modules` or `target`, the name of its header, and whether `[levels]` lists it |
 | `GET /api/map/picture?path=` | a PNG of the project: `{"width", "height", "palette", "pixels"}`, the palette as `[r, g, b, a]` a colour (null when it has none), the pixels as base64, a byte a pixel when it has a palette, else four; 422 for a file that is no PNG the build reads |
 | `POST /api/game/check` | `{"texts": {path: text}}`: the asset files of `[assets]` checked as the build checks them, each text in place of its file: `{"files", "error", "menus"}`; `files` the asset files' paths, `error` the build's first mistake as it prints it (`path:line: text`) or null, `menus` `{"entries", "maps", "graphics", "songs", "buttons"}`, the entries `[{"name", "kind", "asks", "text", "from"}]` (`kind` condition, value or action; `from` the header, or "built in"), the maps `[{"name", "file", "cells", "objects"}]` |
-| `GET /api/pixels/files` | what the Pixels view draws: `{"folders", "sprites", "pictures"}`, the folders of `[assets]`, the sprite files (`*.sprite.json`) and the PNGs, `[{"path", "width", "height", "indexed"}]`, of the project, not in a hidden folder, `build`, `node_modules` or `target` |
+| `GET /api/pixels/files` | what the Pixels view draws: `{"folders", "sprites", "pictures", "aseprite"}`, the folders of `[assets]`, the sprite files (`*.sprite.json`), the PNGs, `[{"path", "width", "height", "indexed"}]`, and Aseprite's files (`*.aseprite`, `*.ase`), of the project, not in a hidden folder, `build`, `node_modules` or `target` |
 | `GET /game/<path>` | the project's web build, `build/web` (`/game/` is its `index.html`), never cached; without the token, since the page loads its own files |
 
 Errors answer `{"error": "…"}` with 400 (not a path in the project), 401 (no token), 403 (outside the
