@@ -6,7 +6,7 @@ kit = "../../.."              # the kit's repository, which this example is part
 sram = 7                      # the high score (assets/catchme.game.json: "save")
 
 [graphics]
-tiles = ["assets/maze_gfx.png", "assets/sprites_gfx.png"]
+tiles = ["assets/maze_gfx.png"]     # the sprites: assets/sprites.sprite.json
 palette = [
     "assets/pal_ginger.png", "assets/pal_black.png", "assets/pal_white.png",
     "assets/pal_brown.png", "assets/pal_scared.png", "assets/pal_hot.png",

@@ -6,7 +6,7 @@
 #include "sdevkit/loop.h"
 #include "sdevkit/easy.h"
 #include "maze_gfx.h"
-#include "sprites_gfx.h"
+#include "sprites.h"
 #include "pal_ginger.h"
 #include "pal_black.h"
 #include "pal_white.h"
@@ -1116,8 +1116,8 @@ void game_init(uint16_t seed)
     /* the screen is off */
     sdevkit_vram_copy(0x0000, maze_gfx_tiles, MAZE_GFX_TILES_SIZE);
     sdevkit_cgram_copy(0, MAZE_COLOURS[0][0], sizeof MAZE_COLOURS[0]);
-    sdevkit_vram_copy(0x4000, sprites_gfx_tiles, SPRITES_GFX_TILES_SIZE);
-    sdevkit_cgram_copy(128, sprites_gfx_pal, SPRITES_GFX_PAL_SIZE);
+    sdevkit_vram_copy(0x4000, sprites_tiles, SPRITES_TILES_SIZE);
+    sdevkit_cgram_copy(128, sprites_pal, SPRITES_PAL_SIZE);
     sdevkit_cgram_copy(144, pal_ginger_pal, PAL_GINGER_PAL_SIZE);
     sdevkit_cgram_copy(160, pal_black_pal, PAL_BLACK_PAL_SIZE);
     sdevkit_cgram_copy(176, pal_white_pal, PAL_WHITE_PAL_SIZE);

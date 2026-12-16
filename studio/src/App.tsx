@@ -3,7 +3,8 @@
  * Project view has the project's files on the left and the open files as tabs on the right; the game's web
  * build is a tab too. The Sound view has the sound explorer and the BRR Lab (SoundLab.tsx) on the project's
  * sfx.json; the Maps view the level explorer and the Map Lab (MapLab.tsx) on a level file; the Game view the
- * game's asset files, its scenes and kinds of actor, as pages (GameView.tsx). Everything goes through the server's API; what changes on disk (an agent writing, the build)
+ * game's asset files, its scenes and kinds of actor, as pages (GameView.tsx); the Pixels view the pixel art
+ * editor on the sprite files and pictures (PixelView.tsx). Everything goes through the server's API; what changes on disk (an agent writing, the build)
  * and what a job prints reach the page by its events, so the tree, the open files, the Lab and the output
  * stay current.
  *
@@ -18,6 +19,7 @@ import { Editor, type Goto } from './Editor';
 import { GameExplorer, GameLab, useGame, type GameText } from './GameView';
 import { MapExplorer, MapLab, useMaps } from './MapLab';
 import { Output } from './Output';
+import { PixelExplorer, PixelLab, usePixels } from './PixelView';
 import { SoundExplorer, SoundLab, useSound } from './SoundLab';
 import { badName, baseName, fileKind, imageType, isInside, join, parent, type FileKind } from './paths';
 import { effectFor, writeBank } from './sfx';
@@ -44,7 +46,7 @@ interface OpenFile {
   goto?: Goto;
 }
 
-type View = 'project' | 'sound' | 'maps' | 'game';
+type View = 'project' | 'sound' | 'maps' | 'game' | 'pixels';
 
 const decoder = new TextDecoder();
 
@@ -349,6 +351,13 @@ export function App({ api }: { api: Api }) {
     return () => { live = false; };
   }, [view, game.files, docs, readFile, report]);
 
+  // the Pixels view: a sprite file or a picture, which it reads and writes itself
+  const pixels = usePixels({ api, active: view === 'pixels', refresh, onError: fail });
+  const draw = (path: string) => {
+    setView('pixels');
+    pixels.open(path);
+  };
+
   /** Makes the project's sfx.json, one effect for each WAV file in its folder. */
   const createSfx = async () => {
     if (sfxPath === null) return;
@@ -419,12 +428,18 @@ export function App({ api }: { api: Api }) {
             onClick={() => setView('game')}
             title="Game: the scenes and the kinds of actor, their states and events"
           >◆{dirtyGame.size > 0 && <span className="activity-dot" aria-label="not saved" />}</button>
+          <button
+            className={view === 'pixels' ? 'on' : ''}
+            onClick={() => setView('pixels')}
+            title="Pixels: draw the sprites and pictures, and animate the sprites"
+          >✎{pixels.dirty && <span className="activity-dot" aria-label="not saved" />}</button>
         </nav>
         <aside className="sidebar">
           {view === 'sound' && sound && <SoundExplorer sound={sound} />}
           {view === 'sound' && !sound && <p className="note sidebar-note">No sound effects in this project.</p>}
           {view === 'maps' && <MapExplorer maps={maps} dirty={dirtyMaps} onOpen={setMapPath} />}
           {view === 'game' && <GameExplorer game={game} dirty={dirtyGame} api={api} onError={fail} />}
+          {view === 'pixels' && <PixelExplorer pixels={pixels} />}
           {view === 'project' && <>
           <div className="toolbar">
             <button onClick={() => void create(false)} title="New file">+ File</button>
@@ -512,9 +527,11 @@ export function App({ api }: { api: Api }) {
                 dirty={game.path !== null && dirtyGame.has(game.path)}
                 onSave={() => game.path && void save(game.path)}
                 onPlace={(path, line) => void open(path, line)}
+                onDraw={draw}
               />
             </div>
           )}
+          {view === 'pixels' && <PixelLab pixels={pixels} api={api} files={pixels.files} />}
           {view === 'project' && <>
           <nav className="tabs">
             {tabs.map((t) => (

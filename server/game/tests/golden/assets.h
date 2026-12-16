@@ -5,7 +5,7 @@
 
 /* --- the animations: an actor's anim ---------------------------------------------------------- */
 enum {
-    /* assets/sprites.anim.json */
+    /* assets/sprites.sprite.json */
     ANIM_MOUSE_RIGHT,                   /* 2 frames */
     ANIM_MOUSE_UP,                      /* 2 frames */
     ANIM_MOUSE_LEFT,                    /* 2 frames */

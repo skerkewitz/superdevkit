@@ -163,8 +163,10 @@ Later, bigger pieces (an ADR when decided):
   and the API with the look of every cell, and the Maps view with its explorer and the editor's core
   (painting, filling, undo, the kinds and numbers of a level); the layer behind and the objects wait for the
   asset model below (ADR-6HCWVW94), the rules, colours and new things may come before; Krautrecker as a
-  package, its editor in a tab; then a pixel art editor after the asset model's first slice (ADR-6HCXJQ9H),
-  and the explorer. Open: how the studio gets into the
+  package, its editor in a tab; the pixel art editor (ADR-6HCXJQ9H), in stages
+  ([studio-pixel-editor.md](studio-pixel-editor.md)), of which two are built: the Pixels view, which draws
+  pictures and sprite files in layers and animates the sprites, and the sprite file, whose sheet the build makes
+  of its layers (ADR-6HE1YR61); next the import of Aseprite's files; and the explorer. Open: how the studio gets into the
   release (until then `tools/brr_lab.html` and `tools/map_lab.html` stay), the room the songs of Krautrecker's leave for the effects
   in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
@@ -187,8 +189,8 @@ formulas, the behaviour "walk" and the library of conditions and actions in `sde
 ADR-6HDA8774); CatchMe's mouse and cats are rows. Step 3, the game, is done: scenes with states, texts and
 fonts, change events of variables, touch events, the screen's setup, and the frame rhythm the build writes
 (ADR-6HDNJ4W5); CatchMe has no C left. Step 4, the studio, is done: the Game view, with the scenes and kinds
-of actor as pages, the rows as sentences with formula fields (ADR-6HDRD33B). Next: the person the studio is for
-tries it, then the pixel art editor.
+of actor as pages, the rows as sentences with formula fields (ADR-6HDRD33B). Its sprites are a sprite file of the
+pixel art editor now. Next: the person the studio is for tries it.
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES

@@ -40,7 +40,7 @@ impl Project {
     fn new() -> Project {
         let p = Project { dir: tempfile::tempdir().unwrap() };
         std::fs::create_dir_all(p.dir.path().join("assets")).unwrap();
-        std::fs::copy(repo().join("examples/studio/catchme/assets/sprites_gfx.png"), p.dir.path().join("assets/sprites.png")).unwrap();
+        std::fs::copy(repo().join("examples/studio/catchme/assets/sprites.png"), p.dir.path().join("assets/sprites.png")).unwrap();
         p.write("assets/stage.map.json", LEVELS);
         p.write(
             "assets/game.game.json",
@@ -333,7 +333,7 @@ fn the_studio_catchme() {
         maps: &maps,
         library: Some(&library),
         includes: &[],
-        graphics: &["maze_gfx", "sprites_gfx", "pal_ginger", "pal_black", "pal_white", "pal_brown", "pal_scared", "pal_hot"].map(String::from),
+        graphics: &["maze_gfx", "pal_ginger", "pal_black", "pal_white", "pal_brown", "pal_scared", "pal_hot"].map(String::from),
         songs: &["chase".to_string()],
         texts: &[],
     })
@@ -349,13 +349,81 @@ fn the_studio_catchme() {
     }
 }
 
+/// A sprite file's sheet: its shown layers flattened, the upper over the lower where its pixel is not 0, with the
+/// file's palette; CatchMe's, of one layer, is the picture it was made of, so its tiles are the same.
+#[test]
+fn sprite_files_and_their_sheets() {
+    let root = repo().join("examples/studio/catchme");
+    let maps = [LevelFile { file: "assets/maze.map.json".into(), name: "maze".into() }];
+    let library = repo().join("lib/include");
+    let o = build(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &[], songs: &["chase".to_string()], texts: &[] })
+        .unwrap();
+    assert_eq!(o.sheets.len(), 1);
+    let art = superdevkit_map::png::read_file(&root.join("assets/sprites.png"), Path::new("sprites.png")).unwrap();
+    let sheet = superdevkit_map::png::read(&o.sheets[0].png(), Path::new("sheet.png")).unwrap();
+    assert_eq!(o.sheets[0].name, "sprites");
+    assert_eq!((sheet.width, sheet.height, &sheet.indices), (art.width, art.height, &art.indices));
+    let rgb = |p: Option<Vec<[u8; 4]>>| p.unwrap().iter().map(|c| [c[0], c[1], c[2]]).collect::<Vec<_>>();
+    assert_eq!(rgb(sheet.palette), rgb(art.palette));
+
+    // two layers, the upper one with a pixel of its own; a hidden third one leaves nothing
+    let p = Project::new();
+    p.remove("assets/sprites.anim.json");
+    let png = |name: &str, pixels: &[u8]| {
+        let s = superdevkit_game::Sheet { name: name.into(), width: 128, height: 16, palette: vec![[0, 0, 0], [255, 0, 0], [0, 255, 0]], pixels: pixels.to_vec() };
+        std::fs::write(p.dir.path().join(format!("assets/{name}.png")), s.png()).unwrap();
+    };
+    let mut low = vec![1u8; 128 * 16];
+    low[5] = 0;
+    let mut high = vec![0u8; 128 * 16];
+    high[0] = 2;
+    png("low", &low);
+    png("high", &high);
+    png("hidden", &vec![2u8; 128 * 16]);
+    let sprite = |layers: &str| {
+        format!(
+            r##"{{ "sprite": 1, "size": 16, "palette": ["#000000", "#ff0000", "#00ff00"], "layers": [{layers}],
+  "animations": {{ "hero_walk": {{ "frames": [0, 1, 7] }}, "bat": {{ "frames": [2] }} }} }}"##
+        )
+    };
+    p.write(
+        "assets/hero.sprite.json",
+        &sprite(r##"{ "name": "low", "png": "assets/low.png" }, { "name": "high", "png": "assets/high.png" }, { "name": "x", "png": "assets/hidden.png", "shown": false }"##),
+    );
+    let o = p.build().unwrap();
+    let mut want = low.clone();
+    want[0] = 2;
+    assert_eq!(o.sheets[0].pixels, want);
+    assert_eq!(o.sheets[0].palette, [[0, 0, 0], [255, 0, 0], [0, 255, 0]]);
+
+    let cases = [
+        (r##"{ "sprite": 1, "size": 16, "layers": [], "animations": {} }"##, ":1: \"palette\" is missing: the sprites' colours, [\"#000000\", ...], colour 0 the transparent one"),
+        (r##"{ "sprite": 1, "size": 16, "palette": ["red"], "layers": [], "animations": {} }"##, ":1: a colour is \"#rrggbb\", as \"#f8f8f8\""),
+        (r##"{ "sprite": 1, "size": 16, "palette": [], "layers": [], "animations": {} }"##, ":1: the sprites have 1 to 16 colours, colour 0 the transparent one; this palette has 0"),
+        (r##"{ "sprite": 1, "size": 16, "palette": ["#000000"], "layers": [], "animations": {} }"##, ":1: \"layers\" are the sheet's layers, the bottom one first: [{ \"name\": \"art\", \"png\": \"assets/sprites.png\" }]"),
+        (
+            r##"{ "sprite": 1, "size": 16, "palette": ["#000000"], "layers": [{ "name": "low", "png": "assets/low.png" }], "animations": {} }"##,
+            ":1: assets/low.png: the pixel at 0, 0 is colour 1, and the palette has 1 colour",
+        ),
+    ];
+    let mut pal3 = String::from(r##"{ "sprite": 1, "size": 16, "palette": ["#000000", "#ff0000", "#00ff00"], "layers": ["##);
+    pal3.push_str(r##"{ "name": "low", "png": "assets/low.png" }, { "name": "low", "png": "assets/high.png" }], "animations": {} }"##);
+    for (text, message) in cases.iter().map(|(t, m)| (t.to_string(), *m)).chain([(pal3, ":1: there are two layers called low")]) {
+        p.write("assets/hero.sprite.json", &text);
+        assert_eq!(p.fails(), format!("assets/hero.sprite.json{message}"), "{text}");
+    }
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases/wide.png"), p.dir.path().join("assets/wide.png")).unwrap();
+    p.write("assets/hero.sprite.json", &sprite(r##"{ "name": "low", "png": "assets/low.png" }, { "name": "w", "png": "assets/wide.png" }"##));
+    assert!(p.fails().contains("the layers of a sheet are of one size"), "{}", p.fails());
+}
+
 /// The studio's Game view: what its menus offer for CatchMe, and the check of a file's unsaved text.
 #[test]
 fn the_menus_and_unsaved_texts() {
     let root = repo().join("examples/studio/catchme");
     let maps = [LevelFile { file: "assets/maze.map.json".into(), name: "maze".into() }];
     let library = repo().join("lib/include");
-    let graphics = ["maze_gfx", "sprites_gfx"].map(String::from);
+    let graphics = ["maze_gfx", "pal_ginger"].map(String::from);
     let songs = ["chase".to_string()];
     let input = |texts: &[(String, String)]| -> Result<(), superdevkit_game::Failure> {
         check(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &graphics, songs: &songs, texts })
@@ -375,6 +443,7 @@ fn the_menus_and_unsaved_texts() {
     assert!(m.maps[0].cells.iter().any(|c| c == "crumb"));
     assert!(m.maps[0].objects.iter().any(|o| o == "ginger"));
     assert_eq!(m.songs, ["chase"]);
+    assert_eq!(m.graphics, ["maze_gfx", "pal_ginger", "sprites"]);
     assert!(m.buttons.iter().any(|b| b == "start"));
     assert_eq!(
         files(&Input { root: &root, folders: &["assets".to_string()], maps: &maps, library: Some(&library), includes: &[], graphics: &graphics, songs: &songs, texts: &[] })

@@ -119,10 +119,24 @@ pub fn menus(input: &Input) -> Menus {
     Menus {
         entries,
         maps,
-        graphics: input.graphics.to_vec(),
+        graphics: graphics(input),
         songs: input.songs.to_vec(),
         buttons: BUTTONS.iter().map(|b| b.to_string()).collect(),
     }
+}
+
+/// The pictures of `[graphics]` and the sheets of the sprite files, which the screen names.
+fn graphics(input: &Input) -> Vec<String> {
+    let mut all = input.graphics.to_vec();
+    for f in asset_files(input).unwrap_or_default() {
+        if f.to_string_lossy().ends_with(".sprite.json") {
+            let name = crate::asset_name(&f);
+            if !all.contains(&name) {
+                all.push(name);
+            }
+        }
+    }
+    all
 }
 
 /// The headers the game file names, if there is one game file that can be read.

@@ -3,10 +3,10 @@
   "screen": {
     "mode": 1,
     "bg1": { "tiles": "maze_gfx", "tiles_at": "0x0000", "map_at": "0x1000" },
-    "sprites": { "tiles": "sprites_gfx", "at": "0x4000" },
+    "sprites": { "tiles": "sprites", "at": "0x4000" },
     "palettes": {
       "bg": ["maze"],
-      "sprites": ["sprites_gfx", "pal_ginger", "pal_black", "pal_white", "pal_brown", "pal_scared", "pal_hot"]
+      "sprites": ["sprites", "pal_ginger", "pal_black", "pal_white", "pal_brown", "pal_scared", "pal_hot"]
     }
   },
   "fonts": {

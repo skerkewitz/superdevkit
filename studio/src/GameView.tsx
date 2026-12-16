@@ -108,7 +108,7 @@ export function useGame({ api, active, texts, onChange, refresh, onError }: {
       if (a.kind === 'game') m.game = r.value;
       if (a.kind === 'actor') kinds.push([a.name, r.value]);
       if (a.kind === 'scene') m.scenes.set(a.name, r.value);
-      if (a.kind === 'anim') m.anims.push(...keys(r.value.animations));
+      if (a.kind === 'anim' || a.kind === 'sprite') m.anims.push(...keys(r.value.animations));
     }
     // the kinds in the order of the pools, as the build has them
     const order = Object.values(isObject(m.game?.pools) ? m.game.pools : {}).flatMap((p) => (isObject(p) ? list(p.kinds).map(str) : []));
@@ -160,6 +160,7 @@ export function GameExplorer({ game, dirty, api, onError }: { game: Game; dirty:
   const scenes = byName('scene').sort((a, b) => rank(listed, assetOf(a)!.name) - rank(listed, assetOf(b)!.name));
   const kindOrder = [...model.kinds.keys()];
   const actors = byName('actor').sort((a, b) => rank(kindOrder, assetOf(a)!.name) - rank(kindOrder, assetOf(b)!.name));
+  const sprites = [...byName('sprite'), ...byName('anim')];
   const folder = gameFile ? gameFile.slice(0, gameFile.lastIndexOf('/') + 1) : `${(files[0] ?? 'assets/x').replace(/[^/]*$/, '')}`;
 
   const create = async (kind: 'scene' | 'actor') => {
@@ -212,9 +213,9 @@ export function GameExplorer({ game, dirty, api, onError }: { game: Game; dirty:
       <ul className="map-files">{scenes.map((f) => entry(f, listed.includes(assetOf(f)!.name) ? undefined : 'not in the game’s scenes'))}</ul>
       <div className="toolbar"><span className="sidebar-title">Actors</span><button onClick={() => void create('actor')} title="A new kind of actor">+ Actor</button></div>
       <ul className="map-files">{actors.map((f) => entry(f, model.kinds.get(assetOf(f)!.name)?.one === true ? 'one' : undefined))}</ul>
-      {byName('anim').length > 0 && <>
-        <div className="toolbar"><span className="sidebar-title">Animations</span></div>
-        <ul className="map-files">{byName('anim').map((f) => entry(f))}</ul>
+      {sprites.length > 0 && <>
+        <div className="toolbar"><span className="sidebar-title">Sprites</span></div>
+        <ul className="map-files">{sprites.map((f) => entry(f, assetOf(f)?.kind === 'anim' ? 'animations of a sheet' : undefined))}</ul>
       </>}
       {files.length === 0 && game.check && <p className="note sidebar-note">No asset files: name their folders in superdevkit.toml, <code>[assets] folders = ["assets"]</code>.</p>}
     </div>
@@ -224,12 +225,14 @@ export function GameExplorer({ game, dirty, api, onError }: { game: Game; dirty:
 // --- the page ----------------------------------------------------------------------------------------------
 
 /** The page of the chosen file. */
-export function GameLab({ game, dirty, onSave, onPlace }: {
+export function GameLab({ game, dirty, onSave, onPlace, onDraw }: {
   game: Game;
   dirty: boolean;
   onSave: () => void;
   /** opens a file at a line in the Project view */
   onPlace: (path: string, line?: number) => void;
+  /** opens a sprite file in the Pixels view */
+  onDraw: (path: string) => void;
 }) {
   const { path, model } = game;
   const read = path ? game.reads.get(path) : undefined;
@@ -242,7 +245,7 @@ export function GameLab({ game, dirty, onSave, onPlace }: {
   const mine = error && error.path === path ? error : null;
   const bar = (
     <div className="lab-bar">
-      <h2>{asset.name} <span className="note">{asset.kind === 'actor' ? 'kind of actor' : asset.kind === 'scene' ? 'scene' : asset.kind === 'game' ? 'the game' : 'animations'}</span></h2>
+      <h2>{asset.name} <span className="note">{asset.kind === 'actor' ? 'kind of actor' : asset.kind === 'scene' ? 'scene' : asset.kind === 'game' ? 'the game' : asset.kind === 'sprite' ? 'sprites' : 'animations'}</span></h2>
       <button className="primary" onClick={onSave} disabled={!dirty} title="Save (Ctrl+S)">Save</button>
       <button onClick={game.undo} disabled={!game.canUndo} title="Undo (Ctrl+Z)">↶</button>
       <button onClick={game.redo} disabled={!game.canRedo} title="Redo (Ctrl+Y)">↷</button>
@@ -301,9 +304,11 @@ export function GameLab({ game, dirty, onSave, onPlace }: {
       {asset.kind === 'actor' && <ActorPage name={asset.name} doc={doc} ctx={ctx} state={state} setState={setState} gameFile={gameFile} editOther={editOther} />}
       {asset.kind === 'scene' && <ScenePage name={asset.name} doc={doc} ctx={ctx} state={state} setState={setState} />}
       {asset.kind === 'game' && <GamePage doc={doc} ctx={ctx} />}
-      {asset.kind === 'anim' && (
+      {(asset.kind === 'anim' || asset.kind === 'sprite') && (
         <div className="lab-panel">
-          <p className="note">The animations of {str(doc.sheet)}, {str(doc.size)} pixels a sprite. Their pictures come with the pixel art editor; until then they are edited as text.</p>
+          {asset.kind === 'sprite'
+            ? <p className="note">{str(doc.size)} x {str(doc.size)} pixels a sprite, drawn in {list(doc.layers).length === 1 ? 'one layer' : `${list(doc.layers).length} layers`}. <button onClick={() => onDraw(path)}>Draw them</button> in the Pixels view, with their animations.</p>
+            : <p className="note">The animations of {str(doc.sheet)}, {str(doc.size)} pixels a sprite, edited as text. A sprite file (<code>*.sprite.json</code>) has its pictures and animations in the Pixels view.</p>}
           <table className="game-table"><thead><tr><th>name</th><th>frames</th><th>ticks a frame</th></tr></thead><tbody>
             {Object.entries(isObject(doc.animations) ? doc.animations : {}).map(([n, a]) => (
               <tr key={n}><td>{n}</td><td>{isObject(a) ? list(a.frames).join(', ') : ''}</td><td>{isObject(a) ? str(a.time) || '—' : ''}</td></tr>

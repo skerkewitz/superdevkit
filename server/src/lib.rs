@@ -11,6 +11,7 @@ pub mod guard;
 pub mod jobs;
 pub mod maps;
 pub mod paths;
+pub mod pixels;
 pub mod sound;
 pub mod watch;
 
@@ -98,6 +99,7 @@ pub fn app(state: AppState, web: Option<PathBuf>) -> Router {
         .route("/map/files", get(maps::files))
         .route("/map/picture", get(maps::picture))
         .route("/game/check", post(game::check_files))
+        .route("/pixels/files", get(pixels::files))
         .fallback(|| async { (StatusCode::NOT_FOUND, axum::Json(serde_json::json!({ "error": "no such request" }))) });
     let router = Router::new()
         .nest("/api", api)
