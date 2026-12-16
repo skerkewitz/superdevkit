@@ -1,0 +1,32 @@
+{
+  "actor": 1,
+  "one": true,
+  "fields": {
+    "want": ["right", "up", "left", "down", "none"]
+  },
+  "walk": {
+    "map": "maze",
+    "walls": ["wall", "door", "house"],
+    "wrap": true,
+    "stop_at_walls": true,
+    "speed": "min(15 + level, 23)"
+  },
+  "look": { "anim": "mouse_right + dir", "palette": "if(scared_left > 0, 6, 0)" },
+  "on": {
+    "spawn": [
+      { "set": "dir", "to": "left" },
+      { "set": "want", "to": "left" }
+    ],
+    "tick": [
+      { "if": "pad_dir(0) != none", "then": [{ "set": "want", "to": "pad_dir(0)" }] },
+      { "if": "want = reverse(dir)", "then": [{ "set": "dir", "to": "want" }] }
+    ],
+    "cell": [
+      { "if": "cell_x >= 0 and cell_x < map_width", "then": [{ "do": "eat(cell_x, cell_y)" }] },
+      { "if": "want != none and can_go(want)", "then": [{ "set": "dir", "to": "want" }] }
+    ]
+  },
+  "spawn": {
+    "maze": { "mouse": {} }
+  }
+}

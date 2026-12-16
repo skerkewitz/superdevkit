@@ -1,0 +1,7 @@
+{
+  "actor": 1,
+  "one": true,
+  "spawn": {
+    "maze": { "cheese": { "anim": "cheese", "palette": 6, "shown": false } }
+  }
+}

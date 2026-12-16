@@ -6,9 +6,9 @@ version = "0.1.0"
 edition = "2024"
 
 [workspace]
-members = [".", "json", "sfx", "map"]
+members = [".", "json", "sfx", "map", "game"]
 # cargo test and clippy in server/ cover both
-default-members = [".", "json", "sfx", "map"]
+default-members = [".", "json", "sfx", "map", "game"]
 
 [dependencies]
 superdevkit-sfx = { path = "sfx" }

@@ -31,6 +31,9 @@ import superdevkit.gfx.Png2Snes;
  * [levels]                      # level files of the Map Lab to C headers into build/gen (superdevkit map)
  * maps = ["assets/stage1.map.json", { map = "assets/caves.map.json", name = "caves" }]
  *
+ * [assets]                      # the studio's asset files (*.game.json, *.anim.json, *.actor.json) in these
+ * folders = ["assets"]          # folders, to build/gen/assets.c and assets.h (superdevkit-game, ADR-6HCWVW94)
+ *
  * [sound]
  * sfx = "assets/sfx/sfx.json"   # the sound effects (superdevkit sfx): build/gen/sfx.c and sfx.h
  * music = ["assets/music/title.ogg", { file = "assets/music/x.xm", name = "boss" }]
@@ -48,8 +51,8 @@ import superdevkit.gfx.Png2Snes;
  * its file name without ".map.json", a track's its file name without the extension. Paths are relative to the folder of superdevkit.toml.
  */
 public record Project(Path dir, String name, String version, String kit, String compiler, int sram, List<String> sources,
-                      List<String> include, List<Graphic> graphics, List<LevelFile> maps, String sfx, List<Track> music, List<String> before,
-                      Map<String, List<String>> defines) {
+                      List<String> include, List<Graphic> graphics, List<LevelFile> maps, List<String> assets, String sfx, List<Track> music,
+                      List<String> before, Map<String, List<String>> defines) {
 
     /** A track of music: its file and its name (MUSIC_ and the name in capitals). */
     public record Track(String file, String name) {
@@ -80,7 +83,7 @@ public record Project(Path dir, String name, String version, String kit, String 
     }
 
     private static final Set<String> TOP = Set.of("name", "superdevkit", "kit", "compiler", "sram", "sources", "include",
-            "graphics", "levels", "sound", "build", "snes", "desktop", "web");
+            "graphics", "levels", "assets", "sound", "build", "snes", "desktop", "web");
     private static final Set<String> GRAPHICS = Set.of("tiles", "tiles2", "tiles8", "palette", "mode7");
     private static final Set<String> SOUND = Set.of("sfx", "music");
 
@@ -150,6 +153,12 @@ public record Project(Path dir, String name, String version, String kit, String 
             for (Object o : list) {
                 maps.add(levelFile(o));
             }
+        }
+        Map<String, Object> a = table(t, "assets");
+        unknown(a, Set.of("folders"), "[assets] ");
+        List<String> assets = strings(a, "folders");
+        if (a.containsKey("folders") && assets.isEmpty()) {
+            throw new Error(FILE + ": [assets] folders names the folders of the asset files ([\"assets\"])");
         }
         Map<String, Object> s = table(t, "sound");
         unknown(s, SOUND, "[sound] ");
@@ -230,6 +239,12 @@ public record Project(Path dir, String name, String version, String kit, String 
         if (!music.isEmpty()) {
             names.add("music");
         }
+        if (!assets.isEmpty()) {
+            if (names.contains("assets")) {
+                throw new Error(FILE + ": a picture is called assets, as the files of [assets] are");
+            }
+            names.add("assets");
+        }
         for (LevelFile x : maps) {
             if (names.stream().anyMatch(x.name()::equalsIgnoreCase)) {
                 throw new Error(FILE + ": [levels] maps: " + x.name() + ".h is taken by another level file, a picture or the sound"
@@ -238,7 +253,8 @@ public record Project(Path dir, String name, String version, String kit, String 
             names.add(x.name());
         }
         return new Project(dir, name, version, kit, compiler, (int) sram, List.copyOf(sources),
-                include == null ? null : List.copyOf(include), List.copyOf(graphics), List.copyOf(maps), sfx, List.copyOf(music), List.copyOf(before), Map.copyOf(defines));
+                include == null ? null : List.copyOf(include), List.copyOf(graphics), List.copyOf(maps), List.copyOf(assets), sfx,
+                List.copyOf(music), List.copyOf(before), Map.copyOf(defines));
     }
 
     /** The order the build converts in: tiles, tiles2, tiles8, palette, mode7 (as in the old build scripts). */
@@ -416,6 +432,6 @@ public record Project(Path dir, String name, String version, String kit, String 
 
     /** Whether the build writes anything into build/gen. */
     public boolean generates() {
-        return !graphics.isEmpty() || !maps.isEmpty() || sfx != null || !music.isEmpty();
+        return !graphics.isEmpty() || !maps.isEmpty() || !assets.isEmpty() || sfx != null || !music.isEmpty();
     }
 }

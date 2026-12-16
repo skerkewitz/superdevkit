@@ -1,0 +1,105 @@
+{
+  "actor": 1,
+  "fields": {
+    "wait": [0, 3600],
+    "corner": ["top_left", "top_right", "bottom_left", "bottom_right"],
+    "corner_x": [0, 15],
+    "corner_y": [0, 12],
+    "chase": ["direct", "ahead", "wander", "shy"],
+    "fur": [0, 7]
+  },
+  "walk": {
+    "map": "maze",
+    "walls": ["wall", "door", "house"],
+    "wrap": true,
+    "speed": "if((x < 16 or x > 224) and maze_tunnel(cell_y), 8, min(14 + level, 22))"
+  },
+  "look": { "anim": "cat_right + dir", "palette": "fur" },
+  "on": {
+    "spawn": [
+      { "set": "corner_x", "to": "if(corner = top_right or corner = bottom_right, map_width - 1, 0)" },
+      { "set": "corner_y", "to": "if(corner = bottom_left or corner = bottom_right, map_height - 1, 0)" },
+      { "if": "cell(cell_x, cell_y) = house", "then": [{ "go": "home" }, { "set": "dir", "to": "up" }] },
+      { "otherwise": true, "then": [{ "go": "chase" }, { "set": "dir", "to": "left" }] }
+    ],
+    "tick": [
+      { "if": "state = scared and scared_left = 0", "then": [{ "go": "chase" }] },
+      { "if": "state = chase and scatter != was_scatter", "then": [{ "set": "dir", "to": "reverse(dir)" }] }
+    ],
+    "scare": [
+      { "if": "state = chase", "then": [{ "go": "scared" }, { "set": "dir", "to": "reverse(dir)" }] }
+    ]
+  },
+  "states": {
+    "home": {
+      "speed": 0,
+      "look": { "anim": "cat_down" },
+      "on": {
+        "tick": [
+          { "if": "wait > 0", "then": [{ "set": "wait", "to": "wait - 1" }] },
+          { "otherwise": true, "then": [{ "go": "leaving" }] }
+        ]
+      }
+    },
+    "leaving": {
+      "speed": 8,
+      "passes": ["door", "house"],
+      "look": { "anim": "cat_down" },
+      "on": {
+        "cell": [
+          {
+            "if": "cell_y < door_y",
+            "then": [
+              { "if": "scared_left > 0", "then": [{ "go": "scared" }] },
+              { "otherwise": true, "then": [{ "go": "chase" }] },
+              { "set": "dir", "to": "if(random() % 2 = 1, left, right)" }
+            ],
+            "stop": true
+          },
+          { "if": "can_go(up)", "then": [{ "set": "dir", "to": "up" }] },
+          { "otherwise": true, "then": [{ "set": "dir", "to": "if(cell_x > door_x, left, right)" }] }
+        ]
+      }
+    },
+    "chase": {
+      "on": {
+        "cell": [
+          { "if": "scatter = 1", "then": [{ "set": "dir", "to": "towards(corner_x, corner_y)" }] },
+          { "otherwise": true, "if": "chase = direct", "then": [{ "set": "dir", "to": "towards(mouse.cell_x, mouse.cell_y)" }] },
+          {
+            "otherwise": true,
+            "if": "chase = ahead",
+            "then": [{ "set": "dir", "to": "towards(mouse.cell_x + 3 * step_x(mouse.dir), mouse.cell_y + 3 * step_y(mouse.dir))" }]
+          },
+          { "otherwise": true, "if": "chase = wander", "then": [{ "set": "dir", "to": "wander()" }] },
+          { "otherwise": true, "if": "within(cell_x, cell_y, mouse.cell_x, mouse.cell_y, 5)", "then": [{ "set": "dir", "to": "towards(corner_x, corner_y)" }] },
+          { "otherwise": true, "then": [{ "set": "dir", "to": "towards(mouse.cell_x, mouse.cell_y)" }] }
+        ]
+      }
+    },
+    "scared": {
+      "speed": 8,
+      "look": { "anim": "scared", "palette": "if(scared_left < 120 and clock / 8 % 2 = 1, 3, 5)" },
+      "on": { "cell": [{ "set": "dir", "to": "wander()" }] }
+    },
+    "eyes": {
+      "speed": 32,
+      "look": { "anim": "eyes_right + dir", "palette": 5 },
+      "on": {
+        "cell": [
+          { "if": "cell_y = door_y + 1 and cell_x = door_x", "then": [{ "go": "leaving" }, { "set": "dir", "to": "up" }] },
+          { "otherwise": true, "if": "cell_x = door_x and (cell_y = door_y - 1 or cell_y = door_y)", "then": [{ "set": "dir", "to": "down" }] },
+          { "otherwise": true, "then": [{ "set": "dir", "to": "towards(door_x, door_y - 1)" }] }
+        ]
+      }
+    }
+  },
+  "spawn": {
+    "maze": {
+      "ginger": { "chase": "direct", "fur": 1 },
+      "black": { "chase": "ahead", "fur": 2 },
+      "white": { "chase": "wander", "fur": 3 },
+      "brown": { "chase": "shy", "fur": 4 }
+    }
+  }
+}

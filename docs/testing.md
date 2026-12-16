@@ -172,6 +172,12 @@ the assembly beside the ROM was written). A game with a warning and then with er
 with both. Without dampfr built (no Cargo) it skips, in CI it fails; CI runs it on Windows too.
 `dev/check_release.sh` and `dev/check_release.ps1` do the same with the zip's `hello`.
 
+The examples made with the studio's assets (`examples/studio`, [studio-catchme-slice.md](studio-catchme-slice.md))
+are played by `StudioExamplesTest` as `ExamplesTest` plays the others, with the asset compiler
+`superdevkit-game` in their build; then the plain example of the same name is played from a copy in
+`build/studio-examples`, and the desktop's screenshots of the two must be the same, pixel for pixel. Without
+`superdevkit-game` built (no Cargo) it skips, in CI it fails.
+
 Where emcc runs, raylib was fetched for the web and Playwright is installed in
 [tools/web_check](../tools/web_check/README.md), each example is also built for the web and its
 check played in headless Chromium: the web's `main` takes `--check` like the desktop's, and
@@ -372,7 +378,9 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   `dampfrClippy` lets no warning of clippy through; `dampfrOwnCoverage` fails when the share of a crate's
   lines that these unit tests run, without the programs of the `dampfr...Diff` tasks, falls below its floor
   in `compiler/dampfr/coverage-floors.txt` (ADR-6HBRXJ9A; it needs `llvm-profdata` and `llvm-cov`, which CI
-  installs with rustup's `llvm-tools`); `dampfrVersion` checks that dampfr's version in
+  installs with rustup's `llvm-tools`). It counts no test code: the files of the tests, `tests.rs` and
+  `tests/`, are left out, and `dampfrTestsApart` fails when a test module in `src` is a block inside its source
+  file instead of a `tests.rs` of its own (ADR-6HDA8QTS). `dampfrVersion` checks that dampfr's version in
   `compiler/dampfr/Cargo.toml` is the one of `build.gradle.kts`. The rules and the ones switched off are in
   `compiler/dampfr/Cargo.toml` (`unsafe` is forbidden), the Rust version CI uses in
   `compiler/dampfr/rust-toolchain.toml`. Without Cargo all tasks of dampfr are skipped; in CI that is an
