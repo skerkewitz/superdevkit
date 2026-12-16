@@ -1,5 +1,6 @@
 //! Just enough of a Super Nintendo to run dampf's programs. Port of `dampf.emu.Snes`, whose
-//! documentation says what is modelled: the 65816, a LoROM (or HiROM) cartridge, 128 KB of WRAM with
+//! documentation says what is modelled: the 65816, a LoROM cartridge (dampf's emulator also maps HiROM; this one
+//! does not, ADR-6HBXCFGN), 128 KB of WRAM with
 //! its mirrors, the bus's timing in master cycles, the picture's timing with its interrupts, the
 //! multiplier and divider, of DMA the time it takes, and the sound side ([`Apu`]: the ports, the boot
 //! code, the SPC700 and its timers, the DSP's registers). No picture and no sound is made.
@@ -75,7 +76,6 @@ impl Snes {
 
 pub struct SnesBus {
     rom: Vec<u8>,
-    hi_rom: bool,
     /// Bank $7E, then $7F.
     pub wram: Vec<u8>,
     /// The cartridge's save RAM, as the LoROM header announces it (empty without), at $70:0000.
@@ -126,11 +126,9 @@ pub struct SnesBus {
 
 impl SnesBus {
     fn new(rom: Vec<u8>) -> SnesBus {
-        let hi_rom = is_hi_rom(&rom);
         SnesBus {
-            hi_rom,
             wram: vec![0; 0x2_0000],
-            sram: vec![0; sram_size(&rom, hi_rom)],
+            sram: vec![0; sram_size(&rom)],
             rom,
             apu: Apu::default(),
             done: false,
@@ -164,6 +162,37 @@ impl SnesBus {
     }
 
     /// The index into the save RAM for an address of banks $70-$7D (and $F0-$FD), below $8000.
+    /// The cartridge's save RAM: empty when the header announces none.
+    pub fn sram(&self) -> &[u8] {
+        &self.sram
+    }
+
+    /// A byte of the address space as the CPU sees it, without time passing or side effects: the I/O
+    /// registers and open bus read as 0.
+    pub fn peek(&self, address: u32) -> u8 {
+        self.memory(address).unwrap_or(0)
+    }
+
+    /// The memory at `address`: WRAM, save RAM or ROM, as LoROM maps them (ADR-6HBXCFGN), 0 for open bus;
+    /// `None` for the I/O registers of banks $00-$3F and $80-$BF.
+    fn memory(&self, address: u32) -> Option<u8> {
+        let (bank, offset) = (address >> 16 & 0xFF, address & 0xFFFF);
+        if bank == 0x7E || bank == 0x7F {
+            return Some(self.wram[(bank - 0x7E) as usize * 0x1_0000 + offset as usize]);
+        }
+        if let Some(s) = self.sram_index(bank, offset) {
+            return Some(self.sram[s]);
+        }
+        if offset >= 0x8000 {
+            return Some(self.rom[((bank & 0x7F) << 15 | offset & 0x7FFF) as usize % self.rom.len()]);
+        }
+        match offset {
+            _ if bank & 0x40 != 0 => Some(0), // open bus, not modelled
+            0..0x2000 => Some(self.wram[offset as usize]),
+            _ => None,
+        }
+    }
+
     fn sram_index(&self, bank: u32, offset: u32) -> Option<usize> {
         let b = bank & 0x7F;
         let there = !self.sram.is_empty() && (0x70..=0x7D).contains(&b) && offset < 0x8000;
@@ -349,23 +378,9 @@ impl Bus for SnesBus {
     fn read(&mut self, address: u32) -> u8 {
         self.cpu_cycle += 1;
         self.tick(i64::from(self.speed(address)));
-        let (bank, offset) = (address >> 16, address & 0xFFFF);
-        if bank == 0x7E || bank == 0x7F {
-            return self.wram[(address - 0x7E_0000) as usize];
-        }
-        if let Some(s) = self.sram_index(bank, offset) {
-            return self.sram[s];
-        }
-        if self.hi_rom && (bank & 0x40 != 0 || offset >= 0x8000) {
-            return self.rom[((bank & 0x3F) << 16 | offset) as usize % self.rom.len()];
-        }
-        if offset >= 0x8000 {
-            return self.rom[((bank & 0x7F) << 15 | offset & 0x7FFF) as usize % self.rom.len()];
-        }
-        match offset {
-            _ if bank & 0x40 != 0 => 0, // open bus, not modelled
-            0..0x2000 => self.wram[offset as usize],
-            _ => self.read_io(offset),
+        match self.memory(address) {
+            Some(value) => value,
+            None => self.read_io(address & 0xFFFF),
         }
     }
 
@@ -402,28 +417,12 @@ fn flag(set: bool, bit: u8) -> u8 {
 
 /// The save RAM a LoROM header announces: a cartridge type with RAM ($02: ROM, RAM and battery,
 /// or $01) and the RAM size as 2^n KB at $FFD8; 0 bytes otherwise.
-fn sram_size(rom: &[u8], hi_rom: bool) -> usize {
-    if hi_rom || rom.len() < 0x8000 {
+fn sram_size(rom: &[u8]) -> usize {
+    if rom.len() < 0x8000 {
         return 0;
     }
     match (rom[0x7FD6], rom[0x7FD8]) {
         (0x01 | 0x02, size @ 1..=5) => 1024 << size,
         _ => 0,
     }
-}
-
-/// HiROM if the cartridge header at $FFC0 says so (map mode $21 or $31), else LoROM, as dampf
-/// builds. A header counts when its checksum and complement agree: in a LoROM of more than 64 KB,
-/// $FFD5 is any byte of the program's. When neither header or both agree, the map modes decide,
-/// LoROM's first.
-fn is_hi_rom(rom: &[u8]) -> bool {
-    let header = |at: usize, mode: u8| {
-        let word = |i: usize| u16::from_le_bytes([rom[at + i], rom[at + i + 1]]);
-        rom.len() >= at + 0x40 && rom[at + 0x15] & 0xEF == mode && word(0x1C) ^ word(0x1E) == 0xFFFF
-    };
-    let (lo, hi) = (header(0x7FC0, 0x20), header(0xFFC0, 0x21));
-    if lo != hi {
-        return hi;
-    }
-    rom.len() > 0xFFD5 && rom[0xFFD5] & 0xEF == 0x21 && rom[0x7FD5] & 0xEF != 0x20
 }

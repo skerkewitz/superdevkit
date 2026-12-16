@@ -337,7 +337,8 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   the counting; the execution tests pass with any limit.
 - **Mutation checks:** deliberately broken code generation must make tests fail. When one did
   not (a 32-bit arithmetic shift whose high bits no test observed), a test was added.
-- **Smaller tests:** `MappingTest` (where the cartridge's ROM appears, LoROM and HiROM);
+- **Smaller tests:** `MappingTest` (where the cartridge's ROM appears, LoROM and HiROM; dampfr's
+  `emu/tests/mapping.rs` has its LoROM and save RAM cases, since dampfr-emu maps only LoROM, ADR-6HBXCFGN);
   `ConstAddressTest` (pointers made from numbers, `REG8(0x210B + i)`, cannot run on the PC, so
   it runs them in dampf's emulator on WRAM addresses and compares with what C says).
 - **`BackendOutputTest`** freezes the back end's output: a hash of the assembly and the static
