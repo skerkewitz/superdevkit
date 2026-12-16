@@ -17,11 +17,11 @@ port pull requests already put their tests in `tests/` folders.
 - The Gradle task `dampfrTestsApart`, part of `check`, fails when a source file in `src` has a
   `#[cfg(test)]` module with a body, and names the file and line.
 - `dampfrOwnCoverage` keeps its rule as it is: it reads no Rust, it only leaves out files by their names.
-- The floors drop once, to what `dampfrOwnCoverage` then measures: asm 88.3 %, codegen 83.2 %, emu 33.0 %,
+- The floors drop once, to what `dampfrOwnCoverage` then measures: asm 88.7 %, codegen 83.9 %, emu 33.0 %,
   frontend 74.4 %, mir 77.8 %. They drop because test lines no longer count as code, not because anything is
   less tested: every test still runs. From then on they only rise again, as ADR-6HBRXJ9A says.
 - The aims, the shares the gates' programs reach, are measured again with `dampfrCoverage` under the same rule:
-  asm 90.0 %, codegen 95.1 %, emu 96.8 %, frontend 97.6 %, mir 92.7 %, all of dampfr 94.2 % (it was 94.6 % with
+  asm 90.4 %, codegen 95.2 %, emu 96.8 %, frontend 97.6 %, mir 92.7 %, all of dampfr 94.3 % (it was 94.6 % with
   the test lines).
 
 **Alternatives.**

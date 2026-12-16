@@ -40,10 +40,10 @@ something could not be settled from the code, the row says "unclear".
   |---|---:|---:|---:|
   | frontend | 4,648 | 74.4 % | 97.6 % |
   | mir | 10,491 | 77.8 % | 92.7 % |
-  | asm | 4,198 | 88.3 % | 90.0 % |
-  | codegen | 11,772 | 83.2 % | 95.1 % |
+  | asm | 4,198 | 88.7 % | 90.4 % |
+  | codegen | 11,772 | 83.9 % | 95.2 % |
   | emu | 1,907 | 33.0 % | 96.8 % |
-  | all | 33,016 | 78.0 % | 94.2 % |
+  | all | 33,016 | 78.3 % | 94.3 % |
 
   The aim is the last column. emu's 84.1 % in the first table came from a machine that had the single-step
   suites of the 65816 and the SPC700 in its cache, which no build downloads yet (batch 2): without their two
