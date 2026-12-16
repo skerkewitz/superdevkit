@@ -1,6 +1,6 @@
 # The studio's assets and how they relate
 
-Status: analysis, 2026-12-16; nothing of it is built. It follows the
+Status: decided (ADR-6HCWVW94), 2026-12-16; nothing of it is built. It follows the
 [brainstorm on the studio's asset model](brainstorm/studio-asset-model_2026-12-16.md), which decided
 that the studio offers assets that build on each other and behaviour made from drop-downs, all
 compiled to C, each part optional. That session listed image, sprite, animation, actor, map,
@@ -65,7 +65,9 @@ Screens            scene
 The game           scene flow · variables · save data · settings
 ```
 
-**What people make.** Pictures (PNG), samples (WAV), songs (Krautrecker's), text.
+**What people make.** Pictures (PNG), samples (WAV), songs (Krautrecker's), text. Pictures are drawn
+in any tool, and later in the studio's own pixel art editor, which also imports Aseprite's files
+(ADR-6HCXJQ9H).
 
 **SNES resources.** Palettes, tiles of 2, 4 or 8 bits a pixel, sprite tiles, tile maps, mode-7
 pictures, BRR samples. The build makes them from what people make and says why when the SNES cannot
@@ -155,14 +157,19 @@ and says "this scene needs 71 KB of VRAM" before anything runs, as dampf checks 
 the limits in view, a game made in the studio can go up to them instead of staying far below.
 Between two scenes the build knows what has to be uploaded, and can say how long the change takes.
 
-## Open decisions
+## Decisions
 
-1. **Scenes and actors as assets of their own** (GameMaker, GB Studio), not everything a scene
-   (Godot). Suggested: their own. On the SNES a scene decides the hardware's setup and an actor
-   lives in a pool, two different things.
-2. **SNES resources made by the build, pinned by an expert when wanted.** Suggested as above.
-3. **Scene types as in GB Studio, or not.** Here the player's actor kind decides how he moves, so a
-   scene needs only its camera. Suggested: no scene types.
-4. **How a scene takes its maps**: one map, or a list played in order (rounds), or chosen by an
-   event.
-5. **Where variables live**: all global, or some belonging to a scene and forgotten when it ends.
+Five questions this page left open were decided on 2026-12-16 (ADR-6HCWVW94):
+
+1. **Scenes and actor kinds are assets of their own** (as GameMaker and GB Studio have them), not
+   everything a scene (Godot). On the SNES a scene decides the hardware's setup and an actor lives
+   in a pool, two different things.
+2. **The build makes the SNES's resources; an expert may pin one.** The person who draws never has
+   to see a palette, and the expert keeps control where it counts.
+3. **No scene types that run a scene.** Choosing "platformer" for a new scene only fills in
+   defaults (the camera, a player with platformer movement), which can all be changed. The actor
+   kinds decide how things move.
+4. **A scene takes a list of maps,** played in order by default; an event can choose one (a secret
+   room, a level select).
+5. **Variables are global, or belong to a scene** and start anew with it. Since one scene runs at a
+   time, the variables of different scenes may share memory. Any variable can be marked as saved.
