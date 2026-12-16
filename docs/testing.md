@@ -378,7 +378,9 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   `dampfrClippy` lets no warning of clippy through; `dampfrOwnCoverage` fails when the share of a crate's
   lines that these unit tests run, without the programs of the `dampfr...Diff` tasks, falls below its floor
   in `compiler/dampfr/coverage-floors.txt` (ADR-6HBRXJ9A; it needs `llvm-profdata` and `llvm-cov`, which CI
-  installs with rustup's `llvm-tools`); `dampfrVersion` checks that dampfr's version in
+  installs with rustup's `llvm-tools`). It counts no test code: the files of the tests, `tests.rs` and
+  `tests/`, are left out, and `dampfrTestsApart` fails when a test module in `src` is a block inside its source
+  file instead of a `tests.rs` of its own (ADR-6HDA8QTS). `dampfrVersion` checks that dampfr's version in
   `compiler/dampfr/Cargo.toml` is the one of `build.gradle.kts`. The rules and the ones switched off are in
   `compiler/dampfr/Cargo.toml` (`unsafe` is forbidden), the Rust version CI uses in
   `compiler/dampfr/rust-toolchain.toml`. Without Cargo all tasks of dampfr are skipped; in CI that is an

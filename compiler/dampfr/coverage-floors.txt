@@ -1,12 +1,12 @@
 # The least share of each crate's lines that dampfr's own tests run, in per cent, rounded down to a tenth:
-# `cargo test` alone, without the programs of the dampfr...Diff tasks (dampfrOwnCoverage, ADR-6HBRXJ9A). A pull
-# request that adds tests raises its crate's floor to what it reached, and none lowers one. The aim is at least
-# the share the gates' programs reach (dampfrCoverage on 2026-12-15): asm 90.9, codegen 96.1, emu 96.6,
-# frontend 97.8, mir 92.5. Left out until a build downloads them: the tests of the single-step suites of the 65816
-# and the SPC700 (`..._matches_the_suite`), which run only where the suites are in ~/.cache/dampf; with them emu
-# reached 84.0 on 2026-12-15.
-asm 89.5
-codegen 86.9
-emu 36.4
-frontend 75.3
-mir 77.9
+# `cargo test` alone, without the programs of the dampfr...Diff tasks (dampfrOwnCoverage, ADR-6HBRXJ9A), and without
+# the files of the tests, tests.rs and tests/ (ADR-6HDA8QTS). A pull request that adds tests raises its crate's
+# floor to what it reached, and none lowers one. The aim is at least the share the gates' programs reach
+# (dampfrCoverage on 2026-12-16): asm 90.0, codegen 95.1, emu 96.8, frontend 97.6, mir 92.7. Left out until a build
+# downloads them: the tests of the single-step suites of the 65816 and the SPC700 (`..._matches_the_suite`), which
+# run only where the suites are in ~/.cache/dampf.
+asm 88.3
+codegen 83.2
+emu 33.0
+frontend 74.4
+mir 77.8

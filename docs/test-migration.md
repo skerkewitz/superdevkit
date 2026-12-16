@@ -31,10 +31,23 @@ something could not be settled from the code, the row says "unclear".
   | all | 37,510 | 78.9 % | 94.6 % |
 
   Since then, `dampfrOwnCoverage` holds each crate to a floor that starts at its share in the column "Own
-  tests", rounded down to a tenth (codegen 86.2 %), and that only rises (ADR-6HBRXJ9A). The aim is the last
-  column. emu's 84.1 % came from a machine that had the single-step suites of the 65816 and the SPC700 in its
-  cache, which no build downloads yet (batch 2): without their two tests it is 31.2 %, and all of dampfr
-  76.0 %. That is where emu's floor starts.
+  tests", rounded down to a tenth, and that only rises (ADR-6HBRXJ9A). Those shares counted the test modules
+  inside the source files as code. Since 2026-12-16 every test module is a file of its own, the files of the
+  tests count no longer, and the floors dropped once (ADR-6HDA8QTS): not because anything got less tested, but
+  because the test lines left the count. On that day, with the batch 1 ports merged so far:
+
+  | Crate | Lines | Own tests (the floor) | With the gates' programs (the aim) |
+  |---|---:|---:|---:|
+  | frontend | 4,648 | 74.4 % | 97.6 % |
+  | mir | 10,491 | 77.8 % | 92.7 % |
+  | asm | 4,198 | 88.3 % | 90.0 % |
+  | codegen | 11,772 | 83.2 % | 95.1 % |
+  | emu | 1,907 | 33.0 % | 96.8 % |
+  | all | 33,016 | 78.0 % | 94.2 % |
+
+  The aim is the last column. emu's 84.1 % in the first table came from a machine that had the single-step
+  suites of the 65816 and the SPC700 in its cache, which no build downloads yet (batch 2): without their two
+  tests it was 31.2 %, and all of dampfr 76.0 %. That is where emu's floor started.
 
 - **The Java side.** 140 classes in `compiler/dampf/src/test/java` (128) and `cli/src/test/java` (12),
   21,213 lines, with 590 methods marked `@Test`, `@ParameterizedTest` or `@TestFactory`. Together they ran
