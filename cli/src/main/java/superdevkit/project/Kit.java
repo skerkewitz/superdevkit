@@ -86,20 +86,37 @@ public record Kit(Path home) {
     }
 
     Path dampfr(Path installation, String system) throws Build.Failure {
-        String program = system.toLowerCase(Locale.ROOT).startsWith("windows") ? "dampfr.exe" : "dampfr";
+        return program("dampfr", "compiler/dampfr/target/release", installation, system);
+    }
+
+    /**
+     * superdevkit-game, the studio's asset compiler (ADR-6HCWVW94), for a project with [assets]: where
+     * {@link #dampfr()} looks, with server/target/release in a repository of the kit.
+     */
+    public Path game() throws Build.Failure {
+        return game(installation(), System.getProperty("os.name"));
+    }
+
+    Path game(Path installation, String system) throws Build.Failure {
+        return program("superdevkit-game", "server/target/release", installation, system);
+    }
+
+    /** A program Cargo builds: in the installation's bin/, else in the repository's {@code built}; NAME.exe on Windows. */
+    private Path program(String name, String built, Path installation, String system) throws Build.Failure {
+        String program = system.toLowerCase(Locale.ROOT).startsWith("windows") ? name + ".exe" : name;
         List<Path> places = new ArrayList<>();
         if (installation != null) {
             places.add(installation.resolve("bin").resolve(program));
         }
         if (SourceStamp.isRepository(home)) {
-            places.add(home.resolve("compiler/dampfr/target/release").resolve(program));
+            places.add(home.resolve(built).resolve(program));
         }
         for (Path p : places) {
             if (Files.isRegularFile(p)) {
                 return p;
             }
         }
-        throw new Build.Failure("no dampfr" + (places.isEmpty() ? "" : " at " + String.join(" or ", places.stream().map(Path::toString).toList()))
+        throw new Build.Failure("no " + name + (places.isEmpty() ? "" : " at " + String.join(" or ", places.stream().map(Path::toString).toList()))
                 + ": it is built with Cargo (./gradlew installDist in the kit's repository, with Rust installed)");
     }
 

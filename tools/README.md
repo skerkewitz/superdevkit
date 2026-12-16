@@ -26,7 +26,8 @@ identical 8 x 8 tiles once, at most 256, the map of 128 tiles a row). It writes 
 `NAME_tiles[]`, `NAME_pal[]`, `NAME_TILE_COUNT`, `NAME_TILES_SIZE`, `NAME_PAL_SIZE`, and for mode 7
 `NAME_map[]`, `NAME_MAP_SIZE`, `NAME_PAL_FIRST`. A project names its pictures in `superdevkit.toml`
 (`[graphics]`). The level converter is `superdevkit map` ([map_lab.md](map_lab.md#from-the-level-file-into-the-game),
-`[levels]`), the sound converter is `superdevkit sfx` ([docs/sound.md](../docs/sound.md)).
+`[levels]`), the sound converter is `superdevkit sfx` ([docs/sound.md](../docs/sound.md)), and the studio's asset files
+(`[assets]`) are compiled by `superdevkit-game` ([docs/studio-asset-files.md](../docs/studio-asset-files.md)).
 
 The converters' tests are Java (`Png2SnesTest`, `MapToCTest`, `SfxTest`). The tests of the BRR Lab, the Pixel Lab and the Map Lab are Playwright tests in a browser,
 in [`lab_test`](lab_test/README.md) (`BrrLabTest` runs them). [`web_check`](web_check/README.md)

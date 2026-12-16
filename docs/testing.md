@@ -172,6 +172,12 @@ the assembly beside the ROM was written). A game with a warning and then with er
 with both. Without dampfr built (no Cargo) it skips, in CI it fails; CI runs it on Windows too.
 `dev/check_release.sh` and `dev/check_release.ps1` do the same with the zip's `hello`.
 
+The examples made with the studio's assets (`examples/studio`, [studio-catchme-slice.md](studio-catchme-slice.md))
+are played by `StudioExamplesTest` as `ExamplesTest` plays the others, with the asset compiler
+`superdevkit-game` in their build; then the plain example of the same name is played from a copy in
+`build/studio-examples`, and the desktop's screenshots of the two must be the same, pixel for pixel. Without
+`superdevkit-game` built (no Cargo) it skips, in CI it fails.
+
 Where emcc runs, raylib was fetched for the web and Playwright is installed in
 [tools/web_check](../tools/web_check/README.md), each example is also built for the web and its
 check played in headless Chromium: the web's `main` takes `--check` like the desktop's, and

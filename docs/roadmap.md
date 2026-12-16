@@ -180,7 +180,9 @@ Later, bigger pieces (an ADR when decided):
   CatchMe made again in the studio, next to the hand-written one, then Steinschlag and Er-Tüp. The
   Map Lab's objects wait for it (ADR-6HCWVW94; [brainstorm](brainstorm/studio-asset-model_2026-12-16.md);
   the assets and how they relate: [studio-assets.md](studio-assets.md); the slice's plan, in four steps:
-  [studio-catchme-slice.md](studio-catchme-slice.md)).
+  [studio-catchme-slice.md](studio-catchme-slice.md)). Step 1, the data, is done: animations, kinds of
+  actor, pools, spawn points, variables and save RAM as asset files ([studio-asset-files.md](studio-asset-files.md)),
+  `examples/studio/catchme` built from them; next, step 2, the behaviour.
 - **A level editor that compiles pictures to tiles,** the first big lab of the studio: levels
   built from smart objects (stretched like a 9-patch, with random variants and colour styles)
   placed to the pixel, and the build makes the tiles, palettes and maps or says why the SNES
