@@ -69,6 +69,9 @@ jobs:
           distribution: temurin
           java-version: 25
       - uses: gradle/actions/setup-gradle@v5
+      - uses: actions/setup-node@v5   # the studio's page, which the installation has (ADR-6HEFQG2N)
+        with:
+          node-version: 24
       - name: The Rust of compiler/dampfr/rust-toolchain.toml (mimalloc builds with Visual Studio's cl)
         run: rustup toolchain install && cargo --version
         working-directory: compiler/dampfr

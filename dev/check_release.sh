@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks a Linux release zip the way a user gets it: unpacks it into a folder with a space in its
 # name and builds an example for the SNES and the desktop with what the zip holds; for the SNES also
-# with compiler = "dampfr", which must write what dampf writes (ADR-6HB5FPXW). JAVA_HOME points
+# with compiler = "dampfr", which must write what dampf writes (ADR-6HB5FPXW). It starts the studio on
+# the example, which must serve its page and find the zip's command (ADR-6HEFQG2N). JAVA_HOME points
 # nowhere, so a launcher that does not take the zip's own Java fails. Windows: check_release.ps1.
 #
 #   dev/check_release.sh build/release/superdevkit-<version>-linux-x64.zip
@@ -41,6 +42,16 @@ for f in build/snes-dampf/*; do
     esac || { echo "dampfr wrote another $n than dampf" >&2; exit 1; }
 done
 sed -i '1d' superdevkit.toml
+# the studio: its page from the zip, and the zip's command for building the game
+"$home/bin/superdevkit" studio . --no-open > "$tmp/studio.log" 2>&1 &
+for _ in $(seq 60); do grep -q 'http://127.0.0.1' "$tmp/studio.log" && break; sleep 0.5; done
+url=$(grep -o 'http://127.0.0.1:[0-9]*/?token=[0-9a-f]*' "$tmp/studio.log") || { cat "$tmp/studio.log"; echo "the studio did not start" >&2; exit 1; }
+page=$(curl -sf "$url" || true)
+project=$(curl -sf -H "Authorization: Bearer ${url##*token=}" "${url%%/\?*}/api/project" || true)
+pkill -f -- "$home/bin/superdevkit-studio" || true
+wait || true
+[[ $page == *"<title>superdevkit studio</title>"* ]] || { echo "the studio served no page" >&2; exit 1; }
+[[ $project == *'"superdevkit":true'* ]] || { echo "the studio found no superdevkit command: $project" >&2; exit 1; }
 log=$("$home/bin/superdevkit" build linux)
 echo "$log"
 [[ -x build/linux/hello ]] || { echo "no desktop program" >&2; exit 1; }

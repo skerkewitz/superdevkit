@@ -168,8 +168,8 @@ Later, bigger pieces (an ADR when decided):
   ([studio-pixel-editor.md](studio-pixel-editor.md)), of which four are built: the Pixels view, which draws
   pictures and sprite files in layers and animates the sprites, the sprite file, whose sheet the build makes
   of its layers (ADR-6HE1YR61), the import of Aseprite's files (ADR-6HE5WV09), and selections, shading and
-  frames moved; next what the artist asks for; and the explorer. Open: how the studio gets into the
-  release (until then `tools/brr_lab.html` and `tools/map_lab.html` stay), the room the songs of Krautrecker's leave for the effects
+  frames moved; next what the artist asks for; and the explorer. Every release has the studio, started by
+  `superdevkit studio` (ADR-6HEFQG2N). Open: when `tools/brr_lab.html` and `tools/map_lab.html` go, the room the songs of Krautrecker's leave for the effects
   in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y), and the build brings them into the games

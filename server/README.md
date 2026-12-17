@@ -8,19 +8,25 @@ which the Map Lab uses, the asset compiler ([game/](game/README.md)), which `sup
 project with `[assets]` and the Game view checks with, and the JSON reader they share (`json/`).
 
 ```
+superdevkit studio [PROJECT] [...]   # the kit's command starts the installation's bin/superdevkit-studio
 cargo run -- path/to/game            # or, in the game's folder: cargo run --manifest-path .../server/Cargo.toml
 superdevkit-studio [--port N] [--web DIR] [--no-open] [--poll] [--no-host-check] [--superdevkit CMD] [PROJECT]
 ```
 
+Every release has it (ADR-6HEFQG2N): `./gradlew installDist` puts the program, built with `cargo build
+--release` (`studioServerBuild`), into `bin/` and the page (`studioWebBuild`) into `studio/` of the
+installation, and `superdevkit studio` starts it with the arguments as they are.
+
 It opens PROJECT, a folder with `superdevkit.toml` (the current one without), prints an address such as
 `http://127.0.0.1:41234/?token=…` and opens it in the browser (`BROWSER` names another program,
-`BROWSER=true` none; from WSL, Windows' browser). Without `--web` it serves `studio/dist` of this
-repository, which `npm run build` in `studio/` makes. `--poll` asks the files for changes every second, for
+`BROWSER=true` none; from WSL, Windows' browser). Without `--web` it serves `studio/` of the superdevkit
+home whose `bin/` holds the program, else `studio/dist` of this repository, which `npm run build` in
+`studio/` makes. `--poll` asks the files for changes every second, for
 a folder where the system does not report them (under WSL, a Windows folder in `/mnt`).
 
 It builds and runs the game with the kit's own command, `superdevkit`: the one `--superdevkit` names, else
-the one `./gradlew installDist` put into this repository (`build/install/superdevkit/bin`), else
-`superdevkit` on the PATH. It prints which one it uses, or that it found none.
+the one beside the program (`bin/` of a home), else the one `./gradlew installDist` put into this repository
+(`build/install/superdevkit/bin`), else `superdevkit` on the PATH. It prints which one it uses, or that it found none.
 
 ## Building and running
 

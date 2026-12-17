@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import type { Job } from './api';
-import { lineKind, pieces } from './output';
+import { lineKind, pieces } from './outputText';
 
 interface Props {
   job: Job | null;

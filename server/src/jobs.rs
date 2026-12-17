@@ -244,13 +244,17 @@ async fn read_lines(from: impl AsyncRead + Unpin, to: mpsc::UnboundedSender<Stri
     }
 }
 
-/// The kit's command: the one named, else the one `./gradlew installDist` put into the kit's repository
-/// this server was built from, else `superdevkit` on the PATH; None without any.
-pub fn find_command(named: Option<PathBuf>, repository: &Path) -> Option<PathBuf> {
+/// The kit's command: the one named, else the one beside this server's program (`beside`, the bin/ of a
+/// superdevkit home, where a release has both), else the one `./gradlew installDist` put into the kit's
+/// repository this server was built from, else `superdevkit` on the PATH; None without any.
+pub fn find_command(named: Option<PathBuf>, beside: Option<&Path>, repository: &Path) -> Option<PathBuf> {
     if named.is_some() {
         return named;
     }
     let file = if cfg!(windows) { "superdevkit.bat" } else { "superdevkit" };
+    if let Some(home) = beside.map(|dir| dir.join(file)).filter(|p| p.is_file()) {
+        return Some(home);
+    }
     let installed = repository.join("build/install/superdevkit/bin").join(file);
     if installed.is_file() {
         return Some(installed.canonicalize().unwrap_or(installed));
@@ -269,7 +273,26 @@ pub fn desktop_target() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::without_root;
+    use super::{find_command, without_root};
+
+    #[test]
+    fn the_command_beside_the_server_comes_before_the_repositorys() {
+        let home = tempfile::tempdir().unwrap();
+        let repository = tempfile::tempdir().unwrap();
+        let file = if cfg!(windows) { "superdevkit.bat" } else { "superdevkit" };
+        let installed = repository.path().join("build/install/superdevkit/bin");
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join(file), "").unwrap();
+        let bin = home.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        // none beside it yet: the repository's
+        let found = find_command(None, Some(&bin), repository.path()).unwrap();
+        assert!(found.ends_with(format!("build/install/superdevkit/bin/{file}")), "{}", found.display());
+        std::fs::write(bin.join(file), "").unwrap();
+        assert_eq!(find_command(None, Some(&bin), repository.path()), Some(bin.join(file)));
+        let named = std::path::PathBuf::from("my-superdevkit");
+        assert_eq!(find_command(Some(named.clone()), Some(&bin), repository.path()), Some(named));
+    }
 
     #[test]
     fn the_root_is_taken_out_of_a_line() {

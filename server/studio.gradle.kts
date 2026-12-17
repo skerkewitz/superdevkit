@@ -64,6 +64,23 @@ tasks.register("studioGameBuild") {
     }
 }
 
+// superdevkit-studio, the server, which `superdevkit studio` starts: the installation has it in bin/ and the
+// page in studio/ (cli/build.gradle.kts), so that a release starts the studio (ADR-6HEFQG2N)
+tasks.register("studioServerBuild") {
+    group = "build"
+    description = "Builds the studio's server, superdevkit-studio (cargo build --release)"
+    val log = layout.buildDirectory.file("studioServerBuild/output.txt")
+    inputs.files(studioServerSources)
+    val exe = if (System.getProperty("os.name").lowercase().startsWith("windows")) ".exe" else ""
+    outputs.file(studioServer.file("target/release/superdevkit-studio$exe"))
+    outputs.file(log)
+    onlyIf { studioToolAvailable(studioServer, "cargo") }
+    doLast {
+        val out = log.get().asFile.also { it.delete() }
+        if (studioRun(studioServer, out, "cargo", "build", "--release", "-p", "superdevkit-studio") != 0) failWithLog(name, out, "cargo build")
+    }
+}
+
 val studioServerTest = tasks.register("studioServerTest") {
     group = "verification"
     description = "Runs the studio server's tests (cargo test in server/)"
@@ -110,26 +127,44 @@ val studioServerClippy = tasks.register("studioServerClippy") {
 
 val studioWebSources = fileTree(studioWeb) { exclude("node_modules/**", "dist/**") }
 
+// npm is npm.cmd on Windows, which a process started without a shell does not find by its bare name
+val npm = if (System.getProperty("os.name").lowercase().startsWith("windows")) arrayOf("cmd", "/c", "npm") else arrayOf("npm")
+
 // the page: npm ci when the lock file is newer than what is installed, then the type check and the build
-// (npm run build: tsc and vite build, into studio/dist, which the server serves) and the tests (vitest)
-val studioWebCheck = tasks.register("studioWebCheck") {
-    group = "verification"
-    description = "Type-checks, builds and tests the studio's page (studio/: npm ci, npm run build, npm test)"
-    val log = layout.buildDirectory.file("studioWebCheck/output.txt")
+// (npm run build: tsc and vite build, into studio/dist, which the server serves and the installation copies)
+val studioWebBuild = tasks.register("studioWebBuild") {
+    group = "build"
+    description = "Type-checks and builds the studio's page (studio/: npm ci, npm run build)"
+    val log = layout.buildDirectory.file("studioWebBuild/output.txt")
     inputs.files(studioWebSources)
     outputs.file(log)
     outputs.dir(studioWeb.dir("dist"))
-    onlyIf { studioToolAvailable(studioWeb, "npm") }
+    onlyIf { studioToolAvailable(studioWeb, *npm) }
     doLast {
         val out = log.get().asFile.also { it.delete() }
         val installed = studioWeb.file("node_modules/.package-lock.json").asFile
         if (!installed.exists() || installed.lastModified() < studioWeb.file("package-lock.json").asFile.lastModified()) {
-            if (studioRun(studioWeb, out, "npm", "ci", "--no-audit", "--no-fund") != 0) failWithLog(name, out, "npm ci")
+            if (studioRun(studioWeb, out, *npm, "ci", "--no-audit", "--no-fund") != 0) failWithLog(name, out, "npm ci")
         }
-        if (studioRun(studioWeb, out, "npm", "run", "build") != 0) failWithLog(name, out, "npm run build")
-        if (studioRun(studioWeb, out, "npm", "test") != 0) failWithLog(name, out, "npm test")
+        if (studioRun(studioWeb, out, *npm, "run", "build") != 0) failWithLog(name, out, "npm run build")
+        println("studioWebBuild: built studio/dist")
+    }
+}
+
+// and its tests (vitest)
+val studioWebCheck = tasks.register("studioWebCheck") {
+    group = "verification"
+    description = "Tests the studio's page (studio/: npm test), after its type check and build"
+    val log = layout.buildDirectory.file("studioWebCheck/output.txt")
+    dependsOn(studioWebBuild)
+    inputs.files(studioWebSources)
+    outputs.file(log)
+    onlyIf { studioToolAvailable(studioWeb, *npm) }
+    doLast {
+        val out = log.get().asFile.also { it.delete() }
+        if (studioRun(studioWeb, out, *npm, "test") != 0) failWithLog(name, out, "npm test")
         val tests = Regex("Tests\\s+(\\d+) passed").findAll(out.readText()).lastOrNull()?.groupValues?.get(1) ?: "?"
-        println("studioWebCheck: built studio/dist, $tests tests passed")
+        println("studioWebCheck: $tests tests passed")
     }
 }
 

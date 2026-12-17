@@ -15,10 +15,14 @@ on:
       - NOTICE
       - cli/build.gradle.kts
       - cli/src/dist/**
+      - cli/src/main/java/superdevkit/Main.java
       - cli/src/main/java/superdevkit/project/Desktop.java
+      - cli/src/main/java/superdevkit/project/Kit.java
       - cli/src/main/java/superdevkit/project/Raylib.java
       - cli/src/main/java/superdevkit/project/Web.java
       - dev/check_release.*
+      - server/src/main.rs
+      - server/studio.gradle.kts
   workflow_dispatch:
 
 concurrency:
@@ -62,6 +66,9 @@ jobs:
       - name: Libraries of the desktop build
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q libgl1-mesa-dev libx11-dev
+      - uses: actions/setup-node@v5   # the studio's page in the zip (ADR-6HEFQG2N)
+        with:
+          node-version: 24
       - name: The pinned Rust, for dampfr in the zip (ADR-6HB5FPXW; on Windows mimalloc builds with Visual Studio)
         working-directory: compiler/dampfr
         run: rustup toolchain install

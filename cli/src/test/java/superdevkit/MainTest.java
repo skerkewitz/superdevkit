@@ -80,6 +80,10 @@ class MainTest {
         Run sfx = run(new String[] { "sfx", "--help" });
         assertEquals(0, sfx.status, sfx.err);
         assertTrue(sfx.out.contains("BRR"), sfx.out);
+
+        Run studio = run(new String[] { "studio", "--help" });
+        assertEquals(0, studio.status, studio.err);
+        assertTrue(studio.out.contains("usage: superdevkit studio") && studio.out.contains("--no-open"), studio.out);
     }
 
     @Test
