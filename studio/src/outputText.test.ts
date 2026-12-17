@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { jobStatus } from './Output';
-import { lineKind, pieces } from './output';
+import { lineKind, pieces } from './outputText';
 
 describe('places in a line of output', () => {
   it('become links with line and column', () => {

@@ -102,7 +102,7 @@ In Gradle, `studioWebBuild` runs `npm ci` when needed and the build, which the i
 | `src/main.tsx` | takes the token from the address and starts the app |
 | `src/App.tsx` | the window: the views, tree, tabs, the open documents, the actions on files, the changes on disk, building and running |
 | `src/Output.tsx` | the output of the last build or run |
-| `src/output.ts` | the places in a line of output, and how a line reads (error, warning) |
+| `src/outputText.ts` | the places in a line of output, and how a line reads (error, warning); not `output.ts`, which Windows would take for `Output.tsx` |
 | `src/Tree.tsx` | the tree of the project's files |
 | `src/Editor.tsx` | CodeMirror with the studio's colours |
 | `src/SoundLab.tsx` | the Sound view: its state (`useSound`), the sound explorer and the BRR Lab |
