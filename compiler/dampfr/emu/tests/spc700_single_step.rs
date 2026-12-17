@@ -4,12 +4,13 @@
 //! read or a write and its address, or an idle cycle. Dummy reads are in that, which the timers need (a
 //! read of a counter clears it).
 //!
-//! The tests are the files Java's test downloads into ~/.cache/dampf/spc700-tests (`./gradlew test
-//! -PcpuTests`: the first ~200 KB of each opcode's file); without them there is nothing to run, and the
-//! test says so.
+//! The tests are the first 200,000 bytes of each opcode's file of the suite, at the commit in
+//! `single-step-suites.txt`, which the build downloads (`suite::files`); a `cargo test` of its own without
+//! them says so and passes.
+
+mod suite;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use dampfr_emu::spc700::{Spc700, SpcBus};
 
@@ -134,17 +135,12 @@ fn tests(raw: &str) -> Vec<&str> {
 
 #[test]
 fn every_opcode_matches_the_suite() {
-    let folder = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".cache/dampf/spc700-tests");
-    if !folder.is_dir() {
-        eprintln!("skipped: no {}", folder.display());
-        return;
-    }
+    let Some(files) = suite::files("spc700") else { return };
     let mut run = 0;
     let mut failures = Vec::new();
-    for op in 0..=255 {
-        let Ok(raw) = std::fs::read_to_string(folder.join(format!("{op:02x}.part.json"))) else { continue };
+    for (op, raw) in files.iter().enumerate() {
         let mut failed = Vec::new();
-        for test in tests(&raw) {
+        for test in tests(raw) {
             run += 1;
             let wrong = differences(test);
             if !wrong.is_empty() {
@@ -157,4 +153,5 @@ fn every_opcode_matches_the_suite() {
     }
     println!("SPC700 tests run: {run}, opcodes failing: {}", failures.len());
     assert!(failures.is_empty(), "{} opcode(s) fail:\n{}", failures.len(), failures.join("\n"));
+    assert!(run > 0, "no tests in the suite's files");
 }
