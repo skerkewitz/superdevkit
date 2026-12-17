@@ -183,7 +183,7 @@ fn verify_function(module: &Module, f: &Function, errors: &mut Vec<String>) {
                         error(
                             f, Some(bid), Some(*iid),
                             &format!("uses {} where its definition does not dominate the use",
-                                instr_text_bare(f, *d)),
+                                crate::printer::value_name(f, *d)),
                             errors,
                         );
                     }

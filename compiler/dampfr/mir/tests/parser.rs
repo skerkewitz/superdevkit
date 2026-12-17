@@ -1,43 +1,7 @@
-//! MirParser tests. Every exec test the slice-2 lowerer accepts must round-trip through
-//! `print → parse → print`, producing byte-for-byte identical MIR text the second time. If
-//! the printer and parser disagree on any format detail, this test flags it.
+//! MirParser tests on hand-written MIR. The round trip of every execution test (`print → parse → print`, the same
+//! text the second time) is in `mir_text.rs`.
 
 use dampfr_mir::{parser, printer, verifier};
-use std::sync::Arc;
-
-fn lower_from_c(path: &str) -> dampfr_mir::mir::Module {
-    let src = dampfr_frontend::pp::preprocess(path, &dampfr_frontend::pp::Options::default()).unwrap_or_else(|e| panic!("{e}"));
-    let file = Arc::new(path.to_string());
-    let toks = dampfr_frontend::lex::lex(&src, file).expect("lex");
-    let mut prog = dampfr_frontend::parse::parse(toks).expect("parse");
-    dampfr_frontend::check::check(&mut prog).expect("check");
-    dampfr_mir::lower::lower(&prog)
-}
-
-#[test]
-fn round_trip_known_passing() {
-    let tests = [
-        "bitops",
-        "c23_binary_literals",
-        "c23_digit_separators",
-        "c23_static_assert",
-        "c23_typeof",
-        "compare",
-        "regress_phi_overlap",
-        "regress_phi_through_cast",
-        "wrap8",
-    ];
-    for t in &tests {
-        let path = format!("../../dampf/src/test/resources/exec/{t}.c");
-        let module = lower_from_c(&path);
-        let text1 = printer::print(&module);
-        let parsed = parser::parse(&text1);
-        let errors = verifier::check(&parsed);
-        assert!(errors.is_empty(), "{t} verifier errors after parse: {:#?}", errors);
-        let text2 = printer::print(&parsed);
-        assert_eq!(text1, text2, "{t}: round-trip output differs");
-    }
-}
 
 #[test]
 fn parses_hand_written_module() {

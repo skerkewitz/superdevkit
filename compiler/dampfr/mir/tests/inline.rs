@@ -77,7 +77,7 @@ fn run(m: &Module) -> i64 {
 fn a_small_function_is_inlined_and_the_result_stays_the_same() {
     let plain = parse(&format!("{PROGRAM}{SETTER}"));
     let mut inlined = parse(&format!("{PROGRAM}{SETTER}"));
-    optimizer::run(&mut inlined);
+    optimizer::run_verified(&mut inlined, true, &dampfr_mir::pass_limit::PassLimit::none());
     verify(&inlined);
     let count = function_text(&inlined, "_count");
     assert!(!count.contains("call"), "{count}");
@@ -160,7 +160,7 @@ fn a_large_function_called_once_in_a_loop_is_inlined_where_it_has_no_loop() {
         caller("_inLoop", "_plain", true), caller("_before", "_once", false), caller("_withLoop", "_looping", true)].concat();
     let plain = parse(&program);
     let mut inlined = parse(&program);
-    optimizer::run(&mut inlined);
+    optimizer::run_verified(&mut inlined, true, &dampfr_mir::pass_limit::PassLimit::none());
     verify(&inlined);
     assert!(!function_text(&inlined, "_inLoop").contains("call"), "a call in every round goes");
     assert!(function_text(&inlined, "_before").contains("call"), "a call outside a loop stays (above 150)");

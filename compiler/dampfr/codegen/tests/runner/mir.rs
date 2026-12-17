@@ -15,14 +15,15 @@ use super::pc::Values;
 /// The interpreter's limit, as in Java: a program that waits for an interrupt stops there.
 pub const MAX_STEPS: u64 = 200_000_000;
 
-/// The globals after `test_main`, as their types hold them; with `optimised`, after dampfr's MIR passes, and every
-/// value must lie in the range the analysis gives it (`ranges::checker`). A panic of the lowering, the passes, the
-/// checker or the interpreter (the step limit, an access it cannot make) is the error.
+/// The globals after `test_main`, as their types hold them; with `optimised`, after dampfr's MIR passes, with the
+/// verifier after each, and every value must lie in the range the analysis gives it (`ranges::checker`). A panic
+/// of the lowering, the passes, the verifier, the checker or the interpreter (the step limit, an access outside its
+/// object) is the error.
 pub fn run(program: &Program, globals: &[Observed], optimised: bool) -> Result<Values, String> {
     caught(|| {
         let mut module = dampfr_mir::lower::lower(program);
         if optimised {
-            dampfr_mir::optimizer::run(&mut module);
+            dampfr_mir::optimizer::run_verified(&mut module, true, &dampfr_mir::pass_limit::PassLimit::none());
         }
         values(&module, program, globals, optimised)
     })
