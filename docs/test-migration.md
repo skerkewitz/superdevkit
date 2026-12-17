@@ -79,7 +79,7 @@ is the number of test methods.
 | `dampf` (top level) | 16 | 4 | 5 | | | 7 |
 | `dampf.frontend` | 7 | 6 | 1 | | | |
 | `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
-| `dampf.exec` | 24 | 2 | 21 | 1 | | |
+| `dampf.exec` | 24 | 5 | 18 | 1 | | |
 | `dampf.mir` | 28 | 20 | 8 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | 5 | 3 | | | |
@@ -91,7 +91,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **57** | **49** | **1** | **1** | **32** |
+| **all** | **140** | **60** | **46** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -114,14 +114,14 @@ first").
 
 | Class | Tests | Checks | dampfr today | Decision |
 |---|---:|---|---|---|
-| ExecutionTest | 1 | every `exec/*.c` (108) gives the PC's globals: naive ROM, MIR ROM, ROM with an arbitrary block layout, MIR interpreter before and after the passes; timing bounds hold against measured cycles | `codegen/tests/exec.rs`: dampfr's ROM of all 108 in dampfr-emu against clang. The naive and the layout builds are dropped (ADR-6HFM8VQA) | port: the timing bounds (next in batch 3), the MIR interpreter's runs (batch 4) |
-| EmulatorRunner | 0 | helper: runs a ROM to `$21FB` and reads the globals; measures every call against its bounds and `DAMPF_BUDGET` | `codegen/tests/runner/snes.rs`: `dampfr build`, the run to `$21FB`, the globals by the `.lbl` file | port: measuring every call (`Snes::run_with`), next in batch 3 |
+| ExecutionTest | 1 | every `exec/*.c` (108) gives the PC's globals: naive ROM, MIR ROM, ROM with an arbitrary block layout, MIR interpreter before and after the passes; timing bounds hold against measured cycles | `codegen/tests/exec.rs`: dampfr's ROM of all 108 in dampfr-emu against clang, and every call within its bounds. The naive and the layout builds are dropped (ADR-6HFM8VQA) | port: the MIR interpreter's runs (batch 4) |
+| EmulatorRunner | 0 | helper: runs a ROM to `$21FB` and reads the globals; measures every call against its bounds and `DAMPF_BUDGET` | `codegen/tests/runner/snes.rs`: `dampfr build`, the run to `$21FB`, the globals by the `.lbl` file; `runner/timing.rs`: every call measured through `Snes::run_with` | covered |
 | MesenRunner | 0 | helper: runs a ROM headless in Mesen with a Lua script (only where `.mesen/` exists, not in CI) | nothing | port: optional part of the runner; `withPpuCheck` is unused |
 | PcReference | 0 | helper: the C program with a harness, built by clang with UBSan at -O0 and again at -O1; batches | `codegen/tests/runner/pc.rs`: `run`, `run_all`, and `Batch`, which runs alone what fails in a batch | covered |
 | PcReferenceTest | 7 | the PC harness itself: UBSan stops a run and a batch, a bad program is named, refused programs are left out | `codegen/tests/pc_reference.rs`: 6 of the 7 | port: `generatedProgramsInABatch`, with the generators |
 | Observed | 0 | helper: every writable global flattened into path, type, label and initial value | `codegen/tests/runner/observed.rs`, from dampfr-frontend's AST | covered |
 | MirRunner | 0 | helper: MIR interpreter before and after the optimizer, with `Ranges.checker` | `dampfr-mir run` (before the passes only) | port: needs a run of the optimised MIR, the ranges checker and the object check in dampfr-mir |
-| Timing | 0 | helper: measured cycles within the static bounds and the budgets | dampfrTimingDiff (with dampf) | port: the runner; needs the instruction hook |
+| Timing | 0 | helper: measured cycles within the static bounds and the budgets | `codegen/tests/runner/timing.rs`, in every execution test; `codegen/tests/call_timing.rs` checks that a call over its budget or outside its bounds is reported | covered |
 | RandomProgramTest | 4 | 170 generated programs a build (four generators; one gets new seeds every day) against the PC, the MIR interpreter, both ROMs and the timing | none runs; dampfrRefusedDiff only checks that dampfr accepts seeds 1 to 10 | port: `codegen/tests/random.rs`; generators in Rust with a copy of `java.util.Random`, so seed N stays the same program |
 | RandomReference | 0 | helper: batches of 25 programs for clang | nothing | port, with RandomProgramTest |
 | RandomSoak | 0 | the program behind `dev/random_soak.sh` | nothing | port: an ignored test or a binary; the script changes |
@@ -134,7 +134,7 @@ first").
 | StyleGuideTest | 1 | 24 rules of the C guide: the claim holds on the worst cases, the values are the PC's, the guide's table equals what is measured | preprocessed only | port: reads `style/*.c` and `lib/C_STYLE.md`, which is already the stored answer |
 | BackendOutputTest | 1 | frozen hashes of the assembly and timing of every exec test, 20 random programs and the examples (`backend-output.txt`, 661 lines, 35,434 bytes); every module reads back as LIR and passes the verifier; dampf's own assembler and linker against ca65 and ld65; worst cases against `cost-baseline.txt` (1,093 lines, 30,030 bytes) | dampfrRomDiff, dampfrExamplesDiff, dampfrLirTextDiff (with dampf) | reference: the hashes of dampfr's output for the MIR code generator (288 lines, about 15 KB) and `cost-baseline.txt`, kept as dampfr's files. The LIR read-back is a port (needs the verifier, open question 2). ca65/ld65: open question 5 |
 | DbgMeaning | 0 | helper: what a debug file says, apart from ids and order | ExampleDiff compares the `.dbg` text with dampf's | port only with the ca65/ld65 comparison, otherwise obsolete |
-| ConstAddressTest | 2 | pointers made of constant numbers use long addressing and read the right values | nothing; the programs are in no fixture | port: `codegen/tests/const_address.rs`; dampfr-emu has what it needs |
+| ConstAddressTest | 2 | pointers made of constant numbers use long addressing and read the right values | `codegen/tests/const_address.rs`: the same 2 | covered |
 | ExamplesTimingTest | 1 | the 12 examples for 3,000 frames: every call within its bounds and budget | dampfrExamplesDiff (with dampf) | port, with the example tests; needs the instruction hook |
 | PairLoopsBench | 1 | a measurement of `pair_loops.c` in five variants | nothing | port: an ignored test; dampfr-emu has what it needs. Low priority |
 | ReferenceFunctionsTest | 1 | ertuep with its hand-written functions (`--replace`): checked against their C bodies, then plays `check.txt` with the same checksums | `--replace` and the assembly check exist; no gate builds this | port: needs ExampleCheck in dampfr-emu |

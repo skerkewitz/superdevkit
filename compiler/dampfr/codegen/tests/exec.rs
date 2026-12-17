@@ -1,7 +1,9 @@
 //! The execution tests: every program of `compiler/dampf/src/test/resources/exec` runs on the PC, built by clang,
 //! and on the SNES, built by dampfr and run in dampfr-emu, and all its globals must have the same values after
-//! `test_main` (ADR-6FD2DGP0). The PC and the SNES side of `dampf.exec.ExecutionTest`; the program is built once,
-//! with dampfr's only code generator, the one from MIR (ADR-6HFM8VQA). `DAMPFR_EXEC=name` runs only that program.
+//! `test_main` (ADR-6FD2DGP0); then every call must lie within the static bounds of the timing report and its
+//! DAMPF_BUDGET, measured in the emulator. The PC and the SNES side of `dampf.exec.ExecutionTest`; the program is
+//! built once, with dampfr's only code generator, the one from MIR (ADR-6HFM8VQA). `DAMPFR_EXEC=name` runs only
+//! that program.
 
 mod runner;
 
@@ -9,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use runner::{observed, pc, snes};
+use runner::{observed, pc, snes, timing};
 
 fn programs() -> Vec<PathBuf> {
     let only = std::env::var("DAMPFR_EXEC").ok();
@@ -25,16 +27,17 @@ fn programs() -> Vec<PathBuf> {
 /// What differs between the PC and the SNES for one program, or why it could not run.
 fn check(source: &Path, work: &Path) -> Result<(), String> {
     std::fs::create_dir_all(work).unwrap();
-    let globals = observed::of(&runner::front_end(source)?);
+    let program = runner::front_end(source)?;
+    let globals = observed::of(&program);
     let built = snes::build(source, work)?;
     let on_pc = pc::wrap(&pc::run(source, "test_main", &globals, work)?, &globals);
     let (on_snes, _) = snes::run(&built, &globals)?;
     let differ: Vec<String> = on_pc.iter().zip(&on_snes).filter(|(a, b)| a != b)
         .map(|((path, pc), (_, snes))| format!("{path}: PC {pc}, SNES {snes}")).collect();
-    if differ.is_empty() {
-        return Ok(());
+    if !differ.is_empty() {
+        return Err(format!("{} of {} values differ: {}", differ.len(), on_pc.len(), differ.iter().take(8).cloned().collect::<Vec<_>>().join("; ")));
     }
-    Err(format!("{} of {} values differ: {}", differ.len(), on_pc.len(), differ.iter().take(8).cloned().collect::<Vec<_>>().join("; ")))
+    timing::check(&built, &program).map_err(|e| format!("timing: {e}"))
 }
 
 #[test]
