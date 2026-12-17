@@ -5,7 +5,7 @@
 use dampfr_frontend::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
-use dampfr_frontend::ast::{LineHdma, Program};
+use dampfr_frontend::ast::{LineHdma, Program, Stmt};
 use dampfr_frontend::source::SourcePos;
 use dampfr_mir::context_copies::Contexts;
 use dampfr_mir::lower::mir_label;
@@ -22,6 +22,8 @@ pub struct Limits {
     pub label: String,
     /// Where the function is defined.
     pub pos: SourcePos,
+    /// The line its body ends on (its closing brace); None without a body.
+    pub end_line: Option<u32>,
     /// DAMPF_BUDGET.
     pub budget: Option<i64>,
     /// SDEVKIT_IRQ_HDMA.
@@ -34,6 +36,10 @@ pub fn limits(program: &Program) -> Vec<Limits> {
         name: f.name.clone(),
         label: mir_label(&f.label),
         pos: f.definition_pos.clone(),
+        end_line: match &f.body {
+            Some(Stmt::Block { end, .. }) => Some(end.line),
+            _ => None,
+        },
         budget: f.budget,
         irq_hdma: f.irq_hdma,
     }).collect()
@@ -76,7 +82,7 @@ pub fn text(timing: &ModuleTiming, limits: &[Limits], contexts: &Contexts, asm: 
 fn text_ending(timing: &ModuleTiming, limits: &[Limits], contexts: &Contexts, asm: &[AsmFunction], without_code: &HashSet<String>,
     nl: &str) -> String {
     let row = |out: &mut String, first: &str, second: &str, rest: &str| row(out, first, second, rest, nl);
-    let notes = notes(timing, contexts, asm, without_code);
+    let notes = notes(timing, limits, contexts, asm, without_code);
     let mut out = HEADING.to_string();
     row(&mut out, "best", "worst", "function");
     let mut by_worst: Vec<(&String, &Bound)> = timing.bounds.iter().collect();
@@ -100,6 +106,16 @@ fn text_ending(timing: &ModuleTiming, limits: &[Limits], contexts: &Contexts, as
     out
 }
 
+/// Where a function inlined at every call is: `; game.c:12-30`, its file's name and the lines from its definition
+/// to the end of its body. Its copies are in its callers under these lines, and nothing else in the build's files
+/// says where it is (the compiler explorer of the studio finds them so). Java's `Compiler.lines`.
+fn lines(l: &Limits) -> String {
+    match l.end_line {
+        Some(end) => format!("; {}:{}-{end}", l.pos.file.rsplit('/').next().unwrap_or_default(), l.pos.line),
+        None => String::new(),
+    }
+}
+
 fn row(out: &mut String, first: &str, second: &str, rest: &str, nl: &str) {
     write!(out, "{first:>12} {second:>12}  {rest}{nl}").unwrap();
 }
@@ -109,11 +125,13 @@ fn cycles(worst: i64) -> String {
 }
 
 /// What stands in brackets behind a label.
-fn notes(timing: &ModuleTiming, contexts: &Contexts, asm: &[AsmFunction], without_code: &HashSet<String>) -> HashMap<String, String> {
+fn notes(timing: &ModuleTiming, limits: &[Limits], contexts: &Contexts, asm: &[AsmFunction], without_code: &HashSet<String>)
+    -> HashMap<String, String> {
     let mut notes: HashMap<String, String> = timing.unbounded_why.clone().into_iter().collect();
     for label in without_code {
         let why = notes.get(label).map_or(String::new(), |why| format!("{why}; "));
-        notes.insert(label.clone(), format!("{why}inlined at every call, no code of its own"));
+        let lines = limits.iter().find(|l| &l.label == label).map_or(String::new(), lines);
+        notes.insert(label.clone(), format!("{why}inlined at every call, no code of its own{lines}"));
     }
     for (interrupt, label) in &contexts.handlers {
         notes.insert(format!("dampf_{}", interrupt.key()),
