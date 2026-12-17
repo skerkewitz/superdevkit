@@ -127,6 +127,9 @@ val studioServerClippy = tasks.register("studioServerClippy") {
 
 val studioWebSources = fileTree(studioWeb) { exclude("node_modules/**", "dist/**") }
 
+// npm is npm.cmd on Windows, which a process started without a shell does not find by its bare name
+val npm = if (System.getProperty("os.name").lowercase().startsWith("windows")) arrayOf("cmd", "/c", "npm") else arrayOf("npm")
+
 // the page: npm ci when the lock file is newer than what is installed, then the type check and the build
 // (npm run build: tsc and vite build, into studio/dist, which the server serves and the installation copies)
 val studioWebBuild = tasks.register("studioWebBuild") {
@@ -136,14 +139,14 @@ val studioWebBuild = tasks.register("studioWebBuild") {
     inputs.files(studioWebSources)
     outputs.file(log)
     outputs.dir(studioWeb.dir("dist"))
-    onlyIf { studioToolAvailable(studioWeb, "npm") }
+    onlyIf { studioToolAvailable(studioWeb, *npm) }
     doLast {
         val out = log.get().asFile.also { it.delete() }
         val installed = studioWeb.file("node_modules/.package-lock.json").asFile
         if (!installed.exists() || installed.lastModified() < studioWeb.file("package-lock.json").asFile.lastModified()) {
-            if (studioRun(studioWeb, out, "npm", "ci", "--no-audit", "--no-fund") != 0) failWithLog(name, out, "npm ci")
+            if (studioRun(studioWeb, out, *npm, "ci", "--no-audit", "--no-fund") != 0) failWithLog(name, out, "npm ci")
         }
-        if (studioRun(studioWeb, out, "npm", "run", "build") != 0) failWithLog(name, out, "npm run build")
+        if (studioRun(studioWeb, out, *npm, "run", "build") != 0) failWithLog(name, out, "npm run build")
         println("studioWebBuild: built studio/dist")
     }
 }
@@ -156,10 +159,10 @@ val studioWebCheck = tasks.register("studioWebCheck") {
     dependsOn(studioWebBuild)
     inputs.files(studioWebSources)
     outputs.file(log)
-    onlyIf { studioToolAvailable(studioWeb, "npm") }
+    onlyIf { studioToolAvailable(studioWeb, *npm) }
     doLast {
         val out = log.get().asFile.also { it.delete() }
-        if (studioRun(studioWeb, out, "npm", "test") != 0) failWithLog(name, out, "npm test")
+        if (studioRun(studioWeb, out, *npm, "test") != 0) failWithLog(name, out, "npm test")
         val tests = Regex("Tests\\s+(\\d+) passed").findAll(out.readText()).lastOrNull()?.groupValues?.get(1) ?: "?"
         println("studioWebCheck: $tests tests passed")
     }
