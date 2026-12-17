@@ -114,8 +114,8 @@ first").
 
 | Class | Tests | Checks | dampfr today | Decision |
 |---|---:|---|---|---|
-| ExecutionTest | 1 | every `exec/*.c` (108) gives the PC's globals: naive ROM, MIR ROM, ROM with an arbitrary block layout, MIR interpreter before and after the passes; timing bounds hold against measured cycles | dampfrLirRunDiff (109 programs: dampfr's functions in dampf's ROM, dampf's emulator, against clang), dampfrRomDiff, dampfrMirRunDiff, all with dampf | port: `codegen/tests/exec.rs` on the runner; MIR ROM in dampfr-emu against clang. Naive and layout builds: open question 1 |
-| EmulatorRunner | 0 | helper: runs a ROM to `$21FB` and reads the globals; measures every call against its bounds and `DAMPF_BUDGET` | dampfr-emu has `Snes::run` to `$21FB` and the CPU's counters; used by LirRun.java | port: the runner. Measuring needs a hook before every instruction in `Snes::run` |
+| ExecutionTest | 1 | every `exec/*.c` (108) gives the PC's globals: naive ROM, MIR ROM, ROM with an arbitrary block layout, MIR interpreter before and after the passes; timing bounds hold against measured cycles | `codegen/tests/exec.rs`: dampfr's ROM of all 108 in dampfr-emu against clang. The naive and the layout builds are dropped (ADR-6HFM8VQA) | port: the timing bounds (next in batch 3), the MIR interpreter's runs (batch 4) |
+| EmulatorRunner | 0 | helper: runs a ROM to `$21FB` and reads the globals; measures every call against its bounds and `DAMPF_BUDGET` | `codegen/tests/runner/snes.rs`: `dampfr build`, the run to `$21FB`, the globals by the `.lbl` file | port: measuring every call (`Snes::run_with`), next in batch 3 |
 | MesenRunner | 0 | helper: runs a ROM headless in Mesen with a Lua script (only where `.mesen/` exists, not in CI) | nothing | port: optional part of the runner; `withPpuCheck` is unused |
 | PcReference | 0 | helper: the C program with a harness, built by clang with UBSan at -O0 and again at -O1; batches | `codegen/tests/runner/pc.rs`: `run`, `run_all`, and `Batch`, which runs alone what fails in a batch | covered |
 | PcReferenceTest | 7 | the PC harness itself: UBSan stops a run and a batch, a bad program is named, refused programs are left out | `codegen/tests/pc_reference.rs`: 6 of the 7 | port: `generatedProgramsInABatch`, with the generators |
@@ -387,7 +387,7 @@ written down as a record in the pull request that acts on it; question 1 is a re
 ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Question 6 was decided later:
 dampfr-emu drops HiROM (ADR-6HBXCFGN).
 
-1. **The naive code generator.** dampfr has neither the naive code generator nor the block layout from a
+1. **The naive code generator.** Decided: dropped (ADR-6HFM8VQA). dampfr has neither the naive code generator nor the block layout from a
    profile (`--backend`, `--block-counts` are refused by name). ExecutionTest and RandomProgramTest build
    every program with the naive one as an independent second ROM (ADR-6F0R6FT6). Porting it means 1,746 lines
    of Java (`NaiveCodeGen`); dropping it leaves clang and the MIR interpreter as the

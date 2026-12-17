@@ -34,7 +34,7 @@ document of its subject.
 | ADR-6F0R6BSK | [Structs have no padding, and a `sizeof` that differs from the PC is an error](adr/6F0R6BSK-structs-have-no-padding-and-a-sizeof-that-differs.md) | Accepted | 2026-11-17 |
 | ADR-6F0R6C4B | [LoROM with FastROM, code from bank $80, one segment per function, `JSL` for every call](adr/6F0R6C4B-lorom-with-fastrom-code-from-bank-80-one-segment.md) | Accepted | 2026-11-17 |
 | ADR-6F0R6DZD | [Three IR levels, and HIR waits until something needs it](adr/6F0R6DZD-three-ir-levels-and-hir-waits-until-something.md) | Accepted | 2026-11-17 |
-| ADR-6F0R6FT6 | [The naive code generator stays as an independent reference](adr/6F0R6FT6-the-naive-code-generator-stays-as-an-independent.md) | Accepted | 2026-11-17 |
+| ADR-6F0R6FT6 | [The naive code generator stays as an independent reference](adr/6F0R6FT6-the-naive-code-generator-stays-as-an-independent.md) | Superseded; superseded by ADR-6HFM8VQA | 2026-11-17 |
 | ADR-6F0R6G1M | [gcc with UBSan is the oracle, and the tests compare every global](adr/6F0R6G1M-gcc-with-ubsan-is-the-oracle-and-the-tests-compare.md) | Accepted; amended by ADR-6FD2DGP0 | 2026-11-17 |
 | ADR-6F0R6H68 | [dampf has its own emulator, validated against SingleStepTests and Mesen](adr/6F0R6H68-dampf-has-its-own-emulator-validated-against.md) | Accepted | 2026-11-17 |
 | ADR-6F0R6JD6 | [Every function gets a best and a worst case, and `DAMPF_BUDGET` fails the build](adr/6F0R6JD6-every-function-gets-a-best-and-a-worst-case-and.md) | Accepted; amended by ADR-6FVMDV79 | 2026-11-17 |
@@ -163,6 +163,7 @@ document of its subject.
 | ADR-6HEFQG2N | [Every release has the studio, started by superdevkit studio](adr/6HEFQG2N-every-release-has-the-studio-started-by.md) | Accepted | 2026-12-16 |
 | ADR-6HEG22RP | [The Maps view draws the objects and the layer behind itself and names the actors the objects spawn](adr/6HEG22RP-the-maps-view-draws-the-objects-and-the-layer.md) | Accepted | 2026-12-16 |
 | ADR-6HFKQTGA | [A level's sheet may be a sprite file, whose colours and flattened layers it takes](adr/6HFKQTGA-a-level-s-sheet-may-be-a-sprite-file-whose-colours.md) | Accepted | 2026-12-17 |
+| ADR-6HFM8VQA | [dampfr has no naive code generator, and the execution tests hold its one code generator to clang](adr/6HFM8VQA-dampfr-has-no-naive-code-generator-and-the.md) | Accepted; supersedes ADR-6F0R6FT6 | 2026-12-17 |
 | ADR-6HFMBJQX | [The Maps view edits the whole level file in a panel and leaves the verdict to the server](adr/6HFMBJQX-the-maps-view-edits-the-whole-level-file-in-a.md) | Accepted | 2026-12-17 |
 
 ## Former numbers
