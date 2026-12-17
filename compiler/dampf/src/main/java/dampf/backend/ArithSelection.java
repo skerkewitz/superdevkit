@@ -69,6 +69,32 @@ final class ArithSelection {
         return m;
     }
 
+    /**
+     * A step by 1 in memory ({@link FrameLayout#steps}): INC or DEC of the variable itself, in 8
+     * bits for an i8. INC and DEC have no long form: a variable reached long is loaded, stepped in
+     * A and stored, in the same width. Either way N and Z are the step's, for its comparison with 0.
+     */
+    void memoryStep(Instr.Bin b) {
+        FrameLayout.Address a = sel.memory.address(sel.layout.steps.get(b).op(0));
+        LOperand.Mem at = sel.fixed(a.base(), a.offset());
+        String m = b.type().signed(((Value.Const) b.op(1)).bits()) == 1 ? "inc" : "dec";
+        boolean bytes = b.type() == MType.I8;
+        if (bytes) {
+            sel.ins("sep", "#$20");
+        }
+        if (at.width() == LOperand.Width.LONG) {
+            sel.ins("lda", at);
+            sel.ins(m, Selection.A);
+            sel.ins("sta", at);
+        } else {
+            sel.ins(m, at);
+        }
+        if (bytes) {
+            sel.ins("rep", "#$20");
+        }
+        sel.nzStep = b;
+    }
+
     /** Whether an instruction's result is written to its place (not only handed on in A, folded or in X). */
     boolean stored(Instr x) {
         return !sel.forward.contains(x) && !sel.folded.contains(x) && !sel.fused.contains(x) && !sel.xSteps.containsKey(x)

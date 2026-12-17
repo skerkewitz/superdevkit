@@ -54,7 +54,7 @@ pub fn find_forwards(sel: &mut Selection) {
             if !produces_in_a(f, i) {
                 continue;
             }
-            if uses.get(&i).copied().unwrap_or(0) != 1 {
+            if uses.get(&i).copied().unwrap_or(0) != 1 || sel.layout.steps.contains_key(&i) {
                 continue;
             }
             // What `u` sees: `i` itself, or a transparent cast of it whose only reader is `u`.

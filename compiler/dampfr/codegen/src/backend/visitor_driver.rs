@@ -310,6 +310,9 @@ pub fn drive_function(
             if sel.fused.contains(&iid) || sel.folded.contains(&iid) {
                 continue;
             }
+            if sel.layout.step_stores.contains(&iid) {
+                continue; // the step's INC or DEC wrote the variable
+            }
 
             // Switch: planned here. A jump-table plan emits the dispatch + records the
             // table to write after the function's code; a `None` plan falls through to
@@ -425,6 +428,8 @@ pub(crate) fn instr(
                     sel.x_op("adc", Some(LOperand::Imm(sel_mod::imm(c))));
                     sel.x_op("tax", None);
                 }
+            } else if sel.layout.steps.contains_key(&iid) {
+                arith_selection::memory_step(sel, iid);
             } else {
                 arith_selection::bin(sel, iid);
             }

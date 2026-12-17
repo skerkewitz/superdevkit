@@ -189,6 +189,9 @@ pub struct Selection {
     pub m8: bool,
     pub last_transfer: bool,
     pub nz_from_a: bool,
+    /// N and Z are those of this step in memory ([`crate::backend::arith_selection::memory_step`]),
+    /// until an instruction other than REP or SEP. Java: `nzStep`.
+    pub nz_step: Option<InstrId>,
     pub a_holds: Holds,
     pub x_holds: Option<LOperand>,
     pub y_holds: Option<LOperand>,
@@ -242,6 +245,7 @@ impl Selection {
             m8: false,
             last_transfer: false,
             nz_from_a: false,
+            nz_step: None,
             a_holds: Holds::default(),
             x_holds: None,
             y_holds: None,
@@ -482,6 +486,7 @@ impl Selection {
         self.m8 = false;
         self.last_transfer = false;
         self.nz_from_a = false;
+        self.nz_step = None;
     }
 
     // -------------------------------------------- held REP / AND
@@ -582,9 +587,12 @@ impl Selection {
     /// Update the tracker state after an instruction has been emitted. Mirrors Java's
     /// `Selection.track`.
     fn track(&mut self, mnemonic: &str, operand: Option<&LOperand>) {
+        let width = LOperand::Imm(width_imm());
+        if !(operand == Some(&width) && (mnemonic == "rep" || mnemonic == "sep")) {
+            self.nz_step = None;
+        }
         self.last_transfer = matches!(mnemonic, "jmp" | "bra" | "brl" | "jml" | "rtl" | "rts");
 
-        let width = LOperand::Imm(width_imm());
         self.nz_from_a = match mnemonic {
             "lda" | "and" | "ora" | "eor" | "adc" | "sbc" | "txa" | "tya" | "pla" | "tax" | "tay" | "tcd" => !self.m8,
             "asl" | "lsr" | "rol" | "ror" | "inc" | "dec" => !self.m8 && matches!(operand, Some(LOperand::Acc(_))),
@@ -720,6 +728,7 @@ impl Selection {
         self.out.ins_full("sta", Some(&t_text), None, t_owner, false, true);
         self.a_holds.clear();
         self.nz_from_a = false;
+        self.nz_step = None;
         self.last_transfer = false;
     }
 

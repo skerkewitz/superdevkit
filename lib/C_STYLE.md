@@ -221,7 +221,7 @@ The worst case of each function in master cycles, from the timing report; "is" i
 test checks ("same": within 5 %).
 
 <!-- measurements: written by StyleGuideTest -->
-Measured 2026-11-28 (worst case of the timing report, code generator from MIR).
+Measured 2026-12-17 (worst case of the timing report, code generator from MIR).
 
 | Rule | This | master cycles | is | than this | master cycles |
 | --- | --- | ---: | --- | --- | ---: |
@@ -235,7 +235,7 @@ Measured 2026-11-28 (worst case of the timing report, code generator from MIR).
 | `same-enum-object` | `step_enum` | 17,348 | same | `step_uint8` | 17,348 |
 | `same-increment-form` | `count_postfix` | 32,564 | same | `count_prefix` | 32,564 |
 | `same-index-form` | `read_indexed` | 32,564 | same | `read_pointer_arithmetic` | 32,564 |
-| `same-list-of-offsets` | `pairs_by_offsets` | 100,972 | same | `pairs_by_counter` | 99,740 |
+| `same-list-of-offsets` | `pairs_by_offsets` | 97,012 | same | `pairs_by_counter` | 95,780 |
 | `same-loop-form` | `loop_for` | 32,564 | same | `loop_while` | 32,564 |
 | `same-named-temporary` | `with_temporary` | 304 | same | `inline_expression` | 304 |
 | `same-pointer-walk` | `move_by_pointer` | 9,644 | same | `move_by_index` | 9,644 |
@@ -244,9 +244,9 @@ Measured 2026-11-28 (worst case of the timing report, code generator from MIR).
 | `slow-divide-variable` | `divide_variables` | 5,442 | slower | `divide_constant` | 112 |
 | `slow-field-array-offset` | `sum_two_fields` | 23,532 | slower | `sum_one_field` | 15,806 |
 | `slow-hand-shifts` | `times_40_by_shifts` | 264 | slower | `times_40` | 204 |
-| `slow-index-list` | `pairs_by_list` | 113,412 | slower | `pairs_by_counter` | 99,116 |
+| `slow-index-list` | `pairs_by_list` | 109,452 | slower | `pairs_by_counter` | 95,156 |
 | `slow-multiply-variable` | `multiply_variables` | 894 | slower | `multiply_constant` | 204 |
 | `slow-pointer-global` | `show_by_pointer` | 438 | slower | `show_by_offset` | 388 |
 | `slow-signed-divide` | `divide_signed` | 624 | slower | `divide_unsigned` | 112 |
-| `slow-word-offsets` | `pairs_by_word_offsets` | 127,542 | slower | `pairs_by_byte_offsets` | 100,972 |
+| `slow-word-offsets` | `pairs_by_word_offsets` | 123,222 | slower | `pairs_by_byte_offsets` | 97,012 |
 <!-- end of measurements -->

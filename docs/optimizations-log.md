@@ -2751,3 +2751,41 @@ wrong. The programs it had right take 0.05 % fewer cycles in all; the largest lo
 (seed 58), the largest gain 1.6 %. A loss has one of two causes: the start value takes a 16-bit
 addition instead of an 8-bit one, once per loop, and where the index can be below 0 the moved test
 is a signed comparison. The unsigned one it was before is wrong for some values.
+
+## A variable counted by 1 in its memory (2026-12-17, on the examples)
+
+`timer--; if (timer == 0)` on a global byte loaded the global, stored it to a frame byte, counted the
+frame byte down, loaded it and stored it back to the global, then loaded the frame byte again to
+test it. The code generator now does `x + 1` or `x - 1` of the value a load read from a global or a
+frame slot, stored right back, as one `INC` or `DEC` of the variable (8 bits for an `i8`), when
+nothing may have written the variable between the load and the step: a walk back through blocks
+with one predecessor each, in which no call, no copy and no store that may reach it comes
+(`FrameLayout.steps`). A comparison of the result with 0 that the block's branch makes right after
+the store takes the flags of the `INC` or `DEC`: Z for `==` and `!=`, N for a signed `< 0` and
+`>= 0`; where φ copies come between, the branch loads the variable again in the step's width. A load
+only such steps read is not done. A variable in WRAM's second bank, which `INC` and `DEC` cannot
+reach, is loaded, stepped in A and stored in the step's width. Volatile accesses keep their load
+and store. Er-Tüp's timer of the stutter is now `dec _ruckel` and `bne`: 40 master cycles for the
+step and none for the test, against 98 for the step and its reload before; `w++` on a global word
+is one `INC` (56 against 98).
+
+The work per tick of the examples (`dev/bench_examples.sh`):
+
+| Example | before | after | ratio |
+| --- | ---: | ---: | ---: |
+| catchme | 45,352 | 45,307 | 0.9990 |
+| ertuep | 125,784 | 125,564 | 0.9983 |
+| gruft | 128,265 | 128,054 | 0.9984 |
+| hello | 79,854 | 79,854 | 1.0000 |
+| mandelbrot | 74,389 | 74,259 | 0.9983 |
+| metasprite | 207,065 | 207,065 | 1.0000 |
+| mode7 | 10,418 | 10,418 | 1.0000 |
+| modes | 52,809 | 52,809 | 1.0000 |
+| music | 5,884 | 5,843 | 0.9930 |
+| schach | 358,879 | 357,665 | 0.9966 |
+| steinschlag | 70,292 | 70,242 | 0.9993 |
+| studio-catchme | 40,685 | 40,612 | 0.9982 |
+
+The geometric mean is 0.9984 (`mandelbrot_handrolled` is the same as `mandelbrot`). Of the static
+worst cases in `cost-baseline.txt`, 38 fell and one rose: Schach's `make_null` by 2 master cycles,
+a function inlined into its callers whose own code is not in the ROM.

@@ -110,3 +110,4 @@ copy_then_index
 ram_copy
 rom_copy
 rom_copy_7f
+memory_steps

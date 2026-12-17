@@ -275,6 +275,27 @@ final class BranchSelection {
 
     /** A branch on the comparison c without its truth value: flags, then the jump. */
     void compareAndBranch(Instr.Cmp c, Block ifTrue, Block ifFalse, Block next) {
+        if (c.op(0) instanceof Instr.Bin s && sel.layout.steps.containsKey(s)) {
+            if (sel.nzStep != s) {
+                // φ copies came after the step: the variable again, in the step's width
+                FrameLayout.Address a = sel.memory.address(sel.layout.steps.get(s).op(0));
+                boolean bytes = s.type() == MType.I8;
+                if (bytes) {
+                    sel.ins("sep", "#$20");
+                }
+                sel.loadAlways(sel.fixed(a.base(), a.offset()));
+                if (bytes) {
+                    sel.ins("rep", "#$20");
+                }
+            }
+            jumpOn(switch (c.pred) {
+                case EQ -> "beq";
+                case NE -> "bne";
+                case SLT -> "bmi";
+                default -> "bpl";   // SGE (FrameLayout.stepTest admits no other)
+            }, null, false, ifTrue, ifFalse, next);
+            return;
+        }
         Value x = Selection.throughCopies(c.op(0));
         if (sel.xResident.containsKey(x) || sel.xSteps.containsKey(x)) {
             sel.xOp("cpx", sel.operand(c.op(1), 0));

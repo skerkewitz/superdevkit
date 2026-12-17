@@ -126,3 +126,4 @@ ram_copy
 rom_copy
 rom_copy_7f
 step_before_use
+memory_steps

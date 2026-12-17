@@ -172,6 +172,35 @@ pub fn inc_dec<C: SelectionCtx>(ctx: &C, iid: InstrId) -> Option<String> {
     Some(base.to_string())
 }
 
+/// A step by 1 in memory ([`crate::backend::frame_layout::FrameLayout::steps`]): INC or DEC of
+/// the variable itself, in 8 bits for an i8. INC and DEC have no long form: a variable reached long
+/// is loaded, stepped in A and stored, in the same width. Either way N and Z are the step's, for
+/// its comparison with 0. Java: `memoryStep`.
+pub fn memory_step(sel: &mut crate::backend::selection::Selection, iid: InstrId) {
+    let store = sel.layout.steps[&iid];
+    let a = sel.address(&sel.function.nodes[store.0].ops[0].clone());
+    let at = sel.fixed(&a.base, a.offset).expect("a step's variable is at a fixed address");
+    let instr = &sel.function.nodes[iid.0];
+    let Value::Const { bits, .. } = instr.ops[1] else { panic!("a step adds a constant") };
+    let m = if instr.ty.signed(bits) == 1 { "inc" } else { "dec" };
+    let bytes = instr.ty == MType::I8;
+    let width = || Some(LOperand::Imm(Imm::new("$20")));
+    if bytes {
+        sel.ins("sep", width());
+    }
+    if at.width == Width::Long {
+        sel.ins("lda", Some(LOperand::Mem(at.clone())));
+        sel.ins(m, Some(LOperand::Acc(crate::lir::Acc)));
+        sel.ins("sta", Some(LOperand::Mem(at)));
+    } else {
+        sel.ins(m, Some(LOperand::Mem(at)));
+    }
+    if bytes {
+        sel.ins("rep", width());
+    }
+    sel.nz_step = Some(iid);
+}
+
 // -------------------------------------------------------------- Bin dispatch
 
 pub fn bin<C: SelectionCtx>(ctx: &mut C, iid: InstrId) {

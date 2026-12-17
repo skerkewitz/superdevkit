@@ -79,6 +79,8 @@ final class Selection {
     boolean lastTransfer;
     /** N and Z describe the value in A (set by the instruction that computed or loaded it). */
     boolean nzFromA;
+    /** N and Z are those of this step in memory ({@link ArithSelection#memoryStep}), until an instruction other than REP or SEP. */
+    Instr nzStep;
 
     static int words(MType t) {
         return t.size <= 2 ? 1 : 2;
@@ -271,6 +273,7 @@ final class Selection {
         out.copy(to, from);
         aHolds.clear();
         nzFromA = false;
+        nzStep = null;
         lastTransfer = false;
     }
 
@@ -479,6 +482,9 @@ final class Selection {
     }
 
     void track(String mnemonic, LOperand operand) {
+        if (!(WIDTH.equals(operand) && (mnemonic.equals("rep") || mnemonic.equals("sep")))) {
+            nzStep = null;
+        }
         lastTransfer = switch (mnemonic) {
             case "jmp", "bra", "brl", "jml", "rtl", "rts" -> true;
             default -> false;
@@ -584,6 +590,7 @@ final class Selection {
         m8 = false;
         lastTransfer = false;
         nzFromA = false;
+        nzStep = null;
     }
 
     String label() {

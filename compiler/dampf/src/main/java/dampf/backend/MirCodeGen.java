@@ -1199,6 +1199,9 @@ public final class MirCodeGen {
                 if (sel.folded.contains(i)) {
                     continue;   // the loads and stores add the offset themselves; a copying cast reads its source
                 }
+                if (sel.layout.stepStores.contains(i)) {
+                    continue;   // the step's INC or DEC wrote the variable
+                }
                 SwitchSelection.Table table = i instanceof Instr.Switch s ? sel.switches.plan(s, b) : null;
                 if (table != null) {
                     // the φ copies, but X for a successor's loop counter on the way there
@@ -1515,6 +1518,7 @@ public final class MirCodeGen {
                     sel.xOp("tax", null);
                 }
             }
+            case Instr.Bin b when sel.layout.steps.containsKey(b) -> sel.arith.memoryStep(b);
             case Instr.Bin b -> sel.arith.bin(b);
             case Instr.Cmp c -> sel.branch.cmp(c);
             case Instr.Cast c -> sel.arith.cast(c);

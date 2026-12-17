@@ -334,6 +334,31 @@ pub fn compare_and_branch(
     let instr = sel.function.nodes[iid.0].clone();
     let pred = match instr.op { Op::Cmp(p) => p, _ => panic!("compare_and_branch on non-cmp") };
     let x = &instr.ops[0];
+    if let Value::Instr(s) = x {
+        if let Some(&store) = sel.layout.steps.get(s) {
+            if sel.nz_step != Some(*s) {
+                // φ copies came after the step: the variable again, in the step's width
+                let a = sel.address(&sel.function.nodes[store.0].ops[0].clone());
+                let bytes = sel.function.nodes[s.0].ty == MType::I8;
+                if bytes {
+                    sel.ins("sep", Some(LOperand::Imm(sel_mod::width_imm())));
+                }
+                let at = sel.fixed(&a.base, a.offset).expect("a step's variable is at a fixed address");
+                sel.load_always(&LOperand::Mem(at));
+                if bytes {
+                    sel.ins("rep", Some(LOperand::Imm(sel_mod::width_imm())));
+                }
+            }
+            let taken: &'static str = match pred {
+                Pred::Eq => "beq",
+                Pred::Ne => "bne",
+                Pred::Slt => "bmi",
+                _ => "bpl", // SGE (FrameLayout::step_test admits no other)
+            };
+            jump_on(sel, taken, None, false, if_true, if_false, next);
+            return;
+        }
+    }
     let x_through = sel_mod::through_copies(x, &sel.function).clone();
 
     if let Value::Instr(x_id) = &x_through {

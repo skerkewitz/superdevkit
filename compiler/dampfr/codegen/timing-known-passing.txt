@@ -111,3 +111,4 @@ unstored
 wrap8
 x_counters
 x_stepped
+memory_steps

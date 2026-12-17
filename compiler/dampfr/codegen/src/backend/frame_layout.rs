@@ -8,7 +8,7 @@
 //! transparent casts (zero-extension, i16 truncation, i32↔ptr) have no place either.
 
 use dampfr_mir::analysis::Ranges;
-use dampfr_mir::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, SlotId, Value};
+use dampfr_mir::mir::{BinOp, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, Pred, SlotId, Value};
 use dampfr_frontend::collections::{HashMap, HashSet};
 
 // --------------------------------------------------------------------- bit set
@@ -116,6 +116,11 @@ pub struct FrameLayout {
     pub fused: HashSet<InstrId>,
     /// Instructions the generator does not compute (ptradd folded into a load/store, etc.).
     pub folded: HashSet<InstrId>,
+    /// The steps done in memory, `x + 1` or `x - 1` of an i8 or i16 variable's value stored right
+    /// back: one INC or DEC of the variable, mapped to the store it replaces (Java: `steps`).
+    pub steps: HashMap<InstrId, InstrId>,
+    /// The stores those steps replace (Java: `stepStores`).
+    pub step_stores: HashSet<InstrId>,
     /// Frame offsets: for params, slots and values that get a place.
     pub offset: HashMap<FrameKey, i32>,
     /// For each `Phi` that got a place, the offset of its predecessors' incoming copy — always
@@ -135,6 +140,8 @@ impl FrameLayout {
         let mut this = FrameLayout {
             fused: HashSet::default(),
             folded: HashSet::default(),
+            steps: HashMap::default(),
+            step_stores: HashSet::default(),
             offset: HashMap::default(),
             incoming: HashMap::default(),
             size: 0,
@@ -145,6 +152,7 @@ impl FrameLayout {
             live_out_: HashMap::default(),
         };
         this.find_folds(f, ranges);
+        this.find_steps(f, ranges);
         for (pi, p) in f.params.iter().enumerate() {
             this.offset.insert(FrameKey::Param(ParamId(pi)), this.size);
             this.size += bytes(p.ty);
@@ -179,7 +187,10 @@ impl FrameLayout {
     }
 
     fn needs_place(&self, f: &Function, iid: InstrId) -> bool {
-        f.nodes[iid.0].ty != MType::Void && !self.fused.contains(&iid) && !self.folded.contains(&iid)
+        f.nodes[iid.0].ty != MType::Void
+            && !self.fused.contains(&iid)
+            && !self.folded.contains(&iid)
+            && !self.steps.contains_key(&iid)
     }
 
     // -------------------------------------------------- what the code generator folds
@@ -465,6 +476,131 @@ impl FrameLayout {
         }
     }
 
+    // -------------------------------------------------- steps in memory
+
+    /// The steps done in memory: `x + 1` or `x - 1` of the value x an i8 or i16 variable holds,
+    /// stored right back into the variable, become one INC or DEC of the variable (in 8 bits for an
+    /// i8). The step has no place: besides the store it may only be read by a comparison with 0
+    /// that the block's branch makes right after the store ([`Self::step_test`]), and the branch
+    /// takes the flags of the INC or DEC. A load of the variable that only such steps read is
+    /// folded (never done). Java: `findSteps`.
+    fn find_steps(&mut self, f: &Function, ranges: &Ranges) {
+        let readers = build_users(f);
+        for b in &f.blocks {
+            for k in 0..b.instrs.len().saturating_sub(1) {
+                let (a, s) = (b.instrs[k], b.instrs[k + 1]);
+                if matches!(f.nodes[a.0].op, Op::Bin(_))
+                    && matches!(f.nodes[s.0].op, Op::Store { .. })
+                    && self.step(f, ranges, a, s)
+                    && readers[&a].iter().all(|&u| u == s || self.step_test(f, u, a, s))
+                {
+                    self.steps.insert(a, s);
+                    self.step_stores.insert(s);
+                }
+            }
+        }
+        for b in &f.blocks {
+            for a in &b.instrs {
+                if self.steps.contains_key(a) {
+                    let Value::Instr(l) = f.nodes[a.0].ops[0] else { unreachable!("a step reads a load") };
+                    if readers[&l].iter().all(|u| self.steps.contains_key(u)) {
+                        self.folded.insert(l); // the load: only steps in memory read it
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether `a`, followed by the store `s`, is a step by 1 in memory: a is x + 1 or x - 1 of
+    /// the value x a non-volatile load read from a variable, s stores a back there (not volatile
+    /// either), and nothing may have written the variable between the load and a
+    /// ([`Self::unchanged`]). Java: `step`.
+    fn step(&self, f: &Function, ranges: &Ranges, a: InstrId, s: InstrId) -> bool {
+        let an = &f.nodes[a.0];
+        let sn = &f.nodes[s.0];
+        if !matches!(an.op, Op::Bin(BinOp::Add)) || an.ty != MType::I8 && an.ty != MType::I16 {
+            return false;
+        }
+        let Value::Const { bits, .. } = an.ops[1] else { return false };
+        let Value::Instr(l) = an.ops[0] else { return false };
+        let ln = &f.nodes[l.0];
+        if an.ty.signed(bits).abs() != 1
+            || !matches!(ln.op, Op::Load { is_volatile: false })
+            || ln.ty != an.ty
+            || !matches!(sn.op, Op::Store { is_volatile: false })
+            || sn.ops[1] != Value::Instr(a)
+        {
+            return false;
+        }
+        let at = self.address(f, ranges, &ln.ops[0]);
+        let to = self.address(f, ranges, &sn.ops[0]);
+        variable(&at) && variable(&to) && same_object(&at.base, &to.base) && at.offset == to.offset
+            && self.unchanged(f, ranges, l, a, &at)
+    }
+
+    /// Whether `u` compares the step `a` with 0 as the flags of INC and DEC tell, and is fused with
+    /// the branch that ends the block right after the store `s`: Z for == and !=, N (the sign in
+    /// a's width) for a signed < 0 and >= 0. Java: `stepTest`.
+    fn step_test(&self, f: &Function, u: InstrId, a: InstrId, s: InstrId) -> bool {
+        let un = &f.nodes[u.0];
+        let Op::Cmp(pred) = un.op else { return false };
+        if !self.fused.contains(&u) || un.ops[0] != Value::Instr(a) {
+            return false;
+        }
+        let Value::Const { bits: 0, .. } = un.ops[1] else { return false };
+        let flags = matches!(pred, Pred::Eq | Pred::Ne | Pred::Slt | Pred::Sge);
+        let sb = f.nodes[s.0].block.expect("a store in a block");
+        let code = &f.blocks[sb.0].instrs;
+        let k0 = code.iter().position(|&i| i == s).expect("the store in its block");
+        flags && un.block == Some(sb) && k0 + 3 == code.len() && code[k0 + 1] == u
+    }
+
+    /// Whether nothing may write the variable at `at` between the load `l` and the step `a`: back
+    /// from a through blocks with one predecessor each to l's block (at most 16 blocks), no call,
+    /// no copy and no store that may reach the variable. Java: `unchanged`.
+    fn unchanged(&self, f: &Function, ranges: &Ranges, l: InstrId, a: InstrId, at: &Address) -> bool {
+        let size = f.nodes[l.0].ty.size();
+        let lb = f.nodes[l.0].block.expect("a load in a block");
+        let mut b = f.nodes[a.0].block.expect("a step in a block");
+        let mut end = f.blocks[b.0].instrs.iter().position(|&i| i == a).expect("the step in its block");
+        for _ in 0..16 {
+            let code = &f.blocks[b.0].instrs;
+            let start = if b == lb { code.iter().position(|&i| i == l).expect("the load in its block") + 1 } else { 0 };
+            for &i in &code[start.min(end)..end] {
+                if self.may_write(f, ranges, i, at, size) {
+                    return false;
+                }
+            }
+            if b == lb {
+                return true;
+            }
+            if f.blocks[b.0].preds.len() != 1 {
+                return false;
+            }
+            b = f.blocks[b.0].preds[0];
+            end = f.blocks[b.0].instrs.len();
+        }
+        false
+    }
+
+    /// Whether `i` may write one of the `size` bytes of the variable at `at`. Java: `mayWrite`.
+    fn may_write(&self, f: &Function, ranges: &Ranges, i: InstrId, at: &Address, size: i32) -> bool {
+        let n = &f.nodes[i.0];
+        match n.op {
+            Op::Call { .. } | Op::Copy { .. } => return true,
+            Op::Store { .. } => {}
+            _ => return false,
+        }
+        let to = self.address(f, ranges, &n.ops[0]);
+        if !matches!(to.base, Value::GlobalAddr(_) | Value::SlotAddr(_)) {
+            return true; // through a pointer, or to a number: anywhere
+        }
+        if !same_object(&to.base, &at.base) {
+            return false;
+        }
+        to.index.is_some() || to.offset < at.offset + size && at.offset < to.offset + n.ops[1].ty(f).size()
+    }
+
     // -------------------------------------------------- liveness
 
     fn read_value(&self, f: &Function, v: &Value, out: &mut BitSet) {
@@ -522,6 +658,9 @@ impl FrameLayout {
         let n = &f.nodes[iid.0];
         if self.fused.contains(&iid) || self.folded.contains(&iid) || matches!(n.op, Op::Phi { .. }) {
             return; // read where they are used, or at the end of the predecessors
+        }
+        if self.steps.contains_key(&iid) || self.step_stores.contains(&iid) {
+            return; // INC or DEC on the variable itself: no value is read from a place
         }
         for (k, v) in n.ops.iter().enumerate() {
             if k == 0 && matches!(n.op, Op::Load { .. } | Op::Store { .. }) {
@@ -726,6 +865,17 @@ fn offset_sum(f: &Function, ranges: &Ranges, qid: InstrId) -> Option<OffsetIndex
     } else {
         None
     }
+}
+
+/// A global or a frame slot at a constant offset: INC and DEC reach it without a pointer or an
+/// index. Java: `variable`.
+fn variable(at: &Address) -> bool {
+    matches!(at.base, Value::GlobalAddr(_) | Value::SlotAddr(_)) && at.index.is_none()
+}
+
+/// The same global (by its symbol) or the same frame slot. Java: `sameObject`.
+fn same_object(x: &Value, y: &Value) -> bool {
+    matches!(x, Value::GlobalAddr(_) | Value::SlotAddr(_)) && x == y
 }
 
 fn build_users(f: &Function) -> HashMap<InstrId, Vec<InstrId>> {

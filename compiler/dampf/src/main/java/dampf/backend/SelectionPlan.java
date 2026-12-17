@@ -57,7 +57,7 @@ final class SelectionPlan {
             for (int k = 0; k + 1 < written.size(); k++) {
                 Instr i = written.get(k);
                 Instr u = written.get(k + 1);
-                if (!producesInA(i) || uses.getOrDefault(i, 0) != 1) {
+                if (!producesInA(i) || uses.getOrDefault(i, 0) != 1 || sel.layout.steps.containsKey(i)) {
                     continue;
                 }
                 // what u sees: i itself, or a cast without code of it (that only u reads)
