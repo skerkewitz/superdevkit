@@ -48,7 +48,8 @@ something could not be settled from the code, the row says "unclear".
   The aim is the last column. emu's 84.1 % in the first table came from a machine that had the single-step
   suites of the 65816 and the SPC700 in its cache, which no build downloads yet (batch 2): without their two
   tests it was 31.2 %, and all of dampfr 76.0 %. That is where emu's floor started. Since the build downloads
-  the suites at fixed commits (ADR-6HED5ARN), their tests count, and emu's floor is 94.4 %.
+  the suites at fixed commits (ADR-6HED5ARN), their tests count, and emu's floor was 94.4 %; with
+  `emu/tests/registers.rs` it is 96.9 %, above its aim.
 
 - **The Java side.** 140 classes in `compiler/dampf/src/test/java` (128) and `cli/src/test/java` (12),
   21,213 lines, with 590 methods marked `@Test`, `@ParameterizedTest` or `@TestFactory`. Together they ran
