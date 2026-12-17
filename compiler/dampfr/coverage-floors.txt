@@ -5,8 +5,8 @@
 # (dampfrCoverage on 2026-12-16): asm 90.4, codegen 95.2, emu 96.8, frontend 97.6, mir 92.7. The tests of the
 # single-step suites of the 65816 and the SPC700 count, with the suites the build downloads at fixed commits
 # (ADR-6HED5ARN).
-asm 89.2
-codegen 84.4
-emu 94.4
-frontend 85.7
-mir 77.8
+asm 89.5
+codegen 86.7
+emu 97.2
+frontend 85.8
+mir 78.1

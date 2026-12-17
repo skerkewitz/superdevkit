@@ -48,7 +48,8 @@ something could not be settled from the code, the row says "unclear".
   The aim is the last column. emu's 84.1 % in the first table came from a machine that had the single-step
   suites of the 65816 and the SPC700 in its cache, which no build downloads yet (batch 2): without their two
   tests it was 31.2 %, and all of dampfr 76.0 %. That is where emu's floor started. Since the build downloads
-  the suites at fixed commits (ADR-6HED5ARN), their tests count, and emu's floor is 94.4 %.
+  the suites at fixed commits (ADR-6HED5ARN), their tests count, and emu's floor was 94.4 %; with
+  `emu/tests/registers.rs` and `codegen/tests/asm_sound.rs` it is 97.2 %, above its aim.
 
 - **The Java side.** 140 classes in `compiler/dampf/src/test/java` (128) and `cli/src/test/java` (12),
   21,213 lines, with 590 methods marked `@Test`, `@ParameterizedTest` or `@TestFactory`. Together they ran
@@ -326,7 +327,7 @@ replaces it, not before.
 | dampfrExamplesDiff | the 12 examples' ROMs and the files beside them | ExampleCheck in dampfr-emu playing every `check.txt`, and the examples' hashes in the reference |
 | dampfrRefusedDiff | the output of `build` and `check` for 1,401 cases, places included | the ported front-end tests for their programs; for the rest of `every-error.txt` and `java-faults.txt` a reference: dampf's output, 5,242 lines and 554,412 bytes with the build folder's paths taken out (36,668 bytes gzipped) |
 | dampfrArgumentsDiff | output, exit code and ROM of 40 command lines | a reference of the 40 outputs (small; not measured), or Rust tests of the options |
-| dampfrEmuDiff | the end state of every exec ROM in both emulators | the emulator ports (InterruptTest, MappingTest, MultiplierTest), the single-step suites, the exec runner |
+| dampfrEmuDiff | the end state of every exec ROM in both emulators | gone (batch 2): the single-step suites, the emulator ports (InterruptTest, MappingTest, MultiplierTest, the cycle comparisons) and `emu/tests/registers.rs` for the console around the CPU; the sound fixture `asm_sound` in `codegen/tests/asm_sound.rs`; what the exec programs compute comes with the exec runner |
 
 The numbers of programs are the entries of the known-passing lists, which hold dampfr to dampf. dampfrVersion, dampfrTest and dampfrClippy
 do not compare with dampf and stay.
@@ -428,7 +429,7 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    request after it raises the floor of its crate to what it reached.
 2. **dampfr-emu's API and its tests.** The instruction hook, scanline and vblank count; InterruptTest,
    MultiplierTest, CycleTableAgainstEmulator, MasterCyclesAgainstEmulator; the download of the
-   single-step suites; then dampfrEmuDiff goes. MappingTest and `peek` came earlier, with the decision on HiROM
+   single-step suites; then dampfrEmuDiff goes (done; the console's registers in `emu/tests/registers.rs`). MappingTest and `peek` came earlier, with the decision on HiROM
    (ADR-6HBXCFGN).
 3. **The runner and the execution tests.** The PC reference with PcReferenceTest's tests, the globals, the run;
    ExecutionTest's MIR ROM against clang, ConstAddressTest, Timing, and InterruptCheck on dampfr-emu; then

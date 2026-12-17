@@ -1076,35 +1076,6 @@ val dampfrArgumentsDiff = gate("dampfrArgumentsDiff", "Runs the command lines of
     }
 }
 
-// dampfrEmuDiff: the ROMs dampf makes of the execution tests (dampfrRomDiff writes them), each run to its end in
-// dampf's emulator and in dampfr-emu: clock, cycles, registers, interrupts, all of RAM and the audio RAM must
-// be the same.
-val dampfrEmuDiff = gate("dampfrEmuDiff", "Runs dampf's ROMs of the execution tests in both emulators and compares the state they end in") {
-    val javaSide = dampfrWorkspace.file("emu/java-side/EmuState.java").asFile
-    val roms = fileTree(layout.buildDirectory.dir("dampfrRomDiff")) { include("java-*/*.sfc"); exclude("**/*.linked.sfc") }
-    inputs.files(javaSide, roms)
-    dependsOn(dampfrRomDiff)
-    doLast {
-        emptyResults()
-        fun lines(vararg command: String): List<String> {
-            val process = ProcessBuilder(*command).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-            val lines = process.inputStream.bufferedReader().readLines()
-            if (process.waitFor() != 0) throw GradleException("dampfrEmuDiff: ${command.take(5)} failed")
-            return lines
-        }
-        val files = roms.files.map { it.path }.sorted().toTypedArray()
-        val dampf = lines("java", "-cp", compileJava(listOf(javaSide), classPath(dampfClasses)), "EmuState", *files)
-        val dampfr = lines(dampfrProgram("dampfr-emu"), "state", *files)
-        val wrong = dampf.zip(dampfr).filter { (a, b) -> a != b }
-        println()
-        println("dampfrEmuDiff: ${dampf.size - wrong.size} of ${files.size} ROMs end in the same state in both emulators")
-        wrong.forEach { (a, b) -> println("    * dampf:    $a\n      dampfr-emu: $b") }
-        if (files.isEmpty() || dampf.size != files.size || dampfr.size != files.size || wrong.isNotEmpty()) {
-            throw GradleException("dampfrEmuDiff: not every ROM ends in the same state; see above")
-        }
-    }
-}
-
 // ---- all of them are part of `check`, and so of every build
 
 subprojects {
@@ -1114,7 +1085,7 @@ subprojects {
                 dampfrMirTextDiff, dampfrMirRunDiff, dampfrMirOptDiff, dampfrMirAnalysisDiff,
                 dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff, dampfrLirRunDiff,
                 dampfrWeightsDiff, dampfrFrameLayoutDiff, dampfrTimingDiff,
-                dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrArgumentsDiff, dampfrEmuDiff)
+                dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrArgumentsDiff)
         }
     }
 }
