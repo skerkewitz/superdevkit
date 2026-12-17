@@ -23,7 +23,7 @@ fn check(t: MType, ty: &str, inputs: &[i64], constants: &[i64]) {
             }
             let plain = program(op, ty, t.signed(c));
             let mut reduced = program(op, ty, t.signed(c));
-            optimizer::run(&mut reduced);
+            optimizer::run_verified(&mut reduced, true, &dampfr_mir::pass_limit::PassLimit::none());
             verify(&reduced);
             let mut a = Interpreter::new(&plain, u64::MAX);
             let mut b = Interpreter::new(&reduced, u64::MAX);

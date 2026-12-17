@@ -14,7 +14,7 @@ something could not be settled from the code, the row says "unclear".
 - **Its own tests.** 584 `#[test]` functions: 465 unit tests in the crates' sources and 119 in their
   `tests/` folders. `dampfrTest` runs them in a debug build, and `dampfrClippy` checks the code. Neither
   needs dampf. `dampfrVersion` checks that dampfr's version is the kit's.
-- **The gates.** 14 tasks `dampfr...Diff` in [gates.gradle.kts](../compiler/dampfr/gates.gradle.kts) run
+- **The gates.** 12 tasks `dampfr...Diff` in [gates.gradle.kts](../compiler/dampfr/gates.gradle.kts) run
   both compilers on the execution tests, the fixtures, the examples and the refused programs, and compare.
   They are part of every build, and they all lose their reference when dampf goes (table under "The gates").
 - **What is covered.** Of dampfr's 37,510 lines, its own tests run 78.9 %. With the programs of the gates
@@ -80,7 +80,7 @@ is the number of test methods.
 | `dampf.frontend` | 7 | 6 | 1 | | | |
 | `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
 | `dampf.exec` | 24 | 8 | 15 | 1 | | |
-| `dampf.mir` | 28 | 24 | 4 | | | |
+| `dampf.mir` | 28 | 26 | 2 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | 5 | 3 | | | |
 | `dampf.target` | 4 | 4 | | | | |
@@ -91,7 +91,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **67** | **39** | **1** | **1** | **32** |
+| **all** | **140** | **69** | **37** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -154,17 +154,17 @@ call. The four MIR gates compare whole programs and are not replaced by these (s
 | ConstLoadsTest | 4 | loads from const globals fold at every width | `mir/tests/const_loads.rs`: the same cases | covered |
 | CountedLoopsTest | 10 | the loop analysis: every spelling family, 2,000 random loops in the interpreter | `mir/tests/counted_loops.rs`: the 8 fixed cases | port: the 2 random ones (`randomLoopsKeepTheirClaims`, `theRandomLoopsAreWellFormed`), with `java.util.Random` (batch 5) |
 | DeadLoopsTest | 5 | loops without effect go when proved finite | `mir/tests/dead_loops.rs`: the same cases | covered |
-| GvnTest | 6 | the optimizer without inlining: loads, calls, store forwarding | `passes.rs`: three Gvn cases | port: the optimizer without inlining is there (`optimizer::run_without_inlining`) |
+| GvnTest | 6 | the optimizer without inlining: loads, calls, store forwarding | `mir/tests/gvn.rs`: the same 6, through `optimizer::run_without_inlining` with the verifier after every pass; `passes.rs`: three cases of the pass alone | covered |
 | HintsTest | 2 | a `DAMPF_RANGE` check gives its range; a hint that does not hold stops the interpreter | `hints.rs` the first, `mir/tests/hints.rs` the second | covered |
 | IndexParamsTest | 1 | a byte index parameter becomes 16 bits | `mir/tests/index_params.rs`: the same case | covered |
 | InductionTest | 8 | induction variables, with the ranges checker | `mir/tests/induction.rs`: the same 8 | covered |
 | InlineTest | 3 | inlining and the ranges an inlined φ keeps | `mir/tests/inline.rs`: the same cases | covered |
 | LicmTest | 4 | what leaves the loop and what stays | `passes.rs` the load cases, `mir/tests/licm.rs` the other three | covered |
-| MirTextTest | 4 | print, parse, verify and print again, for every exec test and example | `parser.rs`: 9 exec programs | port: all exec programs; the examples wait for the example tests |
+| MirTextTest | 4 | print, parse, verify and print again, for every exec test and example | `mir/tests/mir_text.rs`: the round trip of all exec programs, the hand-written loop and the verifier's dominance | port: the round trip of the examples, with the example tests (batch 8) |
 | NarrowTest | 9 | the optimizer narrows to 16 and 8 bits | `mir/tests/narrow.rs`: the same cases | covered |
 | ObjectBoundsTest | 2 | the interpreter stops an access outside its object | `mir/tests/object_bounds.rs`: the same 2 | covered |
 | PassLimitTest | 1 | the pass limit on `pair_loops.c` | `codegen/tests/pass_limit.rs`: the same, and `PassLimit::last` | covered |
-| PointerParamsTest | 1 | a pointer parameter becomes an offset | nothing | port: the optimizer without inlining is there |
+| PointerParamsTest | 1 | a pointer parameter becomes an offset | `mir/tests/pointer_params.rs`: the same, with the ranges checker | covered |
 | PointerRematTest | 1 | a pointer sum gets a copy on its rare path | `passes.rs` the copy, `mir/tests/pointer_remat.rs` the interpreter comparison | covered |
 | RangeChecksTest | 2 | test chains become one range check | `mir/tests/range_checks.rs`: the same cases | covered |
 | RangesTest | 8 | the range analysis | `mir/tests/ranges.rs`: the same 8, and one that the checker stops a value outside its range | covered |
@@ -314,9 +314,9 @@ replaces it, not before.
 |---|---|---|
 | dampfrFrontendDiff | the typed AST of 108 exec programs | the front-end ports, and the exec runner for what the AST means |
 | dampfrPreprocessDiff | preprocessed text of 875 inputs: `cases.txt` (264), OracleTest's files (178), the examples (133), RandomMacros (300) | OracleTest and RandomMacrosTest against clang, PreprocessTest's cases; the other 111 cases of `cases.txt` (57,278 bytes with LF and CRLF) as a reference |
-| dampfrMirTextDiff | MIR after the lowering, 108 programs | MirTextTest's round trip, and the exec runner's MIR run |
+| dampfrMirTextDiff | MIR after the lowering, 108 programs | gone (batch 4): MirTextTest's round trip of every exec program in `mir/tests/mir_text.rs`, and the exec runner's MIR run against clang, which holds what the MIR means where the gate held its text; with it went `java-side/MirText.java` and its list. `dampfr-mir mir` stays for looking at the MIR by hand |
 | dampfrMirRunDiff | the MIR interpreter's globals, 105 programs | gone (batch 4): `codegen/tests/exec.rs` runs the same 105 in dampfr's interpreter before the passes against clang, and after them too, which the gate did not; with it went `dampfr-mir run` and `MirGlobals.java` |
-| dampfrMirOptDiff | MIR after the optimizer, 108 programs | the mir ports, and the exec runner's optimised MIR run |
+| dampfrMirOptDiff | MIR after the optimizer, 108 programs | gone (batch 4): the tests of the passes in `mir/tests`, and the exec runner's optimised run against clang, with the verifier after every pass, the ranges checker and the object check. What the passes do less well than dampf's still shows in the code gates (dampfrLirDiff, dampfrRomDiff). With it went `java-side/MirOptText.java` and its list; `dampfr-mir mir-opt` stays |
 | dampfrMirAnalysisDiff | ranges, loops and hints, 108 programs | gone (batch 4): RangesTest, InductionTest and CountedLoopsTest's fixed cases in `mir/tests`; the ranges checker on every optimised run of `exec.rs`, which holds each value to its range (the gate compared the text with dampf's, not the values); the hints in `mir/tests/hints.rs`. What the analysis knows less precisely than dampf still shows in the code gates. CountedLoopsTest's random loops come in batch 5; with the gate went `dampfr-mir ranges` and `RangesDump.java` |
 | dampfrLirTextDiff | LIR printed and read again, 6 samples | LirTest's round trip |
 | dampfrLirDiff, dampfrLirRawMirDiff | the final LIR of 109 programs, with and without the MIR optimizer | the exec runner for correctness; the hashes of BackendOutputTest's reference for the exact code |
@@ -354,9 +354,9 @@ take an interrupt itself. It lacks:
 - a listener for the debug ports `$21FA` to `$21FF` (it only knows `$21FB`);
 - the tools ExampleBench, ExampleProfile and RomDiff.
 
-**dampfr-mir.** The verifier after every pass (today once at the end). The optimizer without inlining, the
-hook in the interpreter that sees every value, `Ranges.checker` on it, the check for an access outside its
-object and the pass limit's last application came with batch 4.
+**dampfr-mir.** Nothing: the optimizer without inlining, the verifier after every pass, the hook in the
+interpreter that sees every value, `Ranges.checker` on it, the check for an access outside its object and the
+pass limit's last application came with batch 4.
 
 **dampfr-asm.** LVerifier (164 lines of Java), if open question 2 says so.
 
@@ -434,11 +434,11 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
 3. **The runner and the execution tests.** The PC reference with PcReferenceTest's tests, the globals, the run;
    ExecutionTest's MIR ROM against clang, ConstAddressTest, Timing, and InterruptCheck on dampfr-emu; then
    dampfrLirRunDiff goes (done). Most later batches build on this one.
-4. **The checks in the MIR interpreter.** The optimised run, the value hook, the ranges checker, the object
-   check; ObjectBounds, Ranges, CountedLoops, Induction, PointerParams, Gvn, PassLimit, MirText, HoistedLoad;
-   the exec runner's MIR half (done; dampfrMirRunDiff went with it); the value hook, the ranges checker,
-   Ranges, Induction and CountedLoops' fixed cases (done; dampfrMirAnalysisDiff went with them); the object
-   check, ObjectBounds, PassLimit, HoistedLoad (done). Then the other two MIR gates go.
+4. **The checks in the MIR interpreter** (done). The exec runner's MIR half, and dampfrMirRunDiff went; the
+   value hook, the ranges checker, Ranges, Induction and CountedLoops' fixed cases, and dampfrMirAnalysisDiff
+   went; the object check (ADR-6HGKHPAH), ObjectBounds, PassLimit, HoistedLoad; the verifier after every pass,
+   Gvn, PointerParams and MirText's round trip of every exec program, and dampfrMirTextDiff and
+   dampfrMirOptDiff went. CountedLoops' random loops wait for batch 5, MirText's examples for batch 8.
 5. **The random programs.** The four generators and RandomMacros with `java.util.Random`, RandomProgramTest,
    RandomSoak and the two scripts.
 6. **The preprocessor against clang.** OracleTest and RandomMacrosTest; then dampfrPreprocessDiff goes, after

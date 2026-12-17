@@ -181,6 +181,11 @@ pub fn instr_text_bare(f: &Function, iid: InstrId) -> String {
     instr_text(f, &ids, iid)
 }
 
+/// The name of an instruction's value as the printer writes it (`%3`): Java's `Instr.toString()`.
+pub fn value_name(f: &Function, iid: InstrId) -> String {
+    format!("%{}", number(f)[&iid.0])
+}
+
 fn instr_text(f: &Function, ids: &HashMap<usize, i32>, iid: InstrId) -> String {
     let instr = &f.nodes[iid.0];
     let lhs = if instr.ty == MType::Void {

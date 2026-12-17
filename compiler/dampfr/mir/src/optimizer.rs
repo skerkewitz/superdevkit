@@ -26,30 +26,37 @@ pub fn run(m: &mut Module) {
 
 /// [`run`], where `limit` counts the applications of the passes and stops them at its limit.
 pub fn run_limited(m: &mut Module, limit: &PassLimit) {
-    run_all(m, limit, true);
+    run_all(m, limit, true, false);
 }
 
-/// [`run`] without inlining, for the tests of single passes: Java's `Optimizer.run(m, verifyEach, false)`.
+/// [`run_limited`] with the verifier after every pass, not only at the end, for the tests: a broken module panics
+/// in the pass that broke it. With `inline` false the passes do not inline, for the tests of single passes. Java's
+/// `Optimizer.run(m, true, inline, limit)`.
+pub fn run_verified(m: &mut Module, inline: bool, limit: &PassLimit) {
+    run_all(m, limit, inline, true);
+}
+
+/// [`run_verified`] without inlining or a limit: Java's `Optimizer.run(m, true, false)`.
 pub fn run_without_inlining(m: &mut Module) {
-    run_all(m, &PassLimit::none(), false);
+    run_verified(m, false, &PassLimit::none());
 }
 
-fn run_all(m: &mut Module, limit: &PassLimit, inline: bool) {
-    let mut r = Run { writes: gvn::writes_memory(m), const_loads: false, limit };
+fn run_all(m: &mut Module, limit: &PassLimit, inline: bool, verify_each: bool) {
+    let mut r = Run { writes: gvn::writes_memory(m), const_loads: false, limit, verify_each };
 
     r.functions(m);
     // a parameter's range from its call sites reaches every pass that asks for ranges
-    if r.module("ParamRanges", || param_ranges::run(m)) {
+    if r.module(m, "ParamRanges", param_ranges::run) {
         r.functions(m);
     }
     // a freshly inlined function is simplified before its callers decide to inline it
     let mut again = inline && limit.allows() && inline::run(m, |m, i| r.function(m, i), limit);
-    again |= r.module("PointerParams", || pointer_params::run(m));
-    again |= r.module("IndexParams", || index_params::run(m));
+    again |= r.module(m, "PointerParams", pointer_params::run);
+    again |= r.module(m, "IndexParams", index_params::run);
     // loads from constant objects are folded only from here on: before inlining, a callee made
     // smaller by them changes which functions are inlined
     r.const_loads = true;
-    again |= r.module("ConstLoads", || {
+    again |= r.module(m, "ConstLoads", |m| {
         let mut folded = false;
         for i in 0..m.functions.len() {
             folded |= !m.functions[i].is_asm && with_module(m, i, const_loads::run);
@@ -59,10 +66,10 @@ fn run_all(m: &mut Module, limit: &PassLimit, inline: bool) {
     if again {
         r.functions(m);
         // pointers that became offsets in callers may now reach more callees
-        if r.module("PointerParams", || pointer_params::run(m)) {
+        if r.module(m, "PointerParams", pointer_params::run) {
             r.functions(m);
         }
-        if r.module("ParamRanges", || param_ranges::run(m)) {
+        if r.module(m, "ParamRanges", param_ranges::run) {
             r.functions(m);
         }
     }
@@ -93,6 +100,8 @@ struct Run<'a> {
     /// Whether the passes fold loads from constant objects.
     const_loads: bool,
     limit: &'a PassLimit,
+    /// Whether the verifier runs after every pass, not only at the end.
+    verify_each: bool,
 }
 
 impl Run<'_> {
@@ -139,14 +148,23 @@ impl Run<'_> {
         if m.functions[i].is_asm {
             return false;
         }
-        with_module(m, i, |m, f| {
+        let changed = with_module(m, i, |m, f| {
             let function = f.name.clone();
             self.limit.apply(name, &function, || run(m, f))
-        })
+        });
+        if self.verify_each {
+            // (with the function back in the module, where its calls of itself find it)
+            verifier::verify_fn(m, &m.functions[i]);
+        }
+        changed
     }
 
-    fn module(&self, name: &str, run: impl FnOnce() -> bool) -> bool {
-        self.limit.apply(name, "the module", run)
+    fn module(&self, m: &mut Module, name: &str, run: impl FnOnce(&mut Module) -> bool) -> bool {
+        let changed = self.limit.apply(name, "the module", || run(m));
+        if changed && self.verify_each {
+            verifier::verify(m);
+        }
+        changed
     }
 }
 

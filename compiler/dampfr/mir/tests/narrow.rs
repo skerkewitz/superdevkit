@@ -9,7 +9,7 @@ use support::*;
 /// The instructions after the optimizer, without the header, the labels and the "; from" comments.
 fn optimize(body: &str) -> String {
     let mut m = parse(body);
-    optimizer::run(&mut m);
+    optimizer::run_verified(&mut m, true, &dampfr_mir::pass_limit::PassLimit::none());
     verify(&m);
     print(&m).lines().filter(|l| l.starts_with("    ")).map(|l| format!("{}\n", l.trim())).collect()
 }
