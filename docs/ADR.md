@@ -165,6 +165,7 @@ document of its subject.
 | ADR-6HFKQTGA | [A level's sheet may be a sprite file, whose colours and flattened layers it takes](adr/6HFKQTGA-a-level-s-sheet-may-be-a-sprite-file-whose-colours.md) | Accepted | 2026-12-17 |
 | ADR-6HFM8VQA | [dampfr has no naive code generator, and the execution tests hold its one code generator to clang](adr/6HFM8VQA-dampfr-has-no-naive-code-generator-and-the.md) | Accepted; supersedes ADR-6F0R6FT6 | 2026-12-17 |
 | ADR-6HFMBJQX | [The Maps view edits the whole level file in a panel and leaves the verdict to the server](adr/6HFMBJQX-the-maps-view-edits-the-whole-level-file-in-a.md) | Accepted | 2026-12-17 |
+| ADR-6HGBK23G | [The studio's compiler explorer shows one function of the last build, from the listing and the timing report](adr/6HGBK23G-the-studio-s-compiler-explorer-shows-one-function.md) | Accepted | 2026-12-17 |
 
 ## Former numbers
 

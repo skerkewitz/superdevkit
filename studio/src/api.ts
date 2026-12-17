@@ -129,7 +129,59 @@ export interface Job {
   /** the exit code; null while it runs or when a signal ended it */
   exit: number | null;
   stopped: boolean;
+  /** a build the compiler explorer started when a file was saved: the Output panel does not show it */
+  quiet?: boolean;
   lines: string[];
+}
+
+/** The compiler explorer's view of the last build (server/src/explorer.rs). */
+export interface ExplorerOverview {
+  /** the listing it read, none before the first build */
+  listing: string | null;
+  /** when the listing was written, in milliseconds since 1970 */
+  built: number | null;
+  functions: ExplorerFunction[];
+}
+
+export interface ExplorerFunction {
+  label: string;
+  name: string;
+  /** the project's path, or the kit's marked `(kit) ` */
+  file: string | null;
+  first: number | null;
+  last: number | null;
+  /** master cycles, `unbounded` or `never`, as the timing report has them */
+  best: string | null;
+  worst: string | null;
+  note: string | null;
+  /** inlined at every call: no code of its own, its copies are in its callers */
+  inlined: boolean;
+  /** its most expensive lines */
+  hot: { name: string; line: number; cost: string; text: string }[];
+}
+
+export interface ExplorerCode {
+  kind: 'op' | 'label' | 'directive' | 'note';
+  text: string;
+  /** an instruction's master cycles: `34`, `12/18` (a branch not taken, taken) */
+  cycles: string | null;
+}
+
+/** The code of one C line. */
+export interface ExplorerBlock {
+  file: string | null;
+  line: number | null;
+  text: string | null;
+  /** the line's sum, `262 mc + calls`; none on a line with a label inside it */
+  cost: string | null;
+  code: ExplorerCode[];
+}
+
+export interface ExplorerDetail {
+  function: ExplorerFunction;
+  source: { line: number; text: string }[];
+  /** its own code (caller null), or each copy of a function inlined at every call */
+  copies: { caller: string | null; blocks: ExplorerBlock[] }[];
 }
 
 /** What the server tells the page (GET /api/events). */
@@ -242,8 +294,18 @@ export class Api {
   }
 
   /** Starts `superdevkit build|run TARGET` in the project folder. */
-  async startJob(command: 'build' | 'run', target: string, debug = false): Promise<Job> {
-    return (await this.request('POST', '/api/jobs', JSON.stringify({ command, target, debug }), 'application/json')).json();
+  async startJob(command: 'build' | 'run', target: string, debug = false, quiet = false): Promise<Job> {
+    return (await this.request('POST', '/api/jobs', JSON.stringify({ command, target, debug, quiet }), 'application/json')).json();
+  }
+
+  /** The functions of the last SNES build, for the compiler explorer. */
+  async explorer(): Promise<ExplorerOverview> {
+    return (await this.request('GET', '/api/explorer')).json();
+  }
+
+  /** One function of the last SNES build: its C lines and its code, or its copies. */
+  async explorerFunction(label: string): Promise<ExplorerDetail> {
+    return (await this.request('GET', `/api/explorer/function?label=${encodeURIComponent(label)}`)).json();
   }
 
   async stopJob(): Promise<void> {

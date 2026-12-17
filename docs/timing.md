@@ -16,13 +16,15 @@ case either; the report shows `never` for it.
 
 A function inlined at every call has no code of its own in the ROM (ADR-6FVMCY48): its body is
 still compiled, placed and timed as if it were called, and only that code is left out of the
-ROM. The report keeps its line with the note `(inlined at every call, no code of its own)`, and
-its `DAMPF_BUDGET` is checked as before; there is no label for it in the `.lbl` and `.dbg` files,
+ROM. The report keeps its line with the note `(inlined at every call, no code of its own; game.c:12-30)`,
+which names its file and its lines from the definition to the closing brace, and its `DAMPF_BUDGET` is
+checked as before; there is no label for it in the `.lbl` and `.dbg` files,
 since its copies are part of their callers (their source lines are still the callee's). A
 function keeps its code where a call of it is left (the inliner found it too large, or the pass
 limit stopped it), where hand-written assembly names it, and as the entry or an interrupt
 handler. Its code is in its callers: each copy is in the caller's assembly listing, under the
-callee's source lines. The line in the report is the bound of the function on its own; a copy
+callee's source lines, which the report's note names (the studio's compiler explorer finds the copies
+so). The line in the report is the bound of the function on its own; a copy
 can be cheaper, since the inliner folds the caller's constants into it.
 
 The assembly comments (`dampf.backend.AsmWriter`) give every instruction its master cycles in the

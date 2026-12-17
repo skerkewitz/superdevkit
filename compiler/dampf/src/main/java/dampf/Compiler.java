@@ -289,7 +289,9 @@ public final class Compiler {
             timing = gen.timing();
             Map<String, String> why = gen.unboundedWhy();
             Map<String, String> notes = new java.util.HashMap<>(why);
-            withoutCode.forEach(label -> notes.merge(label, INLINED_EVERYWHERE, (x, y) -> x + "; " + y));
+            Map<String, Function> byLabel = new java.util.HashMap<>();
+            program.functions().forEach(f -> byLabel.putIfAbsent(f.label(), f));
+            withoutCode.forEach(label -> notes.merge(label, INLINED_EVERYWHERE + lines(byLabel.get(label)), (x, y) -> x + "; " + y));
             handlers.forEach((c, label) -> notes.merge("dampf_" + c.key, "the " + c + " from the interrupt to the end of its RTI: entry stub and "
                     + label, (x, y) -> y + "; " + x));
             Map<String, dampf.backend.IrqWindow.Result> windows = new java.util.HashMap<>(gen.irqWindows());
@@ -474,6 +476,19 @@ public final class Compiler {
 
     /** The timing report's note on a function that has no code of its own in the ROM. */
     static final String INLINED_EVERYWHERE = "inlined at every call, no code of its own";
+
+    /**
+     * Where a function inlined at every call is, for the timing report: {@code "; game.c:12-30"}, its file's name
+     * and the lines from its definition to the end of its body. Its copies are in its callers under these lines,
+     * and nothing else in the build's files says where it is (the compiler explorer of the studio finds them so).
+     */
+    static String lines(Function f) {
+        if (f == null || f.body() == null || f.definitionPos() == null) {
+            return "";
+        }
+        SourcePos at = f.definitionPos();
+        return "; " + at.file().substring(at.file().lastIndexOf('/') + 1) + ":" + at.line() + "-" + f.body().end().line();
+    }
 
     /**
      * The IRQ's window (ADR-6FRX1GYC, ADR-6FVWK4JE): the handler's last PPU register write after

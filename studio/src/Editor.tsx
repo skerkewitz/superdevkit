@@ -80,15 +80,17 @@ interface Props {
   language: Language;
   onChange: (text: string) => void;
   onSave: () => void;
+  /** the line of the cursor, when it moves (the Explorer view opens at its function) */
+  onCursor?: (line: number) => void;
   goto?: Goto;
 }
 
-export function Editor({ text, revision, language, onChange, onSave, goto }: Props) {
+export function Editor({ text, revision, language, onChange, onSave, onCursor, goto }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // the latest callbacks, for the editor's listeners, which are made once
-  const callbacks = useRef({ onChange, onSave });
-  callbacks.current = { onChange, onSave };
+  const callbacks = useRef({ onChange, onSave, onCursor });
+  callbacks.current = { onChange, onSave, onCursor };
 
   useEffect(() => {
     const state = EditorState.create({
@@ -103,6 +105,9 @@ export function Editor({ text, revision, language, onChange, onSave, goto }: Pro
         ]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) callbacks.current.onChange(update.state.doc.toString());
+          if (update.docChanged || update.selectionSet) {
+            callbacks.current.onCursor?.(update.state.doc.lineAt(update.state.selection.main.head).number);
+          }
         }),
       ],
     });

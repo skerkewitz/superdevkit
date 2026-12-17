@@ -166,7 +166,7 @@ fn a_program_over_a_budget_leaves_only_the_timing_report() {
     let (exit, message) = f.refused("-o ~/out/x.sfc ~/a.c");
     assert_eq!(exit, 1);
     assert!(message.starts_with("~/a.c:2:") && message.contains(": error: 'f' takes up to ") && message.contains(", over its budget of 1 (DAMPF_BUDGET)"), "{message}");
-    assert!(fs::read_to_string(f.path("out/x.timing.txt")).unwrap().contains("  _f   (inlined at every call, no code of its own)\n"));
+    assert!(fs::read_to_string(f.path("out/x.timing.txt")).unwrap().contains("  _f   (inlined at every call, no code of its own; a.c:2-2)\n"));
     assert!(!fs::exists(f.path("out/x.sfc")).unwrap());
 }
 

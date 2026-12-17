@@ -46,7 +46,7 @@ fn setup(script: &str) -> (tempfile::TempDir, PathBuf, Arc<Jobs>, broadcast::Rec
 }
 
 fn request(command: &str, target: &str) -> JobRequest {
-    JobRequest { command: command.into(), target: target.into(), debug: false }
+    JobRequest { command: command.into(), target: target.into(), debug: false, quiet: false }
 }
 
 /// The events until the job's end, as (name, data).
@@ -90,7 +90,7 @@ async fn a_build_runs_the_kit_command_in_the_project_folder() {
 #[tokio::test]
 async fn a_failed_build_reports_its_exit_code_and_debug_passes_on() {
     let (_dir, _root, jobs, mut events) = setup(r#"echo "args: $*"; exit 3"#);
-    start(&jobs, &JobRequest { command: "build".into(), target: "snes".into(), debug: true }).unwrap();
+    start(&jobs, &JobRequest { command: "build".into(), target: "snes".into(), debug: true, quiet: false }).unwrap();
     let seen = until_end(&mut events).await;
     assert_eq!(lines(&seen), ["args: build snes --debug ."]);
     assert_eq!(seen.last().unwrap().1["exit"], 3);
