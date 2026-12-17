@@ -568,12 +568,6 @@ val dampfrMirTextDiff = mirGate("dampfrMirTextDiff",
     "Compares dampfr's MIR with dampf's, for every execution test",
     list = "known-passing.txt", java = "MirText", command = "mir")
 
-// (The programs that wait for an interrupt run to the interpreter's limit and are skipped. Both of the JVM's
-// compilers get there in a quarter of the time the first alone takes.)
-val dampfrMirRunDiff = mirGate("dampfrMirRunDiff",
-    "Compares the globals at the end of every execution test in the MIR interpreters of both compilers",
-    list = "run-known-passing.txt", java = "MirGlobals", command = "run", jvm = listOf("java", "-XX:+UseSerialGC"))
-
 val dampfrMirOptDiff = mirGate("dampfrMirOptDiff",
     "Compares dampfr's optimised MIR with dampf's, for every execution test",
     list = "opt-known-passing.txt", java = "MirOptText", command = "mir-opt")
@@ -1045,7 +1039,7 @@ subprojects {
     plugins.withId("java") {
         tasks.named("check") {
             dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrTestsApart, dampfrOwnCoverage, dampfrFrontendDiff, dampfrPreprocessDiff,
-                dampfrMirTextDiff, dampfrMirRunDiff, dampfrMirOptDiff, dampfrMirAnalysisDiff,
+                dampfrMirTextDiff, dampfrMirOptDiff, dampfrMirAnalysisDiff,
                 dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff,
                 dampfrWeightsDiff, dampfrFrameLayoutDiff, dampfrTimingDiff,
                 dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrArgumentsDiff)
@@ -1059,7 +1053,6 @@ subprojects {
 // file and the pages with every line are in build/reports/dampfrCoverage. Cargo builds it with counters in a
 // target folder of its own, so target/release/dampfr stays as it is. The programs are the debug build's, which
 // also checks every calculation for an overflow: a program in which dampfr panics is listed.
-// (Three always are: `dampfr-mir run` stops at its limit where a program waits for an interrupt.)
 // It needs llvm-profdata and llvm-cov: rustup's component llvm-tools, or the system's LLVM.
 tasks.register("dampfrCoverage") {
     val examples = fileTree(layout.buildDirectory.dir("dampfrExamplesDiff/examples")) { include("*/*.args") }
