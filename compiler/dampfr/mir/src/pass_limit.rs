@@ -65,6 +65,13 @@ impl PassLimit {
         self.applied.load(Ordering::Relaxed)
     }
 
+    /// The last application, as "pass on function": what a bisection with the limit finds. Kept only where there is
+    /// a limit; `None` before the first, and without a limit. Java's `PassLimit.last()`.
+    pub fn last(&self) -> Option<String> {
+        let last = self.last.lock().expect("no thread panicked while it held the last application");
+        (!last.is_empty()).then(|| last.clone())
+    }
+
     fn report(&self) {
         let program = if self.program.is_empty() { String::new() } else { format!(" in {}", self.program) };
         let line = format!("dampf: pass limit {} reached{program}; the last application: {}", self.applied(),

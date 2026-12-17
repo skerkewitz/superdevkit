@@ -166,6 +166,7 @@ document of its subject.
 | ADR-6HFM8VQA | [dampfr has no naive code generator, and the execution tests hold its one code generator to clang](adr/6HFM8VQA-dampfr-has-no-naive-code-generator-and-the.md) | Accepted; supersedes ADR-6F0R6FT6 | 2026-12-17 |
 | ADR-6HFMBJQX | [The Maps view edits the whole level file in a panel and leaves the verdict to the server](adr/6HFMBJQX-the-maps-view-edits-the-whole-level-file-in-a.md) | Accepted | 2026-12-17 |
 | ADR-6HGBK23G | [The studio's compiler explorer shows one function of the last build, from the listing and the timing report](adr/6HGBK23G-the-studio-s-compiler-explorer-shows-one-function.md) | Accepted | 2026-12-17 |
+| ADR-6HGKHPAH | [dampfr's MIR interpreter checks every access against its object and every value against its range](adr/6HGKHPAH-dampfr-s-mir-interpreter-checks-every-access.md) | Accepted | 2026-12-17 |
 
 ## Former numbers
 

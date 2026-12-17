@@ -102,7 +102,9 @@ fn signed_right_shift_sign_extends() {
         params: vec![],
         locals: vec![],
         body: Some(a::Stmt::Block {
-            statements: vec![assign(&y, shifted)],
+            // the cast the front end makes: an i32 stored into the 2 bytes of y would be an access outside its
+            // object, which the interpreter stops
+            statements: vec![assign(&y, a::Expr::Convert { operand: Box::new(shifted), ty: I16, explicit: true, pos: pos() })],
             pos: pos(), end: pos(),
         }),
         interrupt: None,
