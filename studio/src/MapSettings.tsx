@@ -13,7 +13,7 @@ import {
   addChoice, addField, addSheet, addValue, aroundCells, asRules, blockCount, copyPalette, deleteChoice, deleteField, deleteKind, deleteLevel,
   deletePalette, deleteType, deleteValue, drawingOf, duplicateLevel, KIND_KEYS, moveKind, moveLevel, newLevel, renameChoice, renameField,
   renameKind, renamePalette, renameType, renameValue, replaceInLevel, resizeLevel, setChar, setDrawing, setLine, setLook, setRange, setSnap,
-  setValueRange, shifted, slotsOf, snesColour, toggleMirror, turnNeighbour, usesOfPalette, usesOfSheet, type Rule,
+  setValueRange, shifted, slotsOf, snesColour, takesBlocks, toggleMirror, turnNeighbour, usesOfPalette, usesOfSheet, type Rule,
 } from './mapEdit';
 import { inLevel, levelName, snapOf, typesOf, type Behind, type MapDoc, type MapPictureRef, type ObjectType } from './maps';
 
@@ -490,7 +490,7 @@ function Pictures({ ctx, api }: { ctx: Ctx; api: Api }) {
         const uses = usesOfSheet(doc, s.name), img = ctx.sheetImage(s.name);
         const notes = [
           ...(s.palette ? [] : ['It has no palette: the build needs an indexed PNG.']),
-          ...(s.width % 8 || s.height % 8 ? [`${s.width} x ${s.height} is no multiple of 8.`] : []),
+          ...((s.width % 8 || s.height % 8) && takesBlocks(doc, s.name) ? [`${s.width} x ${s.height} is no multiple of 8, and its blocks become tiles.`] : []),
         ];
         return (
           <div key={s.name} className="map-picture" data-name={s.name}>
