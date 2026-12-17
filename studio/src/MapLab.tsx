@@ -1,9 +1,11 @@
 /**
  * The Map Lab in the studio: the editor of a game's levels (`*.map.json`, tools/map_lab.md), as
- * tools/map_lab.html is outside it, in stages (ADR-6HBMHPER); this is the third: the level explorer, the
- * editor's core, the objects and the layer behind (ADR-6HEG22RP). The explorer in the sidebar lists the
- * project's level files and the levels of the open one; the Lab beside it paints, fills and erases cells, with
- * undo, sets the numbers of a level, places and moves objects, and paints the layer behind. It works on
+ * tools/map_lab.html is outside it, in four stages (ADR-6HBMHPER): the level explorer, the editor's core, the
+ * objects and the layer behind (ADR-6HEG22RP), and the panel at the right (MapSettings.tsx) with the settings
+ * of kinds and types, the rules of auto-tiling, the pictures, the colours, the levels and their numbers. The
+ * explorer in the sidebar lists the project's level files and the levels of the open one, and makes a new file;
+ * the Lab beside it paints, fills and erases cells, with undo, sets the numbers of a level, places and moves
+ * objects, and paints the layer behind. It works on
  * the studio's copy of the file, the one a tab of the Project view shows as text, so the two see each other's
  * changes and one Save writes them.
  *
@@ -14,7 +16,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Api, MapFile, MapLook, MapLooks, MapPicture } from './api';
+import { MapSettings, type Panel } from './MapSettings';
+import { newKind, newLevelFile, newType } from './mapEdit';
 import { baseName, parent } from './paths';
+import { drawBlock, drawLook, KindPreview, Preview, SheetPicker, useImages } from './MapParts';
 import {
   behindOf, behindShift, blockAt, boxesOf, countFits, countKinds, fill, fillBehind, gridOf, inLevel, levelName, lineBetween,
   newBehind, newObject, objectAt, objectsOf, onlyOne, paint, pictureAt, pictureOfObject, placeOf, readLevelFile, resized,
@@ -22,7 +27,6 @@ import {
   type Behind, type CellChange, type MapDoc, type MapObject, type MapPictureRef, type Stamp,
 } from './maps';
 
-const TILE = 8;
 
 /** A picture as the page draws it: its colour numbers and palette, or its colours. */
 interface Picture {
@@ -69,6 +73,8 @@ export interface Maps {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  /** writes a new level file into the first folder of [assets]; its path, or null when it is there already */
+  create: (name: string, cell: number, w: number, h: number) => Promise<string | null>;
 }
 
 interface MapsOptions {
@@ -185,6 +191,15 @@ export function useMaps({ api, path, text, onChange, refresh, onError }: MapsOpt
     onChange(t);
   };
 
+  const create = useCallback(async (name: string, cell: number, w: number, h: number): Promise<string | null> => {
+    const folder = (await api.pixelFiles()).folders[0] ?? 'assets';
+    const file = `${folder.replace(/\/$/, '')}/${name}.map.json`;
+    if ((await api.mapFiles()).some((f) => f.path === file)) return null;
+    await api.write(file, writeLevelFile(newLevelFile(name, cell, w, h)));
+    setFiles(await api.mapFiles());
+    return file;
+  }, [api]);
+
   const h = path === null ? null : history.current.get(path);
   const answeredDoc = useMemo(() => (answer && answer.path === path ? readLevelFile(answer.text) : null), [answer, path]);
   return {
@@ -196,6 +211,7 @@ export function useMaps({ api, path, text, onChange, refresh, onError }: MapsOpt
     redo: () => step(false),
     canUndo: (h?.undo.length ?? 0) > 0,
     canRedo: (h?.redo.length ?? 0) > 0,
+    create,
   };
 }
 
@@ -204,7 +220,18 @@ export function MapExplorer({ maps, dirty, onOpen }: { maps: Maps; dirty: Readon
   const { files, path, doc, level } = maps;
   return (
     <div className="map-explorer">
-      <div className="toolbar"><span className="sidebar-title">Level files</span></div>
+      <div className="toolbar"><span className="sidebar-title">Level files</span><button onClick={() => {
+        const name = window.prompt('The new level file’s name (letters, digits, _ and -); its level is 16 x 14 cells of 16 pixels, which Level changes:')?.trim();
+        if (!name) return;
+        if (!/^[A-Za-z0-9_-]+$/.test(name)) {
+          window.alert(`${name} is no name for a file here: letters, digits, _ and -.`);
+          return;
+        }
+        maps.create(name, 16, 16, 14).then((p) => {
+          if (p === null) window.alert(`${name}.map.json is there already.`);
+          else onOpen(p);
+        }).catch((e) => window.alert((e as Error).message));
+      }} title="A new level file">+ File</button></div>
       {files.length === 0 && <p className="note sidebar-note">No level file (*.map.json) in this project.</p>}
       <ul className="map-files">
         {files.map((f) => (
@@ -234,75 +261,9 @@ export function MapExplorer({ maps, dirty, onOpen }: { maps: Maps; dirty: Readon
   );
 }
 
-/** The picture of a sheet in a palette, as a canvas; colour 0 is transparent, as on the SNES. */
-function useImages(maps: Maps) {
-  const cache = useRef(new Map<string, { colours: string; canvas: HTMLCanvasElement }>());
-  const { doc, pictures } = maps;
-  return useCallback((sheet: string, paletteName: string): HTMLCanvasElement | null => {
-    const p = pictures.get(sheet);
-    if (!p || !doc) return null;
-    const colours = doc.palettes?.[paletteName] ?? pictures.get(paletteName)?.colours ?? p.colours;
-    const key = `${sheet}/${paletteName}`, text = colours?.join() ?? '';
-    const old = cache.current.get(key);
-    if (old && old.colours === text && old.canvas.width === p.width && old.canvas.height === p.height) return old.canvas;
-    const canvas = document.createElement('canvas');
-    canvas.width = p.width;
-    canvas.height = p.height;
-    const g = canvas.getContext('2d');
-    if (!g) return null;
-    const image = g.createImageData(p.width, p.height);
-    if (p.indices && colours) {
-      const rgb = colours.map((c) => parseInt(c.slice(1), 16));
-      p.indices.forEach((n, i) => {
-        const c = rgb[n] ?? 0;
-        image.data.set([c >> 16, (c >> 8) & 255, c & 255, n === 0 ? 0 : 255], i * 4);
-      });
-    } else if (p.rgba) {
-      image.data.set(p.rgba);
-    }
-    g.putImageData(image, 0, 0);
-    cache.current.set(key, { colours: text, canvas });
-    return canvas;
-    // (a new map of pictures or a new document makes new images: their colours may have changed)
-  }, [doc, pictures]);
-}
-
-/** Draws block `block` of sheet `s`, a cell large, at (px, py), mirrored left to right, top to bottom or both. */
-function drawBlock(g: CanvasRenderingContext2D, s: HTMLCanvasElement, block: number, px: number, py: number, cell: number, mx = false, my = false) {
-  const across = Math.floor(s.width / cell);
-  if (across === 0) return;
-  const sx = (block % across) * cell, sy = Math.floor(block / across) * cell;
-  g.save();
-  g.translate(px + (mx ? cell : 0), py + (my ? cell : 0));
-  g.scale(mx ? -1 : 1, my ? -1 : 1);
-  g.drawImage(s, sx, sy, cell, cell, 0, 0, cell, cell);
-  g.restore();
-}
-
-/** Draws a look at (px, py): the backdrop (or nothing, for the level over the layer behind), then its block or tiles. */
-function drawLook(g: CanvasRenderingContext2D, look: MapLook | undefined, px: number, py: number, cell: number, backdrop: string | null,
-  image: (sheet: string) => HTMLCanvasElement | null) {
-  if (backdrop === null) g.clearRect(px, py, cell, cell);
-  else {
-    g.fillStyle = backdrop;
-    g.fillRect(px, py, cell, cell);
-  }
-  if (!look || look.sheet === null) return;
-  const s = image(look.sheet);
-  if (!s) return;
-  if (look.block !== null) {
-    drawBlock(g, s, look.block, px, py, cell, look.x, look.y);
-    return;
-  }
-  const n = cell / TILE, across = Math.floor(s.width / TILE);
-  look.tiles?.forEach((t, i) => {
-    if (t === null || across === 0) return;
-    g.drawImage(s, (t % across) * TILE, Math.floor(t / across) * TILE, TILE, TILE, px + (i % n) * TILE, py + Math.floor(i / n) * TILE, TILE, TILE);
-  });
-}
-
 interface LabProps {
   maps: Maps;
+  api: Api;
   dirty: boolean;
   onSave: () => void;
   /** a place in a file, from a message of the build: shown in the Project view */
@@ -322,7 +283,7 @@ const OBJECT_COLOUR = '#ff4fd8';
  * numbers of the level, the types of object and the chosen object, or the blocks of the layer behind), the
  * level with its layers at the right.
  */
-export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
+export function MapLab({ maps, api, dirty, onSave, onPlace, spawns }: LabProps) {
   const { doc, looks, level } = maps;
   const [kind, setKind] = useState(1);
   const [tool, setTool] = useState<Tool>('paint');
@@ -336,6 +297,9 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
   const [picture, setPicture] = useState(0);
   const [stamp, setStamp] = useState<Stamp>({ x: 0, y: 0, w: 1, h: 1 });
   const [mirrored, setMirrored] = useState(false);
+  // the panel at the right, and whether the level is shown as greys
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [greys, setGreys] = useState(false);
   // the camera: the left edge of the view, in pixels of the level, which the layer behind follows at its speed
   const [left, setLeft] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -690,6 +654,40 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
     maps.edit((dd) => { dd.levels[level].rows = s.cells.map((r) => r.join('')); });
   };
 
+  const togglePanel = (p: Panel) => setPanel((old) => (old === p ? null : p));
+
+  /** A new kind like the chosen one, chosen, with its settings open. */
+  const addKind = () => {
+    if (!doc) return;
+    const name = window.prompt('The new kind’s name:', 'new')?.trim();
+    if (!name) return;
+    if (doc.kinds.some((k) => k.name === name)) {
+      setStatus(`Not possible: the name ${name} is taken.`);
+      return;
+    }
+    const like = doc.kinds[chosen], sheet = typeof like.sheet === 'string' ? like.sheet : sheetsWithBlocksOf()[0];
+    maps.edit((d) => { d.kinds.push(newKind(d, name, d.kinds[chosen], sheet)); });
+    setKind(doc.kinds.length);
+    setPanel('settings');
+  };
+
+  /** A new type of object, chosen, with its settings open. */
+  const addType = () => {
+    if (!doc) return;
+    const name = window.prompt('The new type of object’s name:', 'new')?.trim();
+    if (!name) return;
+    const wrong = newType(structuredClone(doc), name, undefined);
+    if (wrong) {
+      setStatus(`Not possible: ${wrong}.`);
+      return;
+    }
+    maps.edit((d) => { newType(d, name, sheetsWithBlocksOf().at(-1)); });
+    setType(name);
+    setLayer('objects');
+    setPanel('settings');
+  };
+  const sheetsWithBlocksOf = () => (looks?.sheets ?? []).filter((s) => s.blocks > 0).map((s) => s.name);
+
   const choose = (l: Layer) => {
     if (!has(l)) return;
     setLayer(l);
@@ -715,6 +713,10 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
     else if (key === 'l') choose('level');
     else if (key === 'k') choose('behind');
     else if (key === 'x' && editing === 'behind') setMirrored((m) => !m);
+    else if (key === 'r') togglePanel('settings');
+    else if (key === 'p') togglePanel('pictures');
+    else if (key === 'c') togglePanel('colours');
+    else if (key === 'v') setGreys((g) => !g);
     else if ((key === 'delete' || key === 'backspace') && editing === 'objects' && selected !== null && selectedObject) removeObject(selected);
     else if (/^[1-9]$/.test(key) && editing === 'level' && doc && Number(key) <= doc.kinds.length) setKind(Number(key) - 1);
     else return;
@@ -748,6 +750,13 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
         <button className={tool === 'paint' ? 'on' : ''} onClick={() => setTool('paint')} title="Paint (B)" disabled={editing === 'objects'}>Paint</button>
         <button className={tool === 'fill' ? 'on' : ''} onClick={() => setTool('fill')} title="Fill (F)" disabled={editing === 'objects'}>Fill</button>
         <button className={grid ? 'on' : ''} onClick={() => setGrid((g) => !g)} title="Grid (G)">Grid</button>
+        <button className={greys ? 'on' : ''} onClick={() => setGreys((g) => !g)} title="The brightness alone, to see whether what is in front stands out (V)">Greys</button>
+        <span className="map-bar-gap" />
+        <button className={panel === 'settings' ? 'on' : ''} onClick={() => togglePanel('settings')} title="The settings of the chosen kind, type of object or picture behind (R)">Settings</button>
+        <button className={panel === 'pictures' ? 'on' : ''} onClick={() => togglePanel('pictures')} title="The pictures of the level file (P)">Pictures</button>
+        <button className={panel === 'colours' ? 'on' : ''} onClick={() => togglePanel('colours')} title="The palettes of the level (C)">Colours</button>
+        <button className={panel === 'level' ? 'on' : ''} onClick={() => togglePanel('level')} title="The level’s name and size, new levels, the numbers every level has">Level</button>
+        <span className="map-bar-gap" />
         <select value={zoom} onChange={(e) => setZoom(Number(e.target.value))} aria-label="Zoom">
           {[1, 2, 3, 4].map((z) => <option key={z} value={z}>{z * 100} %</option>)}
         </select>
@@ -776,6 +785,9 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
               </li>
             ))}
           </ul>
+          {typeNames.length === 0 && (
+            <button className="map-add" onClick={addType} title="Objects placed in the levels: a first type of them">+ Objects</button>
+          )}
           {!behind && sheetsWithBlocks.length > 0 && (
             <button className="map-add" onClick={() => {
               maps.edit((d) => { d.behind = newBehind(d, level, sheetsWithBlocks[0]); });
@@ -798,6 +810,10 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
                 );
               })}
             </ul>
+            <div className="toolbar map-buttons">
+              <button onClick={addKind} title="A new kind of cell, like the chosen one">+ Kind</button>
+              <button onClick={() => setPanel('settings')} title="How the chosen kind is drawn (R)">Settings of {doc.kinds[chosen]?.name}</button>
+            </div>
             <Values maps={maps} onStatus={setStatus} />
             <p className="note">Left button paints, right erases, the middle one takes the kind under the pointer.</p>
           </>}
@@ -818,6 +834,8 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
               }}
               onRemove={() => selected !== null && removeObject(selected)}
               onStatus={setStatus}
+              onAdd={addType}
+              onSettings={() => setPanel('settings')}
             />
           )}
           {editing === 'behind' && behind && (
@@ -837,7 +855,7 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
           )}
         </div>
         <div className="map-view" ref={view} onScroll={(e) => setLeft(e.currentTarget.scrollLeft / zoom)}>
-          <div className="map-stage" style={{ width: W * zoom, height: H * zoom }}>
+          <div className={`map-stage${greys ? ' greys' : ''}`} style={{ width: W * zoom, height: H * zoom }}>
             <canvas ref={behindCanvas} className="map-layer" width={W} height={H} style={{ width: W * zoom, height: H * zoom }} />
             <canvas ref={canvas} className={`map-layer${editing === 'behind' ? ' dim' : ''}`} width={W} height={H} style={style('level')} />
             <canvas
@@ -861,31 +879,25 @@ export function MapLab({ maps, dirty, onSave, onPlace, spawns }: LabProps) {
             }} />}
           </div>
         </div>
+        {panel && (
+          <MapSettings
+            maps={maps} api={api} panel={panel} layer={editing} kind={chosen} onKind={setKind} type={chosenType} onType={setType} picture={pic}
+            cell={cell} backdrop={backdrop} blockSheets={sheetsWithBlocks} sheetImage={sheetImage} drawPicture={drawPicture} onStatus={setStatus}
+          />
+        )}
       </div>
       <div className="map-status note">{status || (maps.current ? ' ' : 'asking the converter…')}</div>
     </div>
   );
 }
 
-/** A small canvas with a picture drawn by `draw`, as the lists show kinds and types. */
-function Preview({ size, draw }: { size: number; draw: (g: CanvasRenderingContext2D) => void }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const g = ref.current?.getContext('2d');
-    if (!g) return;
-    g.clearRect(0, 0, size, size);
-    draw(g);
-  }, [size, draw]);
-  return <canvas ref={ref} className="map-kind-look" width={size} height={size} />;
-}
-
 /** The types of object of the level file, and the chosen object with its fields. */
-function ObjectsPanel({ doc, level, objects, chosenType, selected, spawns, cell, backdrop, drawPicture, onType, onField, onRemove, onStatus }: {
+function ObjectsPanel({ doc, level, objects, chosenType, selected, spawns, cell, backdrop, drawPicture, onType, onField, onRemove, onStatus, onAdd, onSettings }: {
   doc: MapDoc; level: number; objects: MapObject[]; chosenType: string | null; selected: MapObject | null;
   spawns: ReadonlyMap<string, string[]>; cell: number; backdrop: string;
   drawPicture: (g: CanvasRenderingContext2D, p: MapPictureRef, px: number, py: number) => void;
   onType: (type: string) => void; onField: (name: string, value: number | string) => void; onRemove: () => void;
-  onStatus: (s: string) => void;
+  onStatus: (s: string) => void; onAdd: () => void; onSettings: () => void;
 }) {
   const types = typesOf(doc);
   const t = selected ? types[selected.type] : undefined;
@@ -918,6 +930,10 @@ function ObjectsPanel({ doc, level, objects, chosenType, selected, spawns, cell,
           );
         })}
       </ul>
+      <div className="toolbar map-buttons">
+        <button onClick={onAdd} title="A new type of object">+ Type</button>
+        {chosenType && <button onClick={onSettings} title="Its grid, count, picture and fields (R)">Settings of {chosenType}</button>}
+      </div>
       {selected && t ? (
         <div className="map-values">
           <div className="sidebar-title">{selected.type} at ({selected.x}{selected.y === undefined ? '' : `, ${selected.y}`})</div>
@@ -1041,62 +1057,6 @@ function BehindPanel({ maps, behind, picture, sheets, stamp, mirrored, cell, ima
       <p className="note">Click a block, or drag over several, then paint: dragging repeats them. The right button lays block 0, the middle one takes the block under the pointer. The layer moves at its speed as the view scrolls, as in the game.</p>
     </div>
   );
-}
-
-/** A sheet's blocks to choose from: a click chooses one, dragging several, which are painted as one stamp. */
-function SheetPicker({ sheet, cell, stamp, onStamp }: { sheet: HTMLCanvasElement | null; cell: number; stamp: Stamp; onStamp: (s: Stamp) => void }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const [from, setFrom] = useState<{ x: number; y: number } | null>(null);
-  const [area, setArea] = useState<Stamp | null>(null);
-  const shown = area ?? stamp;
-  const w = sheet?.width ?? cell, h = sheet?.height ?? cell;
-  const scale = Math.max(1, Math.floor((196 * 2) / w) / 2);
-  useEffect(() => {
-    const g = ref.current?.getContext('2d');
-    if (!g) return;
-    g.clearRect(0, 0, w, h);
-    if (sheet) g.drawImage(sheet, 0, 0);
-    g.strokeStyle = '#fff';
-    g.lineWidth = 1;
-    g.strokeRect(shown.x * cell + 0.5, shown.y * cell + 0.5, shown.w * cell - 1, shown.h * cell - 1);
-  }, [sheet, w, h, cell, shown]);
-  const blockOf = (e: React.PointerEvent) => {
-    const r = ref.current!.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.min(Math.floor(w / cell) - 1, Math.floor((e.clientX - r.left) / scale / cell))),
-      y: Math.max(0, Math.min(Math.floor(h / cell) - 1, Math.floor((e.clientY - r.top) / scale / cell))),
-    };
-  };
-  const areaOf = (a: { x: number; y: number }, b: { x: number; y: number }): Stamp =>
-    ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1 });
-  return (
-    <canvas ref={ref} className="map-sheet" width={w} height={h} style={{ width: w * scale, height: h * scale }} aria-label="The blocks"
-      onPointerDown={(e) => {
-        const b = blockOf(e);
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setFrom(b);
-        setArea(areaOf(b, b));
-      }}
-      onPointerMove={(e) => { if (from) setArea(areaOf(from, blockOf(e))); }}
-      onPointerUp={() => {
-        if (area) onStamp(area);
-        setFrom(null);
-        setArea(null);
-      }} />
-  );
-}
-
-/** A kind's look in the list. */
-function KindPreview({ look, cell, backdrop, image, palette }: {
-  look: MapLook | undefined; cell: number; backdrop: string;
-  image: (sheet: string, palette: string) => HTMLCanvasElement | null; palette: (look: MapLook) => string;
-}) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const g = ref.current?.getContext('2d');
-    if (g) drawLook(g, look, 0, 0, cell, backdrop, (sheet) => image(sheet, look ? palette(look) : sheet));
-  }, [look, cell, backdrop, image, palette]);
-  return <canvas ref={ref} className="map-kind-look" width={cell} height={cell} />;
 }
 
 /** The numbers every level has (`values`), the open level's. */

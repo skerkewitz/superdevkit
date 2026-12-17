@@ -428,3 +428,40 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .pixel-frame.drop { outline: 1px dashed var(--accent); }
 .pixel-frame-tools { margin-top: 6px; gap: 6px; align-items: center; }
 .pixel-play { align-self: flex-start; }
+/* the Maps view's panel at the right (MapSettings.tsx) */
+.map-settings { width: 300px; flex: none; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+.map-settings .map-value input:not([type=checkbox]):not([type=range]):not([type=color]) { width: 130px; }
+.map-settings .map-value input[type=range] { width: 150px; }
+.map-settings p { margin: 4px 0; }
+.map-check span { flex: 1; }
+.map-bar-gap { width: 8px; }
+.map-stage.greys { filter: grayscale(1); }
+.map-field { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 4px; }
+.map-field-head { display: flex; align-items: center; gap: 6px; }
+.map-field-head .map-value { flex: 1; }
+.map-choice { margin: 2px 0; }
+.map-choice-head { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px; border-radius: 4px; }
+.map-choice.chosen > .map-choice-head { background: var(--sunken); }
+.map-rule { border: 1px solid var(--border); border-radius: 6px; padding: 6px; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; cursor: pointer; }
+.map-rule.chosen { border-color: var(--primary); }
+.map-around { display: grid; grid-template-columns: repeat(3, 22px); gap: 2px; }
+.map-around button { width: 22px; height: 22px; padding: 0; font-size: 13px; line-height: 1; }
+.map-around button[data-is="+"] { background: var(--primary-soft); }
+.map-around button[data-is="-"] { background: var(--danger-soft); }
+.map-variants { display: flex; flex-wrap: wrap; gap: 2px; flex: 1; }
+.map-variants button { padding: 0; line-height: 0; }
+.map-moves { display: flex; gap: 2px; width: 100%; }
+.map-moves .grow { flex: 1; }
+.map-moves button { padding: 2px 6px; }
+.map-joins { margin: 8px 0; font-size: 13px; }
+.map-picture { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; }
+.map-picture canvas { max-width: 100%; height: auto; width: auto; }
+.map-slot { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
+.map-strip { display: flex; height: 10px; border: 1px solid var(--border); }
+.map-strip i { flex: 1; }
+.map-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin: 6px 0; }
+.map-swatches button { aspect-ratio: 1; padding: 0; border-radius: 4px; border: 1px solid var(--border); }
+.map-swatches button[aria-pressed=true] { outline: 3px solid var(--primary); outline-offset: 1px; }
+.map-picture .bad { color: var(--warning); }
+.map-settings .map-value select { max-width: 170px; }
+.map-slot button { align-self: flex-start; }
