@@ -14,7 +14,7 @@ something could not be settled from the code, the row says "unclear".
 - **Its own tests.** 584 `#[test]` functions: 465 unit tests in the crates' sources and 119 in their
   `tests/` folders. `dampfrTest` runs them in a debug build, and `dampfrClippy` checks the code. Neither
   needs dampf. `dampfrVersion` checks that dampfr's version is the kit's.
-- **The gates.** 18 tasks `dampfr...Diff` in [gates.gradle.kts](../compiler/dampfr/gates.gradle.kts) run
+- **The gates.** 16 tasks `dampfr...Diff` in [gates.gradle.kts](../compiler/dampfr/gates.gradle.kts) run
   both compilers on the execution tests, the fixtures, the examples and the refused programs, and compare.
   They are part of every build, and they all lose their reference when dampf goes (table under "The gates").
 - **What is covered.** Of dampfr's 37,510 lines, its own tests run 78.9 %. With the programs of the gates
@@ -193,7 +193,7 @@ compile a program or run the emulator. None reads a stored file.
 | RedundantLoadsTest | 7 | loads that move or become transfers, and where they may not | `codegen/tests/redundant_loads.rs`: the same 7, the refusals included | covered |
 | RegContentsTest | 4 | what a register holds after transfers, calls and stores | `reg_contents.rs`: the same 4, and 6 other cases | covered |
 | WidthsTest | 6 | the width chosen by the minimum cut, with the verifier | `widths.rs`: 12 on helpers | port |
-| InterruptContextsTest | 10 | handlers' copies, errors, context pages, no multiplier; in the emulator, the stub saves and restores everything, nested NMI, entry and exit cycles | `context_copies.rs`, `contexts/tests.rs`, the driver and timing tests cover the copies and pages; the emulator part only in dampfrLirRunDiff | port: the emulator part (`codegen/tests/`), the five error messages, the timing row |
+| InterruptContextsTest | 10 | handlers' copies, errors, context pages, no multiplier; in the emulator, the stub saves and restores everything, nested NMI, entry and exit cycles | `context_copies.rs`, `contexts/tests.rs`, the driver and timing tests cover the copies and pages; in the emulator, `runner/interrupts.rs` checks that no interrupt touches what the main code holds or uses the multiplier, with nested NMIs (`exec.rs`, `interrupt_anywhere.rs`) | port: the entry and exit cycles, the five error messages, the timing row |
 | MultiplyByConstantTest | 4 | `x*256` and up use `XBA` | `arith_selection.rs`: `x*8` only | port |
 | PlaceColouringTest | 8 | places shared and coalesced | `codegen/tests/place_colouring.rs`: the same 8, Java's `LCopy` as dampfr's pair of copy instructions | covered |
 | RegisterChoiceTest | 25 | X or Y for places | `codegen/tests/register_choice.rs`: 23 cases; `register_choice/tests.rs` has a blank-line case and 49 more, mostly of helpers | covered; the other blank-line case checks Java's object identity, which dampfr does not use |
@@ -320,7 +320,7 @@ replaces it, not before.
 | dampfrMirAnalysisDiff | ranges, loops and hints, 108 programs | CountedLoopsTest, RangesTest, and the ranges checker in every MIR run |
 | dampfrLirTextDiff | LIR printed and read again, 6 samples | LirTest's round trip |
 | dampfrLirDiff, dampfrLirRawMirDiff | the final LIR of 109 programs, with and without the MIR optimizer | the exec runner for correctness; the hashes of BackendOutputTest's reference for the exact code |
-| dampfrLirRunDiff | dampfr's functions in dampf's ROM, against clang, with InterruptCheck | the exec runner, and InterruptCheck ported onto dampfr-emu |
+| dampfrLirRunDiff | dampfr's functions in dampf's ROM, against clang, with InterruptCheck | gone (batch 3): the values by `codegen/tests/exec.rs`, dampfr's whole ROM of every exec program against clang (the control with Java's LIR checked the exchange, which is gone); InterruptCheck as `runner/interrupts.rs` on dampfr-emu, with the hardware's interrupts for the exec programs with handlers (`exec.rs`) and an interrupt before every instruction for `fixtures/interrupts/` (`interrupt_anywhere.rs`). dampfrLirRawMirRunDiff, run by hand and only reporting, went with its Java side: no test runs dampfr's code from unoptimised MIR now |
 | dampfrWeightsDiff, dampfrFrameLayoutDiff | block weights and frames, 105 programs each | WeightsTest, PlaceColouringTest, and the hashes for the exact code |
 | dampfrTimingDiff | each function's bounds, 105 programs | Timing in the exec runner (bounds against measured cycles) and `cost-baseline.txt` |
 | dampfrRomDiff | ROM and timing report of 117 programs (exec tests and fixtures) | the hashes of the reference; the runner checks the values |
@@ -332,10 +332,9 @@ replaces it, not before.
 The numbers of programs are the entries of the known-passing lists, which hold dampfr to dampf. dampfrVersion, dampfrTest and dampfrClippy
 do not compare with dampf and stay.
 
-Four gates compile classes of dampf's tests into their Java side, which has to be replaced before those
-classes go: dampfrLirRunDiff (PcReference, Observed, EmulatorRunner), dampfrRefusedDiff (RandomProgram,
-RandomLoopProgram), dampfrPreprocessDiff (RandomMacros), and `dev/dampfr_speed.sh` with
-`dev/random_soak.sh` (the four generators).
+Two gates and two scripts compile classes of dampf's tests into their Java side, which has to be replaced
+before those classes go: dampfrRefusedDiff (RandomProgram, RandomLoopProgram), dampfrPreprocessDiff
+(RandomMacros), and `dev/dampfr_speed.sh` with `dev/random_soak.sh` (the four generators).
 
 ## What has to come first
 
@@ -348,8 +347,8 @@ clang, which CI's Linux job has; the warning test needs gcc.
 **dampfr-emu.** It already models everything dampf's emulator models (neither has a PPU, DMA copying or
 the DSP's sound). `peek` and `sram()` came with the decision on HiROM; the hook before every instruction,
 with interrupts (`Snes::run_with`, Java's `run(limit, StepListener)`), `scanline()` and `vblanks()` came
-with batch 2. The timing checks, the cycle measurements and the InterruptCheck of dampfrLirRunDiff will use
-the hook too. It lacks:
+with batch 2. The timing checks and the interrupt check of the runner (batch 3) use the hook too; it may
+take an interrupt itself. It lacks:
 - ExampleCheck, the player of `check.txt` (pads, the `$21FC`/`$21FD` protocol, the checksums per tick,
   budgets), with SoundLog, the upload hash and the APU's message hook;
 - a listener for the debug ports `$21FA` to `$21FF` (it only knows `$21FB`);
@@ -433,7 +432,7 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    (ADR-6HBXCFGN).
 3. **The runner and the execution tests.** The PC reference with PcReferenceTest's tests, the globals, the run;
    ExecutionTest's MIR ROM against clang, ConstAddressTest, Timing, and InterruptCheck on dampfr-emu; then
-   dampfrLirRunDiff goes. Most later batches build on this one.
+   dampfrLirRunDiff goes (done). Most later batches build on this one.
 4. **The checks in the MIR interpreter.** The optimised run, the value hook, the ranges checker, the object
    check; ObjectBounds, Ranges, CountedLoops, Induction, PointerParams, Gvn, PassLimit, MirText, HoistedLoad;
    the exec runner's MIR half. Then the four MIR gates go.

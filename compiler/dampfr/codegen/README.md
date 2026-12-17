@@ -100,13 +100,6 @@ its own: the folder the debug file names for `stdint.h`, `string.h` and `dampf.h
   dampf compiles. Where two ROMs differ, this shows the function and the line.
 - `dampfrLirRawMirDiff` — the same with the MIR optimizer off on both sides. dampf never generates
   that code; the task only keeps more shapes of MIR covered.
-- `dampfrLirRunDiff` — runs dampfr's code. For every exec test it puts the functions of
-  `dampfr-dump lir-dump` (optimised MIR) into dampf's ROM, links it again, runs it in dampf's
-  emulator and compares the globals with the PC's values (clang, as the execution tests do). The
-  same exchange with Java's LIR is the control. `java-side/LirRun.java` does the work. The other
-  tasks say whether code differs; **this one says whether it is wrong.** A program with interrupt
-  handlers also runs under `java-side/InterruptCheck.java`: an interrupt may not touch what the main
-  code holds. `fixtures/interrupts/` is for that.
 - `dampfrRefusedDiff` — what dampf refuses or warns about, `dampfr build` does as well: the same
   text, places included, and the same exit code; and `dampfr check` prints for every case what `dampf check`
   prints. The cases are in `compiler/dampfr/codegen/fixtures/refused/`:

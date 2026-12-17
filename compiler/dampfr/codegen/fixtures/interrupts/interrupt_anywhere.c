@@ -1,4 +1,4 @@
-/* An interrupt before every instruction of the main code (java-side/InterruptCheck.java): the
+/* An interrupt before every instruction of the main code (codegen/tests/interrupt_anywhere.rs): the
  * check calls the handlers itself, so nothing here waits for the hardware or asks for a line. The
  * main code holds values everywhere a handler could reach by mistake: in the direct page, in
  * frames beyond it, behind pointers, in the runtime's scratch registers and in the CPU's

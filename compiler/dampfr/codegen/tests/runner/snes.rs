@@ -59,19 +59,24 @@ pub fn run(built: &Built, globals: &[Observed]) -> Result<(Values, i64), String>
     if snes.run(LIMIT) == Stop::Limit {
         return Err(format!("the program did not end within {LIMIT} master cycles"));
     }
-    let values = globals.iter().map(|g| {
+    Ok((values(built, globals, &snes.bus.wram), snes.bus.master))
+}
+
+/// The globals' values in the WRAM a run left, as their types hold them. A global the ROM leaves out, since no code
+/// that runs touches it, has its initial value.
+pub fn values(built: &Built, globals: &[Observed], wram: &[u8]) -> Values {
+    globals.iter().map(|g| {
         let value = match built.labels.get(&dampfr_mir::lower::mir_label(&g.label)) {
             None => g.initial,
             Some(&base) => {
                 let at = wram_index(base) + g.offset as usize;
                 let bytes = usize::from(g.ty.bits / 8);
-                let raw = snes.bus.wram[at..at + bytes].iter().rev().fold(0i64, |v, b| v << 8 | i64::from(*b));
+                let raw = wram[at..at + bytes].iter().rev().fold(0i64, |v, b| v << 8 | i64::from(*b));
                 g.ty.wrap(raw)
             }
         };
         (g.path.clone(), value)
-    }).collect();
-    Ok((values, snes.bus.master))
+    }).collect()
 }
 
 /// Where a variable's address is in WRAM: bank $7F from $10000, the first bank ($7E, or its 8 KB in bank $00) from 0.

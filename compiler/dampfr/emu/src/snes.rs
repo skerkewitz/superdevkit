@@ -62,8 +62,10 @@ impl Snes {
     /// [`Snes::run`] with a hook called before every instruction, after an interrupt's entry: the
     /// first instruction of a handler is seen with the CPU already in it. The hook sees the
     /// instruction's address in `cpu.pbr` and `cpu.pc`, and the console's state, such as the line
-    /// ([`SnesBus::scanline`]). As `Snes.run(limit, steps)` in dampf's emulator.
-    pub fn run_with(&mut self, limit: i64, mut before: impl FnMut(&Cpu65816, &SnesBus)) -> Stop {
+    /// ([`SnesBus::scanline`]). As `Snes.run(limit, steps)` in dampf's emulator. The hook may take
+    /// an interrupt itself ([`Cpu65816::interrupt`]), as the check of what an interrupt may touch
+    /// does: the instruction that runs then is the handler's first.
+    pub fn run_with(&mut self, limit: i64, mut before: impl FnMut(&mut Cpu65816, &mut SnesBus)) -> Stop {
         self.cpu.reset(&mut self.bus);
         while !self.bus.done {
             if self.bus.master >= limit {
@@ -76,7 +78,7 @@ impl Snes {
             } else if self.bus.irq_flag && !self.cpu.i {
                 self.cpu.interrupt(&mut self.bus, IRQ_VECTOR[mode]);
             }
-            before(&self.cpu, &self.bus);
+            before(&mut self.cpu, &mut self.bus);
             self.cpu.step(&mut self.bus);
         }
         Stop::Done

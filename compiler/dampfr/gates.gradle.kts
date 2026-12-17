@@ -817,43 +817,6 @@ val dampfrRomDiff = gate("dampfrRomDiff", "Compares dampfr's ROMs and timing rep
     }
 }
 
-// dampfrLirRunDiff: does dampfr's code compute the right values? For every execution test the functions of
-// dampf's ROM are replaced by those of `dampfr-dump lir-dump`, the ROM is linked again and runs in
-// dampf's emulator, and the globals are compared with the PC's (clang), as ExecutionTest does.
-// java-side/LirRun.java does all of it and explains it. The same exchange with Java's LIR is the
-// control: if it fails, the harness is broken and the task fails. Gated by lir-run-known-passing.txt.
-//
-// A program with interrupt handlers also runs under java-side/InterruptCheck.java: an interrupt may
-// not touch what the main code holds. fixtures/interrupts/*.c run with an interrupt before every
-// instruction of their main code.
-//
-// dampfrLirRawMirRunDiff is the same with the MIR optimizer off. It has no list and only reports, so
-// it is not part of `check`: run it by hand.
-fun lirRunGate(name: String, about: String, raw: Boolean) = gate(name, about) {
-    val list = codegenDir.resolve("lir-run-known-passing.txt")
-    val javaSide = listOf("AsmPrograms", "LirDump", "InterruptCheck", "LirRun").map { codegenDir.resolve("java-side/$it.java") }
-    val interrupts = fixtures.resolve("interrupts")
-    inputs.files(javaSide, dampfTestClasses)
-    if (!raw) inputs.file(list)
-    listOf(interrupts, execDir, kitInclude).forEach { inputs.dir(it) }
-    // with the execution tests' own classes: the PC's values and the emulator come from them
-    dependsOn(":dampf:testClasses")
-    doLast {
-        val results = emptyResults().resolve("results")
-        run("dampfr's code computes wrong results in a listed test, or the control failed; see above",
-            "java", "-Ddampf.include=compiler/dampf/src/main/resources/dampf/include",
-            "-cp", compileJava(javaSide, classPath(dampfClasses, dampfTestClasses)), "dampf.exec.LirRun",
-            *(if (raw) arrayOf("--raw-mir") else arrayOf()),
-            dampfrProgram("dampfr-dump"), execDir.path, interrupts.path, results.path,
-            *(if (raw) arrayOf() else arrayOf(list.path)))
-    }
-}
-
-val dampfrLirRunDiff = lirRunGate("dampfrLirRunDiff",
-    "Runs dampfr's code of every execution test in dampf's emulator and compares the values with the PC's", raw = false)
-lirRunGate("dampfrLirRawMirRunDiff",
-    "The same as dampfrLirRunDiff with the MIR optimizer off; only reports", raw = true)
-
 // dampfrExamplesDiff: every example built by dampf and by `dampfr build` from the same argument
 // file, the one the kit's build writes. The ROMs of compiler/dampfr/codegen/examples-known-passing.txt must be
 // identical, with the files beside them, the timing report too; of the others only the functions' code may differ, and their
@@ -1083,7 +1046,7 @@ subprojects {
         tasks.named("check") {
             dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrTestsApart, dampfrOwnCoverage, dampfrFrontendDiff, dampfrPreprocessDiff,
                 dampfrMirTextDiff, dampfrMirRunDiff, dampfrMirOptDiff, dampfrMirAnalysisDiff,
-                dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff, dampfrLirRunDiff,
+                dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff,
                 dampfrWeightsDiff, dampfrFrameLayoutDiff, dampfrTimingDiff,
                 dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrArgumentsDiff)
         }
