@@ -9,4 +9,4 @@ asm 90.5
 codegen 92.9
 emu 97.3
 frontend 89.1
-mir 90.1
+mir 91.2

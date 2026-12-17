@@ -47,5 +47,6 @@ fn every_path_returns_its_own_value() {
             assert_eq!(want.call("_main", vec![a, b]), got.call("_main", vec![a, b]), "a={a} b={b}");
         }
     }
+    drop(got); // (it borrows m)
     assert!(!returns::duplicate(function(&mut m, "_main")), "nothing left to copy");
 }

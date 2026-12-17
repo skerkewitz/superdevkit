@@ -1,15 +1,10 @@
 //! dampfr-mir CLI.
 //!
 //! ```text
-//! dampfr-mir run <file.c>       reads a C file, lowers to MIR, calls `_test_main`, prints the
-//!                             final value of every scalar global as `<label> <bytes-in-hex>`
 //! dampfr-mir mir <file.c>       reads a C file, lowers to MIR, prints the MIR as text (matches
 //!                             `dampf.mir.Printer.print` byte-for-byte on the slice subset)
 //! dampfr-mir mir-opt <file.c>   as `mir` but runs the MIR optimizer first (matches
 //!                             `dampf.tools.Mir -O` byte-for-byte on the opt-subset)
-//! dampfr-mir ranges <file.c>    lowers, runs Ranges + CountedLoops + Hints, and dumps the
-//!                             result as plain text (matches `RangesDump` byte-for-byte on
-//!                             the analysis-subset)
 //! ```
 //!
 //! Each takes `-I dir` and `-D name[=value]` for the preprocessor (`dampfr_frontend::pp`).
@@ -37,9 +32,8 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [cmd, path] if cmd == "mir" => cmd_mir(path, &options, false),
         [cmd, path] if cmd == "mir-opt" => cmd_mir(path, &options, true),
-        [cmd, path] if cmd == "ranges" => cmd_ranges(path, &options),
         _ => {
-            eprintln!("usage: dampfr-mir (mir|mir-opt|ranges) [-I dir] [-D name[=value]] <file.c>");
+            eprintln!("usage: dampfr-mir (mir|mir-opt) [-I dir] [-D name[=value]] <file.c>");
             ExitCode::from(2)
         }
     }
@@ -127,128 +121,4 @@ fn cmd_mir(path: &str, options: &pp::Options, optimize: bool) -> ExitCode {
     }
     print!("{}", print_mir(&module));
     ExitCode::SUCCESS
-}
-
-fn cmd_ranges(path: &str, options: &pp::Options) -> ExitCode {
-    use dampfr_mir::analysis::{counted_loops::CountedLoops, Hints};
-    use dampfr_mir::mir::MType;
-
-    let prog = match prepare(path, options) {
-        Prepared::Ok(p) => p,
-        Prepared::Skip(m) => { eprintln!("skip: {m}"); return ExitCode::from(2); }
-    };
-    // Interrupt handlers (DAMPF_INTERRUPT) are the roots of their own contexts
-    // (ADR-6FM9TXV4): every function they reach that main also reaches gets a copy
-    // (ADR-6FQ4NSHE). `context_copies::run` mutates the program in place, appending
-    // the copies after the originals so Lower produces the same MIR layout as Java.
-    if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
-        eprintln!("skip: no test_main defined");
-        return ExitCode::from(2);
-    }
-    let mut module = match lower_or_skip(&prog) {
-        Ok(m) => m,
-        Err(m) => { eprintln!("skip: lower: {m}"); return ExitCode::from(2); }
-    };
-
-    // Run Hints::strip — it computes Ranges for each function (before stripping),
-    // then removes branches to Unreachable blocks (matches Java's Hints.strip).
-    let all_ranges = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Hints::strip(&mut module))) {
-        Ok(v) => v,
-        Err(e) => {
-            let msg = match e.downcast_ref::<String>() {
-                Some(s) => s.clone(),
-                None => match e.downcast_ref::<&str>() { Some(s) => (*s).to_string(), None => "<non-string panic>".to_string() }
-            };
-            eprintln!("skip: ranges: {msg}");
-            return ExitCode::from(2);
-        }
-    };
-
-    let mut out = String::new();
-    for (fi, f) in module.functions.iter().enumerate() {
-        out.push_str("func @");
-        out.push_str(&f.name);
-        out.push('\n');
-        let r = &all_ranges[fi];
-
-        // Number value-producing instructions %0, %1, … in block order, matching Printer.
-        let mut ids: dampfr_frontend::collections::HashMap<usize, i32> = dampfr_frontend::collections::HashMap::default();
-        let mut n = 0i32;
-        for b in &f.blocks {
-            for iid in &b.instrs {
-                if f.nodes[iid.0].ty != MType::Void { ids.insert(iid.0, n); n += 1; }
-            }
-        }
-
-        for (bi, b) in f.blocks.iter().enumerate() {
-            out.push_str("  ");
-            out.push_str(&b.name);
-            out.push_str(":\n");
-            for iid in &b.instrs {
-                let node = &f.nodes[iid.0];
-                if !is_int_mty(node.ty) { continue; }
-                let v = dampfr_mir::mir::Value::Instr(*iid);
-                let s = r.of(f, &v);
-                let u = r.of_unsigned(f, &v);
-                let name = ids.get(&iid.0).copied().unwrap_or(-1);
-                out.push_str("    %");
-                out.push_str(&name.to_string());
-                out.push(' ');
-                out.push_str(&format!("{}", node.ty));
-                out.push_str(": ");
-                match (s, u) {
-                    (Some(s), Some(u)) => out.push_str(&format!("s={} u={}", s, u)),
-                    _ => out.push_str("unreached"),
-                }
-                out.push('\n');
-            }
-            let _ = bi;
-        }
-
-        // Counted loops of this function.
-        let loops = CountedLoops::find(f);
-        if !loops.is_empty() {
-            out.push_str("  loops:\n");
-            for l in &loops {
-                out.push_str("    head=");
-                out.push_str(&f.blocks[l.head().0].name);
-                out.push_str(" counters=[");
-                for (i, c) in l.counters.iter().enumerate() {
-                    if i != 0 { out.push(','); }
-                    let n = ids.get(&c.phi.0).copied().unwrap_or(-1);
-                    out.push_str(&format!("%{}:{}", n, c.c));
-                }
-                out.push_str("] exits=[");
-                for (i, e) in l.exits.iter().enumerate() {
-                    if i != 0 { out.push(','); }
-                    let c = &l.counters[e.counter_idx];
-                    let cn = ids.get(&c.phi.0).copied().unwrap_or(-1);
-                    out.push_str(&format!(
-                        "{}:{}{}->{}",
-                        f.blocks[e.block.0].name,
-                        pred_sym(e.stay),
-                        if e.widened { format!("zext(%{})", cn) } else if e.stepped { format!("step(%{})", cn) } else { format!("%{}", cn) },
-                        f.blocks[e.out.0].name,
-                    ));
-                }
-                out.push_str("]\n");
-            }
-        }
-    }
-    print!("{}", out);
-    ExitCode::SUCCESS
-}
-
-fn is_int_mty(t: dampfr_mir::mir::MType) -> bool {
-    use dampfr_mir::mir::MType;
-    matches!(t, MType::I1 | MType::I8 | MType::I16 | MType::I32)
-}
-
-fn pred_sym(p: dampfr_mir::mir::Pred) -> &'static str {
-    use dampfr_mir::mir::Pred;
-    match p {
-        Pred::Eq => "eq", Pred::Ne => "ne",
-        Pred::Ult => "ult", Pred::Ule => "ule", Pred::Ugt => "ugt", Pred::Uge => "uge",
-        Pred::Slt => "slt", Pred::Sle => "sle", Pred::Sgt => "sgt", Pred::Sge => "sge",
-    }
 }

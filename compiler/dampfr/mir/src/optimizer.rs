@@ -26,6 +26,15 @@ pub fn run(m: &mut Module) {
 
 /// [`run`], where `limit` counts the applications of the passes and stops them at its limit.
 pub fn run_limited(m: &mut Module, limit: &PassLimit) {
+    run_all(m, limit, true);
+}
+
+/// [`run`] without inlining, for the tests of single passes: Java's `Optimizer.run(m, verifyEach, false)`.
+pub fn run_without_inlining(m: &mut Module) {
+    run_all(m, &PassLimit::none(), false);
+}
+
+fn run_all(m: &mut Module, limit: &PassLimit, inline: bool) {
     let mut r = Run { writes: gvn::writes_memory(m), const_loads: false, limit };
 
     r.functions(m);
@@ -34,7 +43,7 @@ pub fn run_limited(m: &mut Module, limit: &PassLimit) {
         r.functions(m);
     }
     // a freshly inlined function is simplified before its callers decide to inline it
-    let mut again = limit.allows() && inline::run(m, |m, i| r.function(m, i), limit);
+    let mut again = inline && limit.allows() && inline::run(m, |m, i| r.function(m, i), limit);
     again |= r.module("PointerParams", || pointer_params::run(m));
     again |= r.module("IndexParams", || index_params::run(m));
     // loads from constant objects are folded only from here on: before inlining, a callee made
