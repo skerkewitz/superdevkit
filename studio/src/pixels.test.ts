@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addRow, encodePng, fill, flatten, frameAt, frameCount, fromSnes, hex, layerPng, line, neighbours, paint, parseHex, perfect,
   readSprite, rectangle, spriteText, toSnes, viewOf, type PixelDoc,
+  brush, clearRect, copyPiece, flipPiece, flipRect, moveFrame, rectOf, removeFrame, shade, stamp,
 } from './pixels';
 
 const catchme = new URL('../../examples/studio/catchme/assets/', import.meta.url);
@@ -117,5 +118,67 @@ describe('sprite files', () => {
     expect(readSprite('{ "sprite": 1, "size": 12 }')).toBe('"size" is 8, 16, 32 or 64');
     expect(readSprite('{ "sprite": 1, "size": 16, "palette": ["red"] }')).toBe('"red" is no colour "#rrggbb"');
     expect(readSprite('{ "sprite": 1, "size": 16, "palette": ["#000000"], "layers": [] }')).toBe('it has no "layers"');
+  });
+});
+
+describe('stage 4: selections, flips, shading, brushes, frames', () => {
+  const all = { x: 0, y: 0, w: 4, h: 2 };
+
+  it('makes a selection of two corners, cut to the frame', () => {
+    expect(rectOf([3, 1], [1, 0], all)).toEqual({ x: 1, y: 0, w: 3, h: 2 });
+    expect(rectOf([-2, -2], [9, 0], all)).toEqual({ x: 0, y: 0, w: 4, h: 1 });
+    expect(rectOf([5, 5], [6, 6], all)).toBeNull();
+  });
+
+  it('copies, clears and puts down pieces, colour 0 clear in a sprite', () => {
+    const px = Uint8Array.from([1, 2, 0, 0, 0, 1, 0, 0]);
+    const piece = copyPiece(px, 4, { x: 0, y: 0, w: 2, h: 2 });
+    expect([...piece.pixels]).toEqual([1, 2, 0, 1]);
+    expect([...clearRect(px, 4, { x: 0, y: 0, w: 2, h: 1 })]).toEqual([0, 0, 0, 0, 0, 1, 0, 0]);
+    const under = Uint8Array.from([2, 2, 2, 2, 2, 2, 2, 2]);
+    // moved one to the right and one down: the rest cut off at the frame
+    expect([...stamp(under, 4, piece, 3, 1, all, true)]).toEqual([2, 2, 2, 2, 2, 2, 2, 1]);
+    expect([...stamp(under, 4, piece, 2, 0, all, true)]).toEqual([2, 2, 1, 2, 2, 2, 2, 1]);
+    expect([...stamp(under, 4, piece, 2, 0, all, false)]).toEqual([2, 2, 1, 2, 2, 2, 0, 1]);
+  });
+
+  it('flips a piece and a rectangle in place', () => {
+    const p = { w: 3, h: 2, pixels: Uint8Array.from([1, 2, 3, 4, 5, 6]) };
+    expect([...flipPiece(p, 'h').pixels]).toEqual([3, 2, 1, 6, 5, 4]);
+    expect([...flipPiece(p, 'v').pixels]).toEqual([4, 5, 6, 1, 2, 3]);
+    const px = Uint8Array.from([1, 2, 3, 9, 4, 5, 6, 9]);
+    expect([...flipRect(px, 4, { x: 0, y: 0, w: 3, h: 2 }, 'h')]).toEqual([3, 2, 1, 9, 6, 5, 4, 9]);
+  });
+
+  it('paints with a square brush', () => {
+    expect(brush([[5, 5]], 1)).toEqual([[5, 5]]);
+    expect(brush([[5, 5]], 2)).toEqual([[5, 5], [6, 5], [5, 6], [6, 6]]);
+    expect(brush([[5, 5]], 3).length).toBe(9);
+    expect(brush([[5, 5], [6, 5]], 2).length).toBe(6);
+  });
+
+  it('shades along the ramp of the two colours, each pixel once a stroke', () => {
+    const px = Uint8Array.from([2, 3, 4, 7]);
+    const b = { x: 0, y: 0, w: 4, h: 1 };
+    const pts: [number, number][] = [[0, 0], [1, 0], [2, 0], [3, 0], [0, 0]];
+    expect([...shade(px, 4, pts, 2, 4, 1, b)]).toEqual([3, 4, 4, 7]);
+    expect([...shade(px, 4, pts, 2, 4, -1, b)]).toEqual([2, 2, 3, 7]);
+    // the ramp the other way round: towards 2
+    expect([...shade(px, 4, pts, 4, 2, 1, b)]).toEqual([2, 2, 3, 7]);
+  });
+
+  it('moves and removes frames in every layer, the animations following', () => {
+    // a sheet of four frames of 1 x 1 in two layers
+    const d = { ...doc(4, 1, [[1, 2, 3, 4], [5, 6, 7, 8]], 1), animations: [{ name: 'walk', frames: [0, 1, 3], time: 8 }, { name: 'stand', frames: [3], time: null }] };
+    const moved = moveFrame(d, 3, 1);
+    expect(moved.layers.map((l) => [...l.pixels])).toEqual([[1, 4, 2, 3], [5, 8, 6, 7]]);
+    expect(moved.animations.map((a) => a.frames)).toEqual([[0, 2, 1], [1]]);
+    const back = moveFrame(d, 0, 2);
+    expect([...back.layers[0].pixels]).toEqual([2, 3, 1, 4]);
+    expect(back.animations[0].frames).toEqual([2, 0, 3]);
+    const removed = removeFrame(d, 1);
+    expect(removed.layers.map((l) => [...l.pixels])).toEqual([[1, 3, 4, 0], [5, 7, 8, 0]]);
+    expect(removed.animations.map((a) => a.frames)).toEqual([[0, 2], [2]]);
+    expect(moveFrame(d, 1, 1)).toBe(d);
   });
 });
