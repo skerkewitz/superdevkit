@@ -17,7 +17,7 @@ fn program() -> Module {
 
 fn optimized(limit: &PassLimit) -> String {
     let mut m = program();
-    optimizer::run_limited(&mut m, limit);
+    optimizer::run_verified(&mut m, true, limit);
     print(&m)
 }
 

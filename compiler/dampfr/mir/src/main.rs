@@ -89,7 +89,7 @@ fn cmd_mir(path: &str, options: &pp::Options, optimize: bool) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // Mirror MirText.java's skip rules: files with an interrupt handler
+    // As the execution tests' MIR runs skip them: files with an interrupt handler
     // (`[[dampf::interrupt(...)]]`) exit 2, and files without a defined test_main exit 2.
     // Interrupt handlers (DAMPF_INTERRUPT) are the roots of their own contexts
     // (ADR-6FM9TXV4): every function they reach that main also reaches gets a copy

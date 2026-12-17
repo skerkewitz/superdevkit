@@ -26,19 +26,13 @@ dampfr-mir mir-opt <file.c>   print the MIR after the passes
 Exit codes: `0` success (output on stdout); `2` skip (frontend/lowering can't handle this file
 yet or the program has no `test_main`); `1` hard failure.
 
-## Cross-check: `./gradlew dampfrMirTextDiff` and `dampfrMirRunDiff`
+## The tests
 
-`compiler/dampfr/gates.gradle.kts` registers these Gradle tasks, among others:
-
-- `dampfrMirTextDiff` — for every `.c` file in `compiler/dampf/src/test/resources/exec/`, runs
-  `dampfr-mir mir` and the Java-side driver `java-side/MirText.java` (which calls
-  `dampf.mir.Lower` + `dampf.mir.Printer`), and diffs the MIR text byte-for-byte.
-
-`dampfrMirTextDiff` is gated on `known-passing.txt`; the
-optimised MIR (`dampfrMirOptDiff`) has a list of its own. A listed
-test must match or the task fails; a test not yet listed is reported but does not fail. A file either side cannot
-handle exits `2` and is listed as skipped, with the reason. All are part of `check`, so `./gradlew build` runs
-them.
+Without dampf there is nothing to compare the text with, so the MIR is held to what it does. Every execution test
+is lowered, printed, parsed back, verified and printed again to the same text (`tests/mir_text.rs`), and runs in
+the interpreter before and after the passes against clang (`codegen/tests/exec.rs`), with the verifier after every
+pass. The passes and analyses have tests of their own in `tests/`, most of them ported from `dampf.mir`. The two
+commands above stay for looking at the MIR by hand; `dampfrCoverage` runs them on every execution test.
 
 ## Scope that is ported
 

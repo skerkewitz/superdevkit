@@ -5,9 +5,8 @@
 //! `replace_uses`), [`crate::loops`] (natural loops for Licm).
 //!
 //! The pipeline that calls these in `dampf.mir.Optimizer`'s order lives in
-//! [`crate::optimizer`] and is reachable via `dampfr-mir mir-opt <file.c>`; the pre-pass
-//! `dampfr-mir mir` path remains for `dampfrMirTextDiff`. Each pass is also exercised in
-//! isolation by the unit tests in `tests/passes.rs`.
+//! [`crate::optimizer`] and is reachable via `dampfr-mir mir-opt <file.c>`, as the MIR before the passes is via
+//! `dampfr-mir mir <file.c>`. Each pass is also exercised in isolation by the unit tests in `tests/`.
 
 pub mod abs_diff;
 pub mod bit_select;

@@ -1,6 +1,5 @@
 //! Golden-ish printer test. Builds a small MIR module by hand and checks the text exactly.
-//! The real byte-for-byte proof vs Java runs from the Gradle `dampfrMirTextDiff` task; this
-//! file catches regressions in the printer when the Java side is not available.
+//! The round trip of every execution test is in `mir_text.rs`; this file holds the printer's format itself.
 
 use dampfr_mir::mir::*;
 use dampfr_mir::printer::print;

@@ -110,7 +110,8 @@ fun runInto(out: File, command: List<String>): Pair<Int, String> {
     return process.waitFor() to errors
 }
 
-// dampfr's programs, which all gates run: dampfr, dampfr-dump, dampfr-mir, dampfr-frontend and dampfr-emu.
+// dampfr's programs, which the gates run: dampfr, dampfr-dump, dampfr-frontend and dampfr-emu (and dampfrCoverage
+// dampfr-mir as well).
 // (Cargo knows what has to be built again.)
 val dampfrBuild = tasks.register("dampfrBuild") {
     group = "build"
@@ -559,18 +560,6 @@ val dampfrFrontendDiff = textGate("dampfrFrontendDiff",
     "Compares dampfr's syntax tree with its types with dampf's, for every execution test",
     crate = "frontend", list = "known-passing.txt", java = "AstDump",
     dampfr = "dampfr-frontend", dampfrArguments = { listOf("ast-dump", "-I", kitInclude.path, it.path) })
-
-fun mirGate(name: String, about: String, list: String, java: String, command: String, jvm: List<String> = javaForOneProgram) =
-    textGate(name, about, crate = "mir", list = list, java = java, jvm = jvm,
-        dampfr = "dampfr-mir", dampfrArguments = { listOf(command, "-I", kitInclude.path, it.path) })
-
-val dampfrMirTextDiff = mirGate("dampfrMirTextDiff",
-    "Compares dampfr's MIR with dampf's, for every execution test",
-    list = "known-passing.txt", java = "MirText", command = "mir")
-
-val dampfrMirOptDiff = mirGate("dampfrMirOptDiff",
-    "Compares dampfr's optimised MIR with dampf's, for every execution test",
-    list = "opt-known-passing.txt", java = "MirOptText", command = "mir-opt")
 
 fun codegenGate(name: String, about: String, list: String, java: String, command: String) =
     textGate(name, about, crate = "codegen", list = list, java = java,
@@ -1035,7 +1024,6 @@ subprojects {
     plugins.withId("java") {
         tasks.named("check") {
             dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrTestsApart, dampfrOwnCoverage, dampfrFrontendDiff, dampfrPreprocessDiff,
-                dampfrMirTextDiff, dampfrMirOptDiff,
                 dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff,
                 dampfrWeightsDiff, dampfrFrameLayoutDiff, dampfrTimingDiff,
                 dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrArgumentsDiff)
