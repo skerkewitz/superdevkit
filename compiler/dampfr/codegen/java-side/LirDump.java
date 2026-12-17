@@ -14,9 +14,6 @@
  * A function written in assembly (DAMPF_ASM) has no LIR. Its C body has: dampf compiles it for its
  * check of the assembly, as _dampf_check_<name>, and so it is printed, after the other functions.
  *
- * The dampfrLirRunDiff harness (LirRun) calls of() for the same text and the modules of the ROM it
- * belongs to.
- *
  * Mirrors the shape of TimingDump: lives in `dampf.backend` so it can read `MirCodeGen.written`
  * (package-private) and so Gradle can compile it against the compiled Java classes without
  * touching any file under compiler/dampf/src/main/java.
@@ -87,7 +84,7 @@ public final class LirDump {
         }
 
         try {
-            System.out.print(of(program, raw).lir());
+            System.out.print(of(program, raw));
         } catch (Skip e) {
             System.err.println("skip: " + e.getMessage());
             System.exit(2);
@@ -106,13 +103,8 @@ public final class LirDump {
         }
     }
 
-    /**
-     * dampf's code for a program: the LIR of every function as text, the modules of its ROM that
-     * dampf generates, those written by hand (DAMPF_ASM), and the interrupts it handles.
-     */
-    public record Code(String lir, List<String> modules, List<String> assembly, Set<Interrupt> interrupts) {}
-
-    public static Code of(Program source, boolean raw) throws Skip, CompileError {
+    /** dampf's code for a program: the LIR of every function as text. */
+    static String of(Program source, boolean raw) throws Skip, CompileError {
         Program program = source;
         Function entry = program.function("test_main");
         if (entry == null || !entry.isDefined()) {
@@ -141,7 +133,6 @@ public final class LirDump {
         }
 
         MirCodeGen gen;
-        List<String> modules;
         Set<String> secondBank = Set.of();
         try {
             if (!raw) {
@@ -155,7 +146,7 @@ public final class LirDump {
                     f -> f, null, dampf.util.PassLimit.none())   // null: no profile, as without --profile
                     .fastRom(true).secondBank(secondBank).interrupts(contexts, handlers);
             asm.tell(gen);
-            modules = gen.generate();
+            gen.generate();
         } catch (Exception e) {
             throw new Skip("MirCodeGen failed: " + e);
         }
@@ -177,6 +168,6 @@ public final class LirDump {
         gen.directPage.forEach((c, page) -> text.append(
                 String.format("%s_%s = $%04X%n", Selection.FRAME, c.key, page + SnesTarget.FRAME_START)));
         gen.directPage.forEach((c, page) -> text.append(String.format("dampf_%s_dp = $%04X%n", c.key, page)));
-        return new Code(text + dampf.lir.LPrinter.print(unit, code), modules, asm.texts(), handlers.keySet());
+        return text + dampf.lir.LPrinter.print(unit, code);
     }
 }

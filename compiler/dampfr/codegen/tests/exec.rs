@@ -1,7 +1,8 @@
 //! The execution tests: every program of `compiler/dampf/src/test/resources/exec` runs on the PC, built by clang,
 //! and on the SNES, built by dampfr and run in dampfr-emu, and all its globals must have the same values after
 //! `test_main` (ADR-6FD2DGP0); then every call must lie within the static bounds of the timing report and its
-//! DAMPF_BUDGET, measured in the emulator. The PC and the SNES side of `dampf.exec.ExecutionTest`; the program is
+//! DAMPF_BUDGET, measured in the emulator, and a program with interrupt handlers runs again under the check of
+//! what an interrupt may touch (`runner::interrupts`). The PC and the SNES side of `dampf.exec.ExecutionTest`; the program is
 //! built once, with dampfr's only code generator, the one from MIR (ADR-6HFM8VQA). `DAMPFR_EXEC=name` runs only
 //! that program.
 
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use runner::{observed, pc, snes, timing};
+use runner::{interrupts, observed, pc, snes, timing};
 
 fn programs() -> Vec<PathBuf> {
     let only = std::env::var("DAMPFR_EXEC").ok();
@@ -37,7 +38,13 @@ fn check(source: &Path, work: &Path) -> Result<(), String> {
     if !differ.is_empty() {
         return Err(format!("{} of {} values differ: {}", differ.len(), on_pc.len(), differ.iter().take(8).cloned().collect::<Vec<_>>().join("; ")));
     }
-    timing::check(&built, &program).map_err(|e| format!("timing: {e}"))
+    timing::check(&built, &program).map_err(|e| format!("timing: {e}"))?;
+    if program.functions.iter().any(|f| f.interrupt.is_some()) {
+        if let Some(wrong) = interrupts::run(&built, interrupts::Mode::Hardware)?.wrong {
+            return Err(format!("interrupts: {wrong}"));
+        }
+    }
+    Ok(())
 }
 
 #[test]

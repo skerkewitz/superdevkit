@@ -5,6 +5,7 @@
 
 #![allow(dead_code)] // each test file uses part of it
 
+pub mod interrupts;
 pub mod observed;
 pub mod pc;
 pub mod snes;

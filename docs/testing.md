@@ -381,7 +381,8 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   clang as the PC reference does, with UBSan at -O0 and for the values at -O1, many programs in one batch, and
   whose SNES side builds it with `dampfr build` and runs it in dampfr-emu; `codegen/tests/exec.rs` holds every
   execution test's globals on the SNES to the PC's, with dampfr's only code generator, ADR-6HFM8VQA, and
-  every call measured in the emulator to its static bounds and DAMPF_BUDGET), and
+  every call measured in the emulator to its static bounds and DAMPF_BUDGET, and with `runner/interrupts.rs`
+  no interrupt may touch what the main code holds), and
   `dampfrClippy` lets no warning of clippy through; `dampfrOwnCoverage` fails when the share of a crate's
   lines that these unit tests run, without the programs of the `dampfr...Diff` tasks, falls below its floor
   in `compiler/dampfr/coverage-floors.txt` (ADR-6HBRXJ9A; it needs `llvm-profdata` and `llvm-cov`, which CI
