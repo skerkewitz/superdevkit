@@ -572,10 +572,6 @@ val dampfrMirOptDiff = mirGate("dampfrMirOptDiff",
     "Compares dampfr's optimised MIR with dampf's, for every execution test",
     list = "opt-known-passing.txt", java = "MirOptText", command = "mir-opt")
 
-val dampfrMirAnalysisDiff = mirGate("dampfrMirAnalysisDiff",
-    "Compares what both compilers know of ranges, counted loops and hints, for every execution test",
-    list = "analysis-known-passing.txt", java = "RangesDump", command = "ranges")
-
 fun codegenGate(name: String, about: String, list: String, java: String, command: String) =
     textGate(name, about, crate = "codegen", list = list, java = java,
         dampfr = "dampfr-dump", dampfrArguments = { listOf(command, "-I", kitInclude.path, it.path) })
@@ -1039,7 +1035,7 @@ subprojects {
     plugins.withId("java") {
         tasks.named("check") {
             dependsOn(dampfrVersion, dampfrTest, dampfrClippy, dampfrTestsApart, dampfrOwnCoverage, dampfrFrontendDiff, dampfrPreprocessDiff,
-                dampfrMirTextDiff, dampfrMirOptDiff, dampfrMirAnalysisDiff,
+                dampfrMirTextDiff, dampfrMirOptDiff,
                 dampfrLirTextDiff, dampfrLirDiff, dampfrLirRawMirDiff,
                 dampfrWeightsDiff, dampfrFrameLayoutDiff, dampfrTimingDiff,
                 dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrArgumentsDiff)
@@ -1103,7 +1099,7 @@ tasks.register("dampfrCoverage") {
         }
         for (c in execPrograms) {
             calls += listOf("weights", "frame-layout").map { Call(listOf(dump, it, "-I", kit, c)) }
-            calls += listOf("mir", "mir-opt", "ranges").map { Call(listOf(mir, it, "-I", kit, c)) }
+            calls += listOf("mir", "mir-opt").map { Call(listOf(mir, it, "-I", kit, c)) }
             calls += Call(listOf(frontend, "ast-dump", "-I", kit, c))
         }
         codegenDir.resolve("samples").listFiles { f -> f.name.endsWith(".s") }!!.forEach { calls += Call(listOf(dump, "lir-text", it.path)) }

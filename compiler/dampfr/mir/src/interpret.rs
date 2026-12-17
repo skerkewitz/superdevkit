@@ -11,8 +11,18 @@ const GLOBALS: i64 = 0x10000;
 const FRAMES: i64 = 0x400000;
 const SIZE: i64 = 0x800000;
 
+/// Sees every value an instruction produces, and each parameter's value on entry to its function: tests check
+/// the range analysis with it ([`crate::analysis::ranges::checker`]). Java's `Interpreter.Observer`.
+/// `f` is the function's index in the module.
+pub trait Observer {
+    fn value(&mut self, f: usize, id: InstrId, bits: i64);
+
+    fn param(&mut self, _f: usize, _p: ParamId, _bits: i64) {}
+}
+
 pub struct Interpreter<'a> {
     module: &'a Module,
+    observer: Option<Box<dyn Observer + 'a>>,
     mem: Vec<u8>,
     global_address: HashMap<String, i64>,
     global_size: HashMap<String, i32>,
@@ -45,6 +55,7 @@ impl<'a> Interpreter<'a> {
     pub fn new(module: &'a Module, max_steps: u64) -> Self {
         let mut it = Self {
             module,
+            observer: None,
             mem: vec![0u8; SIZE as usize],
             global_address: HashMap::default(),
             global_size: HashMap::default(),
@@ -79,6 +90,11 @@ impl<'a> Interpreter<'a> {
                 self.store(base + d.offset as i64, d.size as usize, v);
             }
         }
+    }
+
+    /// From now on `observer` sees every value ([`Observer`]).
+    pub fn observe(&mut self, observer: impl Observer + 'a) {
+        self.observer = Some(Box::new(observer));
     }
 
     pub fn address_of(&self, symbol: &str) -> i64 { self.global_address[symbol] }
@@ -154,6 +170,9 @@ impl<'a> Interpreter<'a> {
             let f = &self.module.functions[f_idx];
             for (i, p) in f.params.iter().enumerate() {
                 frame.values[layout.param_index[i]] = p.ty.wrap(args[i]);
+                if let Some(o) = self.observer.as_mut() {
+                    o.param(f_idx, ParamId(i), frame.values[layout.param_index[i]]);
+                }
             }
         }
 
@@ -209,6 +228,9 @@ impl<'a> Interpreter<'a> {
                 (layout.node_index[id.0], n.ty.wrap(phi_values[k]))
             };
             frame.values[idx_in_frame as usize] = wrapped;
+            if let Some(o) = self.observer.as_mut() {
+                o.value(f_idx, self.module.functions[f_idx].blocks[block.0].instrs[k], wrapped);
+            }
         }
 
         let instrs_len = self.module.functions[f_idx].blocks[block.0].instrs.len();
@@ -276,6 +298,9 @@ impl<'a> Interpreter<'a> {
                     };
                     if ty != MType::Void {
                         frame.values[idx_in_frame as usize] = v;
+                        if let Some(o) = self.observer.as_mut() {
+                            o.value(f_idx, id, v);
+                        }
                     }
                 }
             }

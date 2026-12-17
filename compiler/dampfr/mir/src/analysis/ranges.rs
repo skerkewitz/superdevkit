@@ -9,8 +9,9 @@ use crate::analysis::counted_loops::{self, CountedLoops, Oracle};
 use crate::cfg;
 use crate::loops;
 use crate::mir::{
-    BinOp, Block, BlockId, CastKind, Function, InstrId, MType, Op, ParamId, Pred, Value,
+    BinOp, Block, BlockId, CastKind, Function, InstrId, MType, Module, Op, ParamId, Pred, Value,
 };
+use crate::interpret::Observer;
 use dampfr_frontend::collections::HashMap;
 use std::sync::Arc;
 
@@ -785,3 +786,54 @@ fn cast(f: &Function, kind: CastKind, cast_iid: InstrId, a: Both) -> Both {
 // public API yet.
 #[allow(dead_code)]
 fn _ensure_used(_: Block) {}
+
+// ---------------------------------------------------------------- the checker
+
+/// An [`Observer`] for the interpreter that panics where a value lies outside what the range analysis says of its
+/// instruction, or a parameter outside its known range: the analysis is wrong. The analysis of each function is
+/// made once, before the run. Java's `Ranges.checker`.
+pub fn checker(m: &Module) -> Checker<'_> {
+    let ranges = m.functions.iter().map(|f| {
+        let r = Ranges::analyze(f);
+        (0..f.nodes.len()).map(|i| r.range.get(i).copied().flatten()).collect()
+    }).collect();
+    Checker { module: m, ranges }
+}
+
+/// See [`checker`].
+pub struct Checker<'a> {
+    module: &'a Module,
+    /// By function, then by instruction.
+    ranges: Vec<Vec<Option<Both>>>,
+}
+
+/// A value of type `t` as a signed and as an unsigned number (a truth value is both 0 or 1).
+fn readings(t: MType, bits: i64) -> (i64, i64) {
+    if t == MType::I1 { (bits, bits) } else { (t.signed(bits), bits & ((1i64 << t.bits()) - 1)) }
+}
+
+impl Observer for Checker<'_> {
+    fn value(&mut self, f: usize, id: InstrId, bits: i64) {
+        let Some(g) = self.ranges[f].get(id.0).copied().flatten() else { return };
+        let function = &self.module.functions[f];
+        let instr = &function.nodes[id.0];
+        let (v, u) = readings(instr.ty, bits);
+        if !g.s.contains(v) || !g.u.contains(u) {
+            let block = instr.block.map_or(String::new(), |b| format!(" in {}", function.blocks[b.0].name));
+            panic!("range analysis is wrong: {}{block} of {} gave {v} (unsigned {u}), outside {} (unsigned {}) ({})",
+                crate::printer::instr_text_bare(function, id), function.name, g.s, g.u, instr.pos);
+        }
+    }
+
+    fn param(&mut self, f: usize, p: ParamId, bits: i64) {
+        let function = &self.module.functions[f];
+        let t = function.params[p.0].ty;
+        if let Some(known) = function.param_known.get(&p) && is_int(t) {
+            let (v, _) = readings(t, bits);
+            if !known.contains(v) {
+                panic!("range analysis is wrong: parameter {} of {} is {v}, outside {known}", function.params[p.0].name,
+                    function.name);
+            }
+        }
+    }
+}

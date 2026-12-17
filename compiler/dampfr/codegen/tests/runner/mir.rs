@@ -14,8 +14,9 @@ use super::pc::Values;
 /// The interpreter's limit, as in Java: a program that waits for an interrupt stops there.
 pub const MAX_STEPS: u64 = 200_000_000;
 
-/// The globals after `test_main`, as their types hold them; with `optimised`, after dampfr's MIR passes. A panic of
-/// the lowering, the passes or the interpreter (the step limit, an access it cannot make) is the error.
+/// The globals after `test_main`, as their types hold them; with `optimised`, after dampfr's MIR passes, and every
+/// value must lie in the range the analysis gives it (`ranges::checker`). A panic of the lowering, the passes, the
+/// checker or the interpreter (the step limit, an access it cannot make) is the error.
 pub fn run(program: &Program, globals: &[Observed], optimised: bool) -> Result<Values, String> {
     let entry = program.functions.iter().find(|f| f.name == "test_main" && f.body.is_some())
         .ok_or("no test_main")?;
@@ -25,6 +26,9 @@ pub fn run(program: &Program, globals: &[Observed], optimised: bool) -> Result<V
             dampfr_mir::optimizer::run(&mut module);
         }
         let mut interpreter = Interpreter::new(&module, MAX_STEPS);
+        if optimised {
+            interpreter.observe(dampfr_mir::analysis::ranges::checker(&module));
+        }
         interpreter.call(&mir_label(&entry.label), vec![]);
         globals.iter().map(|g| {
             let address = interpreter.address_of(&mir_label(&g.label)) + i64::from(g.offset);
