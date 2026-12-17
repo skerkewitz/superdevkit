@@ -1,12 +1,14 @@
 //! The runner of the tests that run programs (docs/test-migration.md, "What has to come first"): a program's
 //! globals ([`observed`]) and their values on the PC, built by clang ([`pc`]), and on the SNES, built by dampfr and
-//! run in dampfr-emu ([`snes`]). Ported from `dampf.exec`.
+//! run in dampfr-emu ([`snes`]), where every call is measured against its static bounds ([`timing`]). Ported from
+//! `dampf.exec`.
 
 #![allow(dead_code)] // each test file uses part of it
 
 pub mod observed;
 pub mod pc;
 pub mod snes;
+pub mod timing;
 
 use std::path::{Path, PathBuf};
 
