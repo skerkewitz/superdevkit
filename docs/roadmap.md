@@ -162,8 +162,8 @@ Later, bigger pieces (an ADR when decided):
   as a view of the app, in four stages (ADR-6HBMHPER), of which three are built: the level converter in Rust
   and the API with the look of every cell, the Maps view with its explorer and the editor's core
   (painting, filling, undo, the kinds and numbers of a level), and the layer behind and the objects, which
-  name the actors they spawn (ADR-6HEG22RP); next the rules, colours and new things, and a sprite file as a
-  sheet; Krautrecker as a
+  name the actors they spawn (ADR-6HEG22RP); and a sprite file as a level's sheet (ADR-6HFKQTGA); next the rules, colours and
+  new things; Krautrecker as a
   package, its editor in a tab; the pixel art editor (ADR-6HCXJQ9H), in stages
   ([studio-pixel-editor.md](studio-pixel-editor.md)), of which four are built: the Pixels view, which draws
   pictures and sprite files in layers and animates the sprites, the sprite file, whose sheet the build makes

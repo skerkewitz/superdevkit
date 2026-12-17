@@ -228,7 +228,7 @@ val studioSfxDiff = registerConverterDiff("studioSfxDiff", "sound converter", "s
 
 // The level converter (server/map): every example's level files and the cases in server/map/tests/cases.
 val studioMapDiff = registerConverterDiff("studioMapDiff", "level converter", "superdevkit-map", "map",
-    fileTree(layout.projectDirectory) { include("examples/*/assets/**", "server/map/tests/cases/**") }, ".map.json", "pub")
+    fileTree(layout.projectDirectory) { include("examples/**/assets/**", "server/map/tests/cases/**") }, ".map.json", "pub")
 
 // part of `check`, and so of every build (the root project has no `check`: the subprojects' carry them)
 subprojects {

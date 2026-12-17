@@ -117,6 +117,9 @@ does not list it, and no picture of `[graphics]` may have its name. A pixel of a
 have is a mistake, with its place: `assets/sprites.png: the pixel at 5, 12 is colour 9, and the palette has 8
 colours`. The sheet's size follows the rules of an animation file's `sheet`.
 
+A level file may name a sprite file among its `sheets`, as CatchMe's does: the level takes the file's colours,
+and its pictures are the flattened sheet (ADR-6HFKQTGA).
+
 ## Animation files
 
 An animation file gives a sheet of `[graphics]`, drawn with any tool, its animations:

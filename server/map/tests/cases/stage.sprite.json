@@ -1,0 +1,6 @@
+{
+  "sprite": 1, "size": 16,
+  "palette": ["#000000", "#f8f8f8", "#c03020", "#3050d0"],
+  "layers": [{ "name": "art", "png": "stage.png" }, { "name": "shade", "png": "stage.png", "shown": false }],
+  "animations": {}
+}

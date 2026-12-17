@@ -116,7 +116,9 @@ export function useMaps({ api, path, text, onChange, refresh, onError }: MapsOpt
     if (refresh.count === seenRefresh.current) return;
     seenRefresh.current = refresh.count;
     const sheets = answer?.looks.sheets ?? [];
-    if (refresh.dirs.has('') || sheets.some((s) => refresh.dirs.has(s.file))) {
+    // a sprite file's sheet is its layers', whose PNGs the page does not know: any change in its folder (ADR-6HFKQTGA)
+    const changed = (f: string) => refresh.dirs.has(f) || (f.endsWith('.sprite.json') && refresh.dirs.has(parent(f)));
+    if (refresh.dirs.has('') || sheets.some((s) => changed(s.file))) {
       setPictures(new Map());
       setPictureRevision((n) => n + 1);
     }
