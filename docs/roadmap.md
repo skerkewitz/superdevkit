@@ -207,6 +207,11 @@ pixel art editor now. Next: the person the studio is for tries it.
 
 ## Kit and library
 
+- **The `superdevkit` command in Rust.** Java leaves the kit (ADR-6HBNK8N7), and with the compiler's tests
+  moved the command is the Java that is left. [command-in-rust.md](command-in-rust.md) lists every class of
+  `cli/` and every other piece of Java a release or the command needs, with its decision and where its Rust
+  goes; then the order of the pull requests next to the test port, the release zip without a Java runtime, and
+  what replaces Gradle. The plan waits for review; its open questions come first.
 - **HDMA with indirect tables, when a game needs it.** Needs a call that builds the table per
   platform; direct HDMA does the same with larger tables
   ([ADR-6FSHCP06](adr/6FSHCP06-rachael-draws-modes-0-to-4-mosaic-and-extbg-the.md)).
