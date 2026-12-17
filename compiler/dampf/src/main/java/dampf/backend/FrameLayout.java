@@ -63,6 +63,7 @@ final class FrameLayout {
         this.f = f;
         this.ranges = ranges;
         findFolds();
+        findSteps();
         for (Value.Param p : f.params()) {
             offset.put(p, size);
             size += bytes(p.type());
@@ -100,7 +101,7 @@ final class FrameLayout {
     }
 
     private boolean needsPlace(Instr i) {
-        return i.type() != MType.VOID && !fused.contains(i) && !folded.contains(i);
+        return i.type() != MType.VOID && !fused.contains(i) && !folded.contains(i) && !steps.containsKey(i);
     }
 
     // ------------------------------------------------------------------ what the code generator folds
@@ -410,6 +411,146 @@ final class FrameLayout {
         });
     }
 
+    // ------------------------------------------------------------------ steps in memory
+
+    /**
+     * The steps done in memory: {@code x + 1} or {@code x - 1} of the value x an i8 or i16
+     * variable holds, stored right back into the variable, become one INC or DEC of the variable
+     * (in 8 bits for an i8), mapped to the store they replace. The step has no place: besides the
+     * store it may only be read by a comparison with 0 that the block's branch makes right after
+     * the store ({@link #stepTest}), and the branch takes the flags of the INC or DEC. A load of the
+     * variable that only such steps read is folded (never done).
+     */
+    final Map<Instr, Instr.Store> steps = new HashMap<>();
+    final Set<Instr> stepStores = new HashSet<>();
+
+    private void findSteps() {
+        Map<Instr, List<Instr>> readers = new HashMap<>();
+        for (Block b : f.blocks()) {
+            for (Instr i : b.instrs()) {
+                for (Value v : i.operands()) {
+                    if (v instanceof Instr d) {
+                        readers.computeIfAbsent(d, x -> new ArrayList<>()).add(i);
+                    }
+                }
+            }
+        }
+        for (Block b : f.blocks()) {
+            List<Instr> code = b.instrs();
+            for (int k = 0; k + 1 < code.size(); k++) {
+                if (code.get(k) instanceof Instr.Bin a && code.get(k + 1) instanceof Instr.Store s && step(a, s)
+                        && readers.get(a).stream().allMatch(u -> u == s || stepTest(u, a, s))) {
+                    steps.put(a, s);
+                    stepStores.add(s);
+                }
+            }
+        }
+        for (Block b : f.blocks()) {
+            for (Instr a : b.instrs()) {
+                if (steps.containsKey(a) && readers.get((Instr) a.op(0)).stream().allMatch(steps::containsKey)) {
+                    folded.add((Instr) a.op(0));   // the load: only steps in memory read it
+                }
+            }
+        }
+    }
+
+    /**
+     * Whether a, followed by the store s, is a step by 1 in memory: a is x + 1 or x - 1 of the
+     * value x a non-volatile load read from a variable, s stores a back there (not volatile
+     * either), and nothing may have written the variable between the load and a ({@link #unchanged}).
+     */
+    private boolean step(Instr.Bin a, Instr.Store s) {
+        if (a.op != Instr.BinOp.ADD || a.type() != MType.I8 && a.type() != MType.I16 || !(a.op(1) instanceof Value.Const c)
+                || Math.abs(a.type().signed(c.bits())) != 1 || !(a.op(0) instanceof Instr.Load l) || l.isVolatile
+                || l.type() != a.type() || s.isVolatile || s.op(1) != a) {
+            return false;
+        }
+        Address at = address(l.op(0));
+        Address to = address(s.op(0));
+        return variable(at) && variable(to) && sameObject(at.base(), to.base()) && at.offset() == to.offset()
+                && unchanged(l, a, at);
+    }
+
+    /** A global or a frame slot at a constant offset: INC and DEC reach it without a pointer or an index. */
+    private static boolean variable(Address at) {
+        return (at.base() instanceof Value.GlobalAddr || at.base() instanceof Value.SlotAddr) && at.index() == null;
+    }
+
+    /** The same global (by its symbol) or the same frame slot. */
+    private static boolean sameObject(Value x, Value y) {
+        if (x instanceof Value.SlotAddr p && y instanceof Value.SlotAddr q) {
+            return p.slot() == q.slot();
+        }
+        return x instanceof Value.GlobalAddr && x.equals(y);
+    }
+
+    /**
+     * Whether u compares the step a with 0 as the flags of INC and DEC tell, and is fused with the
+     * branch that ends the block right after the store s: Z for == and !=, N (the sign in a's
+     * width) for a signed &lt; 0 and &gt;= 0.
+     */
+    private boolean stepTest(Instr u, Instr a, Instr.Store s) {
+        if (!(u instanceof Instr.Cmp c) || !fused.contains(c) || c.op(0) != a || !(c.op(1) instanceof Value.Const k)
+                || k.bits() != 0) {
+            return false;
+        }
+        boolean flags = switch (c.pred) {
+            case EQ, NE, SLT, SGE -> true;
+            default -> false;
+        };
+        List<Instr> code = s.block().instrs();
+        int k0 = code.indexOf(s);
+        return flags && c.block() == s.block() && k0 + 3 == code.size() && code.get(k0 + 1) == c;
+    }
+
+    /**
+     * Whether nothing may write the variable at {@code at} between the load l and the step a: back
+     * from a through blocks with one predecessor each to l's block (at most 16 blocks), no call, no
+     * copy and no store that may reach the variable.
+     */
+    private boolean unchanged(Instr.Load l, Instr a, Address at) {
+        int size = l.type().size;
+        Block b = a.block();
+        int end = b.instrs().indexOf(a);
+        for (int n = 0; n < 16; n++) {
+            List<Instr> code = b.instrs();
+            int start = b == l.block() ? code.indexOf(l) + 1 : 0;
+            for (int k = start; k < end; k++) {
+                if (mayWrite(code.get(k), at, size)) {
+                    return false;
+                }
+            }
+            if (b == l.block()) {
+                return true;
+            }
+            if (b.preds().size() != 1) {
+                return false;
+            }
+            b = b.preds().getFirst();
+            end = b.instrs().size();
+        }
+        return false;
+    }
+
+    /** Whether i may write one of the {@code size} bytes of the variable at {@code at}. */
+    private boolean mayWrite(Instr i, Address at, int size) {
+        if (i instanceof Instr.Call || i instanceof Instr.Copy) {
+            return true;
+        }
+        if (!(i instanceof Instr.Store s)) {
+            return false;
+        }
+        Address to = address(s.op(0));
+        if (!(to.base() instanceof Value.GlobalAddr || to.base() instanceof Value.SlotAddr)) {
+            return true;   // through a pointer, or to a number: anywhere
+        }
+        if (!sameObject(to.base(), at.base())) {
+            return false;
+        }
+        return to.index() != null
+                || to.offset() < at.offset() + size && at.offset() < to.offset() + s.op(1).type().size;
+    }
+
     /**
      * A cast whose bytes are its source's: zero extension (values are kept zero-extended in their
      * places, and the missing high word reads as 0), truncation to i16 (the low word), and the
@@ -429,6 +570,9 @@ final class FrameLayout {
     private void reads(Instr i, BitSet out) {
         if (fused.contains(i) || folded.contains(i) || i instanceof Instr.Phi) {
             return;   // read where they are used, or at the end of the predecessors
+        }
+        if (steps.containsKey(i) || stepStores.contains(i)) {
+            return;   // INC or DEC on the variable itself: no value is read from a place
         }
         for (int k = 0; k < i.operands().size(); k++) {
             Value v = i.op(k);

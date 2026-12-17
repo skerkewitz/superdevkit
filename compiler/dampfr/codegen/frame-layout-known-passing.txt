@@ -118,3 +118,4 @@ typedef_struct_tag
 unstored
 x_counters
 x_stepped
+memory_steps

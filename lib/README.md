@@ -143,19 +143,19 @@ write with a constant register is one store. The layers' commits are in the next
 | `sdevkit_shadow_commit` | built | built (and counts a group changed without its mark) | 826 to 13,166 |
 | `sdevkit_sprite` | built | built | 136 to 808 |
 | `sdevkit_sprites_commit` | built | built | 398 to 3,452 |
-| `sdevkit_queue_dma` | built | built | 368 to 1,272 |
-| `sdevkit_queue_vram` | built | built | 172 |
-| `sdevkit_queue_vram_column` | built | built | 172 |
-| `sdevkit_queue_cgram` | built | built | 172 |
-| `sdevkit_queue_color` | built | built | 488 to 1,560 |
-| `sdevkit_queue_mode7_map` | built | built | 172 |
-| `sdevkit_queue_mode7_tiles` | built | built | 172 |
+| `sdevkit_queue_dma` | built | built | 332 to 1,272 |
+| `sdevkit_queue_vram` | built | built | 136 |
+| `sdevkit_queue_vram_column` | built | built | 136 |
+| `sdevkit_queue_cgram` | built | built | 136 |
+| `sdevkit_queue_color` | built | built | 452 to 1,560 |
+| `sdevkit_queue_mode7_map` | built | built | 136 |
+| `sdevkit_queue_mode7_tiles` | built | built | 136 |
 | `sdevkit_queue_room` | built | built | 274 to 340 |
 | `sdevkit_queue_commit` | built | built | 306 to 22,098 |
 | `sdevkit_input_update` | built | built | 582 to 590 |
 | `sdevkit_commit` | built | built | 1,610 to 38,796 |
 | `sdevkit_sfx_init` | built | built | 348 to unbounded |
-| `sdevkit_sfx_play` | built | built | 264 to 996 |
+| `sdevkit_sfx_play` | built | built | 264 to 974 |
 | `sdevkit_music_init` | built (a zip: Krautrecker's driver through the boot code, [docs/sound.md](../docs/sound.md#music)) | built (the same driver on Rachael's SPC700) | 332 to unbounded |
 | `sdevkit_music_play` | built (a zip: the song loaded if it is not in the audio RAM, then played; a file stops the music) | built (a zip as on the SNES; a file over and over in the window) | 254 to unbounded |
 | `sdevkit_music_stop` | built | built | 112 to unbounded |
