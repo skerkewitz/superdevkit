@@ -447,7 +447,7 @@ function BehindSettings({ ctx, picture }: { ctx: Ctx; picture: number }) {
 
 function Pictures({ ctx, api }: { ctx: Ctx; api: Api }) {
   const { doc } = ctx;
-  const [files, setFiles] = useState<{ folders: string[]; pictures: { path: string; width: number; height: number; indexed: boolean }[] } | null>(null);
+  const [files, setFiles] = useState<{ folders: string[]; sprites: string[]; pictures: { path: string; width: number; height: number; indexed: boolean }[] } | null>(null);
   const [add, setAdd] = useState('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -458,6 +458,8 @@ function Pictures({ ctx, api }: { ctx: Ctx; api: Api }) {
   }, [api, doc.sheets]);
   const used = Object.values(doc.sheets ?? {});
   const free = (files?.pictures ?? []).filter((p) => !used.includes(p.path) && p.height > 1);
+  // a sprite file is a sheet too: its shown layers flattened (ADR-6HFKQTGA)
+  const freeSprites = (files?.sprites ?? []).filter((p) => !used.includes(p));
   const take = (file: string) => {
     let name = '';
     if (ctx.run((d) => { name = addSheet(d, file); })) ctx.say(`${name} is added. Now choose its blocks: for a kind of cell, a type of object or the layer behind.`);
@@ -512,8 +514,9 @@ function Pictures({ ctx, api }: { ctx: Ctx; api: Api }) {
       <label className="map-value">
         <span>From the project</span>
         <select value={add} onChange={(e) => setAdd(e.target.value)} aria-label="A picture of the project">
-          <option value="">{free.length ? 'choose one' : 'every PNG is here already'}</option>
+          <option value="">{free.length + freeSprites.length ? 'choose one' : 'every picture is here already'}</option>
           {free.map((p) => <option key={p.path} value={p.path}>{p.path}{p.indexed ? '' : ' (no palette)'}</option>)}
+          {freeSprites.map((p) => <option key={p} value={p}>{p} (sprite file)</option>)}
         </select>
       </label>
       <div className="toolbar map-buttons">

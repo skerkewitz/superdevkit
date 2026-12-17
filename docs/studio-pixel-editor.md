@@ -120,9 +120,10 @@ What the artist who tries it asks for decides what comes after stage 4.
 - CatchMe's sprites moved into a sprite file without a change to what the build makes, but for the picture's
   name (`sprites`, before `sprites_gfx`): the sheet of one layer is the old picture, and `StudioExamplesTest`
   still finds the plain game's pictures.
-- A level file's `sheets` name PNGs, and the Map Lab shows its objects with them. CatchMe's names the art
-  layer, `assets/sprites.png`: with more layers the Map Lab would show only that one. A level file that names a
-  sprite file, and is shown with its sheet, belongs to the Map Lab's objects (ADR-6HBMHPER).
+- A level file's `sheets` name PNGs, and the Map Lab shows its objects with them. CatchMe's named the art
+  layer, `assets/sprites.png`: with more layers the Map Lab would show only that one. Since then a sheet may be
+  a sprite file, flattened as the build flattens it, and CatchMe's level file names its sprite file
+  (ADR-6HFKQTGA).
 - The palette strips (`pal_*.png`) are pictures of their own, 16 x 1 pixels. The editor shows a sheet in any
   of them, and draws on them as on any picture, a pixel a colour: a palette of the game's own, with names,
   would be easier for the artist, and belongs to the build making the SNES's resources itself.

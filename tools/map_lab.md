@@ -197,7 +197,7 @@ CatchMe draws its walls itself, since it changes cells while it runs.
 | --- | --- |
 | `map_lab` | the version of the format, 1 |
 | `cell` | the width and height of a cell in pixels, a multiple of 8 up to 64 |
-| `sheets` | the pictures with the tiles, by name; paths from the game's folder. Tiles are 8 x 8 and counted from 0 in reading order, as `superdevkit png tiles` does. Colour 0 of the first sheet is the backdrop |
+| `sheets` | the pictures with the tiles, by name; paths from the game's folder. Tiles are 8 x 8 and counted from 0 in reading order, as `superdevkit png tiles` does. Colour 0 of the first sheet is the backdrop. A sheet may be a sprite file (`*.sprite.json`): its shown layers flattened, in its colours (ADR-6HFKQTGA); this page does not read those, the studio's Maps view does |
 | `kinds` | what a cell can be; the first one is what erasing leaves |
 | `char` | the kind's character in `rows`, one of ASCII |
 | `tiles` | a cell that always looks the same: its 8 x 8 tiles in reading order, `null` for none |

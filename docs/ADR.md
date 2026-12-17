@@ -162,6 +162,7 @@ document of its subject.
 | ADR-6HED5ARN | [The build downloads the single-step suites at fixed commits, and their tests count for the floors](adr/6HED5ARN-the-build-downloads-the-single-step-suites-at.md) | Accepted; amends ADR-6HBRXJ9A | 2026-12-16 |
 | ADR-6HEFQG2N | [Every release has the studio, started by superdevkit studio](adr/6HEFQG2N-every-release-has-the-studio-started-by.md) | Accepted | 2026-12-16 |
 | ADR-6HEG22RP | [The Maps view draws the objects and the layer behind itself and names the actors the objects spawn](adr/6HEG22RP-the-maps-view-draws-the-objects-and-the-layer.md) | Accepted | 2026-12-16 |
+| ADR-6HFKQTGA | [A level's sheet may be a sprite file, whose colours and flattened layers it takes](adr/6HFKQTGA-a-level-s-sheet-may-be-a-sprite-file-whose-colours.md) | Accepted | 2026-12-17 |
 | ADR-6HFMBJQX | [The Maps view edits the whole level file in a panel and leaves the verdict to the server](adr/6HFMBJQX-the-maps-view-edits-the-whole-level-file-in-a.md) | Accepted | 2026-12-17 |
 
 ## Former numbers

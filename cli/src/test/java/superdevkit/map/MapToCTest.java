@@ -199,6 +199,28 @@ class MapToCTest {
         assertFalse(h.contains("LOOK"), h);
     }
 
+    /** A sheet that is a sprite file: its colours, and the size of its first layer (ADR-6HFKQTGA). */
+    @Test
+    void aSpriteFileAsASheet() throws Exception {
+        Files.writeString(tmp.resolve("wall.sprite.json"), """
+                { "sprite": 1, "size": 16, "palette": ["#000000", "#f8f8f8"],
+                  "layers": [{ "name": "art", "png": "stage.png" }, { "name": "x", "png": "gone.png", "shown": false }] }""");
+        String h = convert(LEVEL.replace("\"my wall\": \"stage.png\"", "\"my wall\": \"wall.sprite.json\""));
+        assertTrue(h.contains("{ 0x0000,0x7FFF," + String.join(",", java.util.Collections.nCopies(14, "0x0000")) + " }"), h);
+        String[][] wrong = {
+            {"\"palette\": [\"#000000\", \"#f8f8f8\"]", "\"palette\": [\"black\"]", "wall.sprite.json: a sprite file has \"palette\", 1 to 16 colours as \"#rrggbb\""},
+            {"\"png\": \"stage.png\"", "\"pong\": \"stage.png\"", "wall.sprite.json: a sprite file has \"layers\", each with its \"png\""},
+            {"\"png\": \"stage.png\"", "\"png\": \"lost.png\"", "line 3: no such picture: " + tmp.resolve("lost.png")},
+        };
+        String good = Files.readString(tmp.resolve("wall.sprite.json"));
+        for (String[] w : wrong) {
+            Files.writeString(tmp.resolve("wall.sprite.json"), good.replace(w[0], w[1]));
+            String said = assertThrows(ConvertException.class,
+                    () -> convert(LEVEL.replace("\"my wall\": \"stage.png\"", "\"my wall\": \"wall.sprite.json\""))).getMessage();
+            assertTrue(said.endsWith(w[2]), said);
+        }
+    }
+
     /** A picture without a palette of 16 colours: no palettes in the header, unless the file asks for some. */
     @Test
     void aPictureWithoutAPalette() throws Exception {

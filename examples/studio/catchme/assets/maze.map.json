@@ -3,7 +3,7 @@
   "cell": 16,
   "sheets": {
     "maze": "assets/maze_gfx.png",
-    "sprites": "assets/sprites.png",
+    "sprites": "assets/sprites.sprite.json",
     "ginger": "assets/pal_ginger.png",
     "black": "assets/pal_black.png",
     "white": "assets/pal_white.png",

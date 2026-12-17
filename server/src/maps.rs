@@ -6,7 +6,7 @@
 //! | --- | --- |
 //! | `POST /api/map/looks` | `{"path", "text"}`: the build's mistake in the level file at `path` (with `text`, in that text rather than the file's), its pictures, and the look of every cell of every level the build takes |
 //! | `GET /api/map/files` | every level file of the project (`*.map.json`, not in `build/` or a hidden folder), with the name of its header and whether `[levels]` lists it |
-//! | `GET /api/map/picture?path=` | a PNG of the project: its size, its palette when it has one, and its pixels (base64: a colour number a pixel, or red, green, blue and alpha) |
+//! | `GET /api/map/picture?path=` | a PNG of the project, or the sheet of a sprite file (its shown layers flattened, ADR-6HFKQTGA): its size, its palette when it has one, and its pixels (base64: a colour number a pixel, or red, green, blue and alpha) |
 
 use std::path::Path as FsPath;
 
@@ -15,7 +15,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
-use superdevkit_map::{CellLook, Files, Sheet, check, is_c_name, png, root_of};
+use superdevkit_map::{CellLook, Files, Sheet, check, is_c_name, png, root_of, sprite};
 
 use crate::AppState;
 use crate::sound::{base64, path_error, refuse};
@@ -213,7 +213,19 @@ pub async fn picture(State(state): State<AppState>, Query(q): Query<PictureReque
         Ok(e) => e.real,
         Err(e) => return path_error(e),
     };
-    let work = tokio::task::spawn_blocking(move || png::read_file(&real, FsPath::new(&q.path)));
+    let project = state.project.clone();
+    let work = tokio::task::spawn_blocking(move || {
+        if !sprite::is_sprite(&q.path) {
+            return png::read_file(&real, FsPath::new(&q.path));
+        }
+        // a sprite file's sheet; its layers' paths start at the project's folder
+        let text = std::fs::read_to_string(&real).map_err(|e| format!("{}: {e}", q.path))?;
+        let s = sprite::read(&text, FsPath::new(&q.path))?;
+        sprite::flatten(&s, |layer| {
+            let real = project.existing(layer).map_err(|_| format!("no such picture: {layer}"))?.real;
+            png::read_file(&real, FsPath::new(layer))
+        })
+    });
     match work.await {
         Ok(Ok(img)) => {
             let pixels = base64(if img.indexed() { &img.indices } else { &img.rgba });

@@ -395,6 +395,13 @@ fn sprite_files_and_their_sheets() {
     want[0] = 2;
     assert_eq!(o.sheets[0].pixels, want);
     assert_eq!(o.sheets[0].palette, [[0, 0, 0], [255, 0, 0], [0, 255, 0]]);
+    // the studio's sheet of a sprite file, which the Maps view shows, is the build's (ADR-6HFKQTGA)
+    let text = std::fs::read_to_string(p.dir.path().join("assets/hero.sprite.json")).unwrap();
+    let file = superdevkit_map::sprite::read(&text, Path::new("hero.sprite.json")).unwrap();
+    let studio = superdevkit_map::sprite::flatten(&file, |png| superdevkit_map::png::read_file(&p.dir.path().join(png), Path::new(png))).unwrap();
+    assert_eq!((studio.width, studio.height, &studio.indices), (128, 16, &o.sheets[0].pixels));
+    let rgb: Vec<[u8; 3]> = studio.palette.unwrap().iter().map(|c| [c[0], c[1], c[2]]).collect();
+    assert_eq!(rgb, o.sheets[0].palette);
 
     let cases = [
         (r##"{ "sprite": 1, "size": 16, "layers": [], "animations": {} }"##, ":1: \"palette\" is missing: the sprites' colours, [\"#000000\", ...], colour 0 the transparent one"),

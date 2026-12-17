@@ -9,6 +9,7 @@
 //! this names the mistake instead.
 
 pub mod png;
+pub mod sprite;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -380,15 +381,28 @@ impl<'a> MapToC<'a> {
             if !self.may_read(&real) {
                 return Err(self.error(v, format!("no such picture: {}", shown.display())));
             }
-            let img = png::read_file(&real, &shown).map_err(Failure)?;
+            // a sprite file: its colours, and the size of its first layer, which all its layers have
+            let (img, colours) = if sprite::is_sprite(rel) {
+                let text = std::fs::read_to_string(&real).map_err(|e| Failure(format!("{}: {e}", shown.display())))?;
+                let s = sprite::read(&text, &shown).map_err(Failure)?;
+                let png = &s.layers[0].0;
+                let (real, shown) = (self.files.root.join(png), self.files.shown.join(png));
+                if !self.may_read(&real) {
+                    return Err(self.error(v, format!("no such picture: {}", shown.display())));
+                }
+                let img = png::read_file(&real, &shown).map_err(Failure)?;
+                (img, Some(s.palette.iter().map(|c| [c[0], c[1], c[2], 255]).collect::<Vec<_>>()))
+            } else {
+                let img = png::read_file(&real, &shown).map_err(Failure)?;
+                let colours = img.palette.clone().filter(|_| img.indices.iter().all(|&i| i < 16));
+                (img, colours)
+            };
             let mut ids = std::mem::take(&mut self.palette_ids);
             let taken = self.id_in(v, name, &mut ids);
             self.palette_ids = ids;
             taken?;
             let mut own = None;
-            if let Some(palette) = &img.palette
-                && img.indices.iter().all(|&i| i < 16)
-            {
+            if let Some(palette) = &colours {
                 let mut c = [0u16; 16];
                 for (i, p) in palette.iter().take(16).enumerate() {
                     c[i] = colour(p[0], p[1], p[2]);
