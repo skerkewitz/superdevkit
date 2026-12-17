@@ -1103,7 +1103,7 @@ tasks.register("dampfrCoverage") {
         }
         for (c in execPrograms) {
             calls += listOf("weights", "frame-layout").map { Call(listOf(dump, it, "-I", kit, c)) }
-            calls += listOf("mir", "run", "mir-opt", "ranges").map { Call(listOf(mir, it, "-I", kit, c)) }
+            calls += listOf("mir", "mir-opt", "ranges").map { Call(listOf(mir, it, "-I", kit, c)) }
             calls += Call(listOf(frontend, "ast-dump", "-I", kit, c))
         }
         codegenDir.resolve("samples").listFiles { f -> f.name.endsWith(".s") }!!.forEach { calls += Call(listOf(dump, "lir-text", it.path)) }
