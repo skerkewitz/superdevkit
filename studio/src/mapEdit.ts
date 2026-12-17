@@ -325,7 +325,7 @@ export function usesOfSheet(doc: MapDoc, name: string): string[] {
 /** Adds the picture at `file` as a sheet, named after it; returns the name. */
 export function addSheet(doc: MapDoc, file: string): string {
   const taken = [...Object.keys(doc.sheets ?? {}), ...Object.keys(doc.palettes ?? {})];
-  const base = (file.split('/').at(-1) ?? file).replace(/\.png$/i, '').replace(/_gfx$/, '').replace(/[^A-Za-z0-9_]+/g, '_') || 'picture';
+  const base = (file.split('/').at(-1) ?? file).replace(/\.png$|\.sprite\.json$/i, '').replace(/_gfx$/, '').replace(/[^A-Za-z0-9_]+/g, '_') || 'picture';
   const name = freeName(base, taken).replace(/ (\d+)$/, '_$1');
   doc.sheets = { ...doc.sheets, [name]: file };
   return name;

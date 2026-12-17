@@ -154,6 +154,7 @@ describe('pictures and palettes', () => {
     const d = doc();
     expect(addSheet(d, 'assets/maze_gfx.png')).toBe('maze_2');
     expect(addSheet(d, 'art/big hall.png')).toBe('big_hall');
+    expect(addSheet(d, 'assets/hero.sprite.json')).toBe('hero');
     expect(usesOfSheet(d, 'maze')).toEqual(['wall', 'floor', 'a palette']);
     expect(usesOfSheet(d, 'sprites')).toEqual(['cat']);
     expect(usesOfSheet(d, 'big_hall')).toEqual([]);
