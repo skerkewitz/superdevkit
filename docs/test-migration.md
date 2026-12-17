@@ -47,7 +47,8 @@ something could not be settled from the code, the row says "unclear".
 
   The aim is the last column. emu's 84.1 % in the first table came from a machine that had the single-step
   suites of the 65816 and the SPC700 in its cache, which no build downloads yet (batch 2): without their two
-  tests it was 31.2 %, and all of dampfr 76.0 %. That is where emu's floor started.
+  tests it was 31.2 %, and all of dampfr 76.0 %. That is where emu's floor started. Since the build downloads
+  the suites at fixed commits (ADR-6HED5ARN), their tests count, and emu's floor is 94.4 %.
 
 - **The Java side.** 140 classes in `compiler/dampf/src/test/java` (128) and `cli/src/test/java` (12),
   21,213 lines, with 590 methods marked `@Test`, `@ParameterizedTest` or `@TestFactory`. Together they ran
@@ -253,8 +254,8 @@ oracle tests compare with clang, not with dampf.
 | Class | Tests | Checks | dampfr today | Decision |
 |---|---:|---|---|---|
 | ApuTest | 4 | the APU through the boot protocol | `emu/src/apu.rs`: the same four programs | covered |
-| CpuSingleStepTest | 1 | the 65816 against the SingleStepTests suite | `emu/tests/single_step.rs` | covered, but see below |
-| Spc700SingleStepTest | 1 | the SPC700 against its suite | `emu/tests/spc700_single_step.rs` | covered, but see below |
+| CpuSingleStepTest | 1 | the 65816 against the SingleStepTests suite | `emu/tests/single_step.rs`, with the suite the build downloads | covered |
+| Spc700SingleStepTest | 1 | the SPC700 against its suite | `emu/tests/spc700_single_step.rs`, with the suite the build downloads | covered |
 | ExampleBenchTest | 1 | the benchmark behind `dev/bench_examples.sh` | nothing | port, with the benchmark; needs ExampleCheck |
 | ExampleCheckMainTest | 1 | ExampleCheck's command line writes the checksums and the sound log | nothing | port: needs ExampleCheck and SoundLog |
 | InterruptTest | 9 | NMI, the V and H timers, the I flag, on hand-assembled ROMs | `emu/tests/interrupts.rs`: the same 9, through `Snes::run_with`, `scanline()` and `vblanks()` | covered |
@@ -265,9 +266,10 @@ oracle tests compare with clang, not with dampf.
 | RachaelSpc700Test | 3 | Rachael's SPC700 against dampf's | | kit; its oracle becomes dampfr-emu's SPC700 |
 | SramTest | 3 | `--sram N`: the header, the checksum, the macro | `asm/src/rom/mod.rs`, `driver/tests.rs` most of it | port: without `--sram`, the `#if`, the complement |
 
-The single-step tests are covered only where the suites have been downloaded. The Java tests download them,
-and only with `-PcpuTests`, which CI does not set; without the data the Rust tests print "skipped" and pass.
-The download has to move to dampfr (a script, or the test itself) before the Java tests go.
+The Java single-step tests download their suites from the moving `main` branch, and only with `-PcpuTests`,
+which CI does not set. dampfr's build downloads them itself, at the commits in
+`compiler/dampfr/emu/single-step-suites.txt` (`dampfrSingleStepSuites`, ADR-6HED5ARN), and CI keeps them in its
+cache; the Rust tests run them in every build.
 
 ### `dampf.lib`, `dampf.book`, `dampf.docs`, and the command
 

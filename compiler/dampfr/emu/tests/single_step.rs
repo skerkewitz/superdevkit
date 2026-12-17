@@ -3,10 +3,10 @@
 //! instruction each; compared are registers, flags, memory, CPU cycles and memory accesses. Native
 //! mode only.
 //!
-//! The tests are the files Java's test downloads into ~/.cache/dampf/65816-tests
-//! (`./gradlew test -PcpuTests`); without them there is nothing to run, and the test says so.
+//! The tests are the suite's files at the commit in `single-step-suites.txt`, which the build downloads
+//! (`suite::files`); a `cargo test` of its own without them says so and passes.
 
-use std::path::PathBuf;
+mod suite;
 
 use dampfr_emu::bus::{Bus, TestBus};
 use dampfr_emu::cpu::Cpu65816;
@@ -95,15 +95,10 @@ fn differences(test: &str) -> Vec<String> {
 
 #[test]
 fn native_mode_matches_the_suite() {
-    let folder = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".cache/dampf/65816-tests");
-    if !folder.is_dir() {
-        eprintln!("skipped: no {}", folder.display());
-        return;
-    }
+    let Some(files) = suite::files("65816") else { return };
     let mut run = 0;
     let mut failures = Vec::new();
-    for op in 0..=255 {
-        let Ok(text) = std::fs::read_to_string(folder.join(format!("{op:02x}.n.part.json"))) else { continue };
+    for (op, text) in files.iter().enumerate() {
         let complete = text.rsplit_once('\n').map_or("", |(lines, _)| lines); // the last line is cut off
         let mut failed = Vec::new();
         for test in complete.lines().filter(|l| l.contains("\"name\"")) {
@@ -119,5 +114,5 @@ fn native_mode_matches_the_suite() {
     }
     println!("{run} tests run");
     assert!(failures.is_empty(), "{} opcode(s) fail:\n{}", failures.len(), failures.join("\n"));
-    assert!(run > 0, "no tests in {}", folder.display());
+    assert!(run > 0, "no tests in the suite's files");
 }
