@@ -1,0 +1,39 @@
+//! The runner of the tests that run programs (docs/test-migration.md, "What has to come first"): a program's
+//! globals ([`observed`]) and their values on the PC, built by clang ([`pc`]). Ported from `dampf.exec`.
+
+#![allow(dead_code)] // each test file uses part of it
+
+pub mod observed;
+pub mod pc;
+
+use std::path::{Path, PathBuf};
+
+use dampfr_frontend::ast::Program;
+use dampfr_frontend::front_end::{self, Source};
+use dampfr_frontend::pp;
+
+/// The repository's top folder.
+pub fn top() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+/// The kit's public headers (lib/include): a test program may include sdevkit/easy/publish.h.
+pub fn kit_include() -> PathBuf {
+    top().join("lib/include")
+}
+
+/// dampf's own headers (`dampf.h`, `stdint.h`, `string.h`), which dampfr builds into itself from this folder.
+pub fn dampf_headers() -> PathBuf {
+    top().join("compiler/dampf/src/main/resources/dampf/include")
+}
+
+/// The program of one file as dampfr's front end reads it, with the kit's headers on the include path; the
+/// errors as dampfr prints them.
+pub fn front_end(source: &Path) -> Result<Program, String> {
+    let source = Source {
+        path: source.display().to_string(),
+        options: pp::Options { include_dirs: vec![kit_include().display().to_string()], ..pp::Options::default() },
+    };
+    front_end::program(&[source]).map(|checked| checked.program)
+        .map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))
+}

@@ -28,9 +28,9 @@ What it does so far:
   in the Project view work on the studio's one copy of the file: each sees the other's changes, and one
   Save (Ctrl+S in either) writes them; a dot on ♪ says that it is not saved. Changes on disk reach the Lab
   as they reach the editor, and a project without the file can make it, one effect for each WAV file.
-- Maps: the Map Lab on the project's level files (`*.map.json`, tools/map_lab.md), the third of its four
-  stages (ADR-6HBMHPER, ADR-6HEG22RP). The level explorer in the sidebar lists the level files, says when superdevkit.toml
-  does not list one yet, and shows the levels of the open file. The Lab beside it draws the chosen level with
+- Maps: the Map Lab on the project's level files (`*.map.json`, tools/map_lab.md), in its four stages
+  (ADR-6HBMHPER, ADR-6HEG22RP, ADR-6HFMBJQX). The level explorer in the sidebar lists the level files, says when superdevkit.toml
+  does not list one yet, shows the levels of the open file, and makes a new file (+ File). The Lab beside it draws the chosen level with
   the looks the server's converter chooses, has the kinds with their looks and counts (red for a kind a level
   has once, when it has none or several) and the level's numbers, and the build's verdict, a mistake linked to
   its line in the Project view. Painting (B) and filling (F) with the left button, erasing with the right,
@@ -44,8 +44,16 @@ What it does so far:
   chosen one's fields, the right button or Del removes one. The layer behind moves at its speed as the view
   scrolls, as in the game; it is painted with blocks of its sheet, a click or a drag over several in the sheet
   at the left (X mirrors them), filled, and given its speed, its pictures (+ Picture, from which cell) and
-  their size; + Layer behind makes one. New types, the palettes and new pictures are still
-  `tools/map_lab.html`'s.
+  their size; + Layer behind makes one. + Kind, + Type and + Objects make kinds and types. The panel at the
+  right (`MapSettings.tsx`, the edits in `mapEdit.ts`) has Settings (R: the chosen kind, its name, character,
+  colours, place in the list and how it is drawn, one block, rules of auto-tiling with their patterns, blocks,
+  mirroring and the kinds it joins, or 16 edges from a tile; the chosen type, its grid, count, line, picture,
+  fields and choices; the colours of the picture behind), Pictures (P: the file's sheets, one of the project
+  or a PNG from elsewhere copied into the first folder of `[assets]`), Colours (C: the palettes of the open
+  level, a copy of a picture's to change, its colours marked and turned by hue, saturation and brightness,
+  each one the SNES has) and Level (its name and size, new, copied, moved and deleted levels, the numbers
+  every level has). Greys (V) shows the brightness alone. The panel refuses only a taken name or character;
+  the converter's verdict says whether the build takes the rest.
 - Game: the game's asset files ([docs/studio-asset-files.md](../docs/studio-asset-files.md)) as pages
   (ADR-6HDRD33B). The explorer in the sidebar lists the game file, the scenes in the game's order and the kinds
   of actor in the pools' order (+ Scene and + Actor make one), and says whether the build takes the files, or
