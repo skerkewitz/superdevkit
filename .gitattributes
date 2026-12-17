@@ -3,3 +3,8 @@
 *.sh      text eol=lf
 apmw      text eol=lf
 apmw.cmd  text eol=crlf
+
+# Two branches that each add a decision record both append a row at the end of the table, and
+# the second merge conflicts there. Union keeps both rows when git merges on a machine; AdrTest
+# then checks their order. GitHub's merge button ignores this and still reports the conflict.
+docs/ADR.md merge=union

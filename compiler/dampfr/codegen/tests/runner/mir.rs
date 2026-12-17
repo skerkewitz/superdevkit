@@ -1,0 +1,36 @@
+//! A program on the MIR level: lowered from the front end's AST and run by dampfr-mir's interpreter, before the
+//! passes or after them. Port of `dampf.exec.MirRunner`. The interpreter has no interrupts and no hardware
+//! registers: a program with an interrupt handler runs only on the PC and on the SNES.
+
+use std::panic::AssertUnwindSafe;
+
+use dampfr_frontend::ast::Program;
+use dampfr_mir::interpret::Interpreter;
+use dampfr_mir::lower::mir_label;
+
+use super::observed::Observed;
+use super::pc::Values;
+
+/// The interpreter's limit, as in Java: a program that waits for an interrupt stops there.
+pub const MAX_STEPS: u64 = 200_000_000;
+
+/// The globals after `test_main`, as their types hold them; with `optimised`, after dampfr's MIR passes. A panic of
+/// the lowering, the passes or the interpreter (the step limit, an access it cannot make) is the error.
+pub fn run(program: &Program, globals: &[Observed], optimised: bool) -> Result<Values, String> {
+    let entry = program.functions.iter().find(|f| f.name == "test_main" && f.body.is_some())
+        .ok_or("no test_main")?;
+    std::panic::catch_unwind(AssertUnwindSafe(|| {
+        let mut module = dampfr_mir::lower::lower(program);
+        if optimised {
+            dampfr_mir::optimizer::run(&mut module);
+        }
+        let mut interpreter = Interpreter::new(&module, MAX_STEPS);
+        interpreter.call(&mir_label(&entry.label), vec![]);
+        globals.iter().map(|g| {
+            let address = interpreter.address_of(&mir_label(&g.label)) + i64::from(g.offset);
+            (g.path.clone(), g.ty.wrap(interpreter.load(address, usize::from(g.ty.bits / 8))))
+        }).collect()
+    })).map_err(|e| e.downcast_ref::<String>().cloned()
+        .or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_string()))
+        .unwrap_or_else(|| "a panic without a message".to_string()))
+}
