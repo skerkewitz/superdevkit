@@ -1,4 +1,4 @@
-//! The compiler explorer's view of the project's code (docs/brainstorm/studio-compiler-explorer_2026-12-17.md,
+//! The compiler explorer's view of the project's code (docs/archive/brainstorm/studio-compiler-explorer_2026-12-17.md,
 //! ADR-6HGBK23G): what the last build wrote, read again for one function. The listing (`build/snes/NAME.s`) has
 //! one section a function with its code, each C line as a header with its cycles and the instructions below it;
 //! the timing report (`NAME.timing.txt`) has every function's best and worst case and, for a function inlined at

@@ -8,7 +8,7 @@ answers it: the listing (`build/snes/NAME.s`, one section a function with its C 
 MIR) and the timing report (`NAME.timing.txt`, each function's best and worst case). dampfr compiles the
 examples in 0.7 to 3 seconds. A function inlined at every call has no section; its copies are in its
 callers under its own source lines, and the report named it without saying where it is. The session that
-weighed the ways of doing it: [the brainstorm's summary](../brainstorm/studio-compiler-explorer_2026-12-17.md).
+weighed the ways of doing it: [the brainstorm's summary](../archive/brainstorm/studio-compiler-explorer_2026-12-17.md).
 
 **Decision.** The studio gets an Explorer view (a view with its list in the sidebar, as the others). It
 shows one function of the last SNES build: its C lines beside its code, a line and its code lit together,
