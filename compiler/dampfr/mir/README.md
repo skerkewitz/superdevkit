@@ -7,18 +7,20 @@ The dampf compiler has three independent trackable layers:
 - **Track A** — the frontend (preprocessor, parser, type check); crate at `compiler/dampfr/frontend/`.
 - **Track B** — the SNES emulator; crate at `compiler/dampfr/emu/`.
 - **Track C — this crate** — the MIR, its lowering from the typed AST, its text printer, and
-  the interpreter that runs it on the host as a cross-check against gcc.
+  the interpreter that runs it on the host. The execution tests (`codegen/tests/exec.rs`, through
+  `codegen/tests/runner/mir.rs`) run every program in it before and after the passes, against clang.
 
 ## What it does
 
 Reads a C file through `dampfr-frontend` (the Track A frontend crate, pulled in via a path
 dependency), lowers the typed AST to MIR, and either prints the MIR as text (same format as
-`dampf mir`) or runs it in the interpreter and reports every scalar global's final bytes.
+`dampf mir`), the optimised MIR, or what the analyses know.
 
 ```text
-dampfr-mir mir <file.c>    print the MIR text
-dampfr-mir run <file.c>    run the MIR interpreter and print the final globals
-                         (each takes -I dir and -D name[=value], as dampf does)
+dampfr-mir mir <file.c>       print the MIR text
+dampfr-mir mir-opt <file.c>   print the MIR after the passes
+dampfr-mir ranges <file.c>    print the ranges, counted loops and hints
+                              (each takes -I dir and -D name[=value], as dampf does)
 ```
 
 Exit codes: `0` success (output on stdout); `2` skip (frontend/lowering can't handle this file
@@ -31,11 +33,8 @@ yet or the program has no `test_main`); `1` hard failure.
 - `dampfrMirTextDiff` — for every `.c` file in `compiler/dampf/src/test/resources/exec/`, runs
   `dampfr-mir mir` and the Java-side driver `java-side/MirText.java` (which calls
   `dampf.mir.Lower` + `dampf.mir.Printer`), and diffs the MIR text byte-for-byte.
-- `dampfrMirRunDiff` — for every `.c` file, runs `dampfr-mir run` and `java-side/MirGlobals.java`
-  (which calls `dampf.mir.Lower` + `dampf.mir.Interpreter`), and diffs the final globals
-  byte-for-byte.
 
-`dampfrMirTextDiff` is gated on `known-passing.txt`, `dampfrMirRunDiff` on `run-known-passing.txt`; the
+`dampfrMirTextDiff` is gated on `known-passing.txt`; the
 optimised MIR (`dampfrMirOptDiff`) and the analyses (`dampfrMirAnalysisDiff`) have lists of their own. A listed
 test must match or the task fails; a test not yet listed is reported but does not fail. A file either side cannot
 handle exits `2` and is listed as skipped, with the reason. All are part of `check`, so `./gradlew build` runs

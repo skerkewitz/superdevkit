@@ -20,9 +20,8 @@
 //!      handler, missing `_test_main`, pointer/array construct outside slice-2's scope, …)
 //!   1  hard failure (interpreter error on a file that lowered successfully) — a bug
 
-use dampfr_frontend::ast::Type;
 use dampfr_frontend::{check, lex, parse, pp};
-use dampfr_mir::{interpret::Interpreter, lower::lower, optimizer, printer::print as print_mir};
+use dampfr_mir::{lower::lower, optimizer, printer::print as print_mir};
 use std::env;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -36,12 +35,11 @@ fn main() -> ExitCode {
         }
     };
     match args.as_slice() {
-        [cmd, path] if cmd == "run" => cmd_run(path, &options),
         [cmd, path] if cmd == "mir" => cmd_mir(path, &options, false),
         [cmd, path] if cmd == "mir-opt" => cmd_mir(path, &options, true),
         [cmd, path] if cmd == "ranges" => cmd_ranges(path, &options),
         _ => {
-            eprintln!("usage: dampfr-mir (run|mir|mir-opt|ranges) [-I dir] [-D name[=value]] <file.c>");
+            eprintln!("usage: dampfr-mir (mir|mir-opt|ranges) [-I dir] [-D name[=value]] <file.c>");
             ExitCode::from(2)
         }
     }
@@ -128,81 +126,6 @@ fn cmd_mir(path: &str, options: &pp::Options, optimize: bool) -> ExitCode {
         }
     }
     print!("{}", print_mir(&module));
-    ExitCode::SUCCESS
-}
-
-fn cmd_run(path: &str, options: &pp::Options) -> ExitCode {
-    let prog = match prepare(path, options) {
-        Prepared::Ok(p) => p,
-        Prepared::Skip(m) => {
-            eprintln!("skip: {m}");
-            return ExitCode::from(2);
-        }
-    };
-    // Interrupt handlers (DAMPF_INTERRUPT) are the roots of their own contexts
-    // (ADR-6FM9TXV4): every function they reach that main also reaches gets a copy
-    // (ADR-6FQ4NSHE). `context_copies::run` mutates the program in place, appending
-    // the copies after the originals so Lower produces the same MIR layout as Java.
-    let module = match lower_or_skip(&prog) {
-        Ok(m) => m,
-        Err(m) => {
-            eprintln!("skip: lower: {m}");
-            return ExitCode::from(2);
-        }
-    };
-
-    // Require a defined `test_main` in the source — matches MirGlobals.java. Lower translates
-    // dampfr-frontend's `_f_test_main` to `_test_main`, same as Java's AstBuilder.
-    if !prog.functions.iter().any(|f| f.name == "test_main" && f.body.is_some()) {
-        eprintln!("skip: no test_main defined");
-        return ExitCode::from(2);
-    }
-    let entry_label = "_test_main";
-
-    // The interpreter panics on the step limit (`endless loop?`); treat that panic as a
-    // skip so tests with a `while` that waits for a hardware interrupt (interrupts.c,
-    // context_copies.c) do not count as hard failures. Java's MirGlobals exits 2 on the
-    // same condition.
-    let mut interp = Interpreter::new(&module, 200_000_000);
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| interp.call(entry_label, vec![]))) {
-        Ok(_) => {}
-        Err(e) => {
-            let msg = match e.downcast_ref::<String>() {
-                Some(s) => s.clone(),
-                None => match e.downcast_ref::<&str>() { Some(s) => (*s).to_string(), None => "<non-string panic>".to_string() },
-            };
-            if msg.contains("endless loop?") {
-                eprintln!("skip: interpret: {msg}");
-                return ExitCode::from(2);
-            }
-            eprintln!("interpret error: {msg}");
-            return ExitCode::from(1);
-        }
-    }
-
-    for g in &prog.globals {
-        if g.read_only { continue; }
-        // Only print scalar-size globals, matching MirGlobals.java (prints `Type.Int`). The
-        // Java side models an enum variable as `Type.Int` carrying an `EnumDef`, so enum
-        // globals get printed on the Java side; the Rust AST represents them as
-        // `Type::Enum`, so include those here with their underlying integer size.
-        let size: usize = match &g.ty {
-            Type::Int(it) => (it.bits as usize) / 8,
-            Type::Enum { display, .. } => prog.enum_sizes.get(display).copied().unwrap_or(4) as usize,
-            Type::Void => 0,
-            _ => continue,
-        };
-        // Use the same label translation Lower uses: Rust frontend labels globals `_g_<n>`,
-        // MIR (and so the interpreter's table) stores them as `_<n>`.
-        let mir_name = dampfr_mir::lower::mir_label(&g.label);
-        let addr = interp.address_of(&mir_name);
-        let bits = interp.load(addr, size);
-        let mut hex = String::new();
-        for i in 0..size {
-            hex.push_str(&format!("{:02x}", (bits >> (8 * i)) & 0xFF));
-        }
-        println!("{} {}", mir_name, hex);
-    }
     ExitCode::SUCCESS
 }
 
