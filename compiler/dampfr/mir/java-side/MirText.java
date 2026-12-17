@@ -7,7 +7,7 @@
  * Exit codes:
  *   0   success, MIR text on stdout
  *   2   skip (program uses features outside the slice: interrupt handler, missing test_main,
- *       … — matches MirGlobals and Rust's main.rs)
+ *       … — matches Rust's main.rs)
  *   1   hard failure (compile error) — a bug
  *
  * Compiled once by the harness against compiler/dampf/build/classes/java/main and the antlr4-runtime

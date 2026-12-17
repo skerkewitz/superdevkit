@@ -1,8 +1,9 @@
 //! The execution tests: every program of `compiler/dampf/src/test/resources/exec` runs on the PC, built by clang,
-//! and on the SNES, built by dampfr and run in dampfr-emu, and all its globals must have the same values after
-//! `test_main` (ADR-6FD2DGP0); then every call must lie within the static bounds of the timing report and its
-//! DAMPF_BUDGET, measured in the emulator, and a program with interrupt handlers runs again under the check of
-//! what an interrupt may touch (`runner::interrupts`). The PC and the SNES side of `dampf.exec.ExecutionTest`; the program is
+//! and all its globals after `test_main` are the reference (ADR-6FD2DGP0). They must be the same in dampfr-mir's
+//! interpreter, before and after the passes (`runner::mir`; not for a program with interrupt handlers), and on the
+//! SNES, built by dampfr and run in dampfr-emu. There every call must lie within the static bounds of the timing
+//! report and its DAMPF_BUDGET, measured in the emulator, and a program with interrupt handlers runs again under
+//! the check of what an interrupt may touch (`runner::interrupts`). `dampf.exec.ExecutionTest`; the program is
 //! built once, with dampfr's only code generator, the one from MIR (ADR-6HFM8VQA). `DAMPFR_EXEC=name` runs only
 //! that program.
 
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use runner::{interrupts, observed, pc, snes, timing};
+use runner::{interrupts, mir, observed, pc, snes, timing};
 
 fn programs() -> Vec<PathBuf> {
     let only = std::env::var("DAMPFR_EXEC").ok();
@@ -32,12 +33,13 @@ fn check(source: &Path, work: &Path) -> Result<(), String> {
     let globals = observed::of(&program);
     let built = snes::build(source, work)?;
     let on_pc = pc::wrap(&pc::run(source, "test_main", &globals, work)?, &globals);
-    let (on_snes, _) = snes::run(&built, &globals)?;
-    let differ: Vec<String> = on_pc.iter().zip(&on_snes).filter(|(a, b)| a != b)
-        .map(|((path, pc), (_, snes))| format!("{path}: PC {pc}, SNES {snes}")).collect();
-    if !differ.is_empty() {
-        return Err(format!("{} of {} values differ: {}", differ.len(), on_pc.len(), differ.iter().take(8).cloned().collect::<Vec<_>>().join("; ")));
+    // the MIR interpreter has no interrupts and no hardware registers
+    if program.functions.iter().all(|f| f.interrupt.is_none()) {
+        same(&on_pc, &mir::run(&program, &globals, false).map_err(|e| format!("MIR interpreter: {e}"))?, "MIR interpreter")?;
+        same(&on_pc, &mir::run(&program, &globals, true).map_err(|e| format!("optimised MIR: {e}"))?, "optimised MIR")?;
     }
+    let (on_snes, _) = snes::run(&built, &globals)?;
+    same(&on_pc, &on_snes, "SNES")?;
     timing::check(&built, &program).map_err(|e| format!("timing: {e}"))?;
     if program.functions.iter().any(|f| f.interrupt.is_some()) {
         if let Some(wrong) = interrupts::run(&built, interrupts::Mode::Hardware)?.wrong {
@@ -45,6 +47,16 @@ fn check(source: &Path, work: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Whether the values of `what` are the PC's; the first that are not, if any.
+fn same(on_pc: &pc::Values, got: &pc::Values, what: &str) -> Result<(), String> {
+    let differ: Vec<String> = on_pc.iter().zip(got).filter(|(a, b)| a != b)
+        .map(|((path, pc), (_, other))| format!("{path}: PC {pc}, {what} {other}")).collect();
+    if differ.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} of {} values differ on the {what}: {}", differ.len(), on_pc.len(), differ.iter().take(8).cloned().collect::<Vec<_>>().join("; ")))
 }
 
 #[test]
