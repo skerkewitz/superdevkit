@@ -5,6 +5,7 @@
 
 #![allow(dead_code)] // each test file uses part of it
 
+pub mod hoisted_load;
 pub mod interrupts;
 pub mod mir;
 pub mod observed;

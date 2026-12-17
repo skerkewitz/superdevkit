@@ -8,7 +8,8 @@ The dampf compiler has three independent trackable layers:
 - **Track B** — the SNES emulator; crate at `compiler/dampfr/emu/`.
 - **Track C — this crate** — the MIR, its lowering from the typed AST, its text printer, and
   the interpreter that runs it on the host. The execution tests (`codegen/tests/exec.rs`, through
-  `codegen/tests/runner/mir.rs`) run every program in it before and after the passes, against clang.
+  `codegen/tests/runner/mir.rs`) run every program in it before and after the passes, against clang. It stops
+  on an access outside its object, and the optimised run on a value outside its range (ADR-6HGKHPAH).
 
 ## What it does
 

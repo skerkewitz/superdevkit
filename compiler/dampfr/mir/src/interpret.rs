@@ -308,6 +308,21 @@ impl<'a> Interpreter<'a> {
         panic!("block {:?} ran off the end without a terminator", block);
     }
 
+    /// An access's address, checked: one based on a global or a frame slot must lie within that object (C makes
+    /// any other access undefined, and dampfr relies on it, ADR-6F8NBESR). Java's `Interpreter.inObject`.
+    fn in_object(&self, f_idx: usize, access: InstrId, address: i64, size: i32, frame: &Frame) {
+        let f = &self.module.functions[f_idx];
+        let (base, length) = match crate::passes::gvn::locate(f, &f.nodes[access.0].ops[0]).base {
+            Value::GlobalAddr(g) => (self.global_address[&g], self.global_size[&g]),
+            Value::SlotAddr(s) => (frame.slot_base + i64::from(frame.slot_offset[s.0]), f.slots[s.0].size),
+            _ => return,
+        };
+        if address < base || address + i64::from(size) > base + i64::from(length) {
+            panic!("an access outside its object: {} at offset {} of {length} bytes ({})",
+                crate::printer::instr_text_bare(f, access), address - base, f.nodes[access.0].pos);
+        }
+    }
+
     fn eval(&mut self, f_idx: usize, v: &Value, frame: &Frame) -> i64 {
         match v {
             Value::Const { bits, .. } => *bits,
@@ -360,11 +375,13 @@ impl<'a> Interpreter<'a> {
             }
             Op::Load { .. } => {
                 let addr = self.address_value(f_idx, &ops[0], frame);
+                self.in_object(f_idx, id, addr, ty.size(), frame);
                 self.load(addr, ty.size() as usize)
             }
             Op::Store { .. } => {
                 let addr = self.address_value(f_idx, &ops[0], frame);
                 let val_ty = { let f = &self.module.functions[f_idx]; ops[1].ty(f) };
+                self.in_object(f_idx, id, addr, val_ty.size(), frame);
                 let val = self.eval(f_idx, &ops[1], frame);
                 self.store(addr, val_ty.size() as usize, val);
                 0

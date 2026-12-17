@@ -79,8 +79,8 @@ is the number of test methods.
 | `dampf` (top level) | 16 | 4 | 5 | | | 7 |
 | `dampf.frontend` | 7 | 6 | 1 | | | |
 | `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
-| `dampf.exec` | 24 | 5 | 18 | 1 | | |
-| `dampf.mir` | 28 | 22 | 6 | | | |
+| `dampf.exec` | 24 | 8 | 15 | 1 | | |
+| `dampf.mir` | 28 | 24 | 4 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | 5 | 3 | | | |
 | `dampf.target` | 4 | 4 | | | | |
@@ -91,7 +91,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **62** | **44** | **1** | **1** | **32** |
+| **all** | **140** | **67** | **39** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -114,13 +114,13 @@ first").
 
 | Class | Tests | Checks | dampfr today | Decision |
 |---|---:|---|---|---|
-| ExecutionTest | 1 | every `exec/*.c` (108) gives the PC's globals: naive ROM, MIR ROM, ROM with an arbitrary block layout, MIR interpreter before and after the passes; timing bounds hold against measured cycles | `codegen/tests/exec.rs`: dampfr's ROM of all 108 in dampfr-emu against clang, and every call within its bounds; the MIR interpreter before and after the passes against clang (105, not the 3 with interrupt handlers), the ranges checker on the optimised run. The naive and the layout builds are dropped (ADR-6HFM8VQA) | port: the object check in the interpreter (batch 4) |
+| ExecutionTest | 1 | every `exec/*.c` (108) gives the PC's globals: naive ROM, MIR ROM, ROM with an arbitrary block layout, MIR interpreter before and after the passes; timing bounds hold against measured cycles | `codegen/tests/exec.rs`: dampfr's ROM of all 108 in dampfr-emu against clang, and every call within its bounds; the MIR interpreter before and after the passes against clang (105, not the 3 with interrupt handlers), with the object check, and the ranges checker on the optimised run (ADR-6HGKHPAH). The naive and the layout builds are dropped (ADR-6HFM8VQA) | covered |
 | EmulatorRunner | 0 | helper: runs a ROM to `$21FB` and reads the globals; measures every call against its bounds and `DAMPF_BUDGET` | `codegen/tests/runner/snes.rs`: `dampfr build`, the run to `$21FB`, the globals by the `.lbl` file; `runner/timing.rs`: every call measured through `Snes::run_with` | covered |
 | MesenRunner | 0 | helper: runs a ROM headless in Mesen with a Lua script (only where `.mesen/` exists, not in CI) | nothing | port: optional part of the runner; `withPpuCheck` is unused |
 | PcReference | 0 | helper: the C program with a harness, built by clang with UBSan at -O0 and again at -O1; batches | `codegen/tests/runner/pc.rs`: `run`, `run_all`, and `Batch`, which runs alone what fails in a batch | covered |
 | PcReferenceTest | 7 | the PC harness itself: UBSan stops a run and a batch, a bad program is named, refused programs are left out | `codegen/tests/pc_reference.rs`: 6 of the 7 | port: `generatedProgramsInABatch`, with the generators |
 | Observed | 0 | helper: every writable global flattened into path, type, label and initial value | `codegen/tests/runner/observed.rs`, from dampfr-frontend's AST | covered |
-| MirRunner | 0 | helper: MIR interpreter before and after the optimizer, with `Ranges.checker` | `codegen/tests/runner/mir.rs`: before and after dampfr's passes, `ranges::checker` on the optimised run | port: the object check in dampfr-mir's interpreter |
+| MirRunner | 0 | helper: MIR interpreter before and after the optimizer, with `Ranges.checker` | `codegen/tests/runner/mir.rs`: before and after dampfr's passes, `ranges::checker` on the optimised run; the interpreter has the object check | covered |
 | Timing | 0 | helper: measured cycles within the static bounds and the budgets | `codegen/tests/runner/timing.rs`, in every execution test; `codegen/tests/call_timing.rs` checks that a call over its budget or outside its bounds is reported | covered |
 | RandomProgramTest | 4 | 170 generated programs a build (four generators; one gets new seeds every day) against the PC, the MIR interpreter, both ROMs and the timing | none runs; dampfrRefusedDiff only checks that dampfr accepts seeds 1 to 10 | port: `codegen/tests/random.rs`; generators in Rust with a copy of `java.util.Random`, so seed N stays the same program |
 | RandomReference | 0 | helper: batches of 25 programs for clang | nothing | port, with RandomProgramTest |
@@ -129,7 +129,7 @@ first").
 | RandomLoopProgram | 0 | generator 2 (621 lines) | as above | port |
 | RandomCountingProgram | 0 | generator 3, with its own interpreter (491 lines) | `dev/dampfr_speed.sh` | port |
 | RandomCopyProgram | 0 | generator 4 (194 lines) | `dev/dampfr_speed.sh` | port |
-| HoistedLoad | 0 | helper: tells the one known false alarm of the object check (Licm) from a real one, by bisecting with the pass limit | dampfr's interpreter has no object check | port, with the object check (open question 3) |
+| HoistedLoad | 0 | helper: tells the one known false alarm of the object check (Licm) from a real one, by bisecting with the pass limit | `codegen/tests/runner/hoisted_load.rs`, and `codegen/tests/hoisted_load.rs`: the Licm load counts, a load whose value is used or that the program makes does not. Its users, the random tests, come in batch 5 | covered |
 | SpellingTest | 1 | 14 families of equivalent spellings: same values, cycles within a tolerance of the cheapest, gaps listed | dampfrPreprocessDiff preprocesses them, nothing compiles them | port: `codegen/tests/spelling.rs`; the expectations are in the files |
 | StyleGuideTest | 1 | 24 rules of the C guide: the claim holds on the worst cases, the values are the PC's, the guide's table equals what is measured | preprocessed only | port: reads `style/*.c` and `lib/C_STYLE.md`, which is already the stored answer |
 | BackendOutputTest | 1 | frozen hashes of the assembly and timing of every exec test, 20 random programs and the examples (`backend-output.txt`, 661 lines, 35,434 bytes); every module reads back as LIR and passes the verifier; dampf's own assembler and linker against ca65 and ld65; worst cases against `cost-baseline.txt` (1,093 lines, 30,030 bytes) | dampfrRomDiff, dampfrExamplesDiff, dampfrLirTextDiff (with dampf) | reference: the hashes of dampfr's output for the MIR code generator (288 lines, about 15 KB) and `cost-baseline.txt`, kept as dampfr's files. The LIR read-back is a port (needs the verifier, open question 2). ca65/ld65: open question 5 |
@@ -162,8 +162,8 @@ call. The four MIR gates compare whole programs and are not replaced by these (s
 | LicmTest | 4 | what leaves the loop and what stays | `passes.rs` the load cases, `mir/tests/licm.rs` the other three | covered |
 | MirTextTest | 4 | print, parse, verify and print again, for every exec test and example | `parser.rs`: 9 exec programs | port: all exec programs; the examples wait for the example tests |
 | NarrowTest | 9 | the optimizer narrows to 16 and 8 bits | `mir/tests/narrow.rs`: the same cases | covered |
-| ObjectBoundsTest | 2 | the interpreter stops an access outside its object | nothing; dampfr's interpreter has no object check | port, after the object check (open question 3) |
-| PassLimitTest | 1 | the pass limit on `pair_loops.c` | `pass_limit.rs`: the counter | port: needs the last application readable |
+| ObjectBoundsTest | 2 | the interpreter stops an access outside its object | `mir/tests/object_bounds.rs`: the same 2 | covered |
+| PassLimitTest | 1 | the pass limit on `pair_loops.c` | `codegen/tests/pass_limit.rs`: the same, and `PassLimit::last` | covered |
 | PointerParamsTest | 1 | a pointer parameter becomes an offset | nothing | port: the optimizer without inlining is there |
 | PointerRematTest | 1 | a pointer sum gets a copy on its rare path | `passes.rs` the copy, `mir/tests/pointer_remat.rs` the interpreter comparison | covered |
 | RangeChecksTest | 2 | test chains become one range check | `mir/tests/range_checks.rs`: the same cases | covered |
@@ -354,9 +354,9 @@ take an interrupt itself. It lacks:
 - a listener for the debug ports `$21FA` to `$21FF` (it only knows `$21FB`);
 - the tools ExampleBench, ExampleProfile and RomDiff.
 
-**dampfr-mir.** The verifier after every pass (today once at the end), the check for an access outside its
-object, and the pass limit's last application readable. The optimizer without inlining, the hook in the
-interpreter that sees every value and `Ranges.checker` on it came with batch 4.
+**dampfr-mir.** The verifier after every pass (today once at the end). The optimizer without inlining, the
+hook in the interpreter that sees every value, `Ranges.checker` on it, the check for an access outside its
+object and the pass limit's last application came with batch 4.
 
 **dampfr-asm.** LVerifier (164 lines of Java), if open question 2 says so.
 
@@ -383,7 +383,8 @@ Moving the compiler's tests is not all. These still need dampf's Java code and m
 
 The user accepted the proposals of questions 1 to 5 and 7 when approving this plan (2026-12-15). Each is
 written down as a record in the pull request that acts on it; question 1 is a record that supersedes
-ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison. Question 6 was decided later:
+ADR-6F0R6FT6, in the batch that drops the naive code generator's comparison, and question 3 is
+ADR-6HGKHPAH, in the pull request that ports the object check. Question 6 was decided later:
 dampfr-emu drops HiROM (ADR-6HBXCFGN).
 
 1. **The naive code generator.** Decided: dropped (ADR-6HFM8VQA). dampfr has neither the naive code generator nor the block layout from a
@@ -395,8 +396,8 @@ dampfr-emu drops HiROM (ADR-6HBXCFGN).
 2. **LVerifier.** dampf checks the LIR of every function after the code generator; dampfr does not. Four
    tests of LirTest need it, and HighByteZeroTest and WidthsTest assert it. Proposal: port it, it is small
    and guards every compile.
-3. **The object check and the ranges checker in the MIR interpreter.** Without them the MIR runs of the
-   exec and random tests check less than dampf's do. Proposal: port both.
+3. **The object check and the ranges checker in the MIR interpreter.** Decided: both ported (ADR-6HGKHPAH).
+   Without them the MIR runs of the exec and random tests check less than dampf's do. Proposal: port both.
 4. **The exact code.** The gates hold dampfr to dampf's exact code, byte for byte. Once dampf is gone, a
    stored reference can hold dampfr to its own code of the day the switch is made (BackendOutputTest's
    hashes, about 15 KB), so a change to the generated code shows in review. Proposal: yes, with an update
@@ -436,8 +437,8 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
 4. **The checks in the MIR interpreter.** The optimised run, the value hook, the ranges checker, the object
    check; ObjectBounds, Ranges, CountedLoops, Induction, PointerParams, Gvn, PassLimit, MirText, HoistedLoad;
    the exec runner's MIR half (done; dampfrMirRunDiff went with it); the value hook, the ranges checker,
-   Ranges, Induction and CountedLoops' fixed cases (done; dampfrMirAnalysisDiff went with them). Then the other
-   two MIR gates go.
+   Ranges, Induction and CountedLoops' fixed cases (done; dampfrMirAnalysisDiff went with them); the object
+   check, ObjectBounds, PassLimit, HoistedLoad (done). Then the other two MIR gates go.
 5. **The random programs.** The four generators and RandomMacros with `java.util.Random`, RandomProgramTest,
    RandomSoak and the two scripts.
 6. **The preprocessor against clang.** OracleTest and RandomMacrosTest; then dampfrPreprocessDiff goes, after
