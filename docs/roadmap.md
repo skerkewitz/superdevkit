@@ -159,10 +159,11 @@ Later, bigger pieces (an ADR when decided):
   changes on disk shown at once, the game built and run with the kit's command (its output in a panel,
   errors linked to their lines, the web build in a tab), and the BRR Lab, which converts with the kit's
   converter in Rust (ADR-6HBDC88Z), so what is heard is what the SNES plays. Next, in this order: the Map Lab
-  as a view of the app, in four stages (ADR-6HBMHPER), of which two are built: the level converter in Rust
-  and the API with the look of every cell, and the Maps view with its explorer and the editor's core
-  (painting, filling, undo, the kinds and numbers of a level); the layer behind and the objects wait for the
-  asset model below (ADR-6HCWVW94), the rules, colours and new things may come before; Krautrecker as a
+  as a view of the app, in four stages (ADR-6HBMHPER), of which three are built: the level converter in Rust
+  and the API with the look of every cell, the Maps view with its explorer and the editor's core
+  (painting, filling, undo, the kinds and numbers of a level), and the layer behind and the objects, which
+  name the actors they spawn (ADR-6HEG22RP); next the rules, colours and new things, and a sprite file as a
+  sheet; Krautrecker as a
   package, its editor in a tab; the pixel art editor (ADR-6HCXJQ9H), in stages
   ([studio-pixel-editor.md](studio-pixel-editor.md)), of which three are built: the Pixels view, which draws
   pictures and sprite files in layers and animates the sprites, the sprite file, whose sheet the build makes
