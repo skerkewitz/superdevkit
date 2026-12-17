@@ -1,0 +1,8 @@
+# The SingleStepTests suites dampfr-emu is checked against (tests/single_step.rs, tests/spc700_single_step.rs),
+# each at a fixed commit, so that the tests are the same on every machine and CI can keep them in its cache.
+# The build downloads the first 200,000 bytes of each opcode's file once (dampfrSingleStepSuites) into
+# ~/.cache/dampf/single-step/<suite>-<commit>; CI's cache is keyed on this file. A new commit is a change here.
+#
+# suite   repository on GitHub    commit                                     file of an opcode (XX in hex)
+65816     SingleStepTests/65816   307c63f5673c8c6b861c52f71ddb89212a227480   v1/XX.n.json
+spc700    SingleStepTests/spc700  67d15f492b2740964abd4efd1229e0ec9c342228   v1/XX.json
