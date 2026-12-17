@@ -75,6 +75,11 @@ What it does so far:
   The explorer lists the Aseprite files (`.aseprite`, `.ase`) too: one chosen shows the sprite file it becomes
   (`aseprite.ts`, ADR-6HE5WV09), its name and its sprites' size to choose, and what changes on the way, and
   Make the sprite file writes it and opens it.
+  Selections: select (M) a rectangle of the frame, move (V) it or the whole frame, Ctrl+C, Ctrl+X and Ctrl+V
+  (pasted pixels float until something else changes), Delete, Ctrl+A, Esc, flip with Shift+H and Shift+V;
+  shading (D) steps a pixel along the palette between the two colours; the pencil, eraser, shading, line and
+  rectangle are 1 to 8 pixels wide (`[` and `]`). Frames move (◀ move, move ▶, or dragged in the strip) and are
+  removed, the animations following them; Enter plays the chosen animation on the canvas.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
 the project's own game. Next: the studio tried by the person it is for, the Game view and the Pixels view, and the editor's next

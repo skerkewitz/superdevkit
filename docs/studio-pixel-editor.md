@@ -1,7 +1,8 @@
 # The studio's pixel art editor: the plan
 
 Status: plan, 2026-12-16; stages 1 and 2 done, in one pull request (what they found is
-[below](#what-stages-1-and-2-found)), and stage 3 ([what it found](#what-stage-3-found)). The studio gets a pixel art editor of its own (ADR-6HCXJQ9H), after the asset model's first slice ([studio-catchme-slice.md](studio-catchme-slice.md)), with
+[below](#what-stages-1-and-2-found)), stage 3 ([what it found](#what-stage-3-found)) and stage 4
+([what it found](#what-stage-4-found)). The studio gets a pixel art editor of its own (ADR-6HCXJQ9H), after the asset model's first slice ([studio-catchme-slice.md](studio-catchme-slice.md)), with
 Aseprite's features as its model and the studio's look. This page says what it draws, which files it keeps,
 what the build makes of them, and the stages it is built in.
 
@@ -100,10 +101,10 @@ Each stage is a pull request.
    skin, the layers.
 3. **Aseprite's files** (done). An `.aseprite` file imported as a sprite file: its layers, frames, tags and
    palette, its colours kept as they are (ADR-6HE5WV09).
-4. **Selections and the rest** as the artist asks: selecting, moving and flipping pixels, shading, a pencil of
-   more than one pixel, frames moved and removed, the animation played on the canvas.
+4. **Selections and the rest** (done): selecting, moving and flipping pixels, copy and paste, shading, a pencil
+   of more than one pixel, frames moved and removed, the animation played on the canvas.
 
-What the artist who tries it asks for decides the order after stage 3.
+What the artist who tries it asks for decides what comes after stage 4.
 
 ## What is likely to show up
 
@@ -144,3 +145,19 @@ What the artist who tries it asks for decides the order after stage 3.
   build.
 - Frame times differ within a tag in Aseprite and not in a sprite file; the commonest wins, and the page says
   so.
+
+## What stage 4 found
+
+- The tools and keys are Aseprite's where it has them: select (M), move (V), Ctrl+C, X, V, A and D, Delete,
+  Esc, Shift+H and Shift+V to flip, Enter to play. Shading (D) and the pencil's size (`[` and `]`) have no
+  plain key in Aseprite; they took free ones.
+- Pasted or moved pixels float over the layer as it was beneath them, as in Aseprite: moved again, they leave
+  it as it was. A selection is a rectangle of the frame and stays where it is from frame to frame; it is not
+  in the undo history.
+- Shading steps along the palette between the first and the second colour, so it needs a palette in the order
+  of a ramp; CatchMe's runs dark to light. Aseprite's shading takes any colours the artist picks: if the
+  artist asks for it, the ramp becomes a choice of colours.
+- A frame moved or removed takes the animations with it. An actor that shows an animation without `time` by
+  its own `frame` counts within the animation: a frame removed from such an animation moves what it shows, and
+  the Game view's check does not see it. The editor says so before it removes a used frame.
+- The tool bar is longer now and wraps on a narrow window.

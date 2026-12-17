@@ -340,3 +340,156 @@ export function layerPng(doc: PixelDoc, layer: string): string {
   for (let n = 2; doc.layers.some((l) => l.png === png); n++) png = `${dir}${base}.${safe}${n}.png`;
   return png;
 }
+
+// --- selections, pieces, flips, shading, brushes (stage 4) --------------------------------------------------
+
+/** A rectangle of the sheet. */
+export interface Rect { x: number; y: number; w: number; h: number }
+
+/** The rectangle with these two corners, both in it, cut to `bounds`; null when nothing of it is inside. */
+export function rectOf(a: Point, b: Point, bounds: Rect): Rect | null {
+  const x0 = Math.max(Math.min(a[0], b[0]), bounds.x);
+  const y0 = Math.max(Math.min(a[1], b[1]), bounds.y);
+  const x1 = Math.min(Math.max(a[0], b[0]), bounds.x + bounds.w - 1);
+  const y1 = Math.min(Math.max(a[1], b[1]), bounds.y + bounds.h - 1);
+  return x1 < x0 || y1 < y0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+export const inRect = (r: Rect, p: Point): boolean => p[0] >= r.x && p[1] >= r.y && p[0] < r.x + r.w && p[1] < r.y + r.h;
+
+/** Pixels lifted out of a layer: what Ctrl+C keeps, and what the move tool carries. */
+export interface Piece { w: number; h: number; pixels: Uint8Array }
+
+export function copyPiece(pixels: Uint8Array, width: number, r: Rect): Piece {
+  const out = new Uint8Array(r.w * r.h);
+  for (let y = 0; y < r.h; y++) out.set(pixels.subarray((r.y + y) * width + r.x, (r.y + y) * width + r.x + r.w), y * r.w);
+  return { w: r.w, h: r.h, pixels: out };
+}
+
+/** The layer's pixels with the rectangle in colour 0. */
+export function clearRect(pixels: Uint8Array, width: number, r: Rect): Uint8Array {
+  const out = pixels.slice();
+  for (let y = 0; y < r.h; y++) out.fill(0, (r.y + y) * width + r.x, (r.y + y) * width + r.x + r.w);
+  return out;
+}
+
+/**
+ * The layer's pixels with a piece put down, its top left at (x, y), what lies outside `bounds` cut off. With
+ * `clear`, colour 0 is transparent and leaves what is below it, as in a sprite.
+ */
+export function stamp(pixels: Uint8Array, width: number, piece: Piece, x: number, y: number, bounds: Rect, clear: boolean): Uint8Array {
+  const out = pixels.slice();
+  for (let py = 0; py < piece.h; py++) {
+    for (let px = 0; px < piece.w; px++) {
+      const c = piece.pixels[py * piece.w + px];
+      if (clear && c === 0) continue;
+      const sx = x + px;
+      const sy = y + py;
+      if (inRect(bounds, [sx, sy])) out[sy * width + sx] = c;
+    }
+  }
+  return out;
+}
+
+/** A piece mirrored: `h` left to right, `v` top to bottom. */
+export function flipPiece(p: Piece, dir: 'h' | 'v'): Piece {
+  const out = new Uint8Array(p.pixels.length);
+  for (let y = 0; y < p.h; y++) {
+    for (let x = 0; x < p.w; x++) {
+      const from = dir === 'h' ? y * p.w + (p.w - 1 - x) : (p.h - 1 - y) * p.w + x;
+      out[y * p.w + x] = p.pixels[from];
+    }
+  }
+  return { ...p, pixels: out };
+}
+
+/** The layer's pixels with a rectangle of them mirrored in place. */
+export function flipRect(pixels: Uint8Array, width: number, r: Rect, dir: 'h' | 'v'): Uint8Array {
+  const flipped = flipPiece(copyPiece(pixels, width, r), dir);
+  return stamp(clearRect(pixels, width, r), width, flipped, r.x, r.y, r, false);
+}
+
+/** The points of a square brush `size` pixels wide at each point, without repeats; size 1 is the points. */
+export function brush(points: Point[], size: number): Point[] {
+  if (size <= 1) return points;
+  const lo = -Math.floor((size - 1) / 2);
+  const seen = new Set<string>();
+  const out: Point[] = [];
+  for (const [x, y] of points) {
+    for (let dy = lo; dy < lo + size; dy++) {
+      for (let dx = lo; dx < lo + size; dx++) {
+        const k = `${x + dx},${y + dy}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push([x + dx, y + dy]);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Shading, as Aseprite's shading ink: a pixel whose colour lies in the ramp `from`..`to` of the palette (both
+ * in it, either order) gets the next colour of the ramp, `step` 1 towards `to`, -1 towards `from`; the ends
+ * stay, and colours outside the ramp are left. Each point once, however often the stroke passes it.
+ */
+export function shade(pixels: Uint8Array, width: number, points: Point[], from: number, to: number, step: 1 | -1, bounds: Rect): Uint8Array {
+  const out = pixels.slice();
+  const dir = to >= from ? 1 : -1;
+  const lo = Math.min(from, to);
+  const hi = Math.max(from, to);
+  const seen = new Set<number>();
+  for (const p of points) {
+    if (!inRect(bounds, p)) continue;
+    const i = p[1] * width + p[0];
+    if (seen.has(i)) continue;
+    seen.add(i);
+    const c = pixels[i];
+    if (c < lo || c > hi) continue;
+    out[i] = Math.max(lo, Math.min(hi, c + step * dir));
+  }
+  return out;
+}
+
+// --- frames moved and removed --------------------------------------------------------------------------------
+
+/**
+ * The sheet with its cells in a new order, in every layer: `order[i]` is the cell whose pixels cell `i` gets,
+ * or null for an empty one. The animations follow their frames; a frame no cell keeps leaves them.
+ */
+export function reorderFrames(doc: PixelDoc, order: (number | null)[]): PixelDoc {
+  const where = new Map<number, number>();
+  order.forEach((from, to) => { if (from !== null) where.set(from, to); });
+  const layers = doc.layers.map((l) => {
+    const out = new Uint8Array(l.pixels.length);
+    order.forEach((from, to) => {
+      if (from === null) return;
+      const piece = copyPiece(l.pixels, doc.width, { ...frameAt(doc, from), w: doc.size, h: doc.size });
+      const at = frameAt(doc, to);
+      out.set(stamp(out, doc.width, piece, at.x, at.y, { ...at, w: doc.size, h: doc.size }, false));
+    });
+    return { ...l, pixels: out };
+  });
+  const animations = doc.animations.map((a) => ({ ...a, frames: a.frames.flatMap((f) => (where.has(f) ? [where.get(f)!] : [])) }));
+  return { ...doc, layers, animations };
+}
+
+/** The sheet with frame `from` moved to the place `to`, the frames between them one place along. */
+export function moveFrame(doc: PixelDoc, from: number, to: number): PixelDoc {
+  const { count } = frameCount(doc);
+  if (from === to || from < 0 || to < 0 || from >= count || to >= count) return doc;
+  const order: number[] = Array.from({ length: count }, (_, i) => i);
+  order.splice(from, 1);
+  order.splice(to, 0, from);
+  return reorderFrames(doc, order);
+}
+
+/** The sheet without frame `f`: the frames after it one place back, the last cell empty; it leaves the animations. */
+export function removeFrame(doc: PixelDoc, f: number): PixelDoc {
+  const { count } = frameCount(doc);
+  if (f < 0 || f >= count) return doc;
+  const order: (number | null)[] = Array.from({ length: count }, (_, i) => i);
+  order.splice(f, 1);
+  order.push(null);
+  return reorderFrames(doc, order);
+}

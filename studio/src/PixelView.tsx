@@ -12,6 +12,7 @@ import { baseName, parent } from './paths';
 import {
   addRow, base64Bytes, encodePng, fill, flatten, frameAt, frameCount, FIRST_PALETTE, fromSnes, hex, layerPng, line, neighbours,
   paint, perfect, pictureDoc, readSprite, rectangle, spriteText, toSnes, viewOf, type Anim, type PixelDoc, type Point, type Rgb,
+  brush, clearRect, copyPiece, flipRect, moveFrame, rectOf, removeFrame, shade, stamp, type Piece, type Rect,
 } from './pixels';
 
 const decoder = new TextDecoder();
@@ -282,19 +283,25 @@ export function PixelExplorer({ pixels }: { pixels: Pixels }) {
 
 // --- the editor --------------------------------------------------------------------------------------------
 
-type Tool = 'pencil' | 'eraser' | 'fill' | 'line' | 'rectangle' | 'picker';
+type Tool = 'select' | 'move' | 'pencil' | 'eraser' | 'shade' | 'fill' | 'line' | 'rectangle' | 'picker';
 const TOOLS: { tool: Tool; icon: string; key: string; title: string }[] = [
-  { tool: 'pencil', icon: '✎', key: 'b', title: 'Pencil (B): lines a pixel wide; left button the first colour, right the second' },
+  { tool: 'select', icon: '⬚', key: 'm', title: 'Select (M): a rectangle of the frame; Ctrl+A all of it, Esc none' },
+  { tool: 'move', icon: '✥', key: 'v', title: 'Move (V): the selected pixels of the layer, or the whole frame' },
+  { tool: 'pencil', icon: '✎', key: 'b', title: 'Pencil (B): lines a pixel wide at size 1; left button the first colour, right the second' },
   { tool: 'eraser', icon: '⌫', key: 'e', title: 'Eraser (E): colour 0, transparent' },
+  { tool: 'shade', icon: '◐', key: 'd', title: 'Shade (D): a pixel of a colour between the first and the second steps one colour along the palette, left button towards the first, right towards the second' },
   { tool: 'fill', icon: '◧', key: 'g', title: 'Fill (G): the area of one colour' },
   { tool: 'line', icon: '╱', key: 'l', title: 'Line (L)' },
   { tool: 'rectangle', icon: '▭', key: 'u', title: 'Rectangle (U)' },
   { tool: 'picker', icon: '⊙', key: 'i', title: 'Picker (I): takes the colour of a pixel' },
 ];
 
+/** What Ctrl+C and Ctrl+X keep, for Ctrl+V in this file or another. */
+let clipboard: Piece | null = null;
+
 /** Draws the part `view` of a document into a canvas, `zoom` pixels a pixel, with its onion skin and grids. */
 function paintCanvas(canvas: HTMLCanvasElement, doc: PixelDoc, view: { x: number; y: number; w: number; h: number }, zoom: number,
-  colours: Rgb[], onion: number[], grid: { pixels: boolean; tiles: boolean }) {
+  colours: Rgb[], onion: number[], grid: { pixels: boolean; tiles: boolean }, sel: Rect | null = null) {
   canvas.width = view.w * zoom;
   canvas.height = view.h * zoom;
   const ctx = canvas.getContext('2d');
@@ -335,6 +342,19 @@ function paintCanvas(canvas: HTMLCanvasElement, doc: PixelDoc, view: { x: number
   };
   if (grid.pixels && zoom >= 8) lines(1, 'rgba(255,255,255,0.08)');
   if (grid.tiles) lines(8, 'rgba(110,200,255,0.45)');
+  if (sel) {
+    // the selection, in the frame's own pixels: a dashed line in black and white, seen on any colour
+    const r = [sel.x * zoom + 0.5, sel.y * zoom + 0.5, sel.w * zoom - 1, sel.h * zoom - 1] as const;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = '#000';
+    ctx.strokeRect(...r);
+    ctx.lineDashOffset = 4;
+    ctx.strokeStyle = '#fff';
+    ctx.strokeRect(...r);
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
 }
 
 /** A frame of the sheet, small. */
@@ -381,10 +401,24 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
   const [onionOn, setOnionOn] = useState(true);
   const [shownIn, setShownIn] = useState('');
   const [strip, setStrip] = useState<Rgb[] | null>(null);
+  const [brushSize, setBrushSize] = useState(1);
+  // the selection, in the frame's own pixels, so it stays where it is from frame to frame
+  const [sel, setSel] = useState<Rect | null>(null);
+  const [playing, setPlaying] = useState(false);
   // the document while a tool is being dragged, with the pixels it would draw
   const [draft, setDraft] = useState<PixelDoc | null>(null);
-  const drag = useRef<{ start: Point; stroke: Point[]; colour: number; before: PixelDoc } | null>(null);
+  const [draftSel, setDraftSel] = useState<Rect | null>(null);
+  const drag = useRef<{
+    start: Point; stroke: Point[]; colour: number; before: PixelDoc; button: number;
+    lifted?: { region: Rect; piece: Piece; base: Uint8Array };
+  } | null>(null);
+  const [dragFrame, setDragFrame] = useState<number | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const actions = useRef<Record<string, () => void> | null>(null);
+  // the pixels last pasted or moved, floating over the layer as it was below them: moved again, they leave
+  // it as it was, as long as nothing else changed the document
+  const floating = useRef<{ doc: PixelDoc; layer: number; sel: Rect; at: Rect; piece: Piece; base: Uint8Array } | null>(null);
+  const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
   // a new file: its first frame and layer, a zoom that shows it whole
   useEffect(() => {
@@ -392,6 +426,8 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
     setAnimName(null);
     setDraft(null);
     setShownIn('');
+    setSel(null);
+    setPlaying(false);
   }, [path]);
   const loaded = doc?.path;
   useEffect(() => {
@@ -418,11 +454,29 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
   const { count } = shown ? frameCount(shown) : { count: 0 };
   const anim = shown?.animations.find((a) => a.name === animName) ?? null;
   const view = shown ? viewOf(shown, Math.min(frame, Math.max(0, count - 1))) : null;
-  const onion = shown && shown.kind === 'sprite' && onionOn ? neighbours(shown, frame, anim) : [];
+  const onion = shown && shown.kind === 'sprite' && onionOn && !playing ? neighbours(shown, frame, anim) : [];
+  const shownSel = draftSel ?? sel;
 
   useEffect(() => {
-    if (canvas.current && shown && view) paintCanvas(canvas.current, shown, view, zoom, colours, onion, grid);
+    if (canvas.current && shown && view) paintCanvas(canvas.current, shown, view, zoom, colours, onion, grid, shownSel);
   });
+
+  // the chosen animation played on the canvas, as the game plays it (8 ticks a frame when it has no time)
+  const playAnim = playing ? anim : null;
+  useEffect(() => {
+    if (!playAnim || playAnim.frames.length === 0) return;
+    let id = 0;
+    const start = performance.now();
+    const time = playAnim.time ?? 8;
+    const step = (t: number) => {
+      const ticks = Math.floor((t - start) / (1000 / 60));
+      setFrame(playAnim.frames[Math.floor(ticks / time) % playAnim.frames.length]);
+      id = requestAnimationFrame(step);
+    };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [playAnim]);
+  useEffect(() => { if (!anim) setPlaying(false); }, [anim]);
 
   const lab = useRef({ doc, frame, count, anim });
   lab.current = { doc, frame, count, anim };
@@ -434,7 +488,20 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
       if ((e.target as HTMLElement).closest('input, textarea, select, .cm-editor')) return;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) pixels.redo(); else pixels.undo(); return; }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); pixels.redo(); return; }
+      const act = actions.current;
+      const k = e.key.toLowerCase();
+      if (mod && act && ['c', 'x', 'v', 'a', 'd'].includes(k)) {
+        e.preventDefault();
+        ({ c: act.copy, x: act.cut, v: act.paste, a: act.selectAll, d: act.deselect } as Record<string, () => void>)[k]();
+        return;
+      }
       if (mod || e.altKey) return;
+      if (act && e.shiftKey && (k === 'h' || k === 'v')) { e.preventDefault(); (k === 'h' ? act.flipH : act.flipV)(); return; }
+      if (act && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); act.clear(); return; }
+      if (e.key === 'Escape') { setSel(null); setPlaying(false); return; }
+      if (e.key === 'Enter') { setPlaying((p) => !p); return; }
+      if (e.key === '[') { setBrushSize((n) => Math.max(1, n - 1)); return; }
+      if (e.key === ']') { setBrushSize((n) => Math.min(8, n + 1)); return; }
       const t2 = TOOLS.find((x) => x.key === e.key.toLowerCase());
       if (t2) { setTool(t2.tool); return; }
       const { count: n } = lab.current;
@@ -448,6 +515,7 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
     return () => window.removeEventListener('keydown', key);
   }, [pixels]);
 
+  actions.current = null;
   if (!path) return <div className="empty">Choose a sprite file or a picture on the left.</div>;
   if (isAseprite(path)) return <AsepriteImport key={path} path={path} pixels={pixels} api={api} />;
   if (problem) return <div className="empty">{problem}</div>;
@@ -459,13 +527,61 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
     return [view.x + Math.floor((e.clientX - r.left) / zoom), view.y + Math.floor((e.clientY - r.top) / zoom)];
   };
   const withLayer = (d: PixelDoc, px: Uint8Array): PixelDoc => ({ ...d, layers: d.layers.map((l, i) => (i === current ? { ...l, pixels: px } : l)) });
-  const draw = (d: PixelDoc, points: Point[], c: number) => withLayer(d, paint(d.layers[current].pixels, d.width, points, c, view));
+  const draw = (d: PixelDoc, points: Point[], c: number) => withLayer(d, paint(d.layers[current].pixels, d.width, brush(points, brushSize), c, view));
+  // a sprite's colour 0 is transparent: the ramp starts at colour 1 then
+  const ramp = (c: number) => (doc.kind === 'sprite' ? Math.max(1, c) : c);
+  const shadeOn = (d: PixelDoc, points: Point[], button: number) =>
+    withLayer(d, shade(d.layers[current].pixels, d.width, brush(points, brushSize), ramp(colour[1]), ramp(colour[0]), button === 2 ? -1 : 1, view));
+  // the selection in the sheet's pixels, and what the selection tools work on: it, or the whole frame
+  const abs = (r: Rect): Rect => ({ x: view.x + r.x, y: view.y + r.y, w: r.w, h: r.h });
+  const rel = (r: Rect): Rect => ({ x: r.x - view.x, y: r.y - view.y, w: r.w, h: r.h });
+  const region = sel ? abs(sel) : view;
+  const clear = doc.kind === 'sprite';
+  const layerPixels = doc.layers[current].pixels;
+  actions.current = {
+    copy: () => { clipboard = copyPiece(layerPixels, doc.width, region); },
+    cut: () => { clipboard = copyPiece(layerPixels, doc.width, region); pixels.change(withLayer(doc, clearRect(layerPixels, doc.width, region))); },
+    paste: () => {
+      if (!clipboard) return;
+      const x = sel ? region.x : view.x;
+      const y = sel ? region.y : view.y;
+      const next = withLayer(doc, stamp(layerPixels, doc.width, clipboard, x, y, view, clear));
+      pixels.change(next);
+      const r = rectOf([x, y], [x + clipboard.w - 1, y + clipboard.h - 1], view);
+      setSel(r && rel(r));
+      if (r) floating.current = { doc: next, layer: current, sel: r, at: { x, y, w: clipboard.w, h: clipboard.h }, piece: clipboard, base: layerPixels };
+      setTool('move');
+    },
+    clear: () => { if (sel) pixels.change(withLayer(doc, clearRect(layerPixels, doc.width, region))); },
+    selectAll: () => setSel({ x: 0, y: 0, w: view.w, h: view.h }),
+    deselect: () => setSel(null),
+    flipH: () => pixels.change(withLayer(doc, flipRect(layerPixels, doc.width, region, 'h'))),
+    flipV: () => pixels.change(withLayer(doc, flipRect(layerPixels, doc.width, region, 'v'))),
+  };
 
   const down = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0 && e.button !== 2) return;
     e.preventDefault();
+    setPlaying(false);
     const p = at(e);
     const c = colour[e.button === 2 ? 1 : 0];
+    if (tool === 'select') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { start: p, stroke: [p], colour: c, before: doc, button: e.button };
+      const r = rectOf(p, p, view);
+      setDraftSel(r && rel(r));
+      return;
+    }
+    if (tool === 'move') {
+      if (!doc.layers[current].shown) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const f = floating.current;
+      const lifted = f && sel && f.doc === doc && f.layer === current && sameRect(f.sel, region)
+        ? { region: f.at, piece: f.piece, base: f.base }
+        : { region, piece: copyPiece(layerPixels, doc.width, region), base: clearRect(layerPixels, doc.width, region) };
+      drag.current = { start: p, stroke: [p], colour: c, before: doc, button: e.button, lifted };
+      return;
+    }
     if (tool === 'picker') {
       const v = flatten(doc)[p[1] * doc.width + p[0]] ?? 0;
       setColour(([a, b]) => (e.button === 2 ? [a, v] : [v, b]));
@@ -477,29 +593,55 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
     }
     if (!doc.layers[current].shown) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { start: p, stroke: [p], colour: tool === 'eraser' ? 0 : c, before: doc };
-    setDraft(draw(doc, [p], drag.current.colour));
+    drag.current = { start: p, stroke: [p], colour: tool === 'eraser' ? 0 : c, before: doc, button: e.button };
+    setDraft(tool === 'shade' ? shadeOn(doc, [p], e.button) : draw(doc, [p], drag.current.colour));
   };
   const move = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const d = drag.current;
     if (!d) return;
     const p = at(e);
-    if (tool === 'pencil' || tool === 'eraser') {
+    if (tool === 'select') {
+      const r = rectOf(d.start, p, view);
+      setDraftSel(r && rel(r));
+    } else if (tool === 'move' && d.lifted) {
+      const { region: from, piece, base } = d.lifted;
+      const dx = p[0] - d.start[0];
+      const dy = p[1] - d.start[1];
+      setDraft(withLayer(d.before, stamp(base, d.before.width, piece, from.x + dx, from.y + dy, view, clear)));
+      if (sel) {
+        const r = rectOf([from.x + dx, from.y + dy], [from.x + dx + from.w - 1, from.y + dy + from.h - 1], view);
+        setDraftSel(r && rel(r));
+      }
+    } else if (tool === 'pencil' || tool === 'eraser' || tool === 'shade') {
       const last = d.stroke[d.stroke.length - 1];
       if (last[0] === p[0] && last[1] === p[1]) return;
       d.stroke.push(...line(last[0], last[1], p[0], p[1]).slice(1));
-      setDraft(draw(d.before, tool === 'pencil' ? perfect(d.stroke) : d.stroke, d.colour));
+      if (tool === 'shade') setDraft(shadeOn(d.before, d.stroke, d.button));
+      else setDraft(draw(d.before, tool === 'pencil' && brushSize === 1 ? perfect(d.stroke) : d.stroke, d.colour));
     } else if (tool === 'line') {
       setDraft(draw(d.before, line(d.start[0], d.start[1], p[0], p[1]), d.colour));
     } else if (tool === 'rectangle') {
       setDraft(draw(d.before, rectangle(d.start[0], d.start[1], p[0], p[1]), d.colour));
     }
   };
-  const up = () => {
-    if (!drag.current) return;
+  const up = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d) return;
     drag.current = null;
+    if (tool === 'select') {
+      const p = at(e);
+      // a click without a drag selects nothing, as in Aseprite
+      setSel(p[0] === d.start[0] && p[1] === d.start[1] ? null : draftSel);
+    } else if (tool === 'move' && sel && draft && draftSel && d.lifted) {
+      setSel(draftSel);
+      const p = at(e);
+      const { region: from, piece, base } = d.lifted;
+      const to = { ...from, x: from.x + p[0] - d.start[0], y: from.y + p[1] - d.start[1] };
+      floating.current = { doc: draft, layer: current, sel: abs(draftSel), at: to, piece, base };
+    }
     if (draft) pixels.change(draft);
     setDraft(null);
+    setDraftSel(null);
   };
 
   const setPalette = (palette: Rgb[], alpha = doc.alpha) => pixels.change({ ...doc, palette, alpha });
@@ -539,6 +681,18 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
     setAnimName(to);
   };
 
+  const moveTo = (from: number, to: number) => {
+    if (!Number.isInteger(from) || from < 0 || from >= count || from === to || to < 0 || to >= count) return;
+    pixels.change(moveFrame(doc, from, to));
+    setFrame(to);
+  };
+  const removeThis = () => {
+    const users = doc.animations.filter((x) => x.frames.includes(frame)).map((x) => x.name);
+    const said = users.length ? ` It leaves ${users.join(', ')}; an actor that shows one of them by its frame number may show another frame.` : '';
+    if (!window.confirm(`Take frame ${frame} away? The frames after it move one place back, and the animations follow them.${said}`)) return;
+    pixels.change(removeFrame(doc, frame));
+  };
+
   const setLayers = (layers: PixelDoc['layers']) => pixels.change({ ...doc, layers });
   const newLayer = () => {
     const name = window.prompt('The new layer’s name:', `layer ${doc.layers.length + 1}`)?.trim();
@@ -565,6 +719,10 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
         <button onClick={pixels.redo} disabled={!pixels.canRedo} title="Redo (Ctrl+Y)">↷</button>
         <span className="pixel-sep" />
         {TOOLS.map((t) => <button key={t.tool} className={tool === t.tool ? 'on' : ''} onClick={() => setTool(t.tool)} title={t.title} aria-label={t.tool}>{t.icon}</button>)}
+        <label className="note" title="The pencil’s, eraser’s, shading’s, line’s and rectangle’s width in pixels ([ and ])">size <input className="pixel-size" type="number" min={1} max={8} value={brushSize} onChange={(e) => setBrushSize(Math.max(1, Math.min(8, Number(e.target.value) || 1)))} /></label>
+        <button onClick={() => actions.current?.flipH()} title="Flip left to right (Shift+H): the selection, or the frame, of this layer">⇋</button>
+        <button onClick={() => actions.current?.flipV()} title="Flip top to bottom (Shift+V): the selection, or the frame, of this layer">⥮</button>
+        {shownSel && <span className="note">selection {shownSel.w} × {shownSel.h}</span>}
         <span className="pixel-sep" />
         <button onClick={() => setZoom((z) => Math.max(1, z - (z > 8 ? 4 : 1)))} title="Smaller (-)">−</button>
         <span className="note">{zoom}×</span>
@@ -597,13 +755,31 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
                 const order = anim?.frames.flatMap((x, i) => (x === f ? [i + 1] : [])) ?? [];
                 const where = order.length ? `, ${order.map((n) => `the ${n}. of ${anim?.name}`).join(' and ')}` : '';
                 return (
-                  <button key={f} className={`pixel-frame${f === frame ? ' on' : ''}${order.length ? ' in-anim' : ''}`} onClick={() => setFrame(f)} title={`frame ${f}${where}`}>
+                  <button
+                    key={f}
+                    className={`pixel-frame${f === frame ? ' on' : ''}${order.length ? ' in-anim' : ''}${dragFrame !== null && dragFrame !== f ? ' drop' : ''}`}
+                    onClick={() => setFrame(f)}
+                    title={`frame ${f}${where}; drag it to move it`}
+                    draggable
+                    onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(f)); setDragFrame(f); }}
+                    onDragEnd={() => setDragFrame(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => { e.preventDefault(); const from = Number(e.dataTransfer.getData('text/plain')); setDragFrame(null); moveTo(from, f); }}
+                  >
                     <Thumb doc={shown} frame={f} colours={colours} zoom={Math.max(1, Math.floor(32 / doc.size))} />
                     <span>{f}</span>
                   </button>
                 );
               })}
               <button className="pixel-frame add" onClick={() => pixels.change(addRow(doc))} title="Another row of frames">+ row</button>
+            </div>
+          )}
+          {doc.kind === 'sprite' && (
+            <div className="toolbar pixel-frame-tools">
+              <span className="note">frame {frame}</span>
+              <button onClick={() => moveTo(frame, frame - 1)} disabled={frame === 0} title="Moves this frame one place back; the animations follow it">◀ move</button>
+              <button onClick={() => moveTo(frame, frame + 1)} disabled={frame >= count - 1} title="Moves this frame one place on; the animations follow it">move ▶</button>
+              <button onClick={removeThis} title="Takes this frame away: the frames after it move one place back, the animations follow them">remove frame</button>
             </div>
           )}
         </div>
@@ -664,6 +840,7 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
             {anim && (
               <div className="pixel-anim">
                 <Player doc={shown} anim={anim} colours={colours} />
+                <button className="pixel-play" onClick={() => setPlaying((x) => !x)} disabled={anim.frames.length === 0} title="Plays it on the canvas (Enter); a stroke or Esc stops it">{playing ? '■ stop' : '▶ play on the canvas'}</button>
                 <div className="pixel-chips">
                   {anim.frames.map((f, i) => (
                     <span key={i} className="pixel-chip">
