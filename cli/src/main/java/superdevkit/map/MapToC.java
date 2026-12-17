@@ -202,6 +202,10 @@ public final class MapToC {
             if (!Files.isRegularFile(png)) {
                 throw error(e.getValue(), "no such picture: " + png);
             }
+            if (png.getFileName().toString().endsWith(".sprite.json")) {
+                spriteSheet(e.getKey(), e.getValue(), png);
+                continue;
+            }
             Png.Image img = Png.read(png);
             id(e.getValue(), e.getKey(), paletteIds);
             if (img.indexed() && Arrays.stream(img.indices()).flatMapToInt(Arrays::stream).allMatch(i -> i < 16)) {
@@ -213,6 +217,49 @@ public final class MapToC {
             }
             blocksOf.put(e.getKey(), (img.width() / cell) * (img.height() / cell));
         }
+    }
+
+    /**
+     * A sheet that is a sprite file (ADR-6HFKQTGA): its colours, and the size of its first layer, which all its layers
+     * have; the asset compiler checks the rest of the file. The messages are superdevkit-map's (server/map/src/sprite.rs).
+     */
+    private void spriteSheet(String name, Value at, Path file) throws IOException, ConvertException {
+        String noPalette = file + ": a sprite file has \"palette\", 1 to 16 colours as \"#rrggbb\"";
+        String noLayers = file + ": a sprite file has \"layers\", each with its \"png\"";
+        Value doc;
+        try {
+            doc = Json.parse(Files.readString(file));
+        } catch (Json.SyntaxError x) {
+            throw new ConvertException(file + ": " + x.getMessage());
+        }
+        if (!doc.isObject() || !(doc.object().get("palette") instanceof Value p) || !p.isArray()
+                || p.array().isEmpty() || p.array().size() > 16) {
+            throw new ConvertException(noPalette);
+        }
+        int[] own = new int[16];
+        for (int i = 0; i < p.array().size(); i++) {
+            if (!(p.array().get(i).v() instanceof String c) || !c.matches("#[0-9A-Fa-f]{6}")) {
+                throw new ConvertException(noPalette);
+            }
+            int rgb = Integer.parseInt(c.substring(1), 16);
+            own[i] = colour(rgb >> 16, rgb >> 8 & 0xFF, rgb & 0xFF);
+        }
+        if (!(doc.object().get("layers") instanceof Value l) || !l.isArray() || l.array().isEmpty()) {
+            throw new ConvertException(noLayers);
+        }
+        for (Value layer : l.array()) {
+            if (!layer.isObject() || !(layer.object().get("png") instanceof Value v) || !(v.v() instanceof String)) {
+                throw new ConvertException(noLayers);
+            }
+        }
+        Path first = root.resolve((String) l.array().get(0).object().get("png").v());
+        if (!Files.isRegularFile(first)) {
+            throw error(at, "no such picture: " + first);
+        }
+        Png.Image img = Png.read(first);
+        id(at, name, paletteIds);
+        colours.put(name, own);
+        blocksOf.put(name, (img.width() / cell) * (img.height() / cell));
     }
 
     private static int colour(int r, int g, int b) {

@@ -11,6 +11,7 @@ When the kit's command is Rust, the build will use it too.
 | --- | --- | --- |
 | `src/lib.rs` | the level file read and checked, the looks of the cells, the header; `check` for the studio | `MapToC` |
 | `src/png.rs` | the kit's PNG reader: 8-bit, not interlaced | `superdevkit.gfx.Png` |
+| `src/sprite.rs` | a sprite file as a sheet (ADR-6HFKQTGA): its colours and size, and its layers flattened for the studio | `MapToC.spriteSheet` |
 | `src/main.rs` | `superdevkit-map stage1.map.json NAME out_dir`, as `superdevkit map` | `Main.map` |
 
 The JSON reader is the crate `superdevkit-json` (`../json`), which the sound converter uses too.
@@ -19,10 +20,10 @@ The JSON reader is the crate `superdevkit-json` (`../json`), which the sound con
 
 - `studioMapDiff` (Gradle, [server/studio.gradle.kts](../studio.gradle.kts)) runs `superdevkit map` and
   `superdevkit-map` on every example's level files and on the cases in `tests/cases`, and compares what they
-  print and the header they write.
+  print and the header they write; the examples' files include the studio's (`examples/studio/`).
 - `tests/cases` holds the level of the Java's `MapToCTest`, one file for each of its mistakes
   (`refused-NN`), and files for what that test does not reach: pictures that are not indexed, not a PNG or of
-  4 bits, own keys with every way of writing a number, unnamed levels, names with letters beyond a to z, and
+  4 bits, a sprite file as a sheet and its mistakes (`sprite-*`), own keys with every way of writing a number, unnamed levels, names with letters beyond a to z, and
   more mistakes, each named after what it tries.
 - `tests/looks.rs` holds the looks the studio draws to those of the header, on every example, and tries the
   tiles of `tiles` and `edges`, which the header leaves to the game (drawCell in `tools/map_lab.html`), and
