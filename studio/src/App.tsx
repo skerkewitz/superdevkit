@@ -504,6 +504,7 @@ export function App({ api }: { api: Api }) {
                 )}
                 <MapLab
                   maps={maps}
+                  api={api}
                   dirty={mapDoc.text !== mapDoc.saved}
                   onSave={() => void save(mapDoc.path)}
                   onPlace={(path, line) => void open(path, line)}
