@@ -92,8 +92,8 @@ npm run dev
 Then open `http://localhost:5173/?token=…` with the token the server printed. Vite passes `/api` on to port
 7400 (`STUDIO_PORT` names another).
 
-In Gradle, `studioWebCheck` runs `npm ci` when needed, the build and the tests; it is part of
-`./gradlew build`.
+In Gradle, `studioWebBuild` runs `npm ci` when needed and the build, which the installation copies into its
+`studio/` (ADR-6HEFQG2N), and `studioWebCheck` the tests after it; both are part of `./gradlew build`.
 
 ## Files
 

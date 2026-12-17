@@ -73,6 +73,10 @@ distributions {
             from(rootProject.file("compiler/dampfr/target/release")) { into("bin"); include("dampfr", "dampfr.exe") }
             // the studio's asset compiler, for a project with [assets] (ADR-6HCWVW94), where Cargo built it
             from(rootProject.file("server/target/release")) { into("bin"); include("superdevkit-game", "superdevkit-game.exe") }
+            // the studio, which `superdevkit studio` starts (ADR-6HEFQG2N): its server, where Cargo built it,
+            // and its page, where npm built it
+            from(rootProject.file("server/target/release")) { into("bin"); include("superdevkit-studio", "superdevkit-studio.exe") }
+            from(rootProject.file("studio/dist")) { into("studio") }
             from(project(":dampf").file("src/main/resources/dampf/include")) { into("include") }
             // the kit, so that the installation is a superdevkit home with all a game needs
             // (ADR-6F60Z9QJ): the library, the tools, the examples, dev/replay.sh (a recording on the SNES side)
@@ -109,7 +113,8 @@ distributions {
 }
 
 tasks.installDist {
-    dependsOn(":dampfrBuild", ":studioGameBuild")   // skipped without Cargo: then the installation has no dampfr, no superdevkit-game
+    // skipped without Cargo or npm: then the installation has no dampfr, no superdevkit-game, no studio
+    dependsOn(":dampfrBuild", ":studioGameBuild", ":studioServerBuild", ":studioWebBuild")
     destinationDir = rootProject.layout.buildDirectory.dir("install/superdevkit").get().asFile
     // Gradle recognises an earlier installation by its lib/ folder, which is java/ here, and would
     // refuse to install again: the folder is this task's alone, so it is emptied first
@@ -174,13 +179,18 @@ tasks.register<Zip>("releaseZip") {
         from(resources.text.fromString(text)) { rename { "VERSION" } }
     }
     val arch = System.getProperty("os.arch")
-    // every zip has dampfr (ADR-6HB5FPXW, ADR-6HBAH9FZ) and the studio's asset compiler (ADR-6HCWVW94)
+    // every zip has dampfr (ADR-6HB5FPXW, ADR-6HBAH9FZ), the studio's asset compiler (ADR-6HCWVW94) and the
+    // studio, its server and its page (ADR-6HEFQG2N)
     val exe = if (onWindows) ".exe" else ""
     val dampfr = rootProject.layout.buildDirectory.file("install/superdevkit/bin/dampfr$exe").get().asFile
     val game = rootProject.layout.buildDirectory.file("install/superdevkit/bin/superdevkit-game$exe").get().asFile
+    val studio = rootProject.layout.buildDirectory.file("install/superdevkit/bin/superdevkit-studio$exe").get().asFile
+    val page = rootProject.layout.buildDirectory.file("install/superdevkit/studio/index.html").get().asFile
     doFirst {
         check(arch == "amd64") { "a release is for x64, this machine is $arch" }
         check(dampfr.isFile) { "a release has dampfr, and Cargo did not build it: install Rust (rustup)" }
         check(game.isFile) { "a release has superdevkit-game, and Cargo did not build it: install Rust (rustup)" }
+        check(studio.isFile) { "a release has superdevkit-studio, and Cargo did not build it: install Rust (rustup)" }
+        check(page.isFile) { "a release has the studio's page, and npm did not build it: install Node.js" }
     }
 }

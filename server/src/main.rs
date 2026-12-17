@@ -13,15 +13,17 @@ Starts superdevkit studio on PROJECT, a folder with superdevkit.toml (the curren
 127.0.0.1, and opens it in the browser. The studio sees that folder and what is below it, nothing above.
 
   --port N    the port (any free one without)
-  --web DIR   the studio's built pages (studio/dist of the repository without)
+  --web DIR   the studio's built pages (without: studio/ of the superdevkit home this program is in,
+              else studio/dist of the repository it was built from)
   --no-open   print the address only; BROWSER=<command> opens it with another program
   --poll      ask the files for changes every second (a folder of Windows' under WSL)
   --no-host-check
               take requests for any Host and from any Origin, for a browser that reaches the
               port through a tunnel or proxy (Orca's desktop app); the token still guards the API
   --superdevkit CMD
-              the kit's command that builds and runs the game (the repository's
-              build/install/superdevkit/bin/superdevkit without, else superdevkit on the PATH)";
+              the kit's command that builds and runs the game (without: the one beside this
+              program, else the repository's build/install/superdevkit/bin/superdevkit, else
+              superdevkit on the PATH)";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -86,12 +88,22 @@ fn parse(args: Vec<String>) -> Result<Option<(bool, Config)>, String> {
         config.project = project;
     }
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    config.superdevkit = superdevkit_studio::jobs::find_command(config.superdevkit, &repository);
+    // the folder of this program: bin/ of a superdevkit home, or Cargo's target/ in the repository
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    config.superdevkit = superdevkit_studio::jobs::find_command(config.superdevkit, beside.as_deref(), &repository);
     if config.web.is_none() {
-        let built = repository.join("studio/dist");
-        config.web = built.join("index.html").is_file().then_some(built);
+        config.web = find_web(beside.as_deref(), &repository);
     }
     Ok(Some((open, config)))
+}
+
+/// The studio's built pages: studio/ of the superdevkit home whose bin/ holds this program (a release, or
+/// `./gradlew installDist`), else studio/dist of the repository it was built from; None if neither has them.
+fn find_web(beside: Option<&Path>, repository: &Path) -> Option<PathBuf> {
+    let home = beside.and_then(Path::parent).map(|home| home.join("studio"));
+    home.into_iter()
+        .chain([repository.join("studio/dist")])
+        .find(|dir| dir.join("index.html").is_file())
 }
 
 /// Opens the address: with BROWSER if set (`BROWSER=true` opens nothing), else the system's browser;
@@ -120,4 +132,26 @@ fn open_browser(url: &str) {
 
 fn is_wsl() -> bool {
     std::fs::read_to_string("/proc/version").is_ok_and(|v| v.to_lowercase().contains("microsoft"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_web;
+
+    #[test]
+    fn the_pages_of_the_home_come_before_the_repositorys() {
+        let home = tempfile::tempdir().unwrap();
+        let repository = tempfile::tempdir().unwrap();
+        let bin = home.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        assert_eq!(find_web(Some(&bin), repository.path()), None);
+        let built = repository.path().join("studio/dist");
+        std::fs::create_dir_all(&built).unwrap();
+        std::fs::write(built.join("index.html"), "").unwrap();
+        assert_eq!(find_web(Some(&bin), repository.path()), Some(built));
+        let pages = home.path().join("studio");
+        std::fs::create_dir_all(&pages).unwrap();
+        std::fs::write(pages.join("index.html"), "").unwrap();
+        assert_eq!(find_web(Some(&bin), repository.path()), Some(pages));
+    }
 }

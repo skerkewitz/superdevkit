@@ -101,6 +101,18 @@ public record Kit(Path home) {
         return program("superdevkit-game", "server/target/release", installation, system);
     }
 
+    /**
+     * superdevkit-studio, the studio's server (ADR-6HEFQG2N), which {@code superdevkit studio} starts: where
+     * {@link #game()} looks.
+     */
+    public Path studio() throws Build.Failure {
+        return studio(installation(), System.getProperty("os.name"));
+    }
+
+    Path studio(Path installation, String system) throws Build.Failure {
+        return program("superdevkit-studio", "server/target/release", installation, system);
+    }
+
     /** A program Cargo builds: in the installation's bin/, else in the repository's {@code built}; NAME.exe on Windows. */
     private Path program(String name, String built, Path installation, String system) throws Build.Failure {
         String program = system.toLowerCase(Locale.ROOT).startsWith("windows") ? name + ".exe" : name;

@@ -1,6 +1,7 @@
 # Checks a Windows release zip the way a user gets it: unpacks it into a folder with a space in its
 # name and builds an example for the SNES and for Windows with what the zip holds; for the SNES also
-# with compiler = "dampfr", which must write what dampf writes (ADR-6HBAH9FZ). JAVA_HOME points
+# with compiler = "dampfr", which must write what dampf writes (ADR-6HBAH9FZ). It starts the studio on
+# the example, which must serve its page and find the zip's command (ADR-6HEFQG2N). JAVA_HOME points
 # nowhere, so a launcher that does not take the zip's own Java fails. Without Emscripten on the
 # PATH the target web must say what to install. Linux: check_release.sh.
 #
@@ -67,6 +68,31 @@ try {
         if (-not $same) { throw "dampfr wrote another $($f.Name) than dampf" }
     }
     Set-Content -NoNewline -Path 'superdevkit.toml' -Value $toml
+
+    # the studio: its page from the zip, and the zip's command for building the game
+    $studioLog = Join-Path $tmp 'studio.log'
+    $studio = Start-Process -FilePath $kit -ArgumentList @('studio', '.', '--no-open') -NoNewWindow -PassThru `
+        -RedirectStandardOutput $studioLog -RedirectStandardError (Join-Path $tmp 'studio-err.log')
+    $url = $null
+    for ($i = 0; $i -lt 60 -and -not $url; $i++) {
+        Start-Sleep -Milliseconds 500
+        if (Test-Path $studioLog) {
+            $found = Select-String -Path $studioLog -Pattern 'http://127\.0\.0\.1:\d+/\?token=[0-9a-f]+' | Select-Object -First 1
+            if ($found) { $url = $found.Matches[0].Value }
+        }
+    }
+    try {
+        if (-not $url) { throw "the studio did not start: $(Get-Content -Raw $studioLog -ErrorAction SilentlyContinue)" }
+        $base = $url.Substring(0, $url.IndexOf('/?'))
+        $token = $url.Substring($url.IndexOf('token=') + 6)
+        $page = (Invoke-WebRequest -UseBasicParsing -Uri $url).Content
+        $project = (Invoke-WebRequest -UseBasicParsing -Uri "$base/api/project" -Headers @{ Authorization = "Bearer $token" }).Content
+    } finally {
+        Get-Process -Name 'superdevkit-studio' -ErrorAction SilentlyContinue | Stop-Process -Force
+        $studio | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+    }
+    if (-not $page.Contains('<title>superdevkit studio</title>')) { throw 'the studio served no page' }
+    if (-not $project.Contains('"superdevkit":true')) { throw "the studio found no superdevkit command: $project" }
 
     $log = Invoke-Kit build win64
     if (-not (Test-Path 'build\win64\hello.exe')) { throw 'no Windows program' }

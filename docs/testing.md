@@ -170,7 +170,8 @@ example through `superdevkit build snes` with dampf, then with dampfr into the s
 output, and the same files in `build/snes` (the labels in any order, the debug file but for the time
 the assembly beside the ROM was written). A game with a warning and then with errors prints the same
 with both. Without dampfr built (no Cargo) it skips, in CI it fails; CI runs it on Windows too.
-`dev/check_release.sh` and `dev/check_release.ps1` do the same with the zip's `hello`.
+`dev/check_release.sh` and `dev/check_release.ps1` do the same with the zip's `hello`, and start the studio
+on it with `superdevkit studio`: it must serve its page and find the zip's command (ADR-6HEFQG2N).
 
 The examples made with the studio's assets (`examples/studio`, [studio-catchme-slice.md](studio-catchme-slice.md))
 are played by `StudioExamplesTest` as `ExamplesTest` plays the others, with the asset compiler

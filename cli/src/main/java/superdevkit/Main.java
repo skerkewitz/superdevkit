@@ -27,6 +27,8 @@ import superdevkit.sfx.Sfx;
  * superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]
  * superdevkit map assets/stage1.map.json NAME out_dir
  * superdevkit sfx assets/sfx/sfx.json NAME out_dir
+ * superdevkit studio [FOLDER] [--port N] [--no-open] [--poll]
+ *                                             the studio on the project in FOLDER (default .), in the browser
  * superdevkit --version
  * superdevkit [--help|-h]                     bare and --help print the commands
  * superdevkit &lt;command&gt; --help                the flags of that command
@@ -79,6 +81,13 @@ public final class Main {
                 }
                 return sfx(args, out, err);
             }
+            case "studio" -> {
+                if (hasHelp(args)) {
+                    helpStudio(out);
+                    return 0;
+                }
+                return studio(args, err);
+            }
             case "build", "run", "init", "gen" -> {
                 if (hasHelp(args)) {
                     helpSubcommand(args[0], out);
@@ -89,6 +98,33 @@ public final class Main {
             default -> {
                 return usage(err);
             }
+        }
+    }
+
+    /**
+     * The studio (ADR-6HEFQG2N): its server, superdevkit-studio, from the installation's bin/, with the
+     * arguments as they are; it runs until Ctrl+C, and its exit status is this command's.
+     */
+    private static int studio(String[] args, PrintStream err) {
+        Path installation = Kit.installation();
+        Path server;
+        try {
+            server = new Kit(installation != null ? installation : Path.of("").toAbsolutePath()).studio();
+        } catch (Build.Failure e) {
+            err.println("superdevkit studio: " + e.getMessage());
+            return 1;
+        }
+        List<String> command = new ArrayList<>();
+        command.add(server.toString());
+        command.addAll(List.of(args).subList(1, args.length));
+        try {
+            return new ProcessBuilder(command).inheritIO().start().waitFor();
+        } catch (IOException e) {
+            err.println("superdevkit studio: " + server + " does not start: " + e.getMessage());
+            return 1;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return 130;
         }
     }
 
@@ -296,6 +332,7 @@ public final class Main {
                        superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]
                        superdevkit map assets/stage1.map.json NAME out_dir
                        superdevkit sfx assets/sfx/sfx.json NAME out_dir
+                       superdevkit studio [FOLDER]               the studio on the project, in the browser
                        superdevkit --version
                        superdevkit --help                        for the commands and their flags""");
         return 2;
@@ -312,6 +349,7 @@ public final class Main {
                   png    MODE picture.png NAME out_dir [FIRST]   a PNG to tiles, palette or mode 7
                   map    assets/stage1.map.json NAME out_dir   a level file of the Map Lab to a C header
                   sfx    assets/sfx/sfx.json NAME out_dir   sound effects to BRR
+                  studio [FOLDER]                           the studio on the project in FOLDER (.), in the browser
 
                   superdevkit <command> --help              the flags of that command
                   superdevkit --version
@@ -342,6 +380,18 @@ public final class Main {
                       Only the conversions, into build/gen, for a build system of its own.""");
             default -> help(out);
         }
+    }
+
+    private static void helpStudio(PrintStream out) {
+        out.println("""
+                usage: superdevkit studio [FOLDER] [--port N] [--no-open] [--poll]
+                  The studio on the project in FOLDER (default: .), a folder with superdevkit.toml:
+                  its files, levels, sprites, sounds and game, built and run. It opens in the
+                  browser and runs until Ctrl+C.
+                  --port N    the port (any free one without)
+                  --no-open   print the address only, open no browser
+                  --poll      ask the files for changes every second (a folder of Windows' under WSL)
+                  The other flags: superdevkit-studio --help (in bin/).""");
     }
 
     private static void helpPng(PrintStream out) {

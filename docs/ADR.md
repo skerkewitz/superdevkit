@@ -159,6 +159,7 @@ document of its subject.
 | ADR-6HDRD33B | [The Game view shows rows as sentences with formula fields and draws the states from their go actions](adr/6HDRD33B-the-game-view-shows-rows-as-sentences-with-formula.md) | Accepted | 2026-12-16 |
 | ADR-6HE1YR61 | [Sprites are sprite files of layers, a palette and animations, which the asset compiler flattens into the sheet](adr/6HE1YR61-sprites-are-sprite-files-of-layers-a-palette-and.md) | Accepted | 2026-12-16 |
 | ADR-6HE5WV09 | [Aseprite's files are imported into sprite files without reducing their colours](adr/6HE5WV09-aseprite-s-files-are-imported-into-sprite-files.md) | Accepted | 2026-12-16 |
+| ADR-6HEFQG2N | [Every release has the studio, started by superdevkit studio](adr/6HEFQG2N-every-release-has-the-studio-started-by.md) | Accepted | 2026-12-16 |
 
 ## Former numbers
 

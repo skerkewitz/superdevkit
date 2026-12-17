@@ -116,6 +116,19 @@ class ProjectTest {
         assertEquals(installation.resolve("superdevkit-game.exe"), repository.game(tmp.resolve("installation"), "Windows 11"));
     }
 
+    @Test
+    void theStudioIsFoundAsTheAssetCompilerIs() throws Exception {
+        Kit repository = new Kit(Path.of("").toAbsolutePath());
+        Path installation = Files.createDirectories(tmp.resolve("installation/bin"));
+        String none = assertThrows(Build.Failure.class, () -> new Kit(tmp).studio(tmp.resolve("installation"), "Linux")).getMessage();
+        assertEquals("no superdevkit-studio at " + installation.resolve("superdevkit-studio")
+                + ": it is built with Cargo (./gradlew installDist in the kit's repository, with Rust installed)", none);
+        Files.writeString(installation.resolve("superdevkit-studio"), "");
+        assertEquals(installation.resolve("superdevkit-studio"), repository.studio(tmp.resolve("installation"), "Linux"));
+        Files.writeString(installation.resolve("superdevkit-studio.exe"), "");
+        assertEquals(installation.resolve("superdevkit-studio.exe"), repository.studio(tmp.resolve("installation"), "Windows 11"));
+    }
+
     private static String run(String... args) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(), err = new ByteArrayOutputStream();
         int status = superdevkit.MainAccess.run(args, new PrintStream(out), new PrintStream(err));
