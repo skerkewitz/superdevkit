@@ -79,7 +79,7 @@ is the number of test methods.
 | `dampf` (top level) | 16 | 4 | 5 | | | 7 |
 | `dampf.frontend` | 7 | 6 | 1 | | | |
 | `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
-| `dampf.exec` | 24 | | 23 | 1 | | |
+| `dampf.exec` | 24 | 2 | 21 | 1 | | |
 | `dampf.mir` | 28 | 20 | 8 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | 5 | 3 | | | |
@@ -91,7 +91,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **55** | **51** | **1** | **1** | **32** |
+| **all** | **140** | **57** | **49** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -117,9 +117,9 @@ first").
 | ExecutionTest | 1 | every `exec/*.c` (108) gives the PC's globals: naive ROM, MIR ROM, ROM with an arbitrary block layout, MIR interpreter before and after the passes; timing bounds hold against measured cycles | dampfrLirRunDiff (109 programs: dampfr's functions in dampf's ROM, dampf's emulator, against clang), dampfrRomDiff, dampfrMirRunDiff, all with dampf | port: `codegen/tests/exec.rs` on the runner; MIR ROM in dampfr-emu against clang. Naive and layout builds: open question 1 |
 | EmulatorRunner | 0 | helper: runs a ROM to `$21FB` and reads the globals; measures every call against its bounds and `DAMPF_BUDGET` | dampfr-emu has `Snes::run` to `$21FB` and the CPU's counters; used by LirRun.java | port: the runner. Measuring needs a hook before every instruction in `Snes::run` |
 | MesenRunner | 0 | helper: runs a ROM headless in Mesen with a Lua script (only where `.mesen/` exists, not in CI) | nothing | port: optional part of the runner; `withPpuCheck` is unused |
-| PcReference | 0 | helper: the C program with a harness, built by clang with UBSan at -O0 and again at -O1; batches | nothing in Rust; used by LirRun.java | port: the runner's PC side |
-| PcReferenceTest | 7 | the PC harness itself: UBSan stops a run and a batch, a bad program is named, refused programs are left out | nothing | port: unit tests of the runner's PC side |
-| Observed | 0 | helper: every writable global flattened into path, type, label and initial value | nothing; used by LirRun.java | port: the runner, from dampfr-frontend's AST |
+| PcReference | 0 | helper: the C program with a harness, built by clang with UBSan at -O0 and again at -O1; batches | `codegen/tests/runner/pc.rs`: `run`, `run_all`, and `Batch`, which runs alone what fails in a batch | covered |
+| PcReferenceTest | 7 | the PC harness itself: UBSan stops a run and a batch, a bad program is named, refused programs are left out | `codegen/tests/pc_reference.rs`: 6 of the 7 | port: `generatedProgramsInABatch`, with the generators |
+| Observed | 0 | helper: every writable global flattened into path, type, label and initial value | `codegen/tests/runner/observed.rs`, from dampfr-frontend's AST | covered |
 | MirRunner | 0 | helper: MIR interpreter before and after the optimizer, with `Ranges.checker` | `dampfr-mir run` (before the passes only) | port: needs a run of the optimised MIR, the ranges checker and the object check in dampfr-mir |
 | Timing | 0 | helper: measured cycles within the static bounds and the budgets | dampfrTimingDiff (with dampf) | port: the runner; needs the instruction hook |
 | RandomProgramTest | 4 | 170 generated programs a build (four generators; one gets new seeds every day) against the PC, the MIR interpreter, both ROMs and the timing | none runs; dampfrRefusedDiff only checks that dampfr accepts seeds 1 to 10 | port: `codegen/tests/random.rs`; generators in Rust with a copy of `java.util.Random`, so seed N stays the same program |
@@ -341,9 +341,9 @@ RandomLoopProgram), dampfrPreprocessDiff (RandomMacros), and `dev/dampfr_speed.s
 
 **A runner for the Rust tests.** One support module, shared by the exec, random, spelling, style, Schach
 and example tests: the PC reference (clang, UBSan at -O0, values at -O1, batches), the globals of a program
-and their labels, a run in dampfr-emu to `$21FB`, and the timing check. It goes into `codegen/tests/support`,
-or into a small crate if the tests of several crates need it. The PC side needs clang, which CI has; the
-warning test needs gcc.
+and their labels, a run in dampfr-emu to `$21FB`, and the timing check. It is `codegen/tests/runner` (a test
+file takes it with `mod runner;`); the globals and the PC side are there since batch 3. The PC side needs
+clang, which CI's Linux job has; the warning test needs gcc.
 
 **dampfr-emu.** It already models everything dampf's emulator models (neither has a PPU, DMA copying or
 the DSP's sound). `peek` and `sram()` came with the decision on HiROM; the hook before every instruction,
