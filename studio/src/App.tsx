@@ -18,6 +18,7 @@ import { assetOf } from './assets';
 import { Editor, type Goto } from './Editor';
 import { GameExplorer, GameLab, useGame, type GameText } from './GameView';
 import { MapExplorer, MapLab, useMaps } from './MapLab';
+import { spawnsOf } from './maps';
 import { Output } from './Output';
 import { PixelExplorer, PixelLab, usePixels } from './PixelView';
 import { SoundExplorer, SoundLab, useSound } from './SoundLab';
@@ -337,10 +338,12 @@ export function App({ api }: { api: Api }) {
     for (const d of docs) if (d.kind.view === 'text' && assetOf(d.path)) out.set(d.path, { text: d.text, saved: d.saved });
     return out;
   }, [docs]);
-  const game = useGame({ api, active: view === 'game', texts: gameTexts, onChange: setText, refresh: refresh.count, onError: fail });
+  // (the Maps view needs the kinds of actor too: which ones the objects of a level file spawn)
+  const game = useGame({ api, active: view === 'game' || view === 'maps', texts: gameTexts, onChange: setText, refresh: refresh.count, onError: fail });
+  const spawns = useMemo(() => (maps.looks ? spawnsOf(game.model.kinds, maps.looks.name) : new Map<string, string[]>()), [game.model, maps.looks]);
   const dirtyGame = useMemo(() => new Set([...gameTexts].filter(([, t]) => t.text !== t.saved).map(([p]) => p)), [gameTexts]);
   useEffect(() => {
-    if (view !== 'game') return;
+    if (view !== 'game' && view !== 'maps') return;
     let live = true;
     for (const path of game.files) {
       if (docs.some((t) => t.path === path)) continue;
@@ -504,6 +507,7 @@ export function App({ api }: { api: Api }) {
                   dirty={mapDoc.text !== mapDoc.saved}
                   onSave={() => void save(mapDoc.path)}
                   onPlace={(path, line) => void open(path, line)}
+                  spawns={spawns}
                 />
               </div>
             ) : (
