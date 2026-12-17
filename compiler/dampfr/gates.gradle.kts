@@ -285,17 +285,78 @@ fun textGate(
 
 // ---- unit tests and clippy
 
+// dampfrSingleStepSuites: the SingleStepTests suites of the 65816 and the SPC700, which dampfr-emu's tests run
+// (`..._matches_the_suite`), each at the commit in compiler/dampfr/emu/single-step-suites.txt (ADR-6HED5ARN):
+// the first 200,000 bytes of each opcode's file, about 100 MB together, downloaded once into
+// ~/.cache/dampf/single-step/<suite>-<commit>, which CI keeps in its cache. A folder gets the file `complete`
+// after its last file; the folders of other commits are deleted.
+val singleStepPins = dampfrWorkspace.file("emu/single-step-suites.txt").asFile
+val singleStepRoot = File(System.getProperty("user.home"), ".cache/dampf/single-step")
+val dampfrSingleStepSuites = tasks.register("dampfrSingleStepSuites") {
+    group = "verification"
+    description = "Downloads the SingleStepTests suites of the 65816 and the SPC700 that dampfr-emu's tests run, once"
+    inputs.file(singleStepPins)
+    onlyIf { cargoAvailable() }
+    doLast {
+        val client = java.net.http.HttpClient.newBuilder().followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+            .connectTimeout(java.time.Duration.ofSeconds(30)).build()
+        val pins = singleStepPins.readLines().map { it.substringBefore('#').trim() }.filter { it.isNotEmpty() }
+            .map { it.split(Regex("\\s+")) }
+        for ((suite, repository, commit, file) in pins) {
+            val folder = singleStepRoot.resolve("$suite-$commit")
+            singleStepRoot.listFiles { f -> f.name.startsWith("$suite-") && f != folder }?.forEach { it.deleteRecursively() }
+            if (folder.resolve("complete").isFile) continue
+            folder.mkdirs()
+            println("dampfrSingleStepSuites: downloading $repository at $commit into $folder")
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+            try {
+                val jobs = (0..255).map { op ->
+                    val path = file.replace("XX", "%02x".format(op))
+                    val target = folder.resolve(path.substringAfterLast('/'))
+                    pool.submit<Unit> {
+                        if (target.isFile) return@submit
+                        val request = java.net.http.HttpRequest.newBuilder(
+                            java.net.URI.create("https://raw.githubusercontent.com/$repository/$commit/$path"))
+                            .header("Range", "bytes=0-199999").timeout(java.time.Duration.ofMinutes(2)).build()
+                        var problem: String? = null
+                        for (attempt in 1..3) {
+                            problem = runCatching {
+                                val response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
+                                // 206 with the range, or 200 with the whole file if the server ignores it
+                                if (response.statusCode() != 206 && response.statusCode() != 200) return@runCatching "HTTP ${response.statusCode()}"
+                                val part = folder.resolve("${target.name}.download")
+                                part.writeBytes(response.body().copyOf(minOf(response.body().size, 200_000)))
+                                java.nio.file.Files.move(part.toPath(), target.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                                null
+                            }.getOrElse { it.toString() }
+                            if (problem == null) return@submit
+                            Thread.sleep(2000L * attempt)
+                        }
+                        throw GradleException("dampfrSingleStepSuites: $repository/$commit/$path: $problem")
+                    }
+                }
+                jobs.forEach { it.get() }
+            } finally {
+                pool.shutdownNow()
+            }
+            folder.resolve("complete").writeText("$repository $commit\n")
+        }
+    }
+}
+
 // dampfrTest: the unit tests of the five crates, in a debug build: there Rust checks every calculation for
-// an overflow, which the release build that the other tasks run does not.
+// an overflow, which the release build that the other tasks run does not. The single-step suites must be there.
 val dampfrTest = tasks.register("dampfrTest") {
     val log = layout.buildDirectory.file("dampfrTest/output.txt")
     description = "Runs dampfr's unit tests in a debug build (cargo test)"
+    dependsOn(dampfrSingleStepSuites)
     inputs.files(dampfrSources())
     inputs.property("rust", rustVersion)
     outputs.file(log)
     onlyIf { cargoAvailable() }
     doLast {
-        val exit = cargo(log.get().asFile, "test", "--workspace", "--no-fail-fast")
+        val exit = cargo(log.get().asFile, "test", "--workspace", "--no-fail-fast",
+            environment = mapOf("DAMPFR_SINGLE_STEP" to singleStepRoot.path))
         val lines = log.get().asFile.readLines()
         val failed = lines.filter { it.startsWith("test ") && it.endsWith("FAILED") }.map { it.split(" ")[1] }
         println()
@@ -411,6 +472,7 @@ val dampfrOwnCoverage = tasks.register("dampfrOwnCoverage") {
     val summary = layout.buildDirectory.file("dampfrOwnCoverage/summary.txt")
     group = "verification"
     description = "Checks that dampfr's own tests run as much of each crate as compiler/dampfr/coverage-floors.txt asks"
+    dependsOn(dampfrSingleStepSuites)
     inputs.files(dampfrSources())
     inputs.property("rust", rustVersion)
     outputs.file(summary)
@@ -431,12 +493,11 @@ val dampfrOwnCoverage = tasks.register("dampfrOwnCoverage") {
         val counts = dir.resolve("counts").also { it.deleteRecursively(); it.mkdirs() }
         // (%8m: the processes add their counts to eight files instead of writing one each)
         val environment = mapOf("RUSTFLAGS" to "-C instrument-coverage", "CARGO_TARGET_DIR" to dir.resolve("target").path,
-            "LLVM_PROFILE_FILE" to counts.resolve("%8m.profraw").path)
+            "LLVM_PROFILE_FILE" to counts.resolve("%8m.profraw").path, "DAMPFR_SINGLE_STEP" to singleStepRoot.path)
         val log = dir.resolve("cargo.txt")
         val test = arrayOf("test", "--workspace", "--lib", "--bins", "--tests")
-        // the single-step suites of the 65816 and the SPC700 are only on machines that downloaded them, and no build
-        // does yet: without their two tests (`..._matches_the_suite`) the count is the same everywhere, CI included
-        if (cargo(log, *test, "--no-fail-fast", "--", "--skip", "matches_the_suite", environment = environment) != 0) {
+        // (with the single-step suites, which dampfrSingleStepSuites downloads at fixed commits, ADR-6HED5ARN)
+        if (cargo(log, *test, "--no-fail-fast", environment = environment) != 0) {
             throw GradleException("dampfrOwnCoverage: cargo test failed; dampfrTest says which test, $log all of it")
         }
         // the programs of the tests, which hold the counters' places; Cargo names them
@@ -1042,7 +1103,7 @@ tasks.register("dampfrCoverage") {
     group = "verification"
     description = "Reports which lines of dampfr its unit tests and the programs of the dampfr...Diff tasks run"
     // these leave their programs in build/
-    dependsOn(dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrPreprocessDiff, dampfrTimingDiff)
+    dependsOn(dampfrRomDiff, dampfrExamplesDiff, dampfrRefusedDiff, dampfrPreprocessDiff, dampfrTimingDiff, dampfrSingleStepSuites)
     onlyIf { cargoAvailable() }
     doLast {
         fun output(vararg command: String) = printed("dampfrCoverage", *command)
@@ -1054,7 +1115,7 @@ tasks.register("dampfrCoverage") {
         listOf(counts, programs, report).forEach { it.deleteRecursively(); it.mkdirs() }
         // (%8m: the processes add their counts to eight files instead of writing one each)
         val environment = mapOf("RUSTFLAGS" to "-C instrument-coverage", "CARGO_TARGET_DIR" to work.resolve("target").path,
-            "LLVM_PROFILE_FILE" to counts.resolve("%8m.profraw").path)
+            "LLVM_PROFILE_FILE" to counts.resolve("%8m.profraw").path, "DAMPFR_SINGLE_STEP" to singleStepRoot.path)
 
         // the unit tests; Cargo names their programs
         val log = work.resolve("cargo.txt")

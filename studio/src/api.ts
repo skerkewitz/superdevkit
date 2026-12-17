@@ -107,6 +107,8 @@ export interface PixelFiles {
   sprites: string[];
   /** the PNGs, with their size and whether they have a palette */
   pictures: { path: string; width: number; height: number; indexed: boolean }[];
+  /** Aseprite's files, which the view imports */
+  aseprite: string[];
 }
 
 /** A build or a run of the game (server/src/jobs.rs). */

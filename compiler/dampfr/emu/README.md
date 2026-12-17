@@ -25,11 +25,12 @@ Not ported is what dampf's emulator gives the desktop's sound check
 
 How it is checked:
 
-- `tests/single_step.rs` runs the SingleStepTests files that dampf's own test has
-  downloaded to `~/.cache/dampf/65816-tests` (registers, memory and cycles of each
-  test); without them it says so and passes.
-- `tests/spc700_single_step.rs` does the same for the SPC700 with the files of
-  dampf's `Spc700SingleStepTest` in `~/.cache/dampf/spc700-tests` (registers,
+- `tests/single_step.rs` runs the SingleStepTests 65816 suite at the commit in
+  `single-step-suites.txt`, which the build downloads once into
+  `~/.cache/dampf/single-step` (`./gradlew dampfrSingleStepSuites`, ADR-6HED5ARN):
+  registers, memory and cycles of each test. A `cargo test` of its own without the
+  files says so and passes; in the build a missing suite fails.
+- `tests/spc700_single_step.rs` does the same for the SPC700 suite (registers,
   flags, memory and every bus cycle in order; 161,095 tests, all pass).
 - The unit tests of `src/apu.rs` are those of dampf's `ApuTest`: timers, the
   boot code's registers, CONTROL, the DSP's registers and the boot ROM.

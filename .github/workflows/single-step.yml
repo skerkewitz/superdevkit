@@ -1,0 +1,46 @@
+# The SingleStepTests suites that dampfr-emu's tests run, at the commits in compiler/dampfr/emu/single-step-suites.txt
+# (ADR-6HED5ARN), in the cache of develop. A pull request can read the caches of its base branch but not those of
+# other pull requests, and develop is not built on its own (build.yml), so without this job every pull request
+# would download the suites in its first run. After each merge it only looks whether the cache is there, and
+# downloads only when it is not: the first time, after a change of the commits, and when GitHub has removed it
+# after a week without use.
+name: single-step suites
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - id: look
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/dampf/single-step
+          key: single-step-${{ hashFiles('compiler/dampfr/emu/single-step-suites.txt') }}
+          lookup-only: true
+      - if: steps.look.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - if: steps.look.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@v5
+      - if: steps.look.outputs.cache-hit != 'true'
+        name: The Rust of compiler/dampfr/rust-toolchain.toml (without Cargo the download is skipped, in CI an error)
+        run: rustup toolchain install
+        working-directory: compiler/dampfr
+      - if: steps.look.outputs.cache-hit != 'true'
+        run: ./gradlew dampfrSingleStepSuites
+      - if: steps.look.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/dampf/single-step
+          key: single-step-${{ hashFiles('compiler/dampfr/emu/single-step-suites.txt') }}
