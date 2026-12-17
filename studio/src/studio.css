@@ -277,9 +277,21 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .map-values { margin: 12px 0 8px; }
 .map-value { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
 .map-value span { flex: 1; }
+.map-value select { max-width: 130px; }
 .map-view { flex: 1; overflow: auto; min-width: 0; background: var(--sunken); border-radius: 6px; }
 .map-stage { position: relative; }
 .map-stage canvas { display: block; image-rendering: pixelated; cursor: crosshair; outline: none; touch-action: none; }
+.map-stage .map-layer { position: absolute; left: 0; top: 0; pointer-events: none; }
+.map-stage .map-top { pointer-events: auto; }
+.map-stage .map-layer.dim { opacity: 0.45; }
+.map-layers { list-style: none; margin: 0 0 6px; padding: 0; }
+.map-layers li { display: flex; align-items: center; gap: 8px; padding: 2px 4px; cursor: pointer; border-radius: 4px; }
+.map-layers li:hover { background: var(--hover); }
+.map-layers li.selected { background: var(--selected); }
+.map-eye { width: 22px; padding: 0; font-size: 11px; }
+.map-add { margin: 0 0 10px; }
+.map-buttons { margin: 6px 0; flex-wrap: wrap; }
+.map-sheet { image-rendering: pixelated; cursor: pointer; border: 1px solid var(--border); background: var(--sunken); touch-action: none; }
 .map-grid { position: absolute; inset: 0; pointer-events: none;
   background-image: linear-gradient(to right, rgba(255,255,255,.25) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,.25) 1px, transparent 1px); }
 .map-status { min-height: 18px; padding-top: 4px; }
@@ -412,3 +424,7 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .pixel-import p { margin: 0; }
 .pixel-import .bad { color: var(--warning); }
 .pixel-notes { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text-muted); }
+.pixel-size { width: 3.2em; }
+.pixel-frame.drop { outline: 1px dashed var(--accent); }
+.pixel-frame-tools { margin-top: 6px; gap: 6px; align-items: center; }
+.pixel-play { align-self: flex-start; }

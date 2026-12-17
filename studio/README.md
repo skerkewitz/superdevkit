@@ -28,8 +28,8 @@ What it does so far:
   in the Project view work on the studio's one copy of the file: each sees the other's changes, and one
   Save (Ctrl+S in either) writes them; a dot on ♪ says that it is not saved. Changes on disk reach the Lab
   as they reach the editor, and a project without the file can make it, one effect for each WAV file.
-- Maps: the Map Lab on the project's level files (`*.map.json`, tools/map_lab.md), the second of its four
-  stages (ADR-6HBMHPER). The level explorer in the sidebar lists the level files, says when superdevkit.toml
+- Maps: the Map Lab on the project's level files (`*.map.json`, tools/map_lab.md), the third of its four
+  stages (ADR-6HBMHPER, ADR-6HEG22RP). The level explorer in the sidebar lists the level files, says when superdevkit.toml
   does not list one yet, and shows the levels of the open file. The Lab beside it draws the chosen level with
   the looks the server's converter chooses, has the kinds with their looks and counts (red for a kind a level
   has once, when it has none or several) and the level's numbers, and the build's verdict, a mistake linked to
@@ -37,9 +37,15 @@ What it does so far:
   taking the kind under the pointer with the middle one, `1` to `9` for a kind, the grid (G), the zoom, undo
   and redo (Ctrl+Z, Ctrl+Y). A painted cell shows its kind's own look at once and its real one, with its
   neighbours', when the server has answered. A kind a level has once moves where it is painted. The Lab
-  and a tab of the file share one copy, as for `sfx.json`, and a save changes only the lines that changed. The
-  layer behind and the objects are not drawn yet: they wait for the studio's asset model (ADR-6HCWVW94), and
-  `tools/map_lab.html` has them.
+  and a tab of the file share one copy, as for `sfx.json`, and a save changes only the lines that changed.
+  The layers (objects, level, behind; O, L, K; each with an eye) are edited one at a time. Objects: their types
+  with their pictures and counts and the kinds of actor they spawn in the game (from the actor files' `spawn`),
+  a click on an empty place puts one there (one a level has once moves there), dragging moves one, the
+  chosen one's fields, the right button or Del removes one. The layer behind moves at its speed as the view
+  scrolls, as in the game; it is painted with blocks of its sheet, a click or a drag over several in the sheet
+  at the left (X mirrors them), filled, and given its speed, its pictures (+ Picture, from which cell) and
+  their size; + Layer behind makes one. New types, the palettes and new pictures are still
+  `tools/map_lab.html`'s.
 - Game: the game's asset files ([docs/studio-asset-files.md](../docs/studio-asset-files.md)) as pages
   (ADR-6HDRD33B). The explorer in the sidebar lists the game file, the scenes in the game's order and the kinds
   of actor in the pools' order (+ Scene and + Actor make one), and says whether the build takes the files, or
@@ -69,6 +75,11 @@ What it does so far:
   The explorer lists the Aseprite files (`.aseprite`, `.ase`) too: one chosen shows the sprite file it becomes
   (`aseprite.ts`, ADR-6HE5WV09), its name and its sprites' size to choose, and what changes on the way, and
   Make the sprite file writes it and opens it.
+  Selections: select (M) a rectangle of the frame, move (V) it or the whole frame, Ctrl+C, Ctrl+X and Ctrl+V
+  (pasted pixels float until something else changes), Delete, Ctrl+A, Esc, flip with Shift+H and Shift+V;
+  shading (D) steps a pixel along the palette between the two colours; the pencil, eraser, shading, line and
+  rectangle are 1 to 8 pixels wide (`[` and `]`). Frames move (◀ move, move ▶, or dragged in the strip) and are
+  removed, the animations following them; Enter plays the chosen animation on the canvas.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
 the project's own game. Next: the studio tried by the person it is for, the Game view and the Pixels view, and the editor's next
@@ -108,7 +119,7 @@ In Gradle, `studioWebBuild` runs `npm ci` when needed and the build, which the i
 | `src/SoundLab.tsx` | the Sound view: its state (`useSound`), the sound explorer and the BRR Lab |
 | `src/sfx.ts` | sfx.json read and written in the kit's layout, and the lab's rules that need no converter |
 | `src/MapLab.tsx` | the Maps view: its state (`useMaps`, with the server's looks, the pictures and undo), the level explorer and the Map Lab |
-| `src/maps.ts` | level files read and written as tools/map_lab.html writes them, and the edits of cells (paint, fill, the line of a stroke) |
+| `src/maps.ts` | level files read and written as tools/map_lab.html writes them, the edits of cells (paint, fill, the line of a stroke), of objects (grid, new ones, their boxes and pictures, the kinds they spawn) and of the layer behind (its scrolling, stamps, fill, size) |
 | `src/api.ts` | the client of the server's API |
 | `src/paths.ts` | paths in the project, and how a file is shown |
 | `src/studio.css` | the look; the colours are Krautrecker's, so the tracker fits in when it moves here |

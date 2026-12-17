@@ -159,16 +159,17 @@ Later, bigger pieces (an ADR when decided):
   changes on disk shown at once, the game built and run with the kit's command (its output in a panel,
   errors linked to their lines, the web build in a tab), and the BRR Lab, which converts with the kit's
   converter in Rust (ADR-6HBDC88Z), so what is heard is what the SNES plays. Next, in this order: the Map Lab
-  as a view of the app, in four stages (ADR-6HBMHPER), of which two are built: the level converter in Rust
-  and the API with the look of every cell, and the Maps view with its explorer and the editor's core
-  (painting, filling, undo, the kinds and numbers of a level); the layer behind and the objects wait for the
-  asset model below (ADR-6HCWVW94), the rules, colours and new things may come before; Krautrecker as a
+  as a view of the app, in four stages (ADR-6HBMHPER), of which three are built: the level converter in Rust
+  and the API with the look of every cell, the Maps view with its explorer and the editor's core
+  (painting, filling, undo, the kinds and numbers of a level), and the layer behind and the objects, which
+  name the actors they spawn (ADR-6HEG22RP); next the rules, colours and new things, and a sprite file as a
+  sheet; Krautrecker as a
   package, its editor in a tab; the pixel art editor (ADR-6HCXJQ9H), in stages
-  ([studio-pixel-editor.md](studio-pixel-editor.md)), of which three are built: the Pixels view, which draws
+  ([studio-pixel-editor.md](studio-pixel-editor.md)), of which four are built: the Pixels view, which draws
   pictures and sprite files in layers and animates the sprites, the sprite file, whose sheet the build makes
-  of its layers (ADR-6HE1YR61), and the import of Aseprite's files (ADR-6HE5WV09); next what the artist asks
-  for; and the explorer. Every release has the studio,
-  started by `superdevkit studio` (ADR-6HEFQG2N). Open: when `tools/brr_lab.html` and `tools/map_lab.html` go, the room the songs of Krautrecker's leave for the effects
+  of its layers (ADR-6HE1YR61), the import of Aseprite's files (ADR-6HE5WV09), and selections, shading and
+  frames moved; next what the artist asks for; and the explorer. Every release has the studio, started by
+  `superdevkit studio` (ADR-6HEFQG2N). Open: when `tools/brr_lab.html` and `tools/map_lab.html` go, the room the songs of Krautrecker's leave for the effects
   in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y), and the build brings them into the games
