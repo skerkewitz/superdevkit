@@ -17,7 +17,7 @@ What it does so far:
   colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
   the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
   Mesen. Stop ends the build, or the game it started.
-- a bar of views on the far left: Project (the files, as above), Sound, Maps, Game and Pixels;
+- a bar of views on the far left: Project (the files, as above), Sound, Maps, Game, Pixels and Explorer;
 - Sound: the BRR Lab on the project's `sfx.json` (`[sound] sfx`; a project has one). The sound explorer in
   the sidebar lists the effects with their numbers and sizes (add, reorder, remove) and the WAV files no
   effect uses; the Lab beside it has the file's voices, the audio RAM it takes and the build's errors,
@@ -88,6 +88,17 @@ What it does so far:
   shading (D) steps a pixel along the palette between the two colours; the pencil, eraser, shading, line and
   rectangle are 1 to 8 pixels wide (`[` and `]`). Frames move (◀ move, move ▶, or dragged in the strip) and are
   removed, the animations following them; Enter plays the chosen animation on the canvas.
+- Explorer (ADR-6HGBK23G): one function of the project as the last SNES build compiled it, with the whole
+  program. The list has every function by its worst case (unbounded first; `inl` marks one inlined at every
+  call; the kit's functions can be hidden). The view opens at the function the editor's cursor was last in.
+  Its C lines stand on the left, each with the cycles of its code (`+` when calls come on top), its code on
+  the right: the C lines as the listing heads them, the instructions with their master cycles and the MIR they
+  come from; a line and its code are lit together, a click on a C line scrolls to its code, one on its number
+  opens it in the editor. A function inlined at every call shows its copies, each with the function it is in;
+  the lines of what a function inlined are links to it. While the view is shown, a change of a source
+  (`.c`, `.h`, `.s`, an asset file, `superdevkit.toml`) starts `superdevkit build snes` quietly (not in the
+  Output panel; after the running job, if one runs), and the view marks the instructions the build added and
+  says how many went and how the worst case changed. `explorer.ts` has the logic.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
 the project's own game. Next: the studio tried by the person it is for, the Game view and the Pixels view, and the editor's next
