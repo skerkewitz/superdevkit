@@ -80,7 +80,7 @@ is the number of test methods.
 | `dampf.frontend` | 7 | 6 | 1 | | | |
 | `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
 | `dampf.exec` | 24 | 8 | 15 | 1 | | |
-| `dampf.mir` | 28 | 26 | 2 | | | |
+| `dampf.mir` | 28 | 27 | 1 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | 5 | 3 | | | |
 | `dampf.target` | 4 | 4 | | | | |
@@ -91,7 +91,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **69** | **37** | **1** | **1** | **32** |
+| **all** | **140** | **70** | **36** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -152,7 +152,7 @@ call. The four MIR gates compare whole programs and are not replaced by these (s
 | CollapseTest | 7 | a nest over a table becomes one loop | `mir/tests/collapse.rs`: the same cases | covered |
 | CompareSumTest | 3 | a 32-bit compare with a sum becomes a fit test and a 16-bit compare | `mir/tests/compare_sum.rs`: the same cases | covered |
 | ConstLoadsTest | 4 | loads from const globals fold at every width | `mir/tests/const_loads.rs`: the same cases | covered |
-| CountedLoopsTest | 10 | the loop analysis: every spelling family, 2,000 random loops in the interpreter | `mir/tests/counted_loops.rs`: the 8 fixed cases | port: the 2 random ones (`randomLoopsKeepTheirClaims`, `theRandomLoopsAreWellFormed`), with `java.util.Random` (batch 5) |
+| CountedLoopsTest | 10 | the loop analysis: every spelling family, 2,000 random loops in the interpreter | `mir/tests/counted_loops.rs`: the 10, the 2,000 random loops from the same seed through `JavaRandom`, checked on threads | covered |
 | DeadLoopsTest | 5 | loops without effect go when proved finite | `mir/tests/dead_loops.rs`: the same cases | covered |
 | GvnTest | 6 | the optimizer without inlining: loads, calls, store forwarding | `mir/tests/gvn.rs`: the same 6, through `optimizer::run_without_inlining` with the verifier after every pass; `passes.rs`: three cases of the pass alone | covered |
 | HintsTest | 2 | a `DAMPF_RANGE` check gives its range; a hint that does not hold stops the interpreter | `hints.rs` the first, `mir/tests/hints.rs` the second | covered |
@@ -226,7 +226,7 @@ oracle tests compare with clang, not with dampf.
 | Concurrently | 0 | helper: runs clang checks in a thread pool | | obsolete: `cargo test` runs tests in parallel |
 | OracleTest | 1 | the preprocessor gives clang's tokens at clang's file and line, for 177 files | dampfrPreprocessDiff (with dampf) | port: `frontend/tests/oracle.rs`; needs clang |
 | PreprocessTest | 21 | the C99 examples, `#if`, `#embed`, refused features, errors | `frontend/tests/preprocess.rs`: the same 21, with the expectations from the Java source; the 21 cases in `cases.txt` are compared with dampf | covered |
-| RandomMacros | 0 | generator of macro programs | its source is compiled into dampfrPreprocessDiff | port: `java_random.rs` already copies `java.util.Random` |
+| RandomMacros | 0 | generator of macro programs | its source is compiled into dampfrPreprocessDiff | port: `java.util.Random` is `dampfr_frontend::java_random` |
 | RandomMacrosTest | 1 | 300 seeds against clang | dampfrPreprocessDiff (with dampf) | port: needs clang |
 
 ### `dampf` (top level)
@@ -439,7 +439,8 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    went; the object check (ADR-6HGKHPAH), ObjectBounds, PassLimit, HoistedLoad; the verifier after every pass,
    Gvn, PointerParams and MirText's round trip of every exec program, and dampfrMirTextDiff and
    dampfrMirOptDiff went. CountedLoops' random loops wait for batch 5, MirText's examples for batch 8.
-5. **The random programs.** The four generators and RandomMacros with `java.util.Random`, RandomProgramTest,
+5. **The random programs.** `java.util.Random` (`dampfr_frontend::java_random`) and CountedLoops' random loops
+   (done). The four generators and RandomMacros, RandomProgramTest,
    RandomSoak and the two scripts.
 6. **The preprocessor against clang.** OracleTest and RandomMacrosTest; then dampfrPreprocessDiff goes, after
    the rest of `cases.txt` is recorded.

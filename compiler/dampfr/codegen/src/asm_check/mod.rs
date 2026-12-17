@@ -13,7 +13,6 @@
 //! as in Java: a function that starts the SPC700 finds it running in the calls after.
 
 mod inputs;
-mod java_random;
 pub mod of_program;
 
 use std::ops::Range;
@@ -22,7 +21,7 @@ use dampfr_emu::bus::Bus;
 use dampfr_emu::snes::{Snes, Stop};
 
 use crate::snes::{DATA_BANK, SECOND_VARIABLE_BANK, VARIABLES_START};
-use java_random::JavaRandom;
+use dampfr_frontend::java_random::JavaRandom;
 
 /// Master cycles for the start-up (it clears all of RAM) and for one call.
 const BOOT: i64 = 200_000_000;
@@ -114,12 +113,12 @@ impl Check<'_> {
         };
         for (k, args) in inputs::arguments(&f.params, &mut random, pointer_base).iter().enumerate() {
             let memory = self.memory(k, &mut random);
-            let registers = [(); 3].map(|_| random.below(0x1_0000) as u16);
+            let registers = [(); 3].map(|_| random.next_int_below(0x1_0000) as u16);
             let (mut c_memory, mut asm_memory) = (memory.clone(), memory.clone());
             for (p, param) in f.params.iter().enumerate() {
                 place(&mut c_memory[f.c_places[p]..], param, args[p], 0);
                 // an 8-bit parameter's high byte is undefined in the convention: not 0 here
-                place(&mut asm_memory[f.asm_places[p]..], param, args[p], random.below(256) as u8);
+                place(&mut asm_memory[f.asm_places[p]..], param, args[p], random.next_int_below(256) as u8);
             }
             let c = self.call(&c_memory, f.c, registers, f, "its C body", args)?;
             let asm = self.call(&asm_memory, f.asm, registers, f, "the assembly", args)?;
@@ -151,10 +150,10 @@ impl Check<'_> {
             memory[v.at.clone()].fill_with(|| match k {
                 1 => 0,
                 2 => 0xFF,
-                _ => random.below(256) as u8,
+                _ => random.next_int_below(256) as u8,
             });
         }
-        random.fill(&mut memory[BANK_7F + self.scratch..]);
+        random.next_bytes(&mut memory[BANK_7F + self.scratch..]);
         memory
     }
 
