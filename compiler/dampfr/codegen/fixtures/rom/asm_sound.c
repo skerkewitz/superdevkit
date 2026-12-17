@@ -4,7 +4,8 @@
  * driver a byte on port 1 with a kick on port 0, and the driver answers (v ^ $A5) + 1 on port 1 and
  * echoes the kick. In the check against the C body (docs/hints.md) the sound side keeps its state from
  * one call to the next: the C body's first call starts the driver, and every call after it, of the
- * body or of the assembly, finds it running. dampfrEmuDiff compares the audio RAM at the end.
+ * body or of the assembly, finds it running. codegen/tests/asm_sound.rs builds the ROM, runs it in
+ * dampfr-emu and checks the driver in the audio RAM, the ports and the answers.
  *
  * Not an execution test: the MIR interpreter reads 0 from every I/O register, so it would wait here
  * for ever.
