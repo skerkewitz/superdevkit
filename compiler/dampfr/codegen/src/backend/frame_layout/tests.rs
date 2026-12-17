@@ -289,3 +289,87 @@ b2_join:
     let dec = index_of(&code, "dec _g");
     assert!(code[dec + 1..].iter().any(|l| l == "lda _g"), "{code:?}");
 }
+
+/// An element of @_a at the index @_k holds, counted by `{step}`, stored to `{to}` and tested with
+/// `{pred}`; `{between}` comes before the step.
+const ELEMENT: &str = "\
+global @_k : 2
+global @_j : 2
+global @_a : 8
+global @_msg : 1
+
+func @_main() -> void {
+b0_entry:
+    %0 = load i16 @_k
+    %1 = ptradd @_a, i16 %0
+    %2 = load i8 %1
+{between}
+    %3 = add i8 %2, {step}
+    store i8 {to}, %3
+    %4 = cmp {pred} i8 %3, 0
+    br %4, b1_then, b2_end
+b1_then:
+    store i8 @_msg, 1
+    jump b2_end
+b2_end:
+    ret
+}
+";
+
+fn element(between: &str, step: &str, to: &str, pred: &str) -> dampfr_mir::mir::Module {
+    dampfr_mir::parser::parse(&ELEMENT.replace("{between}", between).replace("{step}", step)
+        .replace("{to}", to).replace("{pred}", pred))
+}
+
+#[test]
+fn an_element_at_an_index_is_stepped_with_x_and_its_test_takes_the_flags() {
+    let m = element("", "-1", "%1", "eq");
+    let l = steps_layout(&m);
+    assert_eq!(l.steps.len(), 1);
+    assert!(l.folded.contains(&instr_at(&m, "b0_entry", 2)), "the element is not loaded");
+    let code = steps_code(&m, &[]);
+    let dec = index_of(&code, "dec _a,x");
+    assert_eq!(code[dec - 2], "ldx _k");
+    assert_eq!(code[dec + 1], "bne b2_end", "Z of the DEC");
+    assert!(!code.iter().any(|l| l == "lda _a,x"), "{code:?}");
+}
+
+#[test]
+fn an_element_reached_long_is_stepped_in_a() {
+    let code = steps_code(&element("", "1", "%1", "ne"), &["_a"]);
+    let inc = index_of(&code, "inc a");
+    assert_eq!(code[inc - 1..inc + 2], ["lda f:_a,x", "inc a", "sta f:_a,x"]);
+}
+
+#[test]
+fn a_store_to_the_array_or_another_index_keeps_the_load() {
+    assert_eq!(steps_layout(&element("    store i8 @_msg, 5", "-1", "%1", "eq")).steps.len(), 1, "another variable");
+    assert!(steps_layout(&element("    store i8 @_a, 5", "-1", "%1", "eq")).steps.is_empty(), "an element of the array");
+    assert!(steps_layout(&element("    %5 = load i16 @_j\n    %6 = ptradd @_a, i16 %5", "-1", "%6", "eq"))
+        .steps.is_empty(), "stored at another index");
+}
+
+#[test]
+fn a_phi_after_the_test_of_an_element_keeps_the_load() {
+    let m = dampfr_mir::parser::parse("\
+global @_k : 2
+global @_a : 8
+
+func @_main() -> i8 {
+b0_entry:
+    %0 = load i16 @_k
+    %1 = ptradd @_a, i16 %0
+    %2 = load i8 %1
+    %3 = add i8 %2, -1
+    store i8 %1, %3
+    %4 = cmp eq i8 %3, 0
+    br %4, b1_then, b2_end
+b1_then:
+    jump b2_end
+b2_end:
+    %5 = phi i8 [b0_entry, 3], [b1_then, 9]
+    ret i8 %5
+}
+");
+    assert!(steps_layout(&m).steps.is_empty(), "the copies of the φ could load X, and the element is not loaded again");
+}

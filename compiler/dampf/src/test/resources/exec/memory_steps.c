@@ -6,7 +6,10 @@
  * greatest, the least) so that every step wraps once. Then the cases where the flags cannot be
  * taken or the step cannot be done in memory: a comparison with another constant, the value
  * used after the step, a φ copy between the step and the branch, a call or a store through a
- * pointer between the load and the step, a volatile access, a step in a loop.
+ * pointer between the load and the step, a volatile access, a step in a loop. Last the elements at
+ * a variable index (INC and DEC with X): a loop's counter in X, an index that goes into Y because X
+ * holds the counter, a local array, a field of an element, a store to the array between the load
+ * and the step, and a φ after the test.
  */
 #include <stdint.h>
 
@@ -32,6 +35,13 @@ struct actor boss = {7, 2, 0};
 uint8_t messages[24];
 uint16_t results[24];
 
+uint8_t timers[6];
+uint16_t counts[6];
+int8_t levels[6];
+uint8_t bins[8];
+uint16_t wide_bins[8];
+uint16_t indexed_zeros, indexed_others, indexed_joined;
+
 /* the shape of a timer: tested for > 0, counted down, tested for 0 */
 static void tick(uint8_t k)
 {
@@ -46,6 +56,71 @@ static void tick(uint8_t k)
 static void bump(void)
 {
     up8 = (uint8_t)(up8 + 3);
+}
+
+/* the elements at a variable index */
+static void indexed(void)
+{
+    uint8_t i;
+    for (i = 0; i < 6; i++) {
+        timers[i] = starts8[i];
+        counts[i] = starts16[5 - i];
+        levels[i] = (int8_t)starts8[(uint8_t)(i + 3) % 6];
+    }
+    /* a loop's counter in X: the timers counted down, tested for 0 */
+    for (i = 0; i < 6; i++) {
+        if (timers[i] > 0) {
+            timers[i]--;
+            if (timers[i] == 0) {
+                indexed_zeros++;
+            }
+        }
+    }
+    /* 16 bits up with != 0, signed 8 bits down with < 0 */
+    for (i = 0; i < 6; i++) {
+        counts[i]++;
+        if (counts[i] != 0) {
+            indexed_zeros += 4;
+        }
+        levels[i]--;
+        if (levels[i] < 0) {
+            indexed_zeros += 16;
+        }
+    }
+    /* an index computed in the loop: X holds the counter, the element is reached with Y */
+    for (i = 0; i < 24; i++) {
+        uint8_t b = messages[i] & 7;
+        bins[b]++;
+        wide_bins[b]--;
+        if (wide_bins[b] == 0) {
+            indexed_others++;
+        }
+    }
+    /* an element of a local array, and a field of an element, outside a loop */
+    uint8_t local[4];
+    uint8_t k = (uint8_t)(indexed_zeros & 3);
+    local[0] = timers[0]; local[1] = timers[1]; local[2] = timers[2]; local[3] = timers[3];
+    local[k]--;
+    if (local[k] == 0) {
+        indexed_others += 100;
+    }
+    uint8_t j = (uint8_t)(indexed_zeros & 1);
+    actors[j].wait--;
+    if (actors[j].wait != 0) {
+        indexed_others += 1000;
+    }
+    messages[0] = (uint8_t)(local[0] + local[1] + local[2] + local[3]);
+    /* a store to the array between the load and the step: the step uses the value read before it */
+    uint8_t old = bins[k];
+    bins[(uint8_t)(k + 1)] = 5;
+    bins[k] = (uint8_t)(old + 1);
+    /* a φ after the test: the step and the test as written */
+    uint8_t r = bins[3];
+    timers[k]--;
+    if (timers[k] == 0) {
+        r = 9;
+    }
+    indexed_joined += r;
 }
 
 void test_main(void)
@@ -166,4 +241,5 @@ void test_main(void)
             looped++;
         }
     }
+    indexed();
 }

@@ -416,7 +416,8 @@ final class FrameLayout {
     /**
      * The steps done in memory: {@code x + 1} or {@code x - 1} of the value x an i8 or i16
      * variable holds, stored right back into the variable, become one INC or DEC of the variable
-     * (in 8 bits for an i8), mapped to the store they replace. The step has no place: besides the
+     * (in 8 bits for an i8), mapped to the store they replace. The variable may be an element at
+     * an index ({@code a[i]--}): INC and DEC index with X. The step has no place: besides the
      * store it may only be read by a comparison with 0 that the block's branch makes right after
      * the store ({@link #stepTest}), and the branch takes the flags of the INC or DEC. A load of the
      * variable that only such steps read is folded (never done).
@@ -468,12 +469,12 @@ final class FrameLayout {
         Address at = address(l.op(0));
         Address to = address(s.op(0));
         return variable(at) && variable(to) && sameObject(at.base(), to.base()) && at.offset() == to.offset()
-                && unchanged(l, a, at);
+                && java.util.Objects.equals(at.index(), to.index()) && unchanged(l, a, at);
     }
 
-    /** A global or a frame slot at a constant offset: INC and DEC reach it without a pointer or an index. */
+    /** A global or a frame slot, at a constant offset or indexed by a value: INC and DEC reach it without a pointer. */
     private static boolean variable(Address at) {
-        return (at.base() instanceof Value.GlobalAddr || at.base() instanceof Value.SlotAddr) && at.index() == null;
+        return at.base() instanceof Value.GlobalAddr || at.base() instanceof Value.SlotAddr;
     }
 
     /** The same global (by its symbol) or the same frame slot. */
@@ -487,7 +488,9 @@ final class FrameLayout {
     /**
      * Whether u compares the step a with 0 as the flags of INC and DEC tell, and is fused with the
      * branch that ends the block right after the store s: Z for == and !=, N (the sign in a's
-     * width) for a signed &lt; 0 and &gt;= 0.
+     * width) for a signed &lt; 0 and &gt;= 0. For an element at an index, no successor of the block
+     * has φs: their copies could load X for a loop's counter, and the test could not load the
+     * element again.
      */
     private boolean stepTest(Instr u, Instr a, Instr.Store s) {
         if (!(u instanceof Instr.Cmp c) || !fused.contains(c) || c.op(0) != a || !(c.op(1) instanceof Value.Const k)
@@ -500,6 +503,13 @@ final class FrameLayout {
         };
         List<Instr> code = s.block().instrs();
         int k0 = code.indexOf(s);
+        if (address(s.op(0)).index() != null) {
+            for (Block next : s.block().terminator().successors()) {
+                if (!next.instrs().isEmpty() && next.instrs().getFirst() instanceof Instr.Phi) {
+                    return false;
+                }
+            }
+        }
         return flags && c.block() == s.block() && k0 + 3 == code.size() && code.get(k0 + 1) == c;
     }
 
@@ -547,7 +557,7 @@ final class FrameLayout {
         if (!sameObject(to.base(), at.base())) {
             return false;
         }
-        return to.index() != null
+        return to.index() != null || at.index() != null
                 || to.offset() < at.offset() + size && at.offset() < to.offset() + s.op(1).type().size;
     }
 
@@ -571,8 +581,16 @@ final class FrameLayout {
         if (fused.contains(i) || folded.contains(i) || i instanceof Instr.Phi) {
             return;   // read where they are used, or at the end of the predecessors
         }
-        if (steps.containsKey(i) || stepStores.contains(i)) {
-            return;   // INC or DEC on the variable itself: no value is read from a place
+        if (stepStores.contains(i)) {
+            return;   // the step wrote the variable
+        }
+        if (steps.containsKey(i)) {
+            // INC or DEC on the variable itself: no value is read from a place but the index
+            Address at = address(steps.get(i).op(0));
+            if (at.index() != null) {
+                read(at.index(), out);
+            }
+            return;
         }
         for (int k = 0; k < i.operands().size(); k++) {
             Value v = i.op(k);

@@ -201,7 +201,7 @@ ertuep _effects 27044
 ertuep _effects_vblank 2818
 ertuep _end_of_stage 40786
 ertuep _ending 1167516
-ertuep _enemies_update 1090674
+ertuep _enemies_update 1089426
 ertuep _enemy_destroyed 1000032
 ertuep _enemy_hit 1000602
 ertuep _enemy_spawn 8746
@@ -239,7 +239,7 @@ ertuep _hud_text 26570
 ertuep _huge 6826
 ertuep _in_box 506
 ertuep _item_spawn 3118
-ertuep _items_update 34406
+ertuep _items_update 34106
 ertuep _kettle_collide 1138452
 ertuep _kettle_update 78096
 ertuep _load_stage_gfx 15588
@@ -256,7 +256,7 @@ ertuep _objects_clear 72186
 ertuep _organ 31052
 ertuep _overlap 654
 ertuep _part_spawn 1148
-ertuep _parts_update 13668
+ertuep _parts_update 11556
 ertuep _path_at 7390
 ertuep _picture 1702742
 ertuep _place_chairs 26228
@@ -551,7 +551,7 @@ metasprite _commit_registers 12694
 metasprite _dma0 582
 metasprite _dma_source 398
 metasprite _game_init 22394
-metasprite _game_tick 195462
+metasprite _game_tick 194790
 metasprite _game_vblank 14230
 metasprite _main -1
 metasprite _sdevkit__frame -1
@@ -883,9 +883,9 @@ schach _sdevkit_vram_fill 724
 schach _search_clear 417900
 schach _search_run -1
 schach _search_start -1
-schach _set_fen 479896
-schach _set_start 480038
-schach _setup_from_board 264086
+schach _set_fen 476056
+schach _set_start 476198
+schach _setup_from_board 260246
 schach _sfx_dsp -1
 schach _sfx_entries 258982
 schach _sfx_upload -1
@@ -925,8 +925,8 @@ spelling copy copy_ptr_end 11344
 spelling copy copy_u16 11344
 spelling copy copy_u8 11344
 spelling copy copy_while_n 11344
-spelling field-arrays fields_u16 8684
-spelling field-arrays fields_u8 8684
+spelling field-arrays fields_u16 7148
+spelling field-arrays fields_u8 7148
 spelling fill-words fill_do 6472
 spelling fill-words fill_i16 6526
 spelling fill-words fill_ptr_end 6526
@@ -951,11 +951,11 @@ spelling search find_ptr 15260
 spelling search find_return_i16 15014
 spelling search find_return_u16 15014
 spelling search find_return_u8 15014
-spelling struct-fields struct_down 9434
-spelling struct-fields struct_ptr 9644
-spelling struct-fields struct_ptr_count 9644
-spelling struct-fields struct_u16 9644
-spelling struct-fields struct_u8 9644
+spelling struct-fields struct_down 7898
+spelling struct-fields struct_ptr 8108
+spelling struct-fields struct_ptr_count 8108
+spelling struct-fields struct_u16 8108
+spelling struct-fields struct_u8 8108
 spelling sum-bound-128 i16_down 20200
 spelling sum-bound-128 i16_up 20986
 spelling sum-bound-128 u16_down 20200

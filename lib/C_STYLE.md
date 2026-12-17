@@ -225,7 +225,7 @@ Measured 2026-12-17 (worst case of the timing report, code generator from MIR).
 
 | Rule | This | master cycles | is | than this | master cycles |
 | --- | --- | ---: | --- | --- | ---: |
-| `fast-array-per-field` | `move_array_per_field` | 8,684 | faster | `move_array_of_structs` | 9,644 |
+| `fast-array-per-field` | `move_array_per_field` | 7,148 | faster | `move_array_of_structs` | 8,108 |
 | `fast-const-table` | `classify_by_table` | 304 | faster | `classify_by_chain` | 694 |
 | `fast-multiply-bytes` | `multiply_bytes` | 398 | faster | `multiply_words` | 894 |
 | `fast-pointer-walk-bound` | `nearest_by_pointer` | 11,214 | faster | `nearest_by_index` | 86,618 |
@@ -238,7 +238,7 @@ Measured 2026-12-17 (worst case of the timing report, code generator from MIR).
 | `same-list-of-offsets` | `pairs_by_offsets` | 97,012 | same | `pairs_by_counter` | 95,780 |
 | `same-loop-form` | `loop_for` | 32,564 | same | `loop_while` | 32,564 |
 | `same-named-temporary` | `with_temporary` | 304 | same | `inline_expression` | 304 |
-| `same-pointer-walk` | `move_by_pointer` | 9,644 | same | `move_by_index` | 9,644 |
+| `same-pointer-walk` | `move_by_pointer` | 8,108 | same | `move_by_index` | 8,108 |
 | `slow-32-bit` | `add_32` | 594 | slower | `add_16` | 212 |
 | `slow-compare-sum` | `compare_sum` | 588 | slower | `compare_sum_narrowed` | 480 |
 | `slow-divide-variable` | `divide_variables` | 5,442 | slower | `divide_constant` | 112 |

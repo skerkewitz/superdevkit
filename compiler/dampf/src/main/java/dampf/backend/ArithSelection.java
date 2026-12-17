@@ -71,18 +71,30 @@ final class ArithSelection {
 
     /**
      * A step by 1 in memory ({@link FrameLayout#steps}): INC or DEC of the variable itself, in 8
-     * bits for an i8. INC and DEC have no long form: a variable reached long is loaded, stepped in
-     * A and stored, in the same width. Either way N and Z are the step's, for its comparison with 0.
+     * bits for an i8, and of an element at an index with X. INC and DEC have no long form and no
+     * absolute,Y form: a variable reached long is loaded, stepped in A and stored, in the same
+     * width, and so is an element whose index cannot go into X because X holds a loop's counter
+     * (with Y; {@link SelectionPlan#otherIndex} admits no counter in X where the element is in the
+     * direct page or reached long). Either way N and Z are the step's, for its comparison with 0.
      */
     void memoryStep(Instr.Bin b) {
         FrameLayout.Address a = sel.memory.address(sel.layout.steps.get(b).op(0));
-        LOperand.Mem at = sel.fixed(a.base(), a.offset());
+        LOperand.Mem f = sel.fixed(a.base(), a.offset());
         String m = b.type().signed(((Value.Const) b.op(1)).bits()) == 1 ? "inc" : "dec";
         boolean bytes = b.type() == MType.I8;
+        boolean inA = f.width() == LOperand.Width.LONG;
         if (bytes) {
             sel.ins("sep", "#$20");
         }
-        if (at.width() == LOperand.Width.LONG) {
+        LOperand at = f;
+        if (a.index() != null) {
+            // INC and DEC have no absolute,Y form: with m fixedAt indexes with X, with LDA it may take Y
+            Value ix = Selection.throughCopies(a.index());
+            boolean x = sel.xResident.containsKey(ix) || sel.xSteps.containsKey(ix) || sel.xTaken == null;
+            at = sel.memory.fixedAt(a, 0, x && !inA ? m : "lda");
+            inA |= at instanceof LOperand.Mem mem && mem.index() == LOperand.Index.Y;
+        }
+        if (inA) {
             sel.ins("lda", at);
             sel.ins(m, Selection.A);
             sel.ins("sta", at);
