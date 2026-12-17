@@ -465,3 +465,53 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .map-picture .bad { color: var(--warning); }
 .map-settings .map-value select { max-width: 170px; }
 .map-slot button { align-self: flex-start; }
+
+/* the Explorer view (ExplorerView.tsx) */
+.explorer-list { flex: 1; overflow: auto; display: flex; flex-direction: column; }
+.explorer-list .toolbar { display: flex; align-items: baseline; gap: 6px; }
+.explorer-filter { display: flex; align-items: center; gap: 6px; padding: 4px 8px; }
+.explorer-filter input[type=text], .explorer-filter input:not([type]) { flex: 1; min-width: 0; }
+.explorer-filter label { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.explorer-list ul { list-style: none; margin: 0; padding: 0; }
+.explorer-list li { display: flex; align-items: baseline; gap: 6px; padding: 2px 8px; cursor: pointer; font-size: 13px; }
+.explorer-list li:hover { background: var(--hover); }
+.explorer-list li.selected { background: var(--selected); color: var(--primary); }
+.explorer-name { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.explorer-name.kit { color: var(--text-muted); }
+.explorer-tag { font-size: 10px; color: var(--secondary); border: 1px solid var(--border); border-radius: 3px; padding: 0 3px; }
+.explorer-list li .note { margin-left: auto; white-space: nowrap; font-family: var(--mono); }
+.explorer-lab { flex: 1; display: flex; flex-direction: column; padding: 8px 12px; min-height: 0; overflow: hidden; }
+.explorer-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.explorer-head h2 { margin: 0; font: 600 16px var(--mono); }
+.explorer-bounds { font-family: var(--mono); font-size: 13px; }
+.explorer-delta.better { color: var(--success-bright); }
+.explorer-delta.worse { color: var(--danger-text); }
+.explorer-status { margin-left: auto; font-size: 12px; color: var(--text-muted); }
+.explorer-status.stale { color: var(--warning); }
+.explorer-note { margin: 4px 0 0; }
+.explorer-failed { background: var(--danger-soft); color: var(--danger-text); padding: 6px 8px; border-radius: 4px; font-size: 12px; white-space: pre-wrap; max-height: 160px; overflow: auto; }
+.explorer-sides { flex: 1; display: flex; gap: 12px; min-height: 0; margin-top: 8px; }
+.explorer-c, .explorer-asm { flex: 1; overflow: auto; background: var(--sunken); border-radius: 6px; padding: 6px 0; font: 12px/1.5 var(--mono); min-width: 0; }
+.explorer-c { flex: 0.8; }
+.explorer-cline { display: flex; gap: 8px; padding: 0 8px; cursor: pointer; white-space: pre; }
+.explorer-cline.nocode { color: var(--text-muted); }
+.explorer-cline.lit, .explorer-block.lit { background: var(--primary-soft); }
+.explorer-lineno { width: 40px; flex: none; text-align: right; color: var(--text-faint); background: none; border: none; padding: 0; font: inherit; cursor: pointer; }
+.explorer-lineno:hover:not(:disabled) { color: var(--primary); text-decoration: underline; }
+.explorer-lineno:disabled { cursor: inherit; }
+.explorer-cline code { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.explorer-cost, .explorer-cyc { color: var(--text-muted); white-space: nowrap; }
+.explorer-copy + .explorer-copy { border-top: 1px solid var(--divider); margin-top: 8px; padding-top: 4px; }
+.explorer-caller { padding: 2px 8px 4px; color: var(--secondary); }
+.explorer-block { padding: 2px 0; }
+.explorer-bhead { display: flex; gap: 8px; padding: 0 8px; color: var(--primary); white-space: pre; }
+.explorer-block.other .explorer-bhead { color: var(--secondary); }
+.explorer-where { min-width: 40px; text-align: right; }
+.explorer-bhead code { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.explorer-op { display: flex; padding: 0 8px 0 56px; white-space: pre; }
+.explorer-op code { flex: 1; }
+.explorer-op.label { padding-left: 48px; color: var(--secondary); }
+.explorer-op.note { color: var(--text-faint); }
+.explorer-op.directive { color: var(--text-muted); }
+.explorer-op.added { background: rgba(126, 224, 138, 0.14); box-shadow: inset 3px 0 var(--success-bright); }
+.explorer-block.other .explorer-op { opacity: 0.75; }

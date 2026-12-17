@@ -79,6 +79,15 @@ them itself) and the sprite file with `PUT /api/files`. It imports Aseprite's fi
 reading their bytes with `GET /api/files`. Whether the build takes a sprite file is the Game view's
 check, as for every asset file.
 
+## The Explorer view's build
+
+The compiler explorer (ADR-6HGBK23G) shows what the last `superdevkit build snes` wrote: `src/explorer.rs`
+reads the newest timing report of `build/snes` and its listing (`NAME.s`, or its parts `NAME_1.s`,
+`NAME_2.s`, ... for a ROM of several modules), cuts the listing into functions and C lines, and gives the page
+paths of the project, or of the kit from `lib/` or `include/` on. A function inlined at every call has no
+section; the report's note names its lines, and its copies are the runs of those lines in its callers. The
+page asks for the build itself, a job with `quiet`.
+
 ## The project folder is the studio's world
 
 Every path of the API is relative to the project folder and made of plain names: no `..`, no `.`, no
@@ -112,8 +121,8 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 | `DELETE /api/entries/<path>` | removes the file, or the folder with all it holds (a link itself, not where it leads) |
 | `POST /api/move` | `{"from", "to"}`: renames or moves; nothing may be at `to` |
 | `GET /api/events` | server-sent events: `change`, a JSON list of the paths that changed on disk; `job-start` (the job), `job-line` (`{"id", "line"}`), `job-end` (`{"id", "exit", "stopped"}`); `lost` when the page fell behind and should read files and job again |
-| `GET /api/jobs` | the current or last job, `{"id", "command", "target", "running", "exit", "stopped", "lines"}` (its last 5,000 lines); `null` before the first |
-| `POST /api/jobs` | `{"command": "build"\|"run", "target", "debug"}`: starts it; 409 while one runs, 503 without the kit's command |
+| `GET /api/jobs` | the current or last job, `{"id", "command", "target", "running", "exit", "stopped", "quiet", "lines"}` (its last 5,000 lines); `null` before the first |
+| `POST /api/jobs` | `{"command": "build"\|"run", "target", "debug", "quiet"}`: starts it; 409 while one runs, 503 without the kit's command. `quiet`: the Explorer view's build, whose output the pages do not open |
 | `POST /api/jobs/stop` | stops the running job and what it started; 404 if none runs |
 | `POST /api/sfx/sample` | `{"file", "rate", "treble", "gain", "trim", "volume"}` (dB in steps of 0.5): the WAV converted, `{"source", "pitch", "rate", "bytes", "blocks", "frames", "clipped", "filters", "samples", "seconds", "snr", "input", "played"}`; 422 for a file that is no WAV the converter reads |
 | `POST /api/sfx/check` | `{"path", "text"}`: the `sfx.json` at `path`, or `text` in its place, checked as the build checks it: `{"read", "errors", "lines", "bytes", "space", "entries", "songs", "effects"}`, the errors with `path:line` |
@@ -121,6 +130,8 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 | `GET /api/map/files` | the project's level files, `[{"path", "name", "listed"}]`: every `*.map.json` not in a hidden folder, `build`, `node_modules` or `target`, the name of its header, and whether `[levels]` lists it |
 | `GET /api/map/picture?path=` | a PNG of the project, or a sprite file's sheet, its shown layers flattened (ADR-6HFKQTGA): `{"width", "height", "palette", "pixels"}`, the palette as `[r, g, b, a]` a colour (null when it has none), the pixels as base64, a byte a pixel when it has a palette, else four; 422 for a file that is no PNG the build reads |
 | `POST /api/game/check` | `{"texts": {path: text}}`: the asset files of `[assets]` checked as the build checks them, each text in place of its file: `{"files", "error", "menus"}`; `files` the asset files' paths, `error` the build's first mistake as it prints it (`path:line: text`) or null, `menus` `{"entries", "maps", "graphics", "songs", "buttons"}`, the entries `[{"name", "kind", "asks", "text", "from"}]` (`kind` condition, value or action; `from` the header, or "built in"), the maps `[{"name", "file", "cells", "objects"}]` |
+| `GET /api/explorer` | the functions of the last SNES build: `{"listing", "built", "functions"}`, the listing's files (null before the first build), when it was written (ms since 1970), and each function's `{"label", "name", "file", "first", "last", "best", "worst", "note", "inlined", "hot"}` |
+| `GET /api/explorer/function?label=` | one function: `{"function", "source", "copies"}`, its C lines `[{"line", "text"}]`, and its code, a copy a function inlined at every call has in a caller: `[{"caller", "blocks"}]`, a block a C line `{"file", "line", "text", "cost", "code"}`, `code` its instructions, labels, directives and MIR `[{"kind", "text", "cycles"}]`; 404 for a function the build does not have |
 | `GET /api/pixels/files` | what the Pixels view draws: `{"folders", "sprites", "pictures", "aseprite"}`, the folders of `[assets]`, the sprite files (`*.sprite.json`), the PNGs, `[{"path", "width", "height", "indexed"}]`, and Aseprite's files (`*.aseprite`, `*.ase`), of the project, not in a hidden folder, `build`, `node_modules` or `target` |
 | `GET /game/<path>` | the project's web build, `build/web` (`/game/` is its `index.html`), never cached; without the token, since the page loads its own files |
 

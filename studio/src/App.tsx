@@ -4,7 +4,8 @@
  * build is a tab too. The Sound view has the sound explorer and the BRR Lab (SoundLab.tsx) on the project's
  * sfx.json; the Maps view the level explorer and the Map Lab (MapLab.tsx) on a level file; the Game view the
  * game's asset files, its scenes and kinds of actor, as pages (GameView.tsx); the Pixels view the pixel art
- * editor on the sprite files and pictures (PixelView.tsx). Everything goes through the server's API; what changes on disk (an agent writing, the build)
+ * editor on the sprite files and pictures (PixelView.tsx); the Explorer view a function of the project beside the code
+ * the last SNES build made of it, built again on a change while it is shown (ExplorerView.tsx). Everything goes through the server's API; what changes on disk (an agent writing, the build)
  * and what a job prints reach the page by its events, so the tree, the open files, the Lab and the output
  * stay current.
  *
@@ -16,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Api, ApiError, type Job, type ProjectInfo } from './api';
 import { assetOf } from './assets';
 import { Editor, type Goto } from './Editor';
+import { ExplorerLab, ExplorerList, useExplorer, type Cursor } from './ExplorerView';
 import { GameExplorer, GameLab, useGame, type GameText } from './GameView';
 import { MapExplorer, MapLab, useMaps } from './MapLab';
 import { spawnsOf } from './maps';
@@ -47,7 +49,7 @@ interface OpenFile {
   goto?: Goto;
 }
 
-type View = 'project' | 'sound' | 'maps' | 'game' | 'pixels';
+type View = 'project' | 'sound' | 'maps' | 'game' | 'pixels' | 'explorer';
 
 const decoder = new TextDecoder();
 
@@ -73,6 +75,12 @@ export function App({ api }: { api: Api }) {
   const [selected, setSelected] = useState<{ path: string; dir: boolean }>({ path: '', dir: true });
   const [refresh, setRefresh] = useState({ count: 0, dirs: new Set<string>() as ReadonlySet<string> });
   const [job, setJob] = useState<Job | null>(null);
+  // the Explorer view's builds, which the Output panel does not show
+  const [quietJob, setQuietJob] = useState<Job | null>(null);
+  const takeJob = useCallback((j: Job | null) => (j?.quiet ? setQuietJob(j) : setJob(j)), []);
+  const busy = Boolean(job?.running || quietJob?.running);
+  // where the editor's cursor was last: the Explorer view opens at its function
+  const cursor = useRef<Cursor | null>(null);
   const [outputOpen, setOutputOpen] = useState(false);
   const [target, setTarget] = useState('web');
   // rises with every web build that is shown, so the game's frame loads it anew
@@ -87,13 +95,13 @@ export function App({ api }: { api: Api }) {
   const report = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
 
   useEffect(() => {
-    api.job().then(setJob).catch(() => {});
+    api.job().then(takeJob).catch(() => {});
     api.project().then(setProject).catch((e) => {
       setError(e instanceof ApiError && e.status === 401
         ? 'The studio does not know this page: open the address superdevkit-studio printed.'
         : `The studio's server does not answer: ${(e as Error).message}`);
     });
-  }, [api]);
+  }, [api, takeJob]);
 
   const readFile = useCallback(async (path: string): Promise<Omit<OpenFile, 'revision' | 'onDisk' | 'tab'>> => {
     const bytes = await api.read(path);
@@ -140,18 +148,27 @@ export function App({ api }: { api: Api }) {
 
   useEffect(() => api.watch({
     change: changed,
-    jobStart: (started) => { setJob(started); setOutputOpen(true); },
-    jobLine: (id, line) => setJob((j) => (j && j.id === id ? { ...j, lines: [...j.lines, line] } : j)),
+    jobStart: (started) => {
+      takeJob(started);
+      if (!started.quiet) setOutputOpen(true);
+    },
+    jobLine: (id, line) => {
+      const add = (j: Job | null) => (j && j.id === id ? { ...j, lines: [...j.lines, line] } : j);
+      setJob(add);
+      setQuietJob(add);
+    },
     jobEnd: (id, exit, stopped) => {
-      setJob((j) => (j && j.id === id ? { ...j, running: false, exit, stopped } : j));
+      const end = (j: Job | null) => (j && j.id === id ? { ...j, running: false, exit, stopped } : j);
+      setJob(end);
+      setQuietJob(end);
       if (showWhenBuilt.current === id) {
         showWhenBuilt.current = null;
         if (exit === 0 && !stopped) showGame();
       }
     },
-    lost: () => { changed(['']); api.job().then(setJob).catch(() => {}); },
+    lost: () => { changed(['']); api.job().then(takeJob).catch(() => {}); },
     connected: setConnected,
-  }), [api, changed, showGame]);
+  }), [api, changed, showGame, takeJob]);
 
   const startJob = async (command: 'build' | 'run') => {
     try {
@@ -356,6 +373,11 @@ export function App({ api }: { api: Api }) {
 
   // the Pixels view: a sprite file or a picture, which it reads and writes itself
   const pixels = usePixels({ api, active: view === 'pixels', refresh, onError: fail });
+
+  // the Explorer view: a function of the last SNES build; its builds on a change are quiet
+  const explorer = useExplorer({
+    api, active: view === 'explorer', refresh, job: quietJob, busy, onStarted: setQuietJob, cursor: cursor.current, onError: fail,
+  });
   const draw = (path: string) => {
     setView('pixels');
     pixels.open(path);
@@ -386,21 +408,21 @@ export function App({ api }: { api: Api }) {
         <span className="project">{project?.name ?? '…'}</span>
         {project && (
           <div className="run-controls">
-            <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Target" disabled={job?.running}>
+            <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Target" disabled={busy}>
               {targets(project.desktop).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
             </select>
             <button
               onClick={() => void startJob('build')}
-              disabled={!project.superdevkit || job?.running}
+              disabled={!project.superdevkit || busy}
               title={project.superdevkit ? `superdevkit build ${target}` : 'The server found no superdevkit command'}
             >Build</button>
             <button
               className="primary"
               onClick={() => void startJob('run')}
-              disabled={!project.superdevkit || job?.running}
+              disabled={!project.superdevkit || busy}
               title={target === 'web' ? 'Build for the web and play it in the Game tab' : `superdevkit run ${target}`}
             >▶ Run</button>
-            <button onClick={() => void stopJob()} disabled={!job?.running} title="Stop the build, or the game it started">■ Stop</button>
+            <button onClick={() => void stopJob()} disabled={!busy} title="Stop the build, or the game it started">■ Stop</button>
           </div>
         )}
         <span className={`status ${connected ? 'up' : 'down'}`} title={connected ? 'Changes on disk arrive' : 'No connection to the server'}>
@@ -436,6 +458,11 @@ export function App({ api }: { api: Api }) {
             onClick={() => setView('pixels')}
             title="Pixels: draw the sprites and pictures, and animate the sprites"
           >✎{pixels.dirty && <span className="activity-dot" aria-label="not saved" />}</button>
+          <button
+            className={view === 'explorer' ? 'on' : ''}
+            onClick={() => setView('explorer')}
+            title="Explorer: a function's C beside the code the compiler made of it"
+          >⚙</button>
         </nav>
         <aside className="sidebar">
           {view === 'sound' && sound && <SoundExplorer sound={sound} />}
@@ -443,6 +470,7 @@ export function App({ api }: { api: Api }) {
           {view === 'maps' && <MapExplorer maps={maps} dirty={dirtyMaps} onOpen={setMapPath} />}
           {view === 'game' && <GameExplorer game={game} dirty={dirtyGame} api={api} onError={fail} />}
           {view === 'pixels' && <PixelExplorer pixels={pixels} />}
+          {view === 'explorer' && <ExplorerList explorer={explorer} />}
           {view === 'project' && <>
           <div className="toolbar">
             <button onClick={() => void create(false)} title="New file">+ File</button>
@@ -537,6 +565,7 @@ export function App({ api }: { api: Api }) {
             </div>
           )}
           {view === 'pixels' && <PixelLab pixels={pixels} api={api} files={pixels.files} />}
+          {view === 'explorer' && <ExplorerLab explorer={explorer} onPlace={(path, line) => void open(path, line)} />}
           {view === 'project' && <>
           <nav className="tabs">
             {tabs.map((t) => (
@@ -569,6 +598,7 @@ export function App({ api }: { api: Api }) {
                   goto={current.goto}
                   onChange={(text) => setText(current.path, text)}
                   onSave={() => void save(current.path)}
+                  onCursor={(line) => { cursor.current = { path: current.path, line }; }}
                 />
               )}
               {current.kind.view === 'image' && (

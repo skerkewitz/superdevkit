@@ -169,7 +169,10 @@ Later, bigger pieces (an ADR when decided):
   ([studio-pixel-editor.md](studio-pixel-editor.md)), of which four are built: the Pixels view, which draws
   pictures and sprite files in layers and animates the sprites, the sprite file, whose sheet the build makes
   of its layers (ADR-6HE1YR61), the import of Aseprite's files (ADR-6HE5WV09), and selections, shading and
-  frames moved; next what the artist asks for; and the explorer. Every release has the studio, started by
+  frames moved; next what the artist asks for; and the Explorer view, a function of the project beside the
+  code of the last build, built again on a change while it is shown (ADR-6HGBK23G; step 1 of the
+  [brainstorm](archive/brainstorm/studio-compiler-explorer_2026-12-17.md), built; step 2, the function measured in
+  the emulator, comes later). Every release has the studio, started by
   `superdevkit studio` (ADR-6HEFQG2N). Open: when `tools/brr_lab.html` and `tools/map_lab.html` go, the room the songs of Krautrecker's leave for the effects
   in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
 - **Map Lab, the next steps.** The level editor ([tools/map_lab.md](../tools/map_lab.md)) handles the

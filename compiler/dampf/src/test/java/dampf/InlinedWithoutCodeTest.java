@@ -41,7 +41,8 @@ class InlinedWithoutCodeTest {
         }
         assertTrue(labelled(r, "_big") && labelled(r, "_test_main"), "what is called keeps its code");
         String report = Files.readString(tmp.resolve("inl.timing.txt"));
-        assertTrue(report.contains("_clamp   (" + Compiler.INLINED_EVERYWHERE + ")"), report);
+        // and says where it is, from its definition to its closing brace: its copies are under these lines
+        assertTrue(report.contains("_clamp   (" + Compiler.INLINED_EVERYWHERE + "; inlined_everywhere.c:12-15)"), report);
         assertFalse(String.join("\n", r.assembly()).contains(".proc _clamp"), "no body in the assembly");
         Compiler.Result kept = Compiler.compile(new Compiler.Options(List.of(PROGRAM), List.of(), List.of(), "test_main",
                 tmp.resolve("kept.sfc"), Map.of(), Compiler.Backend.MIR).withInlinedCode(true));

@@ -29,6 +29,9 @@ pub struct JobRequest {
     /// `--debug`: -O0, and on the web the debug view (F1)
     #[serde(default)]
     pub debug: bool,
+    /// a build the compiler explorer asked for when a file was saved: the pages do not open their output for it
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 /// A job, as the pages see it.
@@ -42,6 +45,8 @@ pub struct JobInfo {
     pub exit: Option<i32>,
     /// whether it was stopped from the studio
     pub stopped: bool,
+    /// asked for by the compiler explorer, not by a person (JobRequest's quiet)
+    pub quiet: bool,
     pub lines: Vec<String>,
 }
 
@@ -141,6 +146,7 @@ impl Jobs {
             running: true,
             exit: None,
             stopped: false,
+            quiet: request.quiet,
             lines: vec![format!("$ superdevkit {}", arguments.join(" "))],
         };
         state.job = Some(job.clone());
