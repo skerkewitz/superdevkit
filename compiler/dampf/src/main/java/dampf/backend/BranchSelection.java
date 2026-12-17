@@ -279,6 +279,9 @@ final class BranchSelection {
             if (sel.nzStep != s) {
                 // φ copies came after the step: the variable again, in the step's width
                 FrameLayout.Address a = sel.memory.address(sel.layout.steps.get(s).op(0));
+                if (a.index() != null) {
+                    throw new IllegalStateException("φ copies after the step of an element (FrameLayout.stepTest)");
+                }
                 boolean bytes = s.type() == MType.I8;
                 if (bytes) {
                     sel.ins("sep", "#$20");

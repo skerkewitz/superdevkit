@@ -480,7 +480,8 @@ impl FrameLayout {
 
     /// The steps done in memory: `x + 1` or `x - 1` of the value x an i8 or i16 variable holds,
     /// stored right back into the variable, become one INC or DEC of the variable (in 8 bits for an
-    /// i8). The step has no place: besides the store it may only be read by a comparison with 0
+    /// i8); the variable may be an element at an index (`a[i]--`), which INC and DEC index with X.
+    /// The step has no place: besides the store it may only be read by a comparison with 0
     /// that the block's branch makes right after the store ([`Self::step_test`]), and the branch
     /// takes the flags of the INC or DEC. A load of the variable that only such steps read is
     /// folded (never done). Java: `findSteps`.
@@ -492,7 +493,7 @@ impl FrameLayout {
                 if matches!(f.nodes[a.0].op, Op::Bin(_))
                     && matches!(f.nodes[s.0].op, Op::Store { .. })
                     && self.step(f, ranges, a, s)
-                    && readers[&a].iter().all(|&u| u == s || self.step_test(f, u, a, s))
+                    && readers[&a].iter().all(|&u| u == s || self.step_test(f, ranges, u, a, s))
                 {
                     self.steps.insert(a, s);
                     self.step_stores.insert(s);
@@ -535,13 +536,15 @@ impl FrameLayout {
         let at = self.address(f, ranges, &ln.ops[0]);
         let to = self.address(f, ranges, &sn.ops[0]);
         variable(&at) && variable(&to) && same_object(&at.base, &to.base) && at.offset == to.offset
-            && self.unchanged(f, ranges, l, a, &at)
+            && at.index == to.index && self.unchanged(f, ranges, l, a, &at)
     }
 
     /// Whether `u` compares the step `a` with 0 as the flags of INC and DEC tell, and is fused with
     /// the branch that ends the block right after the store `s`: Z for == and !=, N (the sign in
-    /// a's width) for a signed < 0 and >= 0. Java: `stepTest`.
-    fn step_test(&self, f: &Function, u: InstrId, a: InstrId, s: InstrId) -> bool {
+    /// a's width) for a signed < 0 and >= 0. For an element at an index, no successor of the block
+    /// has φs: their copies could load X for a loop's counter, and the test could not load the
+    /// element again. Java: `stepTest`.
+    fn step_test(&self, f: &Function, ranges: &Ranges, u: InstrId, a: InstrId, s: InstrId) -> bool {
         let un = &f.nodes[u.0];
         let Op::Cmp(pred) = un.op else { return false };
         if !self.fused.contains(&u) || un.ops[0] != Value::Instr(a) {
@@ -552,6 +555,14 @@ impl FrameLayout {
         let sb = f.nodes[s.0].block.expect("a store in a block");
         let code = &f.blocks[sb.0].instrs;
         let k0 = code.iter().position(|&i| i == s).expect("the store in its block");
+        if self.address(f, ranges, &f.nodes[s.0].ops[0]).index.is_some() {
+            let terminator = f.terminator(sb).expect("a block ends with a terminator");
+            for next in f.successors_of(terminator) {
+                if f.blocks[next.0].instrs.first().is_some_and(|i| matches!(f.nodes[i.0].op, Op::Phi { .. })) {
+                    return false;
+                }
+            }
+        }
         flags && un.block == Some(sb) && k0 + 3 == code.len() && code[k0 + 1] == u
     }
 
@@ -598,7 +609,8 @@ impl FrameLayout {
         if !same_object(&to.base, &at.base) {
             return false;
         }
-        to.index.is_some() || to.offset < at.offset + size && at.offset < to.offset + n.ops[1].ty(f).size()
+        to.index.is_some() || at.index.is_some()
+            || to.offset < at.offset + size && at.offset < to.offset + n.ops[1].ty(f).size()
     }
 
     // -------------------------------------------------- liveness
@@ -659,8 +671,16 @@ impl FrameLayout {
         if self.fused.contains(&iid) || self.folded.contains(&iid) || matches!(n.op, Op::Phi { .. }) {
             return; // read where they are used, or at the end of the predecessors
         }
-        if self.steps.contains_key(&iid) || self.step_stores.contains(&iid) {
-            return; // INC or DEC on the variable itself: no value is read from a place
+        if self.step_stores.contains(&iid) {
+            return; // the step wrote the variable
+        }
+        if let Some(&store) = self.steps.get(&iid) {
+            // INC or DEC on the variable itself: no value is read from a place but the index
+            let at = self.address(f, ranges, &f.nodes[store.0].ops[0]);
+            if let Some(index) = &at.index {
+                self.read_value(f, index, out);
+            }
+            return;
         }
         for (k, v) in n.ops.iter().enumerate() {
             if k == 0 && matches!(n.op, Op::Load { .. } | Op::Store { .. }) {
@@ -867,10 +887,10 @@ fn offset_sum(f: &Function, ranges: &Ranges, qid: InstrId) -> Option<OffsetIndex
     }
 }
 
-/// A global or a frame slot at a constant offset: INC and DEC reach it without a pointer or an
-/// index. Java: `variable`.
+/// A global or a frame slot, at a constant offset or indexed by a value: INC and DEC reach it without
+/// a pointer. Java: `variable`.
 fn variable(at: &Address) -> bool {
-    matches!(at.base, Value::GlobalAddr(_) | Value::SlotAddr(_)) && at.index.is_none()
+    matches!(at.base, Value::GlobalAddr(_) | Value::SlotAddr(_))
 }
 
 /// The same global (by its symbol) or the same frame slot. Java: `sameObject`.

@@ -16,7 +16,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A variable counted by 1 in its memory ({@link FrameLayout#steps}): x + 1 or x - 1 of the value
- * a load read from a global or a frame slot, stored right back, is one INC or DEC of the variable,
+ * a load read from a global or a frame slot (at a constant offset or at an index), stored right
+ * back, is one INC or DEC of the variable,
  * and a comparison of the result with 0 at the branch right after takes the flags it set. The
  * rule's conditions, each with the program that just misses it, and the code it gives. The values
  * are checked against gcc by the execution test {@code exec/memory_steps.c}.
@@ -211,5 +212,89 @@ class MemoryStepsTest {
         List<String> code = code(m, Set.of());
         int dec = code.indexOf("dec _g");
         assertTrue(dec >= 0 && code.subList(dec + 1, code.size()).contains("lda _g"), code.toString());
+    }
+
+    /** An element of @_a at the index @_k holds, counted by step and tested with pred, then a store in between. */
+    private static final String ELEMENT = """
+            global @_k : 2
+            global @_j : 2
+            global @_a : 8
+            global @_msg : 1
+
+            func @_main() -> void {
+            b0_entry:
+                %%0 = load i16 @_k
+                %%1 = ptradd @_a, i16 %%0
+                %%2 = load i8 %%1
+            %s
+                %%3 = add i8 %%2, %s
+                store i8 %s, %%3
+                %%4 = cmp %s i8 %%3, 0
+                br %%4, b1_then, b2_end
+            b1_then:
+                store i8 @_msg, 1
+                jump b2_end
+            b2_end:
+                ret
+            }
+            """;
+
+    private static MModule element(String between, String step, String to, String pred) {
+        return MirParser.parse(ELEMENT.formatted(between, step, to, pred));
+    }
+
+    @Test
+    void anElementAtAnIndexIsSteppedWithXAndItsTestTakesTheFlags() throws Exception {
+        MModule m = element("", "-1", "%1", "eq");
+        FrameLayout l = layout(m);
+        assertEquals(Set.of(value(m, 3)), l.steps.keySet());
+        assertTrue(l.folded.contains(value(m, 2)), "the element is not loaded");
+        List<String> code = code(m, Set.of());
+        int dec = code.indexOf("dec _a,x");
+        assertTrue(dec > 0, code.toString());
+        assertEquals("ldx _k", code.get(dec - 2));
+        assertEquals("bne b2_end", code.get(dec + 1), "Z of the DEC");
+        assertFalse(code.contains("lda _a,x"), code.toString());
+    }
+
+    @Test
+    void anElementReachedLongIsSteppedInA() throws Exception {
+        List<String> code = code(element("", "1", "%1", "ne"), Set.of("_a"));
+        int inc = code.indexOf("inc a");
+        assertTrue(inc > 0, code.toString());
+        assertEquals(List.of("lda f:_a,x", "inc a", "sta f:_a,x"), code.subList(inc - 1, inc + 2));
+    }
+
+    @Test
+    void aStoreToTheArrayOrAnotherIndexKeepsTheLoad() {
+        assertEquals(1, layout(element("    store i8 @_msg, 5", "-1", "%1", "eq")).steps.size(), "another variable");
+        assertTrue(layout(element("    store i8 @_a, 5", "-1", "%1", "eq")).steps.isEmpty(), "an element of the array");
+        assertTrue(layout(element("    %5 = load i16 @_j\n    %6 = ptradd @_a, i16 %5", "-1", "%6", "eq"))
+                .steps.isEmpty(), "stored at another index");
+    }
+
+    @Test
+    void aPhiAfterTheTestOfAnElementKeepsTheLoad() {
+        MModule m = MirParser.parse("""
+                global @_k : 2
+                global @_a : 8
+
+                func @_main() -> i8 {
+                b0_entry:
+                    %0 = load i16 @_k
+                    %1 = ptradd @_a, i16 %0
+                    %2 = load i8 %1
+                    %3 = add i8 %2, -1
+                    store i8 %1, %3
+                    %4 = cmp eq i8 %3, 0
+                    br %4, b1_then, b2_end
+                b1_then:
+                    jump b2_end
+                b2_end:
+                    %5 = phi i8 [b0_entry, 3], [b1_then, 9]
+                    ret i8 %5
+                }
+                """);
+        assertTrue(layout(m).steps.isEmpty(), "the copies of the φ could load X, and the element is not loaded again");
     }
 }

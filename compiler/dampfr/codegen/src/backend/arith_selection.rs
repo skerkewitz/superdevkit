@@ -173,27 +173,41 @@ pub fn inc_dec<C: SelectionCtx>(ctx: &C, iid: InstrId) -> Option<String> {
 }
 
 /// A step by 1 in memory ([`crate::backend::frame_layout::FrameLayout::steps`]): INC or DEC of
-/// the variable itself, in 8 bits for an i8. INC and DEC have no long form: a variable reached long
-/// is loaded, stepped in A and stored, in the same width. Either way N and Z are the step's, for
-/// its comparison with 0. Java: `memoryStep`.
+/// the variable itself, in 8 bits for an i8, and of an element at an index with X. INC and DEC have
+/// no long form and no absolute,Y form: a variable reached long is loaded, stepped in A and stored,
+/// in the same width, and so is an element whose index cannot go into X because X holds a loop's
+/// counter (with Y; `selection_plan::other_index` admits no counter in X where the element is in
+/// the direct page or reached long). Either way N and Z are the step's, for its comparison with 0.
+/// Java: `memoryStep`.
 pub fn memory_step(sel: &mut crate::backend::selection::Selection, iid: InstrId) {
     let store = sel.layout.steps[&iid];
     let a = sel.address(&sel.function.nodes[store.0].ops[0].clone());
-    let at = sel.fixed(&a.base, a.offset).expect("a step's variable is at a fixed address");
+    let f = sel.fixed(&a.base, a.offset).expect("a step's variable is at a fixed address");
     let instr = &sel.function.nodes[iid.0];
     let Value::Const { bits, .. } = instr.ops[1] else { panic!("a step adds a constant") };
     let m = if instr.ty.signed(bits) == 1 { "inc" } else { "dec" };
     let bytes = instr.ty == MType::I8;
+    let mut in_a = f.width == Width::Long;
     let width = || Some(LOperand::Imm(Imm::new("$20")));
     if bytes {
         sel.ins("sep", width());
     }
-    if at.width == Width::Long {
-        sel.ins("lda", Some(LOperand::Mem(at.clone())));
+    let mut at = LOperand::Mem(f);
+    if let Some(index) = &a.index {
+        // INC and DEC have no absolute,Y form: with m fixed_at indexes with X, with LDA it may take Y
+        let ix = through_copies(index, &sel.function).clone();
+        let x = matches!(ix, Value::Instr(i) if sel.x_resident.contains_key(&i) || sel.x_steps.contains_key(&i))
+            || sel.x_taken.is_none();
+        at = crate::backend::memory_selection::fixed_at(sel, &a, 0, if x && !in_a { m } else { "lda" })
+            .expect("a step's variable is at a fixed address");
+        in_a |= matches!(&at, LOperand::Mem(mem) if mem.index == Index::Y);
+    }
+    if in_a {
+        sel.ins("lda", Some(at.clone()));
         sel.ins(m, Some(LOperand::Acc(crate::lir::Acc)));
-        sel.ins("sta", Some(LOperand::Mem(at)));
+        sel.ins("sta", Some(at));
     } else {
-        sel.ins(m, Some(LOperand::Mem(at)));
+        sel.ins(m, Some(at));
     }
     if bytes {
         sel.ins("rep", width());

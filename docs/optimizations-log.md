@@ -2789,3 +2789,40 @@ The work per tick of the examples (`dev/bench_examples.sh`):
 The geometric mean is 0.9984 (`mandelbrot_handrolled` is the same as `mandelbrot`). Of the static
 worst cases in `cost-baseline.txt`, 38 fell and one rose: Schach's `make_null` by 2 master cycles,
 a function inlined into its callers whose own code is not in the ROM.
+
+## An element at an index counted by 1 in its memory (2026-12-17, on the examples)
+
+The step in memory above took only a variable at a constant offset. It now also takes an element of
+a global or a frame array at an index, `a[i]--` or `actors[j].wait++`, when the load and the store
+use the same index and nothing may write the array between them: `INC` and `DEC` have an
+absolute,X and a direct page,X form. Where X holds a loop's counter and the index is another value,
+the element is loaded, stepped in A and stored with Y, as before, since neither instruction has an
+absolute,Y form; a long element is stepped in A as a long variable is. A test of the element for 0
+right after takes the flags as for a variable, but only where no successor of the block has φs:
+their copies could load X, and the branch could not load the element again. In Er-Tüp the
+counters in the fields of its enemies, shots and parts (`enemies[i].timer--` and its kind) are now
+one `INC` or `DEC` with X, and so is the countdown of the sound effects' voices in the library.
+
+The work per tick of the examples (`dev/bench_examples.sh`):
+
+| Example | before | after | ratio |
+| --- | ---: | ---: | ---: |
+| catchme | 45,307 | 45,286 | 0.9995 |
+| ertuep | 125,564 | 124,459 | 0.9912 |
+| gruft | 128,054 | 128,054 | 1.0000 |
+| hello | 79,854 | 79,854 | 1.0000 |
+| mandelbrot | 74,259 | 74,259 | 1.0000 |
+| metasprite | 207,065 | 206,365 | 0.9966 |
+| mode7 | 10,418 | 10,418 | 1.0000 |
+| modes | 52,809 | 52,809 | 1.0000 |
+| music | 5,843 | 5,843 | 1.0000 |
+| schach | 357,665 | 357,267 | 0.9989 |
+| steinschlag | 70,242 | 70,244 | 1.0000 |
+| studio-catchme | 40,612 | 40,610 | 1.0000 |
+
+The geometric mean is 0.9988. Steinschlag's 2 master cycles more come from a word element tested
+for 0 and then counted down: A holds it from the test, and the old `ADC #$FFFF` and `STA` (58) were
+cheaper than `DEC` of the element (62). A global word has the same shape since the entry above. A
+step whose value A holds from a test would be cheapest as `DEC A` and `STA` (52), for a variable and
+for an element: that is not done yet. Of the static worst cases in `cost-baseline.txt`, 14 fell and
+none rose.

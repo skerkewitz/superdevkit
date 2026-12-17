@@ -339,6 +339,9 @@ pub fn compare_and_branch(
             if sel.nz_step != Some(*s) {
                 // φ copies came after the step: the variable again, in the step's width
                 let a = sel.address(&sel.function.nodes[store.0].ops[0].clone());
+                if a.index.is_some() {
+                    panic!("φ copies after the step of an element (FrameLayout::step_test)");
+                }
                 let bytes = sel.function.nodes[s.0].ty == MType::I8;
                 if bytes {
                     sel.ins("sep", Some(LOperand::Imm(sel_mod::width_imm())));
