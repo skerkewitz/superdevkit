@@ -3,7 +3,7 @@ import {
   addChoice, addField, addSheet, addValue, asRules, changePaletteNames, copyPalette, deleteChoice, deleteField, deleteKind, deleteLevel,
   deletePalette, deleteType, deleteValue, drawingOf, duplicateLevel, freeName, moveKind, moveLevel, newKind, newLevel, newLevelFile, newType,
   renameChoice, renameField, renameKind, renamePalette, renameType, renameValue, replaceInLevel, resizeLevel, setChar, setDrawing, setLine,
-  setLook, setRange, setSnap, setValueRange, shifted, slotsOf, snesColour, toggleMirror, turnNeighbour, usesOfPalette, usesOfSheet,
+  setLook, setRange, setSnap, setValueRange, shifted, slotsOf, snesColour, takesBlocks, toggleMirror, turnNeighbour, usesOfPalette, usesOfSheet,
   type Rule,
 } from './mapEdit';
 import type { MapDoc, MapObject, ObjectType } from './maps';
@@ -158,6 +158,11 @@ describe('pictures and palettes', () => {
     expect(usesOfSheet(d, 'maze')).toEqual(['wall', 'floor', 'a palette']);
     expect(usesOfSheet(d, 'sprites')).toEqual(['cat']);
     expect(usesOfSheet(d, 'big_hall')).toEqual([]);
+    // only a sheet whose blocks become tiles has to be a multiple of 8
+    expect([takesBlocks(d, 'maze'), takesBlocks(d, 'sprites'), takesBlocks(d, 'big_hall')]).toEqual([true, true, false]);
+    d.kinds[0].palette = 'big_hall';
+    expect(usesOfSheet(d, 'big_hall')).toEqual(['a palette']);
+    expect(takesBlocks(d, 'big_hall')).toBe(false);
   });
 
   it('turns colours as the SNES has them', () => {

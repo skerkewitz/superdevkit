@@ -322,6 +322,20 @@ export function usesOfSheet(doc: MapDoc, name: string): string[] {
   return list;
 }
 
+/**
+ * Whether a kind, a type of object or the layer behind takes blocks from the sheet: then its pixels become tiles,
+ * and it has to be a multiple of 8 pixels wide and high. A sheet that only gives its colours (a palette strip of
+ * 16 x 1) need not be.
+ */
+export function takesBlocks(doc: MapDoc, name: string): boolean {
+  if (doc.kinds.some((k) => k.sheet === name)) return true;
+  for (const o of Object.values(typesIn(doc))) {
+    const pictures = [o, ...Object.values(o.fields ?? {}).flatMap((f) => (Array.isArray(f) ? [] : Object.values(f)))];
+    if (pictures.some((p) => p.sheet === name)) return true;
+  }
+  return (doc.behind as Behind | undefined)?.pictures.some((p) => p.sheet === name) ?? false;
+}
+
 /** Adds the picture at `file` as a sheet, named after it; returns the name. */
 export function addSheet(doc: MapDoc, file: string): string {
   const taken = [...Object.keys(doc.sheets ?? {}), ...Object.keys(doc.palettes ?? {})];
