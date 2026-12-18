@@ -8,7 +8,7 @@ edition = "2024"
 
 [dependencies]
 superdevkit-json = { path = "../json" }
-miniz_oxide = "0.8"
+superdevkit-gfx = { path = "../gfx" }
 
 [[bin]]
 name = "superdevkit-map"

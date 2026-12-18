@@ -665,6 +665,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "superdevkit-gfx"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+ "tempfile",
+]
+
+[[package]]
 name = "superdevkit-json"
 version = "0.1.0"
 
@@ -672,7 +680,7 @@ version = "0.1.0"
 name = "superdevkit-map"
 version = "0.1.0"
 dependencies = [
- "miniz_oxide",
+ "superdevkit-gfx",
  "superdevkit-json",
  "tempfile",
 ]

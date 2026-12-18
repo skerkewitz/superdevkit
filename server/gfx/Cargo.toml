@@ -1,0 +1,21 @@
+# The kit's pictures in Rust (server/gfx/README.md): its PNG reader, and PNG to SNES tiles and colours as
+# C, as `superdevkit png` does in Java (cli/src/main/java/superdevkit/gfx), byte for byte. The level converter
+# and the asset compiler read their pictures with it; the program superdevkit-gfx is the command line of the
+# converter.
+[package]
+name = "superdevkit-gfx"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+miniz_oxide = "0.8"
+
+[[bin]]
+name = "superdevkit-gfx"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -81,9 +81,9 @@ their `@Test`, `@ParameterizedTest` and `@TestFactory`, sizes from the 0.12.1 re
 | Main | 418 | the command line: eight subcommands, `--version`, help, usage, the exit codes 0, 1, 2 and 130 | MainTest (6) | the studio's `main.rs` parses its own flags by hand | port: `cli/src/main.rs`, by hand (open question 4); the help and usage texts word for word |
 | AtomicWrite | 36 | writes a file beside its target and renames it over | through the converters' tests | twice: `write_atomically` in the programs `superdevkit-sfx` and `superdevkit-map` | merge: one function in the command; the two copies go with those programs |
 | Json | 212 | the JSON reader of `sfx.json` and the level files, every value with its line | through SfxTest and MapToCTest | `json` (407 lines) | exists |
-| gfx.ConvertException | 8 | a picture the converter cannot take | | | port: an error type in `superdevkit-gfx` |
-| gfx.Png | 156 | the kit's PNG reader | Png2SnesTest | `map/src/png.rs`, with the Java's messages | merge: the Rust stays, moved to `superdevkit-gfx` |
-| gfx.Png2Snes | 277 | `superdevkit png`: tiles of 2, 4 and 8 bits, palettes, mode 7 | Png2SnesTest (9) | nothing | port: `superdevkit-gfx`, held to the Java by a gate on every picture of the examples, as `studioMapDiff` holds the level converter |
+| gfx.ConvertException | 8 | a picture the converter cannot take | | | done (step 2): the message as the error of `superdevkit-gfx`'s functions, as in the other converters |
+| gfx.Png | 156 | the kit's PNG reader | Png2SnesTest | `gfx/src/png.rs`, with the Java's messages | done (step 2): the Rust moved to `superdevkit-gfx`; `superdevkit_map::png` names it there |
+| gfx.Png2Snes | 277 | `superdevkit png`: tiles of 2, 4 and 8 bits, palettes, mode 7 | Png2SnesTest (9) | `gfx` (the program `superdevkit-gfx`), held by `studioPngDiff` | done (step 2): `studioPngDiff` runs both converters on every picture of the examples and of `dev/` and on the cases in `server/gfx/tests/cases`, in every mode |
 | map.MapToC | 824 | `superdevkit map`: a level file to a C header | MapToCTest (5) | `map` (1,540 lines), held by `studioMapDiff` | exists |
 | sfx.Wav, Brr, Conversion, Sfx | 943 | `superdevkit sfx`: WAV to BRR, the C and the header, the room in the audio RAM | SfxTest (9) | `sfx` (1,395 lines), held by `studioSfxDiff` and the golden BRR files | exists |
 | sfx.Krautrecker | 272 | the songs of `[sound] music`: their zips read and checked, the effects placed after them, `music_bank` written | KrautreckerTest (7) | `sfx/src/bank.rs` has the room the songs leave, not the reading | port: `superdevkit-sfx`, with a reader of zip files on `miniz_oxide`, which the crates already use |
@@ -115,7 +115,7 @@ their `@Test`, `@ParameterizedTest` and `@TestFactory`, sizes from the 0.12.1 re
 | SourceStampTest | 91 | 4 | port, with SourceStamp |
 | DampfrBuildTest | 169 | 2 | drop at the switch: it compares the Java command's build with dampf and with dampfr, and the Rust command has only dampfr. The gate below holds the switch, ExamplesTest what comes after. The Windows job of CI, which runs it, runs the gate's SNES part instead |
 | WebTest | 33 | 2 | port: finding emcc on Windows |
-| Png2SnesTest | 359 | 9 | port: `superdevkit-gfx` |
+| Png2SnesTest | 359 | 9 | done (step 2): `server/gfx/tests/png2snes.rs`, test for test; the Java's goes at the switch |
 | MapToCTest | 260 | 5 | covered: `server/map/tests` has its level and its mistakes; what is missing is ported with the switch |
 | SfxTest | 353 | 9 | covered: `server/sfx/tests/golden.rs` and the cases of `tests/errors`; the half that holds the BRR Lab's JavaScript to the Java under Node holds it to the Rust instead |
 | KrautreckerTest | 149 | 7 | port, with Krautrecker |
@@ -266,7 +266,8 @@ replaces it. "Batch N" is a batch of the test port.
    reading half of ProjectTest), and the studio's `paths.rs` reading through it (the `toml` crate goes).
    Then `superdevkit-gfx` (the PNG reader moved, Png2Snes ported with Png2SnesTest, a gate on every
    example's pictures), and Krautrecker in `superdevkit-sfx` with KrautreckerTest. Three pull requests;
-   any order.
+   any order. `superdevkit-gfx` is done: the crate in `server/gfx`, the program `superdevkit-gfx` and the gate
+   `studioPngDiff`, which goes with the Java at the switch as `studioSfxDiff` and `studioMapDiff` do.
 3. **The command's first part.** `cli/` becomes a crate: `--version`, help, usage, `png`, `map`, `sfx`,
    `gen` with its steps (`before`, the conversions, the asset compiler linked, the music), `--plan`,
    `--dry-run`, `--verbose`. `commandDiff` starts, with `gen` on every example and the command lines that
@@ -277,8 +278,8 @@ replaces it. "Batch N" is a batch of the test port.
    `win64` and `web`; the kit's tests run once on the Rust command (a Gradle switch, `-Pcommand=rust`), in CI.
 6. **`run`, `serve`, `studio`, `init`.** The gate adds `init` and the `--plan` of `run`.
 7. **The switch.** `installDist` puts the Rust `superdevkit` into `bin/`; the Java of `cli/` goes, with
-   `commandDiff`, `studioSfxDiff`, `studioMapDiff`, DampfrBuildTest, the programs `superdevkit-sfx`,
-   `superdevkit-map` and `superdevkit-game`, and the version from `dampf.Main`. The command's remaining tests
+   `commandDiff`, `studioSfxDiff`, `studioMapDiff`, `studioPngDiff`, DampfrBuildTest, the programs `superdevkit-sfx`,
+   `superdevkit-map`, `superdevkit-gfx` and `superdevkit-game`, and the version from `dampf.Main`. The command's remaining tests
    come as Rust. From here a release's command needs no Java; `bin/dampf` and `dev/replay.sh` still do.
 8. **The tools on the player** (after batch 8): `superdevkit replay` and `superdevkit profile`, the
    benchmark's program, `dev/replay.sh` and `dev/bench_examples.sh` on them, the book's `java -cp` line
