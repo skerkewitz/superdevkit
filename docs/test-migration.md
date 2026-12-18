@@ -236,17 +236,17 @@ oracle tests compare with clang, not with dampf.
 | AsmDeclarationTest | 8 | `DAMPF_ASM` end to end: linked, timed, checked against its C body, banks, `--replace` | `codegen/tests/asm_functions.rs`, `asm_attr.rs`; the C-body check only in the gates | port: `codegen/tests/asm_check.rs` |
 | BudgetTest | 5 | `DAMPF_BUDGET`: within, near, over, no worst case, on a definition | `timing_report/tests.rs`, `driver/tests.rs`; `codegen/tests/driver.rs`: on a definition | covered |
 | ConfigFileTest | 7 | argument files | `codegen/tests/argument_file.rs`: the same 7 | covered |
-| DesktopIsolationTest | 3 | desktop and web builds give a game only the console API | nothing | kit; uses the command, not dampf |
-| DesktopStartOptionsTest | 5 | the desktop program's options | nothing | kit; uses `dampf.emu.ExampleCheck.parse` |
-| ExamplesTest | 1 | the 12 examples build, have no overflow warning and play their `check.txt` in the emulator; desktop and web play the same | dampfrExamplesDiff (with dampf) | kit, but the compiler's main end-to-end test; calls dampf through the command, and ExampleCheck |
+| DesktopIsolationTest | 3 | desktop and web builds give a game only the console API | nothing | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); uses the command, not dampf |
+| DesktopStartOptionsTest | 5 | the desktop program's options | nothing | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); uses `dampf.emu.ExampleCheck.parse` |
+| ExamplesTest | 1 | the 12 examples build, have no overflow warning and play their `check.txt` in the emulator; desktop and web play the same | dampfrExamplesDiff (with dampf) | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); but the compiler's main end-to-end test; calls dampf through the command, and ExampleCheck |
 | InlinedOuterLoopTest | 1 | an outer loop's index stays in a register | dampfrRomDiff, dampfrLirDiff | port |
 | InlinedWithoutCodeTest | 2 | a function inlined at every call has no code but its timing row | `driver/tests.rs` the row and budget | port: the label and code checks |
-| IrqCheckTest | 3 | `dev/irq_check` plays the same on all platforms | nothing | kit; calls dampf through ExamplesTest |
+| IrqCheckTest | 3 | `dev/irq_check` plays the same on all platforms | nothing | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); calls dampf through ExamplesTest |
 | IrqWindowTest | 6 | the IRQ window's room and errors, end to end | `irq_window/tests.rs`: 9; the end-to-end messages only in the gates | port |
 | LibraryDefinesTest | 1 | `--lib` files get no `-D` but `SDEVKIT_SRAM_SIZE` | `codegen/tests/driver.rs`: the same case, built by `dampfr build` | covered |
-| ModesPictureTest | 1 | Mesen's pictures of `examples/modes` equal the desktop's | nothing | kit; needs Mesen |
-| MusicCheckTest | 2 | `dev/music_check` plays the same; the driver in the emulator | nothing | kit; the second part could run in dampfr-emu once it reports port writes |
-| PublishedDataTest | 2 | `dev/publish_check` plays the same; the store order of the ready byte | nothing | kit; the store order is a codegen test to port (unclear where it belongs) |
+| ModesPictureTest | 1 | Mesen's pictures of `examples/modes` equal the desktop's | nothing | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); needs Mesen |
+| MusicCheckTest | 2 | `dev/music_check` plays the same; the driver in the emulator | nothing | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); the second part could run in dampfr-emu once it reports port writes |
+| PublishedDataTest | 2 | `dev/publish_check` plays the same; the store order of the ready byte | nothing | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); the store order is a codegen test to port (unclear where it belongs) |
 | SchachTest | 3 | three test programs of Schach against clang | nothing | port: needs `dampfr build`, clang, a run to the `dampf_done` label |
 | VersionTest | 1 | `Main.version()` is the build's | `dampfrVersion` | covered |
 
@@ -262,9 +262,9 @@ oracle tests compare with clang, not with dampf.
 | InterruptTest | 9 | NMI, the V and H timers, the I flag, on hand-assembled ROMs | `emu/tests/interrupts.rs`: the same 9, through `Snes::run_with`, `scanline()` and `vblanks()` | covered |
 | MappingTest | 4 | LoROM, save RAM, HiROM | `emu/tests/mapping.rs`: the LoROM and save RAM cases | covered; HiROM is dropped from dampfr-emu (ADR-6HBXCFGN) |
 | MultiplierTest | 3 | the multiplier's timing | `emu/tests/multiplier.rs`: the same 3 | covered |
-| RachaelDriverTest | 1 | Krautrecker's driver on Rachael against a Mesen recording | | kit; no dampf |
-| RachaelDspTest | 2 | Rachael's DSP against blargg's | | kit; no dampf |
-| RachaelSpc700Test | 3 | Rachael's SPC700 against dampf's | | kit; its oracle becomes dampfr-emu's SPC700 |
+| RachaelDriverTest | 1 | Krautrecker's driver on Rachael against a Mesen recording | | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); no dampf |
+| RachaelDspTest | 2 | Rachael's DSP against blargg's | | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); no dampf |
+| RachaelSpc700Test | 3 | Rachael's SPC700 against dampf's | | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); its oracle becomes dampfr-emu's SPC700 |
 | SramTest | 3 | `--sram N`: the header, the checksum, the macro | `asm/src/rom/mod.rs`, `driver/tests.rs` most of it | port: without `--sram`, the `#if`, the complement |
 
 The Java single-step tests download their suites from the moving `main` branch, and only with `-PcpuTests`,
@@ -278,28 +278,28 @@ cache; the Rust tests run them in every build.
 |---|---:|---|---|
 | DebugCallsTest | 1 | the debug view's calls cost nothing on the SNES | port: `codegen/tests/`; compares two dampfr builds |
 | LibCostTest | 1 | the cost column of `lib/README.md` (69 rows) is what the timing report says | port: the column is already the stored answer |
-| LibApiTest | 4 | every function of the console API is defined and in the table | kit |
-| LibDocTest | 2 | every declaration has its Doxygen comment | kit |
-| LibNamesTest | 2 | every public name starts with `sdevkit_` | kit; reads `dampf.h` from dampf's resources |
-| RachaelSoundTest | 1 | Rachael's voice against the BRR Lab's | kit |
-| RachaelTest | 8 | Rachael as the SNES | kit; `rachael_test.c` lies in dampf's test folder |
-| SnesHardwareGuideTest | 1 | `lib/SNES_HARDWARE.md` names real functions | kit |
-| SplashTest | 1 | the splash screen's course | kit |
-| BookSources | 0 | the program behind `stampBook` and `checkBook` | kit; the release needs it |
-| BookSourcesTest | 5 | stale pages are found | kit |
-| AdrTest | 8 | the decision records and every citation | kit; does not read `.rs` files today |
-| MainTest | 6 | the command's usage and `--version` | kit; takes the version from `dampf.Main` |
-| MainAccess | 0 | helper | kit |
-| ProjectTest | 25 | `superdevkit.toml`, the plans of every target, finding dampfr | kit; about 5 of the tests compile with dampf |
-| DampfrBuildTest | 2 | `build snes` writes the same with dampfr as with dampf | kit; its whole reference is dampf |
-| SourceStampTest | 4 | a stamped installation sees changed sources | kit; the stamp covers `compiler/dampf` |
-| TomlTest | 2 | the TOML reader | kit |
-| WebTest | 2 | finding emcc on Windows | kit |
-| Png2SnesTest | 9 | `superdevkit png` | kit |
-| MapToCTest | 4 | `superdevkit map` | kit |
-| SfxTest | 9 | `superdevkit sfx` | kit |
-| KrautreckerTest | 7 | Krautrecker's songs | kit |
-| BrrLabTest | 1 | the labs' Playwright tests | kit |
+| LibApiTest | 4 | every function of the console API is defined and in the table | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder) |
+| LibDocTest | 2 | every declaration has its Doxygen comment | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder) |
+| LibNamesTest | 2 | every public name starts with `sdevkit_` | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); reads `dampf.h` from dampf's resources |
+| RachaelSoundTest | 1 | Rachael's voice against the BRR Lab's | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder) |
+| RachaelTest | 8 | Rachael as the SNES | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); `rachael_test.c` lies in dampf's test folder |
+| SnesHardwareGuideTest | 1 | `lib/SNES_HARDWARE.md` names real functions | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder) |
+| SplashTest | 1 | the splash screen's course | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder) |
+| BookSources | 0 | the program behind `stampBook` and `checkBook` | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); the release needs it |
+| BookSourcesTest | 5 | stale pages are found | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder) |
+| AdrTest | 8 | the decision records and every citation | kit, [its row in the command plan](command-in-rust.md#the-kits-tests-in-dampfs-test-folder); does not read `.rs` files today |
+| MainTest | 6 | the command's usage and `--version` | kit, [its row in the command plan](command-in-rust.md#the-commands-tests); takes the version from `dampf.Main` |
+| MainAccess | 0 | helper | kit, [its row in the command plan](command-in-rust.md#the-commands-tests) |
+| ProjectTest | 29 | `superdevkit.toml`, the plans of every target, finding dampfr | kit, [its row in the command plan](command-in-rust.md#the-commands-tests); about 5 of the tests compile with dampf |
+| DampfrBuildTest | 2 | `build snes` writes the same with dampfr as with dampf | kit, [its row in the command plan](command-in-rust.md#the-commands-tests); its whole reference is dampf |
+| SourceStampTest | 4 | a stamped installation sees changed sources | kit, [its row in the command plan](command-in-rust.md#the-commands-tests); the stamp covers `compiler/dampf` |
+| TomlTest | 2 | the TOML reader | kit, [its row in the command plan](command-in-rust.md#the-commands-tests) |
+| WebTest | 2 | finding emcc on Windows | kit, [its row in the command plan](command-in-rust.md#the-commands-tests) |
+| Png2SnesTest | 9 | `superdevkit png` | kit, [its row in the command plan](command-in-rust.md#the-commands-tests) |
+| MapToCTest | 5 | `superdevkit map` | kit, [its row in the command plan](command-in-rust.md#the-commands-tests) |
+| SfxTest | 9 | `superdevkit sfx` | kit, [its row in the command plan](command-in-rust.md#the-commands-tests) |
+| KrautreckerTest | 7 | Krautrecker's songs | kit, [its row in the command plan](command-in-rust.md#the-commands-tests) |
+| BrrLabTest | 1 | the labs' Playwright tests | kit, [its row in the command plan](command-in-rust.md#the-commands-tests) |
 
 Two of the command's converters already have a Rust port in the studio's server, held to the Java byte for
 byte: the sound converter (`server/sfx`, ADR-6HBDC88Z) and the level converter (`server/map`, ADR-6HBMHPER).
@@ -410,8 +410,10 @@ dampfr-emu drops HiROM (ADR-6HBXCFGN).
    back with the compiler's ROM layout if a game ever needs functions or constant objects over 32 KB.
 7. **What stays Java until the command is Rust.** The command's own tests are kit. Either the command builds
    with dampfr and calls ExampleCheck in Rust before dampf goes, or `dampf.emu` and the tools stay as a
-   small Java project until the command is rewritten. Proposal: the first, because ExampleCheck has to be
-   ported anyway.
+   small Java project until the command is rewritten. Answered by the order of
+   [the command plan](command-in-rust.md#the-order-of-the-pull-requests): the command builds with dampfr
+   only from its switch to Rust (step 7), which comes before batch 10. If batch 10 is ready first, one small
+   pull request decouples the Java command from dampf.
 
 ## The order of the port pull requests
 
@@ -449,12 +451,16 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    front-end cases that need gcc (ConversionWarningTest), IrqWindowTest, InterruptContextsTest's emulator part,
    AsmDeclarationTest, InlinedOuterLoop, InlinedWithoutCode, MultiplyByConstant, SwitchTable's program, SramTest.
 8. **ExampleCheck in dampfr-emu.** The player, SoundLog, the port listener; ExampleCheckMainTest,
-   ReferenceFunctionsTest, ExamplesTimingTest, SchachTest, ExampleBenchTest. The command's tests switch to
-   dampfr and dampfr's ExampleCheck; then dampfrExamplesDiff goes.
+   ReferenceFunctionsTest, ExamplesTimingTest, SchachTest, ExampleBenchTest; then dampfrExamplesDiff goes.
+   The kit's tests on ExampleCheck move to `cli/tests/` after it (step 9 of
+   [the command plan](command-in-rust.md#the-order-of-the-pull-requests)).
 9. **The references.** Recorded while dampf is still there: the hashes and `cost-baseline.txt`
    (BackendOutputTest), the refused programs' output, the rest of `cases.txt`, the argument cases. Then
    dampfrRomDiff, dampfrLirDiff and the other code gates, dampfrRefusedDiff and dampfrArgumentsDiff go.
-10. **Moving the files out of `compiler/dampf`**, the kit's tests that live there, BookSources, AdrTest
-    (with `.rs` files), then deleting dampf.
+10. **Moving the files out of `compiler/dampf`**, the kit's tests that live there, BookSources and AdrTest
+    into `xtask` (AdrTest with `.rs` files), then deleting dampf. It waits for two steps of
+    [the command plan](command-in-rust.md#the-order-of-the-pull-requests): `dampf mir`, `bench` and
+    `profile` in dampfr (step 10), and the switch to the Rust command (step 7), since it deletes the jar the
+    Java command builds with.
 
 Batches 1 and 2 can run in parallel with each other; 4 to 8 all wait for 3.
