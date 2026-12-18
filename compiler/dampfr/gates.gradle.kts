@@ -345,20 +345,41 @@ val dampfrSingleStepSuites = tasks.register("dampfrSingleStepSuites") {
     }
 }
 
+// Where llvm-cov is there, always in CI, dampfr's tests run once for dampfrTest and dampfrOwnCoverage: dampfrTest
+// runs them with counters, in the profile coverage (unoptimized: optimized, the counts move; compiler/dampfr/
+// Cargo.toml) and a target folder of their own (build/dampfrOwnCoverage/target), and dampfrOwnCoverage reads the
+// counts. Without llvm-cov dampfrTest runs them plainly, a little optimized, and dampfrOwnCoverage is skipped (not
+// in CI).
+val ownCoverageDir = layout.buildDirectory.dir("dampfrOwnCoverage")
+val testsCounted = providers.provider { llvmTools() != null }
+// the programs of the tests, without the doc tests, which rustdoc builds without counters
+val testPrograms = arrayOf("test", "--profile", "coverage", "--workspace", "--lib", "--bins", "--tests", "--no-run",
+    "--message-format=json")
+// (%8m: the processes add their counts to eight files instead of writing one each)
+fun countedEnvironment(dir: File) = mapOf("RUSTFLAGS" to "-C instrument-coverage", "CARGO_TARGET_DIR" to dir.resolve("target").path,
+    "LLVM_PROFILE_FILE" to dir.resolve("counts/%8m.profraw").path)
+
 // dampfrTest: the unit tests of the five crates, with the checks of a debug build: there Rust checks every
 // calculation for an overflow, which the release build that the other tasks run does not. The profile is optimized
 // a little (compiler/dampfr/Cargo.toml), which keeps those checks. The single-step suites must be there.
 val dampfrTest = tasks.register("dampfrTest") {
     val log = layout.buildDirectory.file("dampfrTest/output.txt")
-    description = "Runs dampfr's unit tests with the checks of a debug build (cargo test)"
+    description = "Runs dampfr's unit tests with the checks of a debug build (cargo test), with counters if llvm-cov is there"
     dependsOn(dampfrSingleStepSuites)
     inputs.files(dampfrSources())
     inputs.property("rust", rustVersion)
+    inputs.property("counted", testsCounted)
     outputs.file(log)
+    outputs.dir(ownCoverageDir.map { it.dir("counts") })
     onlyIf { cargoAvailable() }
     doLast {
-        val exit = cargo(log.get().asFile, "test", "--workspace", "--no-fail-fast",
-            environment = mapOf("DAMPFR_SINGLE_STEP" to singleStepRoot.path))
+        val dir = ownCoverageDir.get().asFile
+        val counted = testsCounted.get()
+        if (counted) {
+            dir.resolve("counts").also { it.deleteRecursively(); it.mkdirs() }
+        }
+        val exit = cargo(log.get().asFile, "test", *(if (counted) arrayOf("--profile", "coverage") else arrayOf()), "--workspace", "--no-fail-fast",
+            environment = mapOf("DAMPFR_SINGLE_STEP" to singleStepRoot.path) + if (counted) countedEnvironment(dir) else mapOf())
         val lines = log.get().asFile.readLines()
         val failed = lines.filter { it.startsWith("test ") && it.endsWith("FAILED") }.map { it.split(" ")[1] }
         println()
@@ -466,16 +487,17 @@ val dampfrTestsApart = tasks.register("dampfrTestsApart") {
 // dampfrOwnCoverage: the share of each crate's lines that dampfr's own tests run: `cargo test` alone, without the
 // programs of the tasks below, which check what they run only by comparing with dampf (ADR-6HBRXJ9A). No crate
 // may fall below its floor in compiler/dampfr/coverage-floors.txt; a pull request that adds tests raises the floor
-// of its crate to what it reached. The tests run in the same profile as dampfrTest's with counters, in a target folder of its own
-// (build/dampfrOwnCoverage/target). Without llvm-cov the task is skipped, but not in CI.
+// of its crate to what it reached. It reads the counts of dampfrTest's run, which has counters where llvm-cov is
+// there. Without llvm-cov the task is skipped, but not in CI.
 val dampfrOwnCoverage = tasks.register("dampfrOwnCoverage") {
     val floorsFile = dampfrWorkspace.file("coverage-floors.txt").asFile
-    val work = layout.buildDirectory.dir("dampfrOwnCoverage")
+    val work = ownCoverageDir
     val summary = layout.buildDirectory.file("dampfrOwnCoverage/summary.txt")
     group = "verification"
     description = "Checks that dampfr's own tests run as much of each crate as compiler/dampfr/coverage-floors.txt asks"
-    dependsOn(dampfrSingleStepSuites)
+    dependsOn(dampfrTest)
     inputs.files(dampfrSources())
+    inputs.files(dampfrTest)
     inputs.property("rust", rustVersion)
     outputs.file(summary)
     onlyIf {
@@ -492,18 +514,13 @@ val dampfrOwnCoverage = tasks.register("dampfrOwnCoverage") {
     doLast {
         val (profdata, cov) = llvmTools()!!
         val dir = work.get().asFile
-        val counts = dir.resolve("counts").also { it.deleteRecursively(); it.mkdirs() }
-        // (%8m: the processes add their counts to eight files instead of writing one each)
-        val environment = mapOf("RUSTFLAGS" to "-C instrument-coverage", "CARGO_TARGET_DIR" to dir.resolve("target").path,
-            "LLVM_PROFILE_FILE" to counts.resolve("%8m.profraw").path, "DAMPFR_SINGLE_STEP" to singleStepRoot.path)
-        val log = dir.resolve("cargo.txt")
-        val test = arrayOf("test", "--workspace", "--lib", "--bins", "--tests")
-        // (with the single-step suites, which dampfrSingleStepSuites downloads at fixed commits, ADR-6HED5ARN)
-        if (cargo(log, *test, "--no-fail-fast", environment = environment) != 0) {
-            throw GradleException("dampfrOwnCoverage: cargo test failed; dampfrTest says which test, $log all of it")
+        val counts = dir.resolve("counts")
+        if (counts.listFiles().isNullOrEmpty()) {
+            throw GradleException("dampfrOwnCoverage: no counts in $counts; dampfrTest ran without llvm-cov")
         }
-        // the programs of the tests, which hold the counters' places; Cargo names them
-        cargo(log, *test, "--no-run", "--message-format=json", environment = environment)
+        val log = dir.resolve("cargo.txt")
+        // the programs of the tests, which hold the counters' places; Cargo names them (built already, by dampfrTest)
+        cargo(log, *testPrograms, environment = countedEnvironment(dir))
         val programs = log.readLines().mapNotNull { Regex("\"executable\":\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
         val data = dir.resolve("all.profdata").path
         printed("dampfrOwnCoverage", profdata, "merge", "-sparse", "-o", data, *counts.listFiles()!!.map { it.path }.toTypedArray())
@@ -1060,8 +1077,10 @@ tasks.register("dampfrCoverage") {
 
         // the unit tests; Cargo names their programs
         val log = work.resolve("cargo.txt")
-        for (arguments in listOf(listOf("build", "--workspace"), listOf("test", "--workspace", "--lib", "--bins", "--tests"),
-                listOf("test", "--workspace", "--lib", "--bins", "--tests", "--no-run", "--message-format=json"))) {
+        // (in the profile coverage, as dampfrOwnCoverage: unoptimized, so that the counts do not move)
+        val profile = listOf("--profile", "coverage")
+        for (arguments in listOf(listOf("build") + profile + "--workspace", listOf("test") + profile + listOf("--workspace", "--lib", "--bins", "--tests"),
+                listOf("test") + profile + listOf("--workspace", "--lib", "--bins", "--tests", "--no-run", "--message-format=json"))) {
             if (cargo(log, *arguments.toTypedArray(), environment = environment) != 0) {
                 log.readLines().forEach { println(it) }
                 throw GradleException("dampfrCoverage: cargo ${arguments.first()} failed; see above")
@@ -1069,7 +1088,7 @@ tasks.register("dampfrCoverage") {
         }
         val testPrograms = log.readLines().mapNotNull { Regex("\"executable\":\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
         val (dampfr, dump, mir, frontend, emulator) = listOf("dampfr", "dampfr-dump", "dampfr-mir", "dampfr-frontend", "dampfr-emu")
-            .map { work.resolve("target/debug/$it").path }
+            .map { work.resolve("target/coverage/$it").path }
 
         // the programs of the gates, each with the folder it runs in and the variables it gets
         class Call(val command: List<String>, val folder: File = projectDir, val variables: Map<String, String> = mapOf())

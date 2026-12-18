@@ -408,7 +408,9 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   `dampfrClippy` lets no warning of clippy through; `dampfrOwnCoverage` fails when the share of a crate's
   lines that these unit tests run, without the programs of the `dampfr...Diff` tasks, falls below its floor
   in `compiler/dampfr/coverage-floors.txt` (ADR-6HBRXJ9A; it needs `llvm-profdata` and `llvm-cov`, which CI
-  installs with rustup's `llvm-tools`). It counts no test code: the files of the tests, `tests.rs` and
+  installs with rustup's `llvm-tools`). Where those are there, the tests run once for both: `dampfrTest` runs
+  them with counters and unoptimized (the profile `coverage`: optimized, which lines count as run depends on
+  how the code is split and inlined), and `dampfrOwnCoverage` reads the counts. It counts no test code: the files of the tests, `tests.rs` and
   `tests/`, are left out, and `dampfrTestsApart` fails when a test module in `src` is a block inside its source
   file instead of a `tests.rs` of its own (ADR-6HDA8QTS). `dampfrVersion` checks that dampfr's version in
   `compiler/dampfr/Cargo.toml` is the one of `build.gradle.kts`. The rules and the ones switched off are in
