@@ -72,20 +72,10 @@ class DesktopIsolationTest {
 
     private record Run(int exit, String out) {}
 
-    /** superdevkit build TARGET, in this Java. */
+    /** The installed superdevkit build TARGET ({@link KitCommand}): its exit status and what it printed. */
     private static Run build(Path dir, String target) throws Exception {
-        java.io.ByteArrayOutputStream log = new java.io.ByteArrayOutputStream();
-        java.io.PrintStream ps = new java.io.PrintStream(log, true, StandardCharsets.UTF_8);
-        int status;
-        try {
-            superdevkit.project.Project p = superdevkit.project.Project.read(dir);
-            status = superdevkit.project.Build.run(superdevkit.project.Build.plan(p, superdevkit.project.Kit.of(p), target, false),
-                    false, false, false, ps, ps);
-        } catch (superdevkit.project.Build.Failure | superdevkit.project.Project.Error e) {
-            ps.println(e.getMessage());
-            status = 1;
-        }
-        return new Run(status, log.toString(StandardCharsets.UTF_8));
+        KitCommand.Result r = KitCommand.build(dir, target);
+        return new Run(r.exit(), r.out());
     }
 
     private static Run run(String... cmd) throws IOException, InterruptedException {

@@ -35,7 +35,7 @@ public class StudioExamplesTest {
     Stream<DynamicTest> everyStudioExamplePlaysAsThePlainOne() throws IOException {
         List<Path> examples;
         try (Stream<Path> s = Files.list(STUDIO)) {
-            examples = s.filter(d -> Files.isRegularFile(d.resolve(superdevkit.project.Project.FILE))).sorted().toList();
+            examples = s.filter(d -> Files.isRegularFile(d.resolve("superdevkit.toml"))).sorted().toList();
         }
         assertTrue(!examples.isEmpty(), "no studio examples with a superdevkit.toml");
         boolean desktop = ExamplesTest.desktop();
@@ -49,16 +49,13 @@ public class StudioExamplesTest {
         }));
     }
 
-    /** superdevkit-game as the build finds it in the repository, or the test skipped where Cargo did not build it. */
+    /**
+     * superdevkit-game in the installation the tests build with ({@link KitCommand}), which has it
+     * where Cargo built it; the test skipped where it did not.
+     */
     private static void needGame() {
-        boolean there;
-        try {
-            new superdevkit.project.Kit(Path.of("").toAbsolutePath()).game();
-            there = true;
-        } catch (superdevkit.project.Build.Failure e) {
-            there = false;
-        }
-        assertTrue(there || System.getenv("CI") == null, "CI builds superdevkit-game; none at server/target/release");
+        boolean there = Files.isRegularFile(KitCommand.program("superdevkit-game"));
+        assertTrue(there || System.getenv("CI") == null, "CI builds superdevkit-game; none at " + KitCommand.program("superdevkit-game"));
         assumeTrue(there, "superdevkit-game is not built (Cargo is not installed)");
     }
 
@@ -84,7 +81,7 @@ public class StudioExamplesTest {
                 }
             }
         }
-        Path toml = copy.resolve(superdevkit.project.Project.FILE);
+        Path toml = copy.resolve("superdevkit.toml");
         String kit = "kit = \"" + Path.of("").toAbsolutePath().toString().replace("\\", "/") + "\"";
         Files.writeString(toml, Files.readString(toml).replaceFirst("(?m)^kit = \"\\.\\./\\.\\.\"", kit));
         ExamplesTest.buildTarget(copy, "linux");

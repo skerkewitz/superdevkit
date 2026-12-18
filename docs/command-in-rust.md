@@ -137,12 +137,13 @@ their `@Test`, `@ParameterizedTest` and `@TestFactory`, sizes from the 0.12.1 re
 
 ### The kit's tests in dampf's test folder
 
-The 20 rows that [test-migration.md](test-migration.md) marks "kit" outside `cli/`. They run in Gradle's JUnit
-today and build the examples through the command's Java classes in their own JVM, not through the program.
+The 20 rows that [test-migration.md](test-migration.md) marks "kit" outside `cli/`. They run in Gradle's JUnit.
+Since step 1 they build their projects with the installed program, not through the command's Java classes
+([testing.md](testing.md), "How the kit's tests build").
 
 | Class | Tests | Needs | Decision |
 |---|---:|---|---|
-| ExamplesTest | 1 | the command's build of every example, ExampleCheck, the desktop's and the web's checks | port: `cli/tests/examples.rs`, after batch 8; first it calls the installed program instead of the classes (step 1 below) |
+| ExamplesTest | 1 | the command's build of every example, ExampleCheck, the desktop's and the web's checks | port: `cli/tests/examples.rs`, after batch 8; it calls the installed program instead of the classes since step 1 |
 | DesktopIsolationTest | 3 | desktop and web builds of small projects | port: `cli/tests/`, on the program |
 | DesktopStartOptionsTest | 5 | the desktop program's options, a recording read by ExampleCheck | port, after batch 8 |
 | IrqCheckTest, MusicCheckTest, PublishedDataTest | 7 | `dev/irq_check`, `dev/music_check`, `dev/publish_check` built and played on every platform | port, after batch 8. The store order of PublishedDataTest stays the test port's (batch 7) |
@@ -254,9 +255,13 @@ workspaces' `Cargo.toml` files and `xtask` checks them, or in one if the workspa
 Each one leaves the build green and makes sense alone. A gate or a Java class goes in the pull request that
 replaces it. "Batch N" is a batch of the test port.
 
-1. **The kit's tests call the command as a program.** ExamplesTest, DesktopIsolationTest and the others that
-   build a project through `superdevkit.project.Build` run `build/install/superdevkit/bin/superdevkit`
-   instead, so the program under them can change without them. Java only; needs nothing.
+1. **The kit's tests call the command as a program.** Done. ExamplesTest, DesktopIsolationTest,
+   StudioExamplesTest and the tests built on ExamplesTest run `build/install/superdevkit/bin/superdevkit`
+   (`dampf.KitCommand`), so the program under them can change without them; the compiler's tests on the
+   examples take dampf's options from the `build/snes/NAME.args` it writes. dampf's tests no longer have
+   `cli/`'s classes. Two gates still compute an example's options with them, `dampfrExamplesDiff` and
+   `dampfrPreprocessDiff`: they compare dampf with dampfr and go with the test port, or read the argument
+   file by step 7.
 2. **The crates the command needs.** `superdevkit-project` (Toml, Project, Kit, with TomlTest's and the
    reading half of ProjectTest), and the studio's `paths.rs` reading through it (the `toml` crate goes).
    Then `superdevkit-gfx` (the PNG reader moved, Png2Snes ported with Png2SnesTest, a gate on every

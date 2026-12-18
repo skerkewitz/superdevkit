@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -31,10 +30,7 @@ class ModesPictureTest {
         Files.createDirectories(out);
         run(List.of(MODES.resolve("build/linux/modes").toString(), "--check", MODES.resolve("check.txt").toString(),
                 "--out", out.toString()), 0);
-        Path rom = MODES.resolve("build/snes/modes.sfc");
-        Files.createDirectories(rom.getParent());
-        ExamplesTest.compile(MODES, MODES.resolve("build/modes_mesen.sfc"));
-        Files.copy(MODES.resolve("build/modes_mesen.sfc"), rom, StandardCopyOption.REPLACE_EXISTING);
+        KitCommand.snes(MODES);   // the ROM superdevkit build snes wrote, which check_example.sh plays with NOBUILD
         run(List.of("env", "NOBUILD=1", "MESEN=" + Path.of(mesen).toAbsolutePath(), "sh", "dev/check_example.sh",
                 MODES.toString()), 0);
         String shots = run(List.of("python3", "-I", "dev/compare_shots.py", MODES.resolve("build/check").toString(),

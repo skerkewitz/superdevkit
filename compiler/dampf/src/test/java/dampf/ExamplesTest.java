@@ -21,7 +21,7 @@ import org.junit.jupiter.api.TestFactory;
  * desktop, with the same checksum after every tick:
  *
  * <ol>
- *   <li>the SNES: built as superdevkit build snes builds it (its superdevkit.toml: the assets
+ *   <li>the SNES: built by the installed superdevkit build snes ({@link KitCommand}: the assets
  *       converted, dampf from MIR with the kit's lib/snes), and dampf's emulator plays the ROM with the input of
  *       {@code check.txt} ({@link ExampleCheck}), the checksums into
  *       {@code build/emu-check/hashes.txt}, the frames per tick into {@code frames.txt} there (on average, and of the slowest 60 ticks in
@@ -29,7 +29,7 @@ import org.junit.jupiter.api.TestFactory;
  *       {@code ticks.txt}; a {@code budget T1 T2} line of {@code check.txt} fails the test when a tick
  *       from T1 to T2 - 1 took more than a frame;</li>
  *   <li>the desktop (where raylib was fetched, by a superdevkit build linux before: the tests
- *       download nothing): built as superdevkit build linux builds it, then the same check without a window, without a byte
+ *       download nothing): built by the installed superdevkit build linux, then the same check without a window, without a byte
  *       the SNES would lose and without a register write Rachael does not draw, its checksums
  *       into {@code build/desktop-check/hashes.txt}, and the run's recording ({@code --record}:
  *       the format a session in the window is saved in with F11) must have the same buttons and
@@ -40,7 +40,7 @@ import org.junit.jupiter.api.TestFactory;
  *       the driver in the emulator is one Rachael's driver got, in the same tick (ADR-6G3E49C5);
  *       and nothing the desktop's check played was unheard ({@code unheard 0}).</li>
  *   <li>the web (where raylib was fetched for the web, emcc runs and Playwright is installed in
- *       tools/web_check): built as superdevkit build web builds it, and the same check in headless
+ *       tools/web_check): built by the installed superdevkit build web, and the same check in headless
  *       Chromium (tools/web_check/web_check.js gives the page the file and runs its main with
  *       --check), into {@code build/web-check}, with the same comparisons as the desktop's: emcc's
  *       WebAssembly computed the same game as gcc and dampf.</li>
@@ -67,9 +67,9 @@ public class ExamplesTest {
      */
     static void playsTheSameOnBoth(Path ex, boolean desktop, boolean web) throws Exception {
         String name = ex.getFileName().toString();
-        Compiler.Result r = compile(ex, ex.resolve("build/" + name + "_test.sfc"));
-        assertTrue(Files.size(r.rom().rom()) >= 32 * 1024, "no ROM written");
-        List<String> overflow = r.warnings().stream().filter(w -> w.contains("[-Woverflow]")).toList();
+        KitCommand.Snes built = KitCommand.snes(ex);
+        assertTrue(built.rom().length >= 32 * 1024, "no ROM written");
+        List<String> overflow = built.out().lines().filter(w -> w.contains("[-Woverflow]")).map(String::strip).toList();
         assertTrue(overflow.isEmpty(), name + ": constants that do not fit their type\n" + String.join("\n", overflow));
 
         Path check = ex.resolve("check.txt");
@@ -77,7 +77,7 @@ public class ExamplesTest {
             return;
         }
         ExampleCheck.Input input = ExampleCheck.parse(check);
-        ExampleCheck.Result snes = ExampleCheck.run(Files.readAllBytes(r.rom().rom()), input, 40 * input.ticks() + 2000);
+        ExampleCheck.Result snes = ExampleCheck.run(built.rom(), input, 40 * input.ticks() + 2000);
         Path emu = Files.createDirectories(ex.resolve("build/emu-check"));
         Files.write(emu.resolve("hashes.txt"), snes.lines());
         Files.write(emu.resolve("sound.txt"), snes.sound());
@@ -172,34 +172,28 @@ public class ExamplesTest {
     /** The examples: the folders of examples/ with a superdevkit.toml. */
     public static List<Path> examples() throws IOException {
         try (Stream<Path> s = Files.list(Path.of("examples"))) {
-            return s.filter(d -> Files.isRegularFile(d.resolve(superdevkit.project.Project.FILE))).sorted().toList();
+            return s.filter(d -> Files.isRegularFile(d.resolve("superdevkit.toml"))).sorted().toList();
         }
     }
 
-    /** An example built as superdevkit build snes builds it: the assets converted, then dampf (MIR). */
+    /** An example compiled by dampf in this Java (MIR) as superdevkit build snes compiles it, into {@code out}. */
     public static Compiler.Result compile(Path ex, Path out) throws Exception {
         return Compiler.compile(options(ex, out).withBackend(Compiler.Backend.MIR));
     }
 
-    /** The dampf options of an example's SNES build (its superdevkit.toml), after its assets are converted. */
+    /**
+     * The dampf options of an example's SNES build, writing to {@code out}: those of the argument
+     * file the installed superdevkit build snes wrote ({@link KitCommand#snes}), after it converted
+     * the assets.
+     */
     public static Compiler.Options options(Path ex, Path out) throws Exception {
-        superdevkit.project.Project p = superdevkit.project.Project.read(ex.toAbsolutePath().normalize());
-        superdevkit.project.Kit kit = superdevkit.project.Kit.of(p);
-        java.io.ByteArrayOutputStream log = new java.io.ByteArrayOutputStream();
-        java.io.PrintStream ps = new java.io.PrintStream(log, true, StandardCharsets.UTF_8);
-        assertEquals(0, superdevkit.project.Build.run(superdevkit.project.Build.assets(p), false, false, false, ps, ps),
-                log.toString(StandardCharsets.UTF_8));
-        return superdevkit.project.Build.dampfOptions(p, kit, out);
+        return KitCommand.snes(ex).options(out);
     }
 
-    /** The desktop or web program of an example, as superdevkit build linux or web builds it. */
+    /** The desktop or web program of a project, built by the installed superdevkit build linux or web. */
     static void buildTarget(Path ex, String target) throws Exception {
-        superdevkit.project.Project p = superdevkit.project.Project.read(ex.toAbsolutePath().normalize());
-        superdevkit.project.Kit kit = superdevkit.project.Kit.of(p);
-        java.io.ByteArrayOutputStream log = new java.io.ByteArrayOutputStream();
-        java.io.PrintStream ps = new java.io.PrintStream(log, true, StandardCharsets.UTF_8);
-        assertEquals(0, superdevkit.project.Build.run(superdevkit.project.Build.plan(p, kit, target, false), false, false, false, ps, ps),
-                log.toString(StandardCharsets.UTF_8));
+        KitCommand.Result r = KitCommand.build(ex, target);
+        assertEquals(0, r.exit(), "superdevkit build " + target + " " + ex + "\n" + r.out());
     }
 
     private static String run(String... cmd) throws IOException, InterruptedException {
