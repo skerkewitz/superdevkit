@@ -160,7 +160,7 @@ Later, bigger pieces (an ADR when decided):
   errors linked to their lines, the web build in a tab), and the BRR Lab, which converts with the kit's
   converter in Rust (ADR-6HBDC88Z), so what is heard is what the SNES plays. Next, in this order: the Map Lab
   as a view of the app, in four stages (ADR-6HBMHPER), all built: the level converter in Rust
-  and the API with the look of every cell, the Maps view with its explorer and the editor's core
+  and the API with the look of every cell, the Maps view with its explorer (since in a tab, ADR-6HJ8MJZV) and the editor's core
   (painting, filling, undo, the kinds and numbers of a level), the layer behind and the objects, which
   name the actors they spawn (ADR-6HEG22RP), and the panel of the rules, colours, pictures and new things,
   the levels and their numbers (ADR-6HFMBJQX), and a sprite file as a level's sheet (ADR-6HFKQTGA);
@@ -173,9 +173,9 @@ Later, bigger pieces (an ADR when decided):
   code of the last build, built again on a change while it is shown (ADR-6HGBK23G; step 1 of the
   [brainstorm](archive/brainstorm/studio-compiler-explorer_2026-12-17.md), built; step 2, the function measured in
   the emulator, comes later); the assets in the Project view, a single asset in a tab of its own
-  (ADR-6HJ8MJZV, from the [brainstorm's addendum](archive/brainstorm/studio-assets-addendum_2026-12-17.md)), of which
-  the list and the pixel art editor's tabs are built, and the level files, scenes and kinds of actor in tabs
-  come next, the Maps view going; then a sprite kept once when several kinds use it, and the sprites packed per
+  (ADR-6HJ8MJZV, from the [brainstorm's addendum](archive/brainstorm/studio-assets-addendum_2026-12-17.md)), both
+  steps built: the list with the pixel art editor's tabs, then the level files, scenes and kinds of actor in
+  tabs, the Maps view gone and the Game view the game file's; next a sprite kept once when several kinds use it, and the sprites packed per
   scene (the addendum's point 2). Every release has the studio, started by
   `superdevkit studio` (ADR-6HEFQG2N). Open: when `tools/brr_lab.html` and `tools/map_lab.html` go, the room the songs of Krautrecker's leave for the effects
   in the studio's check, and the browser window in app mode (`--app=` of Chrome and Edge).
@@ -183,7 +183,7 @@ Later, bigger pieces (an ADR when decided):
   levels of CatchMe, Steinschlag and Er-Tüp (ADR-6H5QC81Y), and the build brings them into the games
   (ADR-6H6C4G77). One sheet serves several places, with palettes of the level file (ADR-6H6H47N1).
   CatchMe's mazes, with the house, the tunnels and the cheese, come from its file alone.
-  The studio's Maps view makes everything a level file holds, the numbers every level has, a wall of 16
+  The studio's Map Lab makes everything a level file holds, the numbers every level has, a wall of 16
   `edges` and the order of the kinds included (ADR-6HFMBJQX), which the page leaves to the file.
 - **The studio's asset model.** Assets that build on each other (image, sprite, animation, actor, map
   with spawn points and triggers) and behaviour made from drop-downs (state machines, behaviours with

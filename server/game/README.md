@@ -6,7 +6,7 @@ The studio's asset compiler (ADR-6HCWVW94): the asset files of a project (`*.gam
 `build/gen/sprites/NAME.png`, which the build then converts as a picture. `superdevkit build` runs the program for a project
 with `[assets]` (`Build.game`, the program found by `Kit.game`), as it runs dampfr; the installation has it in
 `bin/`. It is Rust and not Java because Java leaves the kit (ADR-6HBNK8N7); the studio's server uses the crate
-for the Game view, as it uses `superdevkit-map` for the Map Lab: `check` with the unsaved texts of the page in
+for the studio's pages of the asset files, as it uses `superdevkit-map` for the Map Lab: `check` with the unsaved texts of the page in
 place of their files (`Input::texts`), `files`, and `menus`; and for the asset view's list, `assets`.
 
 | File | What it is |
@@ -17,7 +17,7 @@ place of their files (`Input::texts`), `files`, and `menus`; and for the asset v
 | `src/scene.rs` | the screen, the fonts and the scenes (ADR-6HDNJ4W5): read, checked, and turned into the map's cells and drawing, the texts, the setters of the change events, the touches, the scenes and `game_init`, `game_tick`, `game_vblank` |
 | `src/sprite.rs` | the sprite files (ADR-6HE1YR61): their palette and layers read and checked, the shown layers flattened into the sheet, written as an indexed PNG |
 | `src/formula.rs` | the formulas of the rows: parsed into a tree, which `behaviour.rs` types and writes as C |
-| `src/menus.rs` | what the Game view's menus offer (ADR-6HDRD33B): the library's entries with what they do, the formulas' own, the level files' kinds of cell and types of object; read leniently, while files are being written |
+| `src/menus.rs` | what the pages' menus offer (ADR-6HDRD33B): the library's entries with what they do, the formulas' own, the level files' kinds of cell and types of object; read leniently, while files are being written |
 | `src/uses.rs` | the asset view's list (ADR-6HJ8MJZV): every asset with the other assets it names, in the places where the build looks a name up; read leniently, as the menus are |
 | `src/library.rs` | the entries of the studio's library: the `@studio` lines of the kit's `sdevkit/game/` headers and of the game's own (ADR-6HDA8774) |
 | `src/main.rs` | `superdevkit-game PROJECT OUT [--assets FOLDER]... [--level FILE NAME]... [--library DIR] [--include DIR]... [--graphic NAME]... [--song NAME]...`: the folders of `[assets]`, the level files of `[levels]`, the kit's headers, the game's folders of headers, and the names of the pictures of `[graphics]` and the songs of `[sound]`; it writes `OUT/assets.h`, `OUT/assets.c` and `OUT/sprites/NAME.png` |

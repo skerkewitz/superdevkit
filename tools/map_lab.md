@@ -126,7 +126,7 @@ The editor knows only how things look. A new enemy or kind does nothing in the g
 knows it.
 
 What this page cannot do: add numbers every level has (`values`), make a wall of 16 `edges`, or order the
-kinds. Edit the file for that, or use the Maps view of the studio (`superdevkit studio`), which does all of
+kinds. Edit the file for that, or use the Map Lab of the studio (`superdevkit studio`), which does all of
 it (its panel: Settings, Pictures, Colours, Level).
 
 ## From the level file into the game

@@ -395,7 +395,7 @@ fn sprite_files_and_their_sheets() {
     want[0] = 2;
     assert_eq!(o.sheets[0].pixels, want);
     assert_eq!(o.sheets[0].palette, [[0, 0, 0], [255, 0, 0], [0, 255, 0]]);
-    // the studio's sheet of a sprite file, which the Maps view shows, is the build's (ADR-6HFKQTGA)
+    // the studio's sheet of a sprite file, which the Map Lab shows, is the build's (ADR-6HFKQTGA)
     let text = std::fs::read_to_string(p.dir.path().join("assets/hero.sprite.json")).unwrap();
     let file = superdevkit_map::sprite::read(&text, Path::new("hero.sprite.json")).unwrap();
     let studio = superdevkit_map::sprite::flatten(&file, |png| superdevkit_map::png::read_file(&p.dir.path().join(png), Path::new(png))).unwrap();
@@ -424,7 +424,7 @@ fn sprite_files_and_their_sheets() {
     assert!(p.fails().contains("the layers of a sheet are of one size"), "{}", p.fails());
 }
 
-/// The studio's Game view: what its menus offer for CatchMe, and the check of a file's unsaved text.
+/// The studio's pages of the asset files: what their menus offer for CatchMe, and the check of a file's unsaved text.
 #[test]
 fn the_menus_and_unsaved_texts() {
     let root = repo().join("examples/studio/catchme");

@@ -1,13 +1,12 @@
 /**
  * The Map Lab in the studio: the editor of a game's levels (`*.map.json`, tools/map_lab.md), as
- * tools/map_lab.html is outside it, in four stages (ADR-6HBMHPER): the level explorer, the editor's core, the
- * objects and the layer behind (ADR-6HEG22RP), and the panel at the right (MapSettings.tsx) with the settings
- * of kinds and types, the rules of auto-tiling, the pictures, the colours, the levels and their numbers. The
- * explorer in the sidebar lists the project's level files and the levels of the open one, and makes a new file;
- * the Lab beside it paints, fills and erases cells, with undo, sets the numbers of a level, places and moves
- * objects, and paints the layer behind. It works on
- * the studio's copy of the file, the one a tab of the Project view shows as text, so the two see each other's
- * changes and one Save writes them.
+ * tools/map_lab.html is outside it, in four stages (ADR-6HBMHPER): the level file and its levels, the editor's
+ * core, the objects and the layer behind (ADR-6HEG22RP), and the panel at the right (MapSettings.tsx) with the
+ * settings of kinds and types, the rules of auto-tiling, the pictures, the colours, the levels and their numbers.
+ * A level file opens in a tab of its own (ADR-6HJ8MJZV, `MapTab`), from the Project view's assets, which make a
+ * new one too (`makeLevelFile`); the Lab paints, fills and erases cells, with undo, sets the numbers of a level,
+ * places and moves objects, and paints the layer behind. It works on the studio's copy of the file, the one a
+ * text tab shows, so the two see each other's changes and one Save writes them.
  *
  * The page chooses no cell's look: after every change the server checks the text with the kit's converter and
  * answers with the look of every cell (server/src/maps.rs). The objects and the layer behind, which have no
@@ -15,15 +14,15 @@
  * and its real one when the answer comes, a moment later; its neighbours change with it then.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Api, MapFile, MapLook, MapLooks, MapPicture } from './api';
+import type { Api, MapLook, MapLooks, MapPicture } from './api';
 import { MapSettings, type Panel } from './MapSettings';
 import { newKind, newLevelFile, newType } from './mapEdit';
-import { baseName, parent } from './paths';
+import { parent } from './paths';
 import { drawBlock, drawLook, KindPreview, Preview, SheetPicker, useImages } from './MapParts';
 import {
   behindOf, behindShift, blockAt, boxesOf, countFits, countKinds, fill, fillBehind, gridOf, inLevel, levelName, lineBetween,
   newBehind, newObject, objectAt, objectsOf, onlyOne, paint, pictureAt, pictureOfObject, placeOf, readLevelFile, resized,
-  setBehind, snapped, sortObjects, stamped, typesOf, writeLevelFile,
+  setBehind, snapped, sortObjects, spawnsOf, stamped, typesOf, writeLevelFile,
   type Behind, type CellChange, type MapDoc, type MapObject, type MapPictureRef, type Stamp,
 } from './maps';
 
@@ -52,11 +51,10 @@ function pictureOf(p: MapPicture): Picture {
   };
 }
 
-/** What the explorer and the Lab share: the files, the document, the server's looks, the pictures, undo. */
+/** What the Lab works with: the document, the server's looks, the pictures, undo. */
 export interface Maps {
-  files: MapFile[];
-  /** the open level file and level */
-  path: string | null;
+  /** the level file and its level shown */
+  path: string;
   level: number;
   setLevel: (level: number) => void;
   doc: MapDoc | null;
@@ -73,48 +71,35 @@ export interface Maps {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
-  /** writes a new level file into the first folder of [assets]; its path, or null when it is there already */
-  create: (name: string, cell: number, w: number, h: number) => Promise<string | null>;
 }
 
 interface MapsOptions {
   api: Api;
-  /** the open level file, null for none */
-  path: string | null;
+  /** the level file */
+  path: string;
   /** the studio's copy of its text, null while it is not read */
   text: string | null;
   onChange: (text: string) => void;
-  /** what changed on disk (App's refresh): new level files, changed pictures */
+  /** what changed on disk (App's refresh): changed pictures */
   refresh: { count: number; dirs: ReadonlySet<string> };
   onError: (message: string) => void;
 }
 
 /**
- * The state of the Maps view. It lives in the App, so the open level, the pictures and undo stay while the
- * other views are shown.
+ * The state of a level file's tab. It lives as long as the tab, so the level shown, the pictures and undo stay
+ * while another tab or view is shown.
  */
 export function useMaps({ api, path, text, onChange, refresh, onError }: MapsOptions): Maps {
-  const [files, setFiles] = useState<MapFile[]>([]);
-  const [levels, setLevels] = useState<ReadonlyMap<string, number>>(new Map());
+  const [chosenLevel, setLevel] = useState(0);
   const [answer, setAnswer] = useState<{ path: string; text: string; looks: MapLooks } | null>(null);
   const [pictures, setPictures] = useState<ReadonlyMap<string, Picture>>(new Map());
   const [pictureRevision, setPictureRevision] = useState(0);
-  // undo and redo of each file: its texts before each change
-  const history = useRef(new Map<string, { undo: string[]; redo: string[] }>());
+  // undo and redo: the texts before each change
+  const history = useRef<{ undo: string[]; redo: string[] }>({ undo: [], redo: [] });
   const [, setHistoryRevision] = useState(0);
 
   const doc = useMemo(() => (text === null ? null : readLevelFile(text)), [text]);
-  const level = Math.min(path === null ? 0 : levels.get(path) ?? 0, Math.max(0, (doc?.levels.length ?? 1) - 1));
-  const setLevel = useCallback((l: number) => {
-    if (path !== null) setLevels((old) => new Map(old).set(path, l));
-  }, [path]);
-
-  // the level files, again whenever something changed on disk
-  useEffect(() => {
-    let live = true;
-    api.mapFiles().then((f) => { if (live) setFiles(f); }).catch((e) => onError((e as Error).message));
-    return () => { live = false; };
-  }, [api, refresh.count, onError]);
+  const level = Math.min(chosenLevel, Math.max(0, (doc?.levels.length ?? 1) - 1));
 
   // a picture changed on disk is read again, and the looks with it
   const seenRefresh = useRef(refresh.count);
@@ -147,7 +132,7 @@ export function useMaps({ api, path, text, onChange, refresh, onError }: MapsOpt
       });
   }, [api, onError]);
   useEffect(() => {
-    if (path === null || text === null) return;
+    if (text === null) return;
     wanted.current = { path, text, revision: pictureRevision };
     ask();
   }, [path, text, pictureRevision, ask]);
@@ -163,19 +148,13 @@ export function useMaps({ api, path, text, onChange, refresh, onError }: MapsOpt
     }
   }, [api, looks, pictures]);
 
-  const entry = (p: string) => {
-    let h = history.current.get(p);
-    if (!h) history.current.set(p, (h = { undo: [], redo: [] }));
-    return h;
-  };
-
   const edit = (change: (d: MapDoc) => void) => {
-    if (path === null || text === null || !doc) return;
+    if (text === null || !doc) return;
     const copy = structuredClone(doc);
     change(copy);
     const next = writeLevelFile(copy);
     if (next === text) return;
-    const h = entry(path);
+    const h = history.current;
     h.undo.push(text);
     h.redo = [];
     setHistoryRevision((n) => n + 1);
@@ -183,8 +162,8 @@ export function useMaps({ api, path, text, onChange, refresh, onError }: MapsOpt
   };
 
   const step = (back: boolean) => {
-    if (path === null || text === null) return;
-    const h = entry(path);
+    if (text === null) return;
+    const h = history.current;
     const from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
     const t = from.pop();
     if (t === undefined) return;
@@ -193,74 +172,50 @@ export function useMaps({ api, path, text, onChange, refresh, onError }: MapsOpt
     onChange(t);
   };
 
-  const create = useCallback(async (name: string, cell: number, w: number, h: number): Promise<string | null> => {
-    const folder = (await api.pixelFiles()).folders[0] ?? 'assets';
-    const file = `${folder.replace(/\/$/, '')}/${name}.map.json`;
-    if ((await api.mapFiles()).some((f) => f.path === file)) return null;
-    await api.write(file, writeLevelFile(newLevelFile(name, cell, w, h)));
-    setFiles(await api.mapFiles());
-    return file;
-  }, [api]);
-
-  const h = path === null ? null : history.current.get(path);
+  const h = history.current;
   const answeredDoc = useMemo(() => (answer && answer.path === path ? readLevelFile(answer.text) : null), [answer, path]);
   return {
-    files, path, level, setLevel, doc, looks,
+    path, level, setLevel, doc, looks,
     current: answer !== null && answer.path === path && answer.text === text,
     answered: answeredDoc?.levels[level]?.rows ?? null,
     pictures, edit,
     undo: () => step(true),
     redo: () => step(false),
-    canUndo: (h?.undo.length ?? 0) > 0,
-    canRedo: (h?.redo.length ?? 0) > 0,
-    create,
+    canUndo: h.undo.length > 0,
+    canRedo: h.redo.length > 0,
   };
 }
 
-/** The level explorer, in the sidebar: the project's level files, and the levels of the open one. */
-export function MapExplorer({ maps, dirty, onOpen }: { maps: Maps; dirty: ReadonlySet<string>; onOpen: (path: string) => void }) {
-  const { files, path, doc, level } = maps;
-  return (
-    <div className="map-explorer">
-      <div className="toolbar"><span className="sidebar-title">Level files</span><button onClick={() => {
-        const name = window.prompt('The new level file’s name (letters, digits, _ and -); its level is 16 x 14 cells of 16 pixels, which Level changes:')?.trim();
-        if (!name) return;
-        if (!/^[A-Za-z0-9_-]+$/.test(name)) {
-          window.alert(`${name} is no name for a file here: letters, digits, _ and -.`);
-          return;
-        }
-        maps.create(name, 16, 16, 14).then((p) => {
-          if (p === null) window.alert(`${name}.map.json is there already.`);
-          else onOpen(p);
-        }).catch((e) => window.alert((e as Error).message));
-      }} title="A new level file">+ File</button></div>
-      {files.length === 0 && <p className="note sidebar-note">No level file (*.map.json) in this project.</p>}
-      <ul className="map-files">
-        {files.map((f) => (
-          <li key={f.path}>
-            <div className={`map-file${f.path === path ? ' selected' : ''}`} onClick={() => onOpen(f.path)} title={f.path}>
-              <span className="tree-icon">{f.path === path ? '▾' : '▸'}</span>
-              <span className="map-file-name">{baseName(f.path)}{dirty.has(f.path) ? ' •' : ''}</span>
-              <span className="note">{parent(f.path)}</span>
-            </div>
-            {f.path === path && doc && (
-              <ul className="map-levels">
-                {doc.levels.map((l, i) => (
-                  <li key={i} className={i === level ? 'selected' : ''} onClick={() => maps.setLevel(i)}>
-                    <span>{levelName(doc, i)}</span>
-                    <span className="note">{l.rows[0]?.length ?? 0} × {l.rows.length}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {f.path === path && !f.listed && (
-              <p className="note map-unlisted">Not in superdevkit.toml yet: the build makes its header once <code>[levels] maps</code> lists it.</p>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+/**
+ * Writes a new level file, its one level `w` x `h` cells of `cell` pixels, into `folder` (the first of
+ * [assets]); its path, or null when it is there already.
+ */
+export async function makeLevelFile(api: Api, folder: string, name: string, cell: number, w: number, h: number): Promise<string | null> {
+  const file = `${(folder || 'assets').replace(/\/$/, '')}/${name}.map.json`;
+  if ((await api.mapFiles()).some((f) => f.path === file)) return null;
+  await api.write(file, writeLevelFile(newLevelFile(name, cell, w, h)));
+  return file;
+}
+
+/** A level file's tab: its own state (`useMaps`) and the Lab on it. */
+export function MapTab({ api, path, text, onChange, refresh, kinds, dirty, onSave, onPlace, onError }: {
+  api: Api;
+  path: string;
+  /** the studio's copy of the file's text, null while it is read */
+  text: string | null;
+  onChange: (text: string) => void;
+  refresh: { count: number; dirs: ReadonlySet<string> };
+  /** the kinds of actor, by name: which ones the objects spawn */
+  kinds: ReadonlyMap<string, unknown>;
+  dirty: boolean;
+  onSave: () => void;
+  onPlace: (path: string, line: number) => void;
+  onError: (message: string) => void;
+}) {
+  const maps = useMaps({ api, path, text, onChange, refresh, onError });
+  const spawns = useMemo(() => (maps.looks ? spawnsOf(kinds, maps.looks.name) : new Map<string, string[]>()), [kinds, maps.looks]);
+  if (text === null) return <div className="empty">reading…</div>;
+  return <MapLab maps={maps} api={api} dirty={dirty} onSave={onSave} onPlace={onPlace} spawns={spawns} />;
 }
 
 interface LabProps {
@@ -281,7 +236,7 @@ const LAYERS: [Layer, string, string][] = [['objects', 'Objects', 'O'], ['level'
 const OBJECT_COLOUR = '#ff4fd8';
 
 /**
- * The Lab, beside the level explorer: the layers and what the chosen one is made of at the left (the kinds and
+ * The Lab: the layers and what the chosen one is made of at the left (the kinds and
  * numbers of the level, the types of object and the chosen object, or the blocks of the layer behind), the
  * level with its layers at the right.
  */
@@ -729,7 +684,7 @@ export function MapLab({ maps, api, dirty, onSave, onPlace, spawns }: LabProps) 
     return (
       <div className="lab" onKeyDown={onKeyDown}>
         <div className="lab-panel">
-          <p className="note">The text of {maps.path} is not a level file the Lab can work on. Correct it as text in the Project view, then come back.</p>
+          <p className="note">The text of {maps.path} is not a level file the Lab can work on. Correct it as text (Files), then come back.</p>
           {looks && <Messages looks={looks} onPlace={onPlace} />}
         </div>
       </div>
@@ -746,7 +701,11 @@ export function MapLab({ maps, api, dirty, onSave, onPlace, spawns }: LabProps) 
   return (
     <div className="lab map-lab" onKeyDown={onKeyDown} tabIndex={-1}>
       <div className="lab-bar map-bar">
-        <h2>{levelName(doc, level)}</h2>
+        {doc.levels.length > 1 ? (
+          <select className="map-level" value={level} onChange={(e) => maps.setLevel(Number(e.target.value))} aria-label="The level shown" title="The level shown">
+            {doc.levels.map((l, i) => <option key={i} value={i}>{levelName(doc, i)} ({l.rows[0]?.length ?? 0} × {l.rows.length})</option>)}
+          </select>
+        ) : <h2>{levelName(doc, level)}</h2>}
         <span className="note">{maps.path} · {width} × {height} cells of {cell} pixels</span>
         <span className="grow" />
         <button className={tool === 'paint' ? 'on' : ''} onClick={() => setTool('paint')} title="Paint (B)" disabled={editing === 'objects'}>Paint</button>

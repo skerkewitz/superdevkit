@@ -1,5 +1,5 @@
 /**
- * The edits of the Maps view's fourth stage (ADR-6HBMHPER) on a level file's document, without the page around
+ * The edits of the Map Lab's fourth stage (ADR-6HBMHPER) on a level file's document, without the page around
  * them: the kinds and how they are drawn (rules of auto-tiling, 16 edges), the types of object and their fields,
  * the pictures, the palettes, the levels and the numbers every level has. They change the document they are
  * given, as `Maps.edit` hands it out, and return a message when a change is not possible. The format is

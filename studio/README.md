@@ -10,9 +10,14 @@ What it does so far:
   Assets | Files above them switches. The assets come in groups (the game, scenes, actors, levels, sprites,
   animations, pictures, sound), a sprite file with its first sprite and a picture small beside its name; below
   them the chosen asset, the assets it uses and the ones that use it, as the kit's asset compiler finds them
-  (`GET /api/assets`). A double click (or Enter, or Open) opens an asset: a sprite file, a picture or an
-  Aseprite file in a tab of the pixel art editor (Pixels, below), a level file in the Maps view, the game file,
-  a scene, a kind of actor or an animation file in the Game view, the sound effects in the Sound view;
+  (`GET /api/assets`). A double click (or Enter, or Open) opens a single asset in a tab of its own with its
+  editor, which keeps its state (undo, tools, the level or state shown) while another tab or view is shown: a
+  sprite file, a picture or an Aseprite file in the pixel art editor (Pixels, below; ✎ before its name), a level
+  file in the Map Lab (Maps, below; ▦), a scene, a kind of actor or an animation file on its page (Pages, below;
+  ◆). The game file opens the Game view, the sound effects the Sound view. + Scene, + Actor, + Level and
+  + Sprite make one in the first folder of `[assets]` (a scene or a kind beside the game file, which lists it
+  in its scenes or its first pool) and open it. Closing the last tab of a file with changes not saved asks,
+  and the changes go; those of `sfx.json` and the game file stay, which their views show;
 - files open as tabs: code in CodeMirror 6 with highlighting for C, the assembler's files, JSON, TOML and
   Markdown, saved with Ctrl+S; pictures as pictures, at three times their size;
 - new file, new folder, rename and delete;
@@ -23,7 +28,7 @@ What it does so far:
   colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
   the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
   Mesen. Stop ends the build, or the game it started.
-- a bar of views on the far left: Project (the assets and the files, as above), Sound, Maps, Game and Explorer;
+- a bar of views on the far left: Project (the assets and the files, as above), Sound, Game and Explorer;
 - Sound: the BRR Lab on the project's `sfx.json` (`[sound] sfx`; a project has one). The sound explorer in
   the sidebar lists the effects with their numbers and sizes (add, reorder, remove) and the WAV files no
   effect uses; the Lab beside it has the file's voices, the audio RAM it takes and the build's errors,
@@ -34,12 +39,12 @@ What it does so far:
   in the Project view work on the studio's one copy of the file: each sees the other's changes, and one
   Save (Ctrl+S in either) writes them; a dot on ♪ says that it is not saved. Changes on disk reach the Lab
   as they reach the editor, and a project without the file can make it, one effect for each WAV file.
-- Maps: the Map Lab on the project's level files (`*.map.json`, tools/map_lab.md), in its four stages
-  (ADR-6HBMHPER, ADR-6HEG22RP, ADR-6HFMBJQX). The level explorer in the sidebar lists the level files, says when superdevkit.toml
-  does not list one yet, shows the levels of the open file, and makes a new file (+ File). The Lab beside it draws the chosen level with
+- Maps: the Map Lab on a level file (`*.map.json`, tools/map_lab.md), in its four stages (ADR-6HBMHPER,
+  ADR-6HEG22RP, ADR-6HFMBJQX), in a tab of the Project view of its own (Maps was a view of its own until
+  ADR-6HJ8MJZV). Its bar chooses the level shown when the file has several. The Lab draws the level with
   the looks the server's converter chooses, has the kinds with their looks and counts (red for a kind a level
   has once, when it has none or several) and the level's numbers, and the build's verdict, a mistake linked to
-  its line in the Project view. Painting (B) and filling (F) with the left button, erasing with the right,
+  its line in a text tab, and says when superdevkit.toml does not list the file yet. Painting (B) and filling (F) with the left button, erasing with the right,
   taking the kind under the pointer with the middle one, `1` to `9` for a kind, the grid (G), the zoom, undo
   and redo (Ctrl+Z, Ctrl+Y). A painted cell shows its kind's own look at once and its real one, with its
   neighbours', when the server has answered. A kind a level has once moves where it is painted. The Lab
@@ -60,10 +65,11 @@ What it does so far:
   each one the SNES has) and Level (its name and size, new, copied, moved and deleted levels, the numbers
   every level has). Greys (V) shows the brightness alone. The panel refuses only a taken name or character;
   the converter's verdict says whether the build takes the rest.
-- Game: the game's asset files ([docs/studio-asset-files.md](../docs/studio-asset-files.md)) as pages
-  (ADR-6HDRD33B). The explorer in the sidebar lists the game file, the scenes in the game's order and the kinds
-  of actor in the pools' order (+ Scene and + Actor make one), and says whether the build takes the files, or
-  its first mistake. The page beside it shows the chosen file: a kind's pool, one actor or many, hitbox,
+- Game and Pages: the game's asset files ([docs/studio-asset-files.md](../docs/studio-asset-files.md)) as pages
+  (ADR-6HDRD33B). The Game view has the game file's page; its sidebar says whether the build takes the files, or
+  its first mistake, and lists the scenes in the game's order and the kinds of actor in the pools' order, each
+  opening its tab. A scene, a kind of actor or an animation file has its page in a tab of the Project view of
+  its own (ADR-6HJ8MJZV). A page shows: a kind's pool, one actor or many, hitbox,
   fields, walking, look and spawn points; a scene's map, variables and texts; the game's scenes, pools,
   variables (saved, on the debug menu) and change events. A kind and a scene have their states as a list, with
   a drawing above (a box a state, an arrow for each "go to" of their rows, with its row's condition; click a
@@ -73,8 +79,8 @@ What it does so far:
   offers the names the place may use, the actor's fields, the variables, the states, the choices, the
   animations, the kinds of cell and the library's entries with what they do (↑ ↓ and Enter or Tab take one).
   After each change the server checks the files as the build does, and the mistake is shown on its row. Undo
-  and redo (Ctrl+Z, Ctrl+Y outside a field), Save (Ctrl+S); the page and a tab of the file share one copy, as
-  for the other views. The screen, the fonts and the animations stay text for now.
+  and redo of each file (Ctrl+Z, Ctrl+Y outside a field), Save (Ctrl+S); the page and a text tab of the file
+  share one copy, as for the Map Lab. The screen, the fonts and the animations stay text for now.
 - Pixels: the pixel art editor ([docs/studio-pixel-editor.md](../docs/studio-pixel-editor.md), ADR-6HE1YR61) on
   the project's sprite files and indexed PNGs, each in a tab of the Project view of its own (✎ before its name),
   opened from the assets (+ Sprite there makes a sprite file in the first folder of `[assets]`). A tab keeps its
@@ -87,8 +93,8 @@ What it does so far:
   or not, added, moved, taken away), its frames in a strip below (`,` and `.` step through them; + row adds a
   row), the frames before and after it faintly (onion skin), and its animations: their frames, their ticks a
   frame, and the chosen one playing as the game plays it. Undo and redo of every stroke (Ctrl+Z, Ctrl+Y), Save
-  (Ctrl+S) writes the PNGs that changed and the sprite file. The Game view's page of a sprite file opens its tab.
-  The explorer lists the Aseprite files (`.aseprite`, `.ase`) too: one chosen shows the sprite file it becomes
+  (Ctrl+S) writes the PNGs that changed and the sprite file.
+  The assets list the Aseprite files (`.aseprite`, `.ase`) too: one chosen shows the sprite file it becomes
   (`aseprite.ts`, ADR-6HE5WV09), its name and its sprites' size to choose, and what changes on the way, and
   Make the sprite file writes it and opens it.
   Selections: select (M) a rectangle of the frame, move (V) it or the whole frame, Ctrl+C, Ctrl+X and Ctrl+V
@@ -109,8 +115,8 @@ What it does so far:
   says how many went and how the worst case changed. `explorer.ts` has the logic.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
-the project's own game. Next: level files, scenes and kinds of actor in tabs of their own as well, the Maps view going (the second
-step of ADR-6HJ8MJZV); the studio tried by the person it is for, and the pixel art editor's next stages
+the project's own game. Next: a sprite kept once when several kinds of actor use it, and the sprites packed per
+scene ([the brainstorm addendum](../docs/archive/brainstorm/studio-assets-addendum_2026-12-17.md)'s point 2); the studio tried by the person it is for, and the pixel art editor's next stages
 ([docs/studio-pixel-editor.md](../docs/studio-pixel-editor.md)).
 
 ## Working on it
@@ -144,12 +150,13 @@ In Gradle, `studioWebBuild` runs `npm ci` when needed and the build, which the i
 | `src/outputText.ts` | the places in a line of output, and how a line reads (error, warning); not `output.ts`, which Windows would take for `Output.tsx` |
 | `src/Tree.tsx` | the tree of the project's files |
 | `src/AssetView.tsx` | the Project view's assets: the groups with their pictures, and what the chosen asset uses and what uses it |
-| `src/assetList.ts` | the assets in groups, "used by", and where an asset opens |
+| `src/assetList.ts` | the assets in groups, "used by", where an asset opens and the editor of its tab |
+| `src/tabs.ts` | the Project view's tabs: an asset's tab apart from its file's text, their names, and what closing one does to the documents |
 | `src/PixelView.tsx` | the pixel art editor: its state (`usePixels`), a tab of it (`PixelTab`), the editor and the Aseprite import |
 | `src/Editor.tsx` | CodeMirror with the studio's colours |
 | `src/SoundLab.tsx` | the Sound view: its state (`useSound`), the sound explorer and the BRR Lab |
 | `src/sfx.ts` | sfx.json read and written in the kit's layout, and the lab's rules that need no converter |
-| `src/MapLab.tsx` | the Maps view: its state (`useMaps`, with the server's looks, the pictures and undo), the level explorer and the Map Lab |
+| `src/MapLab.tsx` | the Map Lab: a level file's tab (`MapTab`) with its state (`useMaps`, with the server's looks, the pictures and undo), the Lab, and a new level file |
 | `src/maps.ts` | level files read and written as tools/map_lab.html writes them, the edits of cells (paint, fill, the line of a stroke), of objects (grid, new ones, their boxes and pictures, the kinds they spawn) and of the layer behind (its scrolling, stamps, fill, size) |
 | `src/api.ts` | the client of the server's API |
 | `src/paths.ts` | paths in the project, and how a file is shown |

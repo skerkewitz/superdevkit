@@ -284,6 +284,16 @@ export class Api {
     return (await this.request('GET', dir === '' ? '/api/dirs' : `/api/dirs/${encodePath(dir)}`)).json();
   }
 
+  /** Whether a file or folder is there, by its folder's list (a read of a missing file is an error the browser logs). */
+  async exists(path: string): Promise<boolean> {
+    const at = path.lastIndexOf('/');
+    try {
+      return (await this.list(at < 0 ? '' : path.slice(0, at))).some((e) => e.name === path.slice(at + 1));
+    } catch {
+      return false;
+    }
+  }
+
   async read(path: string): Promise<Uint8Array> {
     return new Uint8Array(await (await this.request('GET', `/api/files/${encodePath(path)}`)).arrayBuffer());
   }

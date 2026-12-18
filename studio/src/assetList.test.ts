@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AssetEntry } from './api';
-import { grouped, noteOf, opensIn, usedBy, usesOf } from './assetList';
+import { editorOf, grouped, noteOf, opensIn, usedBy, usesOf, withMade } from './assetList';
 
 const asset = (kind: AssetEntry['kind'], name: string, path: string, uses: string[] = []): AssetEntry => ({ kind, name, path, uses, picture: null, cell: null });
 
@@ -40,14 +40,24 @@ describe('the asset list', () => {
   });
 
   it('opens a single asset in a tab and one a project has once in its view', () => {
-    expect(opensIn('sprite')).toBe('pixels');
-    expect(opensIn('picture')).toBe('pixels');
-    expect(opensIn('aseprite')).toBe('pixels');
-    expect(opensIn('level')).toBe('maps');
-    expect(opensIn('actor')).toBe('game');
+    for (const k of ['sprite', 'picture', 'aseprite', 'level', 'scene', 'actor', 'anim'] as const) expect(opensIn(k)).toBe('tab');
     expect(opensIn('game')).toBe('game');
     expect(opensIn('sfx')).toBe('sound');
     expect(opensIn('song')).toBe('file');
+  });
+
+  it('shows the groups it makes assets in while they are empty', () => {
+    expect(withMade(grouped([asset('level', 'maze', 'assets/maze.map.json')])).map((g) => [g.title, g.assets.length])).toEqual([['Scenes', 0], ['Actors', 0], ['Levels', 1], ['Sprites', 0]]);
+  });
+
+  it('gives a tab the editor of its file', () => {
+    expect(editorOf('assets/sprites.sprite.json')).toBe('pixels');
+    expect(editorOf('assets/maze_gfx.png')).toBe('pixels');
+    expect(editorOf('art/hero.aseprite')).toBe('pixels');
+    expect(editorOf('assets/maze.map.json')).toBe('level');
+    expect(editorOf('assets/play.scene.json')).toBe('page');
+    expect(editorOf('assets/cat.actor.json')).toBe('page');
+    expect(editorOf('assets/hero.anim.json')).toBe('page');
   });
 
   it('says what a picture outside [graphics] and an Aseprite file are', () => {

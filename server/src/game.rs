@@ -1,6 +1,7 @@
-//! The Game view's API: the project's asset files checked as the build checks them, with the texts the page
-//! has not saved yet in place of the files, and what the view's menus offer; both with the kit's asset
-//! compiler (the crate superdevkit-game). The page shows what it gets; it decides nothing the build decides.
+//! The API of the asset files' pages and the Game view: the project's asset files checked as the build checks
+//! them, with the texts the pages have not saved yet in place of the files, and what the pages' menus offer; both
+//! with the kit's asset compiler (the crate superdevkit-game). The pages show what they get; they decide nothing
+//! the build decides.
 //!
 //! | Request | Does |
 //! | --- | --- |

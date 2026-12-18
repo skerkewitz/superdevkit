@@ -3,7 +3,7 @@
 //! `superdevkit.toml` it was started in. It never reaches above that folder (paths.rs), and only the
 //! page it opened may talk to it (guard.rs). It builds and runs the game with the kit's command
 //! (jobs.rs), serves the web build under /game/, converts sound effects for the BRR Lab (sound.rs)
-//! levels for the Map Lab (maps.rs) and checks the asset files for the Game view (game.rs) and lists the assets for the asset view (assets.rs). README.md says how to run it.
+//! levels for the Map Lab (maps.rs) and checks the asset files for their pages (game.rs) and lists the assets for the asset view (assets.rs). README.md says how to run it.
 
 pub mod api;
 pub mod assets;

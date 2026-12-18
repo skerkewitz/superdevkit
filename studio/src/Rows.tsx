@@ -1,5 +1,5 @@
 /**
- * The rows of the Game view (ADR-6HDA87MF): an event's list of rows and actions, each shown as a sentence,
+ * The rows of the asset files' pages (ADR-6HDA87MF): an event's list of rows and actions, each shown as a sentence,
  * "if [formula] then", "set [dir] to [formula]", "go to [state]", which the person changes in place. A formula
  * is text with completion: the names the place may use (assets.ts, formulaNames), each with what it is. The
  * view writes what the file holds and decides nothing the build decides; the build's mistake is shown on the

@@ -40,8 +40,8 @@ export type FileKind =
   | { view: 'binary' }
   /** not a file: the game's web build, in a frame */
   | { view: 'game' }
-  /** a sprite file or a picture in the pixel art editor, which reads and writes it itself */
-  | { view: 'pixels' };
+  /** not a file: an asset's tab with its editor (assetList.ts's editorOf), apart from the file's text tab */
+  | { view: 'asset' };
 
 export type Language = 'c' | 'asm' | 'json' | 'toml' | 'markdown' | 'plain';
 

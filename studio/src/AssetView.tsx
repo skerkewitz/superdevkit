@@ -1,12 +1,12 @@
 /**
  * The Project view's Assets (assetList.ts): every asset of the project in groups, a picture beside the ones that
  * have one, and below the list what the chosen asset uses and what uses it. A click chooses an asset, a double
- * click (or Enter) opens it; the list comes from the server (GET /api/assets) and is read again when something
+ * click (or Enter) opens it; the groups of scenes, actors, levels and sprites make new ones; the list comes from the server (GET /api/assets) and is read again when something
  * changes on disk.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Api, AssetEntry, AssetList } from './api';
-import { grouped, noteOf, usedBy, usesOf } from './assetList';
+import { grouped, MADE, noteOf, usedBy, usesOf, withMade } from './assetList';
 
 /** Object URLs of the pictures the list shows, read again when they change on disk. */
 function usePictures(api: Api, paths: string[], refresh: { count: number; dirs: ReadonlySet<string> }): ReadonlyMap<string, string> {
@@ -70,7 +70,10 @@ function Small({ url, cell }: { url: string; cell: number | null }) {
   );
 }
 
-export function AssetExplorer({ api, refresh, open, dirty, onOpen, onNewSprite, onError }: {
+/** The kind of asset the list makes, with the folders of [assets]. */
+export type NewAsset = (kind: (typeof MADE)[number]['kind'], folders: string[]) => void;
+
+export function AssetExplorer({ api, refresh, open, dirty, onOpen, onNew, onError }: {
   api: Api;
   refresh: { count: number; dirs: ReadonlySet<string> };
   /** the path of the asset whose tab is shown, marked in the list */
@@ -78,7 +81,7 @@ export function AssetExplorer({ api, refresh, open, dirty, onOpen, onNewSprite, 
   /** the assets with changes that are not saved */
   dirty: ReadonlySet<string>;
   onOpen: (asset: AssetEntry) => void;
-  onNewSprite: (folders: string[]) => void;
+  onNew: NewAsset;
   onError: (message: string) => void;
 }) {
   const [list, setList] = useState<AssetList | null>(null);
@@ -125,23 +128,18 @@ export function AssetExplorer({ api, refresh, open, dirty, onOpen, onNewSprite, 
     <div className="asset-explorer">
       <div className="asset-groups">
         {list && assets.length === 0 && <p className="note sidebar-note">No assets yet: sprite files, level files, pictures and the files of [assets].</p>}
-        {groups.map((g) => (
-          <section key={g.title}>
-            <div className="toolbar">
-              <span className="sidebar-title">{g.title}</span>
-              {g.title === 'Sprites' && <button onClick={() => onNewSprite(list?.folders ?? [])} title="A new sprite file">+ Sprite</button>}
-            </div>
-            <ul className="assets">{g.assets.map(entry)}</ul>
-          </section>
-        ))}
-        {list && !groups.some((g) => g.title === 'Sprites') && (
-          <section>
-            <div className="toolbar">
-              <span className="sidebar-title">Sprites</span>
-              <button onClick={() => onNewSprite(list.folders)} title="A new sprite file">+ Sprite</button>
-            </div>
-          </section>
-        )}
+        {(list ? withMade(groups) : groups).map((g) => {
+          const made = MADE.find((m) => m.group === g.title);
+          return (
+            <section key={g.title}>
+              <div className="toolbar">
+                <span className="sidebar-title">{g.title}</span>
+                {made && list && <button onClick={() => onNew(made.kind, list.folders)} title={made.label}>+ {made.kind === 'actor' ? 'Actor' : made.kind[0].toUpperCase() + made.kind.slice(1)}</button>}
+              </div>
+              <ul className="assets">{g.assets.map(entry)}</ul>
+            </section>
+          );
+        })}
       </div>
       {current && (
         <div className="asset-uses">
@@ -165,3 +163,4 @@ export function AssetExplorer({ api, refresh, open, dirty, onOpen, onNewSprite, 
     </div>
   );
 }
+
