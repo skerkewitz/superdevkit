@@ -69,6 +69,9 @@ several lines clang keeps the rest of the line where it began and dampf, like gc
 token at its own line. In dampfr, `frontend/tests/oracle.rs` holds its preprocessor to clang in the
 same way, on the same 178 files, and `frontend/tests/random_macros.rs` on the same random programs, from
 the generator ported to Rust, 300 in every build (`DAMPFR_PP_RANDOM=N`, `DAMPFR_PP_SEED=S`).
+`frontend/tests/preprocess_cases.rs` holds the cases of `frontend/fixtures/preprocess/cases.txt`
+(PreprocessTest's and every error the preprocessor has), with LF and CR LF line ends, to the text or
+error dampf gave, byte for byte: a record written once from dampf (ADR-6HK7SJB9).
 
 **Execution tests** (`ExecutionTest`) are small C programs, each on one area. Each runs on the
 PC, in the MIR interpreter before and after the passes, and as both ROMs in dampf's emulator;

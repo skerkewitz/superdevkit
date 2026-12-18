@@ -169,6 +169,7 @@ document of its subject.
 | ADR-6HGKHPAH | [dampfr's MIR interpreter checks every access against its object and every value against its range](adr/6HGKHPAH-dampfr-s-mir-interpreter-checks-every-access.md) | Accepted | 2026-12-17 |
 | ADR-6HH0NE0Y | [dampfr's generators of random programs make dampf's programs, held to a fixture of their hashes](adr/6HH0NE0Y-dampfr-s-generators-of-random-programs-make-dampf.md) | Accepted | 2026-12-17 |
 | ADR-6HJ8MJZV | [The Project view lists the assets, and a single asset opens in a tab of its own](adr/6HJ8MJZV-the-project-view-lists-the-assets-and-a-single.md) | Accepted; amends ADR-6HCXJQ9H, ADR-6HE5WV09 | 2026-12-18 |
+| ADR-6HK7SJB9 | [The preprocessor's cases are held to a record of dampf's output, written once](adr/6HK7SJB9-the-preprocessor-s-cases-are-held-to-a-record-of.md) | Accepted | 2026-12-18 |
 
 ## Former numbers
 
