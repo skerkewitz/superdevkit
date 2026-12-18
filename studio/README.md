@@ -6,7 +6,13 @@ with Vite.
 
 What it does so far:
 
-- the project's files as a tree, the project folder at the top (nothing above it);
+- the project's assets (ADR-6HJ8MJZV), or its files as a tree, the project folder at the top (nothing above it);
+  Assets | Files above them switches. The assets come in groups (the game, scenes, actors, levels, sprites,
+  animations, pictures, sound), a sprite file with its first sprite and a picture small beside its name; below
+  them the chosen asset, the assets it uses and the ones that use it, as the kit's asset compiler finds them
+  (`GET /api/assets`). A double click (or Enter, or Open) opens an asset: a sprite file, a picture or an
+  Aseprite file in a tab of the pixel art editor (Pixels, below), a level file in the Maps view, the game file,
+  a scene, a kind of actor or an animation file in the Game view, the sound effects in the Sound view;
 - files open as tabs: code in CodeMirror 6 with highlighting for C, the assembler's files, JSON, TOML and
   Markdown, saved with Ctrl+S; pictures as pictures, at three times their size;
 - new file, new folder, rename and delete;
@@ -17,7 +23,7 @@ What it does so far:
   colours, and a place such as `src/game.c:12:5` opens the file at that line. ▶ Run on the web builds for
   the web and plays the game in the Game tab; on the desktop it opens the game's window, on the SNES
   Mesen. Stop ends the build, or the game it started.
-- a bar of views on the far left: Project (the files, as above), Sound, Maps, Game, Pixels and Explorer;
+- a bar of views on the far left: Project (the assets and the files, as above), Sound, Maps, Game and Explorer;
 - Sound: the BRR Lab on the project's `sfx.json` (`[sound] sfx`; a project has one). The sound explorer in
   the sidebar lists the effects with their numbers and sizes (add, reorder, remove) and the WAV files no
   effect uses; the Lab beside it has the file's voices, the audio RAM it takes and the build's errors,
@@ -70,8 +76,10 @@ What it does so far:
   and redo (Ctrl+Z, Ctrl+Y outside a field), Save (Ctrl+S); the page and a tab of the file share one copy, as
   for the other views. The screen, the fonts and the animations stay text for now.
 - Pixels: the pixel art editor ([docs/studio-pixel-editor.md](../docs/studio-pixel-editor.md), ADR-6HE1YR61) on
-  the project's sprite files and indexed PNGs, which the explorer lists (+ Sprite makes a sprite file in the
-  first folder of `[assets]`). It draws on a sprite's frame, or on the whole picture, zoomed, with a grid of
+  the project's sprite files and indexed PNGs, each in a tab of the Project view of its own (✎ before its name),
+  opened from the assets (+ Sprite there makes a sprite file in the first folder of `[assets]`). A tab keeps its
+  drawing, undo and tools while another tab or view is shown, and only the tab shown takes the keys; an
+  Aseprite file's tab shows the import, and then the sprite file it became. It draws on a sprite's frame, or on the whole picture, zoomed, with a grid of
   pixels and one of 8 x 8 tiles: pencil (B; a stroke stays a pixel wide), eraser (E), fill (G), line (L),
   rectangle (U), picker (I), the left button with the first colour, the right one with the second (X swaps
   them). The colours are the picture's palette, each set in the SNES's 0 to 31 a channel; a sheet can be shown
@@ -79,7 +87,7 @@ What it does so far:
   or not, added, moved, taken away), its frames in a strip below (`,` and `.` step through them; + row adds a
   row), the frames before and after it faintly (onion skin), and its animations: their frames, their ticks a
   frame, and the chosen one playing as the game plays it. Undo and redo of every stroke (Ctrl+Z, Ctrl+Y), Save
-  (Ctrl+S) writes the PNGs that changed and the sprite file. The Game view's page of a sprite file opens it here.
+  (Ctrl+S) writes the PNGs that changed and the sprite file. The Game view's page of a sprite file opens its tab.
   The explorer lists the Aseprite files (`.aseprite`, `.ase`) too: one chosen shows the sprite file it becomes
   (`aseprite.ts`, ADR-6HE5WV09), its name and its sprites' size to choose, and what changes on the way, and
   Make the sprite file writes it and opens it.
@@ -101,8 +109,9 @@ What it does so far:
   says how many went and how the worst case changed. `explorer.ts` has the logic.
 
 The web build runs in a frame from the studio's own address, so it could read the studio's token; it is
-the project's own game. Next: the studio tried by the person it is for, the Game view and the Pixels view, and the editor's next
-stages ([docs/studio-pixel-editor.md](../docs/studio-pixel-editor.md)).
+the project's own game. Next: level files, scenes and kinds of actor in tabs of their own as well, the Maps view going (the second
+step of ADR-6HJ8MJZV); the studio tried by the person it is for, and the pixel art editor's next stages
+([docs/studio-pixel-editor.md](../docs/studio-pixel-editor.md)).
 
 ## Working on it
 
@@ -134,6 +143,9 @@ In Gradle, `studioWebBuild` runs `npm ci` when needed and the build, which the i
 | `src/Output.tsx` | the output of the last build or run |
 | `src/outputText.ts` | the places in a line of output, and how a line reads (error, warning); not `output.ts`, which Windows would take for `Output.tsx` |
 | `src/Tree.tsx` | the tree of the project's files |
+| `src/AssetView.tsx` | the Project view's assets: the groups with their pictures, and what the chosen asset uses and what uses it |
+| `src/assetList.ts` | the assets in groups, "used by", and where an asset opens |
+| `src/PixelView.tsx` | the pixel art editor: its state (`usePixels`), a tab of it (`PixelTab`), the editor and the Aseprite import |
 | `src/Editor.tsx` | CodeMirror with the studio's colours |
 | `src/SoundLab.tsx` | the Sound view: its state (`useSound`), the sound explorer and the BRR Lab |
 | `src/sfx.ts` | sfx.json read and written in the kit's layout, and the lab's rules that need no converter |

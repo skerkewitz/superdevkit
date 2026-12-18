@@ -201,6 +201,31 @@ impl Project {
         out
     }
 
+    /// The pictures of `[graphics]`, each with its name (its `name`, else the file's name without ".png")
+    /// and its file, relative to the project folder.
+    pub fn graphic_files(&self) -> Vec<(String, String)> {
+        let table = self.table();
+        let Some(graphics) = table.get("graphics").and_then(|g| g.as_table()) else { return vec![] };
+        let mut keys: Vec<&String> = graphics.keys().collect();
+        keys.sort();
+        let mut out = Vec::new();
+        for key in keys {
+            for g in graphics[key].as_array().into_iter().flatten() {
+                let Some(file) = g.as_str().or_else(|| g.get("png").and_then(|p| p.as_str())) else { continue };
+                let file = file.trim_start_matches("./").to_owned();
+                let name = match g.get("name").and_then(|n| n.as_str()) {
+                    Some(n) => n.to_owned(),
+                    None => {
+                        let last = file.rsplit('/').next().unwrap_or(&file);
+                        last.strip_suffix(".png").unwrap_or(last).to_owned()
+                    }
+                };
+                out.push((name, file));
+            }
+        }
+        out
+    }
+
     /// The names of the songs of `[sound] music`: `name`, else the file's name without its extension.
     pub fn song_names(&self) -> Vec<String> {
         let table = self.table();
@@ -214,6 +239,27 @@ impl Project {
                 let file = t.as_str().or_else(|| t.get("file")?.as_str())?;
                 let last = file.rsplit('/').next().unwrap_or(file);
                 Some(last.rsplit_once('.').map_or(last, |(n, _)| n).to_owned())
+            })
+            .collect()
+    }
+
+    /// The songs of `[sound] music`, each with its name (its `name`, else the file's name without its
+    /// extension) and its file, relative to the project folder.
+    pub fn song_files(&self) -> Vec<(String, String)> {
+        let table = self.table();
+        let Some(music) = table.get("sound").and_then(|s| s.get("music")).and_then(|m| m.as_array()) else { return vec![] };
+        music
+            .iter()
+            .filter_map(|t| {
+                let file = t.as_str().or_else(|| t.get("file")?.as_str())?.trim_start_matches("./").to_owned();
+                let name = match t.get("name").and_then(|n| n.as_str()) {
+                    Some(n) => n.to_owned(),
+                    None => {
+                        let last = file.rsplit('/').next().unwrap_or(&file);
+                        last.rsplit_once('.').map_or(last, |(n, _)| n).to_owned()
+                    }
+                };
+                Some((name, file))
             })
             .collect()
     }

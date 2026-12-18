@@ -28,9 +28,11 @@ mod library;
 mod menus;
 mod scene;
 mod sprite;
+mod uses;
 
 pub use menus::{MenuEntry, MenuMap, Menus, menus};
 pub use sprite::Sheet;
+pub use uses::{Asset, Other, assets};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

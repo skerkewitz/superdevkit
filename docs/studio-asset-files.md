@@ -84,7 +84,7 @@ value inside it.
 
 ## Sprite files
 
-A sprite file is the sheet of sprites the studio's Pixels view draws ([studio-pixel-editor.md](studio-pixel-editor.md)),
+A sprite file is the sheet of sprites the studio's pixel art editor draws ([studio-pixel-editor.md](studio-pixel-editor.md)),
 with its palette and its animations:
 
 ```json
