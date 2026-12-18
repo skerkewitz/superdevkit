@@ -66,7 +66,8 @@ self-reference, `#` and `##` with empty arguments, variadic macros, invocations 
 lines, `#if` with `defined`), 300 in every build (`-PppRandom=N`, `-PppSeed=S`); there a
 token may stand at a later line than clang's, since after an invocation or a comment over
 several lines clang keeps the rest of the line where it began and dampf, like gcc, puts each
-token at its own line.
+token at its own line. In dampfr, `frontend/tests/oracle.rs` holds its preprocessor to clang in the
+same way, on the same 178 files.
 
 **Execution tests** (`ExecutionTest`) are small C programs, each on one area. Each runs on the
 PC, in the MIR interpreter before and after the passes, and as both ROMs in dampf's emulator;

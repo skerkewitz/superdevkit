@@ -122,6 +122,13 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The preprocessing tokens of one line of text, each as written, without white space and comments: how
+/// the tests compare dampfr's preprocessed text with clang's, token by token.
+pub fn spellings(line: &str) -> Result<Vec<String>, Error> {
+    let file: Arc<str> = Arc::from("x");
+    Ok(lexer::lex_line(line, &file, 1, 1)?.into_iter().map(|t| t.text.to_string()).collect())
+}
+
 /// The preprocessed text of `source`, with line markers as `gcc -E` writes them
 /// (`# 12 "file.c"`), so that the lexer maps every token back to its file and line.
 pub fn preprocess(source: &str, options: &Options) -> Result<String, Error> {
