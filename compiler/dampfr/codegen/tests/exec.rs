@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use runner::{interrupts, mir, observed, pc, snes, timing};
+use runner::{interrupts, mir, observed, pc, same, snes, timing};
 
 fn programs() -> Vec<PathBuf> {
     let only = std::env::var("DAMPFR_EXEC").ok();
@@ -47,16 +47,6 @@ fn check(source: &Path, work: &Path) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Whether the values of `what` are the PC's; the first that are not, if any.
-fn same(on_pc: &pc::Values, got: &pc::Values, what: &str) -> Result<(), String> {
-    let differ: Vec<String> = on_pc.iter().zip(got).filter(|(a, b)| a != b)
-        .map(|((path, pc), (_, other))| format!("{path}: PC {pc}, {what} {other}")).collect();
-    if differ.is_empty() {
-        return Ok(());
-    }
-    Err(format!("{} of {} values differ on the {what}: {}", differ.len(), on_pc.len(), differ.iter().take(8).cloned().collect::<Vec<_>>().join("; ")))
 }
 
 #[test]

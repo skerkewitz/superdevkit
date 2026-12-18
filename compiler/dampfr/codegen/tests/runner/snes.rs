@@ -54,10 +54,15 @@ pub fn labels(text: &str) -> HashMap<String, u32> {
 /// The ROM run to its end; the globals' values as their types hold them, and the master cycles it took. A
 /// global the ROM leaves out, since no code that runs touches it, has its initial value.
 pub fn run(built: &Built, globals: &[Observed]) -> Result<(Values, i64), String> {
+    run_for(built, globals, LIMIT)
+}
+
+/// [`run`] with another limit, in master cycles.
+pub fn run_for(built: &Built, globals: &[Observed], limit: i64) -> Result<(Values, i64), String> {
     let rom = std::fs::read(&built.rom).map_err(|e| format!("{}: {e}", built.rom.display()))?;
     let mut snes = Snes::new(rom);
-    if snes.run(LIMIT) == Stop::Limit {
-        return Err(format!("the program did not end within {LIMIT} master cycles"));
+    if snes.run(limit) == Stop::Limit {
+        return Err(format!("the program did not end within {limit} master cycles"));
     }
     Ok((values(built, globals, &snes.bus.wram), snes.bus.master))
 }

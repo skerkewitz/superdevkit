@@ -167,6 +167,7 @@ document of its subject.
 | ADR-6HFMBJQX | [The Maps view edits the whole level file in a panel and leaves the verdict to the server](adr/6HFMBJQX-the-maps-view-edits-the-whole-level-file-in-a.md) | Accepted | 2026-12-17 |
 | ADR-6HGBK23G | [The studio's compiler explorer shows one function of the last build, from the listing and the timing report](adr/6HGBK23G-the-studio-s-compiler-explorer-shows-one-function.md) | Accepted | 2026-12-17 |
 | ADR-6HGKHPAH | [dampfr's MIR interpreter checks every access against its object and every value against its range](adr/6HGKHPAH-dampfr-s-mir-interpreter-checks-every-access.md) | Accepted | 2026-12-17 |
+| ADR-6HH0NE0Y | [dampfr's generators of random programs make dampf's programs, held to a fixture of their hashes](adr/6HH0NE0Y-dampfr-s-generators-of-random-programs-make-dampf.md) | Accepted | 2026-12-17 |
 
 ## Former numbers
 

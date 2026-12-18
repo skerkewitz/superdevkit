@@ -1,7 +1,7 @@
 //! The PC's side of the tests that run programs (`runner::pc`): undefined behaviour in a program fails it with the
 //! sanitizer's message, alone and among the programs of a batch; a batch names the program that fails and has
-//! the values each program has alone; a program dampfr refuses is left out. The cases of `dampf.exec.PcReferenceTest`
-//! but `generatedProgramsInABatch`, which comes with the random programs' generators.
+//! the values each program has alone; a program dampfr refuses is left out. The cases of `dampf.exec.PcReferenceTest`;
+//! `generatedProgramsInABatch` for the generators ported so far.
 
 mod runner;
 
@@ -136,4 +136,19 @@ fn only_plain_generated_c_is_numbered() {
         "#include <stdint.h>\nuint8_t a_p7[3]; /* x_p7 */ int f_p7(void) { return s_p7.v_p7 + 0x1Fu + 3u; }");
     assert!(pc::numbered("#define A 1\n", "_p7").is_err());
     assert!(pc::numbered("char c = 'a';", "_p7").is_err());
+}
+
+#[test]
+fn generated_programs_in_a_batch() {
+    for g in runner::random::Generator::ALL {
+        let work = folder(&format!("generated_{}", g.class()));
+        let programs: Vec<(String, String)> = (1..=2).map(|s| (format!("random{s}.c"), g.program(s))).collect();
+        let together = Batch::run(&programs, &work.join("together"));
+        for (n, program) in programs.iter().enumerate() {
+            assert!(together.in_batch[n], "{} seed {}: not in the batch: {:?}", g.class(), n + 1, together.results[n]);
+            let alone = Batch::run(std::slice::from_ref(program), &work.join(format!("alone{n}")));
+            assert!(!alone.in_batch[0]);
+            assert_eq!(together.results[n], alone.results[0], "{} seed {}", g.class(), n + 1);
+        }
+    }
 }
