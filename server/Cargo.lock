@@ -689,6 +689,7 @@ dependencies = [
 name = "superdevkit-sfx"
 version = "0.1.0"
 dependencies = [
+ "miniz_oxide",
  "superdevkit-json",
  "tempfile",
 ]

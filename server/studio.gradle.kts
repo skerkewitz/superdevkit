@@ -175,10 +175,12 @@ val studioWebCheck = tasks.register("studioWebCheck") {
  * both run on every file of `cases` that ends in `suffix`, each in its own folder of build/TASK with the same
  * arguments, so the paths in the messages are the same too: each list of `lines`, with FILE for the file (its
  * key names the folder; "" for one list alone). What they print and the files they write must be the same.
- * The runs go in parallel, since each of the Java's starts a JVM.
+ * The runs go in parallel, since each of the Java's starts a JVM. `java` is what the Java runs on the
+ * command's classes, `superdevkit.Main COMMAND` or a source file; `example`, when given, is the crate's
+ * example that stands for the Rust where the kit has no program.
  */
-fun registerConverterDiff(task: String, what: String, crate: String, command: String, cases: ConfigurableFileTree, suffix: String,
-    lines: Map<String, List<String>>) =
+fun registerConverterDiff(task: String, what: String, crate: String, java: List<String>, cases: ConfigurableFileTree, suffix: String,
+    lines: Map<String, List<String>>, example: String? = null) =
     tasks.register(task) {
         group = "verification"
         description = "Compares the studio's $what (Rust) with the build's (Java)"
@@ -193,9 +195,10 @@ fun registerConverterDiff(task: String, what: String, crate: String, command: St
         doLast {
             val out = results.get().asFile.also { it.deleteRecursively(); it.mkdirs() }
             val log = out.resolve("cargo.txt")
-            if (studioRun(studioServer, log, "cargo", "build", "-p", crate) != 0) failWithLog(task, log, "cargo build")
-            val rust = studioServer.file("target/debug/$crate").asFile.path
-            val java = listOf(File(System.getProperty("java.home"), "bin/java").path, "-cp", javaClasses.asPath, "superdevkit.Main", command)
+            val build = listOf("cargo", "build", "-p", crate) + (if (example == null) listOf() else listOf("--example", example))
+            if (studioRun(studioServer, log, *build.toTypedArray()) != 0) failWithLog(task, log, "cargo build")
+            val rust = studioServer.file(if (example == null) "target/debug/$crate" else "target/debug/examples/$example").asFile.path
+            val javaLine = listOf(File(System.getProperty("java.home"), "bin/java").path, "-cp", javaClasses.asPath) + java
             val files = cases.files.filter { it.name.endsWith(suffix) }.sortedBy { it.path }
             /** One file with one list of arguments: null when both converters agree, else what each printed. */
             fun compare(file: File, label: String, arguments: List<String>): String? {
@@ -208,7 +211,7 @@ fun registerConverterDiff(task: String, what: String, crate: String, command: St
                     val text = p.inputStream.bufferedReader().readText()
                     return "$text(exit ${p.waitFor()})\n"
                 }
-                val j = run("java", java)
+                val j = run("java", javaLine)
                 val r = run("rust", listOf(rust))
                 val jDir = out.resolve("java/$case/gen")
                 val rDir = out.resolve("rust/$case/gen")
@@ -238,18 +241,18 @@ fun registerConverterDiff(task: String, what: String, crate: String, command: St
     }
 
 // The sound converter (server/sfx): every example's sfx.json and the files with mistakes in server/sfx/tests/errors.
-val studioSfxDiff = registerConverterDiff("studioSfxDiff", "sound converter", "superdevkit-sfx", "sfx",
+val studioSfxDiff = registerConverterDiff("studioSfxDiff", "sound converter", "superdevkit-sfx", listOf("superdevkit.Main", "sfx"),
     fileTree(layout.projectDirectory) { include("examples/*/assets/sfx/**", "server/sfx/tests/errors/**") }, ".json",
     mapOf("" to listOf("FILE", "sfx", "gen")))
 
 // The level converter (server/map): every example's level files and the cases in server/map/tests/cases.
-val studioMapDiff = registerConverterDiff("studioMapDiff", "level converter", "superdevkit-map", "map",
+val studioMapDiff = registerConverterDiff("studioMapDiff", "level converter", "superdevkit-map", listOf("superdevkit.Main", "map"),
     fileTree(layout.projectDirectory) { include("examples/**/assets/**", "server/map/tests/cases/**") }, ".map.json",
     mapOf("" to listOf("FILE", "pub", "gen")))
 
 // The picture converter (server/gfx): every picture of the examples and of dev/, the level converter's and the
 // cases in server/gfx/tests/cases, in every mode, and in mode 7 also from CGRAM colour 129 on.
-val studioPngDiff = registerConverterDiff("studioPngDiff", "picture converter", "superdevkit-gfx", "png",
+val studioPngDiff = registerConverterDiff("studioPngDiff", "picture converter", "superdevkit-gfx", listOf("superdevkit.Main", "png"),
     fileTree(layout.projectDirectory) {
         include("examples/**/*.png", "dev/**/*.png", "server/map/tests/cases/**", "server/gfx/tests/cases/**")
         exclude("**/build/**")
@@ -257,9 +260,22 @@ val studioPngDiff = registerConverterDiff("studioPngDiff", "picture converter", 
     listOf("tiles", "tiles2", "tiles8", "palette", "mode7").associateWith { listOf(it, "FILE", "pic", "gen") } +
         mapOf("mode7-129" to listOf("mode7", "FILE", "pic", "gen", "129")))
 
+// Krautrecker's songs (server/sfx/src/krautrecker.rs): the zips of the examples and of dev/ and the cases in
+// server/sfx/tests/music/cases, alone and as the second of three tracks before the check's song. The kit has no
+// command for them alone, so a source file of Java and an example of the crate stand for the build's music step.
+val studioMusicDiff = registerConverterDiff("studioMusicDiff", "songs of Krautrecker's", "superdevkit-sfx",
+    listOf(studioServer.file("sfx/tests/music/Music.java").asFile.path),
+    fileTree(layout.projectDirectory) {
+        include("examples/**/*.zip", "dev/**/*.zip", "server/sfx/tests/music/cases/**")
+        exclude("**/build/**")
+    }, ".zip",
+    mapOf("alone" to listOf("FILE", "gen"),
+        "with" to listOf("assets/title.ogg", "FILE", layout.projectDirectory.file("dev/music_check/assets/sprite_run.zip").asFile.path, "gen")),
+    example = "music")
+
 // part of `check`, and so of every build (the root project has no `check`: the subprojects' carry them)
 subprojects {
     plugins.withId("java") {
-        tasks.named("check") { dependsOn(studioServerTest, studioServerClippy, studioWebCheck, studioSfxDiff, studioMapDiff, studioPngDiff) }
+        tasks.named("check") { dependsOn(studioServerTest, studioServerClippy, studioWebCheck, studioSfxDiff, studioMapDiff, studioPngDiff, studioMusicDiff) }
     }
 }
