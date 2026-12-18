@@ -1,4 +1,4 @@
-<!-- GENERATED from doc-specs/inside/optimizations.spec.md by /docs-gen. 2026-12-06. Do not edit; change the spec or its sources. -->
+<!-- GENERATED from doc-specs/inside/optimizations.spec.md by /docs-gen. Do not edit; change the spec or its sources. -->
 
 # Optimizations
 
@@ -128,7 +128,7 @@ optimization with a letter. The letters map to this page as follows:
 | H | Standard optimizations | `Simplify`, `ConstLoads`, `Gvn`, `DeadCode`, `DeadLoops`, `SinkCompares`, `IndexParams`; loop-invariant code under F |
 | I | Multiply and divide | `StrengthReduce`, multiplication in A (`XBA` for eight shifts), two variables on the CPU's multiplier; the divider and Mode 7's multiplier not built |
 | J | Banks and placement | FastROM for all code and constant data, registers at constant addresses |
-| K | Peephole | A remembers every place it equals, `INC`/`DEC`, `STZ`, no `CMP #0`, `CPX #0` or `CPY #0` where the flags are set, `Peephole`, `KnownCarry` |
+| K | Peephole | A remembers every place it equals, `INC`/`DEC`, also of a variable or an array element counted by 1 in its memory (`FrameLayout.steps`), `STZ`, no `CMP #0`, `CPX #0` or `CPY #0` where the flags are set, `Peephole`, `KnownCarry` |
 | L | `switch` as jump table | `SwitchSelection`, where the table costs fewer cycles than the compares |
 | M | Copy and fill with `MVN`/`MVP` or DMA | Partly. A struct copy of 8 bytes and more between addresses whose banks are known is an `MVN`, a block copy without DMA, also out of constant data in ROM (ADR-6GHN6628); `examples/metasprite` 7.5 % faster. `MVP` and DMA copies not built. |
 | N | Values in X/Y | loop counters in X, a second index in Y, loop-invariant indexes in Y, an index through a pointer in Y, what A, X and Y hold across blocks, loads as transfers, `RegisterChoice` (also for part of a loop) |
@@ -1080,11 +1080,8 @@ code in FastROM (a branch: not taken/taken):
 
 ```asm
 b4_bubbles_move0_body:
-        lda     _bubbles,x          ;                                                          40
-        adc     #$0001              ;                                                          18
-        sta     _bubbles,x          ;                                                          40
+        inc     _bubbles,x          ;                                                          62
         txa                         ;                                                          12
-        clc                         ;                                                          12
         adc     #$0006              ;                                                          18
         tax                         ;                                                          12
 b3_bubbles_move0_for:
@@ -1093,8 +1090,9 @@ b3_bubbles_move0_for:
 ```
 
 The offset lives in X for the whole loop and is all that is left of the counter, the comparison
-branches on the flags, and the loop test sits after the body. The first `ADC` has no `CLC`:
-the body is reached only by the `BCC`, so the carry is clear there.
+branches on the flags, and the loop test sits after the body. The field is counted up by one
+`INC` with X in its memory, and the `ADC` has no `CLC`: the body is reached only by the `BCC`,
+so the carry is clear there, and `INC` leaves it alone.
 
 Some of these rules gain on average and lose on the worst path: a register for the common part
 of a loop makes the rare part pay a store and a load, and a signed comparison by subtraction
@@ -1414,6 +1412,43 @@ includes its callees' code. What each rule is, with what it brought during play:
   (a parameter, or a φ of clean values), dampf writes `sep #$20`, an 8-bit `inc` or `dec` and
   `rep #$20` instead, which keeps the high byte 0: 11 cycles instead of 16. Play 1.39 to 1.38
   frames per tick.
+
+  A variable that is loaded, counted by 1 and stored right back, such as `timer--` on a global,
+  is `INC` or `DEC` of the variable itself, in 8 bits for a byte, without a place in the frame
+  for the step (`FrameLayout.steps`). That needs nothing to write the variable between the load
+  and the step: going back through blocks with one predecessor each, dampf looks for a call, a
+  copy or a store that may reach it. A load that only such steps read is not done, and volatile
+  accesses keep their load and store. An element at an index, `a[i]--` or `enemies[i].timer--`,
+  is stepped the same way with X, since `INC` and `DEC` have an absolute,X and a direct page,X
+  form but no absolute,Y form; where X holds a loop's counter and the index is another value,
+  the element is loaded, stepped in A and stored with Y. A variable in bank `$7F`, which `INC`
+  and `DEC` cannot reach, is loaded, stepped in A and stored in the step's width. A comparison
+  of the result with 0 that the block's branch makes right after the store takes the flags of
+  the `INC` or `DEC`: Z for `==` and `!=`, N for a signed `< 0` and `>= 0`. Where the copies of
+  φ values come between, the branch loads the variable again; it cannot load an element again,
+  so an element is stepped in memory only where no successor of the block has φs. A countdown on
+  a global `uint8_t stutter`:
+
+  ```c
+  stutter--;
+  if (stutter == 0) {
+      flashes++;
+      stutter = 30;
+  }
+  ```
+
+  Its code begins with a `DEC` in 8 bits and a branch on its flags:
+
+  ```asm
+          sep     #$20                ;                                                          18
+          dec     _stutter            ;                                                          40
+          bne     b5_tick0_endif      ;                                                       12/18
+  ```
+
+  In Er-Tüp a countdown of this kind went from 98 master clocks, for the step and the reload
+  for its test, to 40 for the `DEC` and none for the test; `w++` on a global word is one `INC`
+  (56 against 98). The two steps, first for variables and then for elements, took the examples'
+  work per tick down by 0.2 % and 0.1 % on the geometric mean.
 - **`STZ`.** A zero stored to a fixed address (direct page, absolute or indexed with X, not
   long or through a pointer) is `STZ` instead of `LDA #0` and `STA`, and so is a zero a φ gets,
   unless A holds 0 already. In the [PointerOffsets](#pointeroffsets) example, `o[0] = 0` is
@@ -1685,11 +1720,11 @@ baseline on all of them. Code from MIR, FastROM, measured on 2026-12-13:
 
 | Example | Work per tick, average | Busiest 60 ticks | In dampf's runtime |
 | --- | --- | --- | --- |
-| Er-Tüp | 126,847 | 249,337 | 1.1 % |
+| Er-Tüp | 125,784 | 247,381 | 1.1 % |
 | Schach | 358,879 | 506,666 | 1.2 % |
-| Steinschlag | 71,081 | 131,681 | 1.5 % |
+| Steinschlag | 70,292 | 118,367 | 1.5 % |
 | Mandelbrot | 74,389 | 87,262 | 62.9 % |
-| Catch Me | 45,504 | 142,622 | 20.5 % |
+| Catch Me | 45,352 | 142,068 | 20.5 % |
 | Hello | 79,854 | 80,856 | 50.3 % |
 | Mode 7 | 10,418 | 10,439 | 50.1 % |
 | Modes | 52,809 | 119,016 | 3.4 % |
@@ -1741,6 +1776,8 @@ are in the order they were made.
 | signed comparisons by subtraction, the absolute difference (`AbsDiff`) | 2026-11-28 | −0.3 % | Er-Tüp −0.9 % |
 | comparisons with 0 where N and Z are set, over the blocks | 2026-11-28 | −0.1 % | Gruft −0.3 % |
 | the accumulator's width across blocks (`Widths`), bytes in 8 bits where B is 0 (`HighByteZero`) | 2026-11-28 | −1.0 % | Gruft −2.5 % |
+| a variable counted by 1 in its memory (`INC`, `DEC`) | 2026-12-17 | −0.2 % | Music −0.7 % |
+| an element at an index counted by 1 in its memory | 2026-12-17 | −0.1 % | Er-Tüp −0.9 % |
 
 The other steps of these days left the geometric mean where it was: `DeadLoops` (Catch Me
 −0.8 %), `IndexParams`, `Collapse`, the canonical form, the ranges in two readings and from

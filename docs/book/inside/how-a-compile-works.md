@@ -252,10 +252,11 @@ ways read onto those ways (`DeadStores`), choose the branch forms (`BranchRelax`
 local labels (`LocalLabels`). On the finished LIR, `Timing` computes the best and worst case of
 every function in master cycles, by the memory each access reaches
 and with the code in FastROM or SlowROM, which `dampf build` writes to a `.timing.txt` file next
-to the ROM. A function inlined at every call keeps its line there, marked
-`(inlined at every call, no code of its own)`. An assembly function gets the bounds dampf
-computes from its machine code, and each interrupt a line of its own, such as `dampf_irq`: its
-entry stub and its handler, from the interrupt to the end of its `RTI`.
+to the ROM. A function inlined at every call keeps its line there, with a note that names its
+file and the lines from its definition to the end of its body, the lines its copies in the
+callers carry: `(inlined at every call, no code of its own; calls.c:9-14)`. An assembly function
+gets the bounds dampf computes from its machine code, and each interrupt a line of its own, such
+as `dampf_irq`: its entry stub and its handler, from the interrupt to the end of its `RTI`.
 `Compiler` then checks every function with a `DAMPF_BUDGET` against its worst case: a function
 above its budget, or one without a worst case, stops the build with an error, and one above
 90 % of its budget gets a warning that does not. It checks the IRQ handler as well: the master
@@ -372,7 +373,8 @@ With `--assembler ca65` more files join them:
 | `calls_measure.cfg`, `calls_measure.map` | configuration and map file of the first link |
 
 The C file names in the debug file are relative to that directory, and ca65 and ld65 run in it
-with plain file names, so Mesen finds the sources wherever the ROM is opened from.
+with plain file names, so Mesen finds the sources wherever the ROM is opened from. A C file on
+another Windows drive than the ROM has no relative path there and keeps its absolute one.
 
 ## Why it works this way
 

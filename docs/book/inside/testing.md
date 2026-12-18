@@ -117,10 +117,12 @@ undefined behaviour.
 included, but without the ROM laid out by block counts and in dampf's emulator only. A failure
 names its seed and the command that runs that program alone (`-PrandomSeed=S -Prandom=1`), and
 prints the program. `dev/bisect_passes.sh` with that command names the pass that broke it.
-Before a release, `dev/random_soak.sh` runs 5,000 programs of each generator, in shares that run
-at once. It knows one flaw of dampf and counts it apart, as `KNOWN`: `Licm` may hoist a load out
-of a loop body that does not run, from an index outside the array. Nothing uses the value, but
-on the SNES such a read can reach a hardware register.
+Before a release, `dev/random_soak.sh` runs 5,000 programs of each generator. It runs them
+through the port of this test to dampfr, dampf written in Rust (`codegen/tests/random.rs`, whose
+generators write the same programs as dampf's, seed for seed), built in release and with as many
+programs at once as the machine has cores. It knows one flaw and counts it apart, as `KNOWN`:
+`Licm` may hoist a load out of a loop body that does not run, from an index outside the array.
+Nothing uses the value, but on the SNES such a read can reach a hardware register.
 
 **The preprocessor** of dampf is checked against clang's. `PreprocessTest` has the examples of
 the C standard (C99 6.10.3.5), the arithmetic of `#if`, includes, line markers and the features
@@ -134,8 +136,9 @@ because after an invocation or a comment over several lines clang keeps the rest
 where it began, while dampf, like gcc, puts each token at its own line.
 
 **The examples** are the small games of the [dev kit](/glossary#dev-kit) in `examples/`.
-`ExamplesTest` builds each one for the SNES with the code generator from MIR and plays the input
-of its `check.txt` in dampf's emulator, through the kit's own main loop. Where raylib was
+`ExamplesTest` builds each one for the SNES with the installed `superdevkit build snes`, which
+compiles with the code generator from MIR, and plays the input of its `check.txt` in dampf's
+emulator, through the kit's own main loop. Where raylib was
 fetched, the same input is played on the desktop as well, on [Rachael](/glossary#rachael) with
 gcc's code. After every [tick](/glossary#tick) both sides compute a checksum of the game's
 state: the bytes the game names with `sdevkit_dbg_hash` from the end of one `game_tick` to the
@@ -157,6 +160,16 @@ example's `build/web-check`. The test compares them with the SNES's as it compar
 so emcc's WebAssembly, with its 32-bit pointers and `long`, computed the same game as gcc and
 dampf. The check has no window: the browser's frames and the clock that steps the game by them
 are not part of it. The web takes about two of the five minutes the examples take.
+
+A game may also build for the SNES with dampfr, with `compiler = "dampfr"` in its [project
+file](/glossary#project-file). `DampfrBuildTest` builds a copy of every example through
+`superdevkit build snes` with dampf, then with dampfr into the same folder: both must print the
+same and write the same files into `build/snes`, the labels in any order and the debug file
+apart from the time the assembly was written. A game with a warning, and one with errors, must
+print the same with both. The examples made with the asset files of superdevkit studio, the
+kit's editor in the browser, are in `examples/studio`. `StudioExamplesTest` plays them as
+`ExamplesTest` plays the others; then the plain example of the same name plays the same input,
+and the desktop's pictures of the two must be the same, pixel for pixel.
 
 Three programs of the kit's tests, not examples, are played the same way on all three.
 `PublishedDataTest` plays `dev/publish_check`, whose tick publishes data for interrupt code
@@ -451,7 +464,8 @@ guides. The rest is switched on with Gradle properties:
 | `./gradlew cpd -PcpdTokens=<N>` | the same from N tokens on |
 | `./gradlew dampfrCoverage` | which lines of dampfr, dampf's rewrite in Rust, its tests run; needs Cargo, `llvm-profdata` and `llvm-cov` |
 | `./gradlew dampfrCpd` | copied code in dampfr |
-| `dev/random_soak.sh [count] [first seed]` | a long run of random programs, 5,000 of each generator by default, in shares at once (`JOBS=n`: at most n) |
+| `./gradlew dampfrMutants` | mutation testing of dampfr with cargo-mutants: the small changes of its code that no test notices, in the lines changed since `origin/develop`; `-PmutantsCrate=<crate>` or `-PmutantsFile=<file>` instead |
+| `dev/random_soak.sh [count] [first seed]` | a long run of random programs, 5,000 of each generator by default, through dampfr's test built in release (`JOBS=n`: n programs at once instead of one per core); needs Cargo |
 | `dev/bisect_passes.sh <command>` | runs a check command with smaller and smaller pass limits and names the pass application that breaks it |
 | `dev/bench_examples.sh [options]` | the examples' benchmark: the work per tick of every example, built with these options for `dampf build` |
 | `BASELINE=<table> dev/bench_examples.sh` | the same, and the ratio to an earlier table, per example and as the geometric mean |
@@ -470,10 +484,18 @@ message names, such as `./gradlew :dampf:test --tests
 limit, the tests' emulator allows 6,000 frames, since code without the passes is up to ten times
 slower, and the execution tests pass with any limit. `PassLimitTest` checks the counting.
 
-The repository also holds dampfr, dampf written in Rust, which no release brings yet. Where
-Cargo is installed, `./gradlew build` compares it with dampf (the tasks `dampfr...Diff`), runs
-its unit tests (`dampfrTest`) and lets no warning of Rust's checker clippy through
-(`dampfrClippy`). Without Cargo these tasks are skipped; on GitHub Actions that is an error.
+Both release zips hold dampfr. Where Cargo is installed, `./gradlew build` compares it with
+dampf (the tasks `dampfr...Diff`) and runs its unit tests (`dampfrTest`) with the checks of a
+debug build, where Rust checks every calculation for an overflow. These tests hold dampfr to the
+same references as dampf's: its emulator against the SingleStepTests suites of the 65816 and the
+SPC700, which the build downloads once (about 100 MB, into `~/.cache/dampf/single-step`); every
+execution test's globals on the SNES and in its MIR interpreter, before and after the passes,
+against clang's on the PC with UBSan; every call against its static bounds; and its preprocessor
+against `clang -E` on the same files as `OracleTest`. dampfr has only a code generator from MIR.
+`dampfrClippy` lets no warning of Rust's checker clippy through, and `dampfrOwnCoverage` fails
+when the share of a crate's lines that the unit tests run falls below the floor in
+`compiler/dampfr/coverage-floors.txt`. Without Cargo these tasks are skipped; on GitHub Actions
+that is an error.
 
 Coverage, PMD and CPD are not part of `./gradlew build`. JaCoCo is off by default because it
 slows down the tests that run the emulator, and PMD's findings are there to be read, not to stop
@@ -483,18 +505,26 @@ a build. All scripts in `dev/`, with their arguments and variables, are listed i
 The test classes run in several JVMs at once, one per core and at most 4, since each may take
 2 GB of memory. So a test class that writes files writes them where no other class does: into a
 temporary folder of its own, or into a folder only it uses, such as `build/backend-output` or an
-example's `build/timing/` and `build/reference/`. The one exception is an example's `build/gen/`,
-which every class that compiles an example converts again: the conversions replace each file
+example's `build/timing/` and `build/reference/`. The one exception is what the `superdevkit`
+command writes into a project's `build/`, since several classes build the same example. The tests
+build a project as a user does, with the installed command
+(`build/install/superdevkit/bin/superdevkit`, which `installDist` writes before they run), and
+never call its classes. While the command runs, `dampf.KitCommand` holds a lock on the project's
+`build/.kit-command.lock` across the JVMs, and it builds a project for the SNES once per run of
+the tests: the first class that needs the build makes it, and the others take its ROM and its
+argument file `build/snes/<name>.args`. The conversions into `build/gen/` still replace each file
 atomically (`superdevkit.AtomicWrite`), so a class compiling from it never reads a file half
 written.
 
 Every pull request is built on GitHub Actions (`.github/workflows/build.yml`), and it is merged
 only when that build passes. The build runs `./gradlew build` on Ubuntu with JDK 25, the
 runner's C compiler, clang, Python 3 and Node.js, and ca65 and ld65 from Ubuntu's cc65 for
-`BackendOutputTest`, and the Rust that dampfr names. Mesen, raylib, Emscripten and Playwright
-are not there, so the execution tests run in dampf's emulator only, `ExamplesTest` plays the
-SNES side only, and the tests that need the desktop's or the web's build skip, such as
-`DesktopIsolationTest`.
+`BackendOutputTest`, and the Rust that dampfr names, with the LLVM tools `dampfrOwnCoverage`
+needs. The SingleStepTests suites stay in the build's cache. Mesen, raylib, Emscripten and
+Playwright are not there, so the execution tests run in dampf's emulator only, `ExamplesTest`
+plays the SNES side only, and the tests that need the desktop's or the web's build skip, such
+as `DesktopIsolationTest`. A second job runs on Windows: dampfr's tests of the rules by which it
+writes paths there, which are Java's, and `DampfrBuildTest`, every example with both compilers.
 
 ## Adding an execution test
 
@@ -555,8 +585,9 @@ about a minute with "did not finish within 60 s and was stopped (does it hang?)"
 **The naive code generator stays.** dampf could have dropped its first code generator once the
 one from MIR was better. It keeps it as a reference that shares only the front end with the
 optimized path: when the two disagree, the difference points to the optimization at fault. The
-cost is a second code generator to maintain and every test program built twice
-(`docs/testing.md`, *The principle*).
+cost is a second code generator to maintain and every test program built twice. dampfr does not
+pay it: it has only the code generator from MIR, and its tests hold that one to clang alone
+(`docs/testing.md`, *The principle* and *Supporting pieces*).
 
 **An emulator of its own.** Mesen is a complete SNES emulator and runs the execution tests where
 it is installed, but it is an external program and much slower to run a ROM in. dampf's emulator

@@ -254,13 +254,13 @@ to `calls.timing.txt`, the most expensive function first:
                        60    calls.c:32   }
                        52    calls.c:28   result = add3(1000, 2000, 3);
                        52    calls.c:29   nested = add3(add3(1, 2, 3), add3(10, 20, 30), add3(100, 200, 300));
-         150          150  _add3   (inlined at every call, no code of its own)
+         150          150  _add3   (inlined at every call, no code of its own; calls.c:9-14)
                        68    calls.c:11   uint16_t s = a + b;
                        42    calls.c:13   return s;
                        40    calls.c:12   s = s + c;
-         118          118  _inc8   (inlined at every call, no code of its own)
+         118          118  _inc8   (inlined at every call, no code of its own; calls.c:16-19)
                       118    calls.c:18   return x + 1;               /* int arithmetic, then truncated to uint8_t */
-         118          118  _neg8   (inlined at every call, no code of its own)
+         118          118  _neg8   (inlined at every call, no code of its own; calls.c:21-24)
                       118    calls.c:23   return -x;                  /* -(int)x, then converted to int8_t */
 
 # The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt
@@ -276,7 +276,10 @@ include the calls a function makes. Under each function, up to three C lines app
 the ones whose upper-bound contribution to the worst case is largest, each showing its cost
 times the maximum visits of its block. These are the lines where there is most to save.
 `_add3`, `_inc8` and `_neg8` were inlined at every call: dampf compiles and times them but
-leaves their code out of the ROM, and says so after their names. A function with a loop whose
+leaves their code out of the ROM, and says so after their names, with the file and the lines
+from the definition to the end of the body, such as `calls.c:9-14`. Nothing else in the build's
+files says where such a function is: its copies stand in the assembly of its callers, under
+these C lines. A function with a loop whose
 number of rounds dampf cannot bound gets `unbounded` as its worst case and comes first in the
 file. After its name stands the reason: the first such loop in it (`loop at` and the C file
 and line), or else the first call of a function without a bound (`calls` and that function);
@@ -284,14 +287,14 @@ a second note follows after a semicolon. A function that
 waits for bit 7 of the register `$4212` in a `while` loop on line 5 of `wait.c` gets:
 
 ```
-         138    unbounded  _wait_ready   (loop at wait.c:5; inlined at every call, no code of its own)
+         138    unbounded  _wait_ready   (loop at wait.c:5; inlined at every call, no code of its own; wait.c:3-7)
 ```
 
 A function that never returns has no best case either, and gets `never` in its place. For a
 function `halt` whose body is the endless loop `for (;;) {}` on line 11 of the same file:
 
 ```
-       never    unbounded  _halt   (loop at wait.c:11; inlined at every call, no code of its own)
+       never    unbounded  _halt   (loop at wait.c:11; inlined at every call, no code of its own; wait.c:9-12)
 ```
 
 A function written in assembly gets its numbers from dampf's analysis of its machine code, and
@@ -310,12 +313,12 @@ after the interrupt. In the execution test `context_copies.c` the IRQ and NMI ha
 copies of `work`:
 
 ```
-         842        42410  dampf_nmi   (the NMI from the interrupt to the end of its RTI: entry stub and _on_nmi)
-         812        42380  dampf_irq   (the IRQ from the interrupt to the end of its RTI: entry stub and _on_irq)
-         152        41720  _on_irq
-         152        41720  _on_nmi
-       19228        41324  __irq_work   (inlined at every call, no code of its own)
-       19228        41324  __nmi_work   (inlined at every call, no code of its own)
+         842        42332  dampf_nmi   (the NMI from the interrupt to the end of its RTI: entry stub and _on_nmi)
+         812        42302  dampf_irq   (the IRQ from the interrupt to the end of its RTI: entry stub and _on_irq)
+         152        41642  _on_irq
+         152        41642  _on_nmi
+       19186        41282  __irq_work   (inlined at every call, no code of its own; context_copies.c:50-57)
+       19186        41282  __nmi_work   (inlined at every call, no code of its own; context_copies.c:50-57)
 ```
 
 The copies multiply in software, so such a program also lists the runtime's `dampf_mul16_soft`
@@ -360,6 +363,8 @@ the source is `../compiler/dampf/src/test/resources/exec/calls.c`, and the gener
 named without a directory, because dampf assembles them by their file name in the output
 directory (and runs ca65 and ld65 there). Mesen therefore finds the sources wherever the ROM is
 opened, as long as the ROM and the sources keep their positions relative to each other. A ROM
-written outside the repository gets a path that climbs up to the common parent directory.
+written outside the repository gets a path that climbs up to the common parent directory. On
+Windows, a C file on another drive than the debug file has no relative path to it and keeps its
+absolute path.
 
 How to load the debug file in Mesen is on [Debugging in Mesen](/guide/debugging).

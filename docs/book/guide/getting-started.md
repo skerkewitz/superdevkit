@@ -56,17 +56,17 @@ Download the zip for your system from the
 folder, `superdevkit-<version>`, and that folder is the superdevkit home.
 
 This page writes `<home>` for that folder. Put `<home>/bin` on your `PATH`. On Linux, for a home
-in `~/superdevkit-0.12.1`, add this line to `~/.bashrc` (or your shell's start-up file):
+in `~/superdevkit-0.12.2`, add this line to `~/.bashrc` (or your shell's start-up file):
 
 ```sh
-export PATH="$HOME/superdevkit-0.12.1/bin:$PATH"
+export PATH="$HOME/superdevkit-0.12.2/bin:$PATH"
 ```
 
 On Windows, for a home in your user folder, run this line once in PowerShell. It adds the folder
 to your user's `PATH`, which every new window then has:
 
 ```powershell
-[Environment]::SetEnvironmentVariable("Path", "$HOME\superdevkit-0.12.1\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+[Environment]::SetEnvironmentVariable("Path", "$HOME\superdevkit-0.12.2\bin;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
 ```
 
 The page writes `superdevkit` and `dampf` without their folder from here on. Check that a new
@@ -77,14 +77,14 @@ superdevkit --version
 ```
 
 ```
-superdevkit 0.12.1
+superdevkit 0.12.2
 ```
 
 From a checkout of the repository, with JDK 25 or newer, `./gradlew installDist` writes a home
-without Java and raylib to `build/install/superdevkit`. When that home builds one of the
-repository's examples after the compiler's or the command's sources have changed, it stops and
-asks you to run `./gradlew installDist` again, so that an older dampf never compiles today's
-library.
+without Java and raylib to `build/install/superdevkit`; its programs written in Rust come only
+where Cargo is installed, and the studio's page only where npm is. When that home builds one of
+the repository's examples after the sources of its programs have changed, it stops and asks you
+to run `./gradlew installDist` again, so that an older dampf never compiles today's library.
 
 The tests run with `./gradlew build`, which you need only when you work on the kit itself;
 [Testing](/inside/testing) describes them.
@@ -93,13 +93,14 @@ The tests run with `./gradlew build`, which you need only when you work on the k
 
 | Folder | What it holds |
 | --- | --- |
-| `bin/` | the launchers: `dampf`, the compiler, and `superdevkit`, the kit's command (with `.bat` files for Windows) |
+| `bin/` | the launchers: `dampf`, the compiler, and `superdevkit`, the kit's command (with `.bat` files for Windows); the programs in Rust: `dampfr`, dampf written in Rust, and `superdevkit-game` and `superdevkit-studio`, the studio's asset compiler and server (`.exe` on Windows) |
 | `jre/` | the Java runtime the launchers start, cut down to the modules the kit uses |
 | `java/` | the jars of the two programs and of what they depend on |
 | `raylib/` | raylib for this system and for the web, ready-built |
 | `include/` | dampf's own headers: `<stdint.h>`, `<string.h>` and `<dampf.h>` |
 | `lib/` | the kit's library: the headers of the [console API](/glossary#console-api) (`include/`), the SNES side (`snes/`), the desktop and web side (`rachael/`, `desktop/`, `web/`), the optional layers' logic (`layers/`), the sound effects (`sound/`), the splash screen, the setup of the headers' HTML reference (`doxygen/`); `C_STYLE.md` and `SNES_HARDWARE.md` |
-| `tools/` | tools for game developers: `brr_lab.html`, the editor of a game's sound effects, `pixel_lab.html` and `web_check` |
+| `tools/` | tools for game developers: `brr_lab.html`, the editor of a game's sound effects, `pixel_lab.html`, `map_lab.html`, the first version of an editor of its levels, and `web_check` |
+| `studio/` | the page of superdevkit studio, which `superdevkit studio` opens in the browser |
 | `examples/` | the kit's examples to read and copy, each with a `README.md` and a `superdevkit.toml` |
 | `dev/` | `replay.sh`, which plays a desktop recording on the SNES side |
 | `docs/` | this book, as Markdown files that link to each other |

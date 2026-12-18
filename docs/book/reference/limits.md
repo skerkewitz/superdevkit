@@ -1,7 +1,7 @@
 <!-- GENERATED from doc-specs/reference/limits.spec.md by /docs-gen. Do not edit; change the spec or its sources. -->
 # Limits
 
-superdevkit, and dampf with it, is at version 0.12.1: milestones M0 to M11 are concluded.
+superdevkit, and dampf with it, is at version 0.12.2: milestones M0 to M11 are concluded.
 dampf is the compiler of superdevkit, a [development kit](/glossary#dev-kit) for SNES games.
 The only open milestone is M12 for fine tuning; some items below belong to no milestone at all.
 They are on the [Roadmap](/inside/roadmap), which also has their state and their order; nothing
@@ -223,6 +223,19 @@ expect:
   body (silence it with `[[maybe_unused]]`). gcc's warning about an overflow while it folds a
   constant, and its other default warnings, are not built yet and have no milestone; the
   warnings of the desktop build show them.
+- **dampfr and Java.** A game can build for the SNES with dampfr, dampf written in Rust, which
+  writes the same ROM and files; dampf stays the default
+  ([The superdevkit command](/reference/superdevkit)). dampfr has only the
+  [code generator from MIR](/glossary#code-generator-from-mir) and refuses the options `--backend`
+  and `--block-counts`; it will not get the naive one. Java is to leave the kit: dampf is deleted
+  once its tests are moved to dampfr, and the `superdevkit` command is rewritten in Rust, after
+  which the release zip needs no Java runtime. Neither has a milestone, both plans wait for
+  review, and until then both compilers are kept in step.
+- **superdevkit studio** is in the making: every release has it, started with
+  `superdevkit studio`, and the kit's labs move into it one by one. The BRR Lab and the Map Lab
+  are in it already, and their pages `tools/brr_lab.html` and `tools/map_lab.html` stay until the
+  studio has replaced them; when they go is open. Its next steps, such as Krautrecker's editor in
+  a tab, have no milestone.
 - **Memory for a compile:** compiling Blubber Blasen took 1.8 GB. Less has no milestone: dampf's
   own speed and memory are tuned once it is more or less feature complete.
 - **Locals in Mesen:** Mesen shows the C source and the names of globals, and since 0.12.0 the
@@ -232,8 +245,8 @@ expect:
   day-to-day. The MIR backend does not emit C types yet: a MIR build shows no C symbols in
   Mesen.
 - **Speed.** The goal is that the game logic of a tick fits in 60 % of a frame. On the dev
-  kit's examples, measured on 2026-12-13, the work per tick, FastROM, averages 126,847
-  [master clocks](/glossary#master-clock) in Er-Tüp (a frame is 357,368), 249,337 in its
+  kit's examples, measured on 2026-12-13, the work per tick, FastROM, averages 125,784
+  [master clocks](/glossary#master-clock) in Er-Tüp (a frame is 357,368), 247,381 in its
   busiest 60 ticks, and 358,879 in Schach. Blubber Blasen has not reached the goal: on
   2026-11-27 a copy of it on the kit's console API, played in dampf's emulator, took 0.594
   frames of work per play tick alone and 0.932 with the [CPU partner](/glossary#cpu-partner),
