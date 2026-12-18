@@ -10,6 +10,7 @@ pub mod interrupts;
 pub mod mir;
 pub mod observed;
 pub mod pc;
+pub mod random;
 pub mod snes;
 pub mod timing;
 
@@ -43,4 +44,14 @@ pub fn front_end(source: &Path) -> Result<Program, String> {
     };
     front_end::program(&[source]).map(|checked| checked.program)
         .map_err(|errors| errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))
+}
+
+/// Whether the values of `what` are the PC's; the first that are not, if any.
+pub fn same(on_pc: &pc::Values, got: &pc::Values, what: &str) -> Result<(), String> {
+    let differ: Vec<String> = on_pc.iter().zip(got).filter(|(a, b)| a != b)
+        .map(|((path, pc), (_, other))| format!("{path}: PC {pc}, {what} {other}")).collect();
+    if differ.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} of {} values differ on the {what}: {}", differ.len(), on_pc.len(), differ.iter().take(8).cloned().collect::<Vec<_>>().join("; ")))
 }
