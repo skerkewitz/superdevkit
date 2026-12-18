@@ -46,3 +46,47 @@ pub fn errors(test: &str, text: &str) -> Vec<Error> {
         Err(errors) => errors,
     }
 }
+
+/// The repository's top folder.
+pub fn top() -> PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
+}
+
+/// Every token of preprocessed text as `file:line token`, the place its line markers give it; the markers and
+/// other lines that start with `#` (`#pragma`) are left out, and `main` names the text before the first marker.
+/// Java: `OracleTest.placed`, with `SourceMap`.
+pub fn placed(text: &str, main: &str) -> Result<Vec<String>, pp::Error> {
+    let (mut file, mut line) = (main.to_string(), 1u32);
+    let mut out = Vec::new();
+    for l in text.split('\n') {
+        if let Some((at, name)) = marker(l) {
+            (file, line) = (name, at);
+            continue;
+        }
+        if !l.trim_start().starts_with('#') {
+            out.extend(pp::spellings(l)?.into_iter().map(|t| format!("{file}:{line} {t}")));
+        }
+        line += 1;
+    }
+    Ok(out)
+}
+
+/// The line and file of a line marker (`# 12 "file.c" 1`, `#line 12 "file.c"`), as Java's `SourceMap` reads it.
+fn marker(l: &str) -> Option<(u32, String)> {
+    let rest = l.strip_prefix('#')?.trim_start();
+    let rest = rest.strip_prefix("line").filter(|r| r.starts_with(char::is_whitespace)).map_or(rest, str::trim_start);
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let at = rest[..digits].parse().ok()?;
+    let name = rest[digits..].strip_prefix(char::is_whitespace)?.trim_start().strip_prefix('"')?;
+    let (mut out, mut chars) = (String::new(), name.chars());
+    loop {
+        match chars.next()? {
+            '"' => return Some((at, out.replace("\\\\", "\\").replace("\\\"", "\""))),
+            '\\' => {
+                out.push('\\');
+                out.push(chars.next()?);
+            }
+            c => out.push(c),
+        }
+    }
+}
