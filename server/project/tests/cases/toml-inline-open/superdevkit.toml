@@ -1,0 +1,6 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[graphics]
+tiles = [{ png = "a"
+]

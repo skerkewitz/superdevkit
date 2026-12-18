@@ -7,8 +7,6 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dampfr_frontend::pp;
 
@@ -81,21 +79,9 @@ fn the_same_tokens_on_the_same_lines_as_clang() {
     let files = files(&top);
     // (all of them, not a folder that moved: there are 178)
     assert!(files.len() > 150, "only {} C files", files.len());
-    let next = AtomicUsize::new(0);
-    let problems = Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
-            s.spawn(|| {
-                while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if let Err(problem) = compare(&top, file) {
-                        let problem = problem.replace(&format!("{}/", top.display()), "");
-                        problems.lock().unwrap().push(format!("{}: {problem}", file.strip_prefix(&top).unwrap().display()));
-                    }
-                }
-            });
-        }
-    });
-    let mut problems = problems.into_inner().unwrap();
-    problems.sort();
+    let problems: Vec<String> = support::in_parallel(&files, |file| compare(&top, file)).into_iter()
+        .map(|(k, problem)| format!("{}: {}", files[k].strip_prefix(&top).unwrap().display(),
+            problem.replace(&format!("{}/", top.display()), "")))
+        .collect();
     assert!(problems.is_empty(), "{} of {} files differ from clang:\n{}", problems.len(), files.len(), problems.join("\n"));
 }

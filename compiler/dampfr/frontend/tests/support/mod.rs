@@ -3,6 +3,7 @@
 #![allow(dead_code)] // each test file uses part of it
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dampfr_frontend::front_end::{self, Checked, Error, Source};
@@ -89,4 +90,27 @@ fn marker(l: &str) -> Option<(u32, String)> {
             c => out.push(c),
         }
     }
+}
+
+/// `check` on every item, on as many threads as the machine has: the problems, in the order of the items, each
+/// with its item's index.
+pub fn in_parallel<T: Sync>(items: &[T], check: impl Fn(&T) -> Result<(), String> + Sync) -> Vec<(usize, String)> {
+    let next = AtomicUsize::new(0);
+    let problems = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            s.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(k) else { break };
+                    if let Err(problem) = check(item) {
+                        problems.lock().unwrap().push((k, problem));
+                    }
+                }
+            });
+        }
+    });
+    let mut problems = problems.into_inner().unwrap();
+    problems.sort_by_key(|(k, _)| *k);
+    problems
 }

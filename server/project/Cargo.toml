@@ -1,0 +1,17 @@
+# A project of the kit in Rust (server/project/README.md): the kit's TOML reader, superdevkit.toml read and
+# checked, and the kit a project builds with, as the Java of `superdevkit` has them
+# (cli/src/main/java/superdevkit/project: Toml, Project, Kit), message for message. The studio's server reads
+# the project file through it; the command will.
+[package]
+name = "superdevkit-project"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+superdevkit-gfx = { path = "../gfx" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dev-dependencies]
+tempfile = "3.27.0"

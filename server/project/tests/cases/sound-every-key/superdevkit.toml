@@ -1,0 +1,6 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[sound]
+sfx = "a/sfx/sfx.json"
+music = ["a/music/title.ogg", { file = "a/music/1-boss.xm", name = "boss" }, "a/s/Song.ZIP", { file = "noext" }, "a.b/c"]

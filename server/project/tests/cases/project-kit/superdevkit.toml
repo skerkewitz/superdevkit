@@ -1,0 +1,4 @@
+name = "g"
+kit = "../../../../.."
+sources = ["src"]
+superdevkit = "0.1"

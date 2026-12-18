@@ -273,9 +273,23 @@ val studioMusicDiff = registerConverterDiff("studioMusicDiff", "songs of Krautre
         "with" to listOf("assets/title.ogg", "FILE", layout.projectDirectory.file("dev/music_check/assets/sprite_run.zip").asFile.path, "gen")),
     example = "music")
 
+// superdevkit.toml (server/project): every project file of the examples and of dev/ and the cases in
+// server/project/tests/cases, read with no installation and with the repository standing for one (the kit's
+// version check, where the programs are found). A source file of Java and an example of the crate print all the
+// command reads of a project and its kit.
+val studioProjectDiff = registerConverterDiff("studioProjectDiff", "project files", "superdevkit-project",
+    listOf(studioServer.file("project/tests/read/Read.java").asFile.path),
+    fileTree(layout.projectDirectory) {
+        include("examples/**/superdevkit.toml", "dev/**/superdevkit.toml", "server/project/tests/cases/**")
+        exclude("**/build/**")
+    }, "superdevkit.toml",
+    mapOf("alone" to listOf("FILE", version.toString()),
+        "installed" to listOf("FILE", version.toString(), layout.projectDirectory.asFile.path)),
+    example = "read")
+
 // part of `check`, and so of every build (the root project has no `check`: the subprojects' carry them)
 subprojects {
     plugins.withId("java") {
-        tasks.named("check") { dependsOn(studioServerTest, studioServerClippy, studioWebCheck, studioSfxDiff, studioMapDiff, studioPngDiff, studioMusicDiff) }
+        tasks.named("check") { dependsOn(studioServerTest, studioServerClippy, studioWebCheck, studioSfxDiff, studioMapDiff, studioPngDiff, studioMusicDiff, studioProjectDiff) }
     }
 }

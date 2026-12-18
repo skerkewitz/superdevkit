@@ -1,0 +1,7 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[sound]
+sfx = "s.json"
+[levels]
+maps = ["a/SFX.map.json"]

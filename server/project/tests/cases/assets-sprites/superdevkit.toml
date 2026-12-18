@@ -1,0 +1,7 @@
+name = "g"
+kit = "../../../../.."
+sources = ["src"]
+[assets]
+folders = ["a", "./b", "nope"]
+[graphics]
+tiles = ["a/maze.png"]
