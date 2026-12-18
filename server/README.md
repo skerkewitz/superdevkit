@@ -5,8 +5,8 @@ studio's app ([studio/](../studio/README.md)) and a REST API on the files of one
 Cargo workspace of its own; the program is `superdevkit-studio`. The workspace also holds the kit's sound
 converter in Rust ([sfx/](sfx/README.md)), which the BRR Lab uses, its level converter ([map/](map/README.md)),
 which the Map Lab uses, its PNG reader and picture converter ([gfx/](gfx/README.md)), the asset compiler
-([game/](game/README.md)), which `superdevkit build` runs for a project with `[assets]` and the Game view checks
-with, and the JSON reader they share (`json/`).
+([game/](game/README.md)), which `superdevkit build` runs for a project with `[assets]` and the studio's pages
+check with, and the JSON reader they share (`json/`).
 
 ```
 superdevkit studio [PROJECT] [...]   # the kit's command starts the installation's bin/superdevkit-studio
@@ -60,11 +60,12 @@ after the rows, such as an object of no type, keeps the looks. The pictures are 
 and must lie in the project; `GET /api/map/picture` gives a picture's pixels, so the page draws a sheet in any
 palette.
 
-## The Game view's check
+## The check of the asset files
 
-The page checks no asset file itself: `src/game.rs` checks the project's asset files (with the texts the page
-has not saved in place of their files) as the build checks them, with the crate `superdevkit-game`
-(ADR-6HDRD33B), and answers with the build's first mistake and what the view's menus offer: the library's
+The pages of the asset files and the Game view check no file themselves: `src/game.rs` checks the project's
+asset files (with the texts the pages have not saved in place of their files) as the build checks them, with
+the crate `superdevkit-game` (ADR-6HDRD33B), and answers with the build's first mistake and what the pages'
+menus offer: the library's
 entries with what they do, the level files' kinds of cell and types of object, the pictures, the songs and the
 joypad's buttons. It takes from `superdevkit.toml` what the build passes the asset compiler (`[assets]`,
 `[levels]`, the folders of the game's headers, the names of `[graphics]` and `[sound] music`), by the rules of

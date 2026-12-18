@@ -1,40 +1,42 @@
 /**
  * The studio: a bar of views on the far left, and the output of the last build or run at the bottom. The
  * Project view has the project's assets (AssetView.tsx, ADR-6HJ8MJZV) or its files on the left, and the open
- * files as tabs on the right; the game's web build is a tab too, and so is each sprite file or picture in the
- * pixel art editor (PixelView.tsx), which keeps its own document while another tab or view is shown. The Sound
- * view has the sound explorer and the BRR Lab (SoundLab.tsx) on the project's sfx.json; the Maps view the level
- * explorer and the Map Lab (MapLab.tsx) on a level file; the Game view the game's asset files, its scenes and
- * kinds of actor, as pages (GameView.tsx); the Explorer view a function of the project beside the code the last
- * SNES build made of it, built again on a change while it is shown (ExplorerView.tsx). Everything goes through
- * the server's API; what changes on disk (an agent writing, the build) and what a job prints reach the page by
- * its events, so the tree, the open files, the Lab and the output stay current.
+ * files as tabs on the right; the game's web build is a tab too, and so is each single asset in its editor, kept
+ * with its state while another tab or view is shown: a sprite file or a picture in the pixel art editor
+ * (PixelView.tsx), a level file in the Map Lab (MapLab.tsx), a scene, a kind of actor or an animation file on its
+ * page (GameView.tsx). The Sound view has the sound explorer and the BRR Lab (SoundLab.tsx) on the project's
+ * sfx.json; the Game view the game file's page, with whether the build takes the asset files; the Explorer view
+ * a function of the project beside the code the last SNES build made of it, built again on a change while it is
+ * shown (ExplorerView.tsx). Everything goes through the server's API; what changes on disk (an agent writing,
+ * the build) and what a job prints reach the page by its events, so the tree, the open files, the editors and
+ * the output stay current.
  *
- * The studio keeps one copy of each file it has open, a document: the tabs show some of them, and the
- * Sound, Maps and Game views work on the documents of sfx.json, the open level file and the asset files, with a tab or without. So the text in a tab and the Lab
- * see each other's changes, and one Save writes them.
+ * The studio keeps one copy of each file it has open, a document: a text tab shows it, and the Sound view, the
+ * Map Lab and the pages work on the documents of sfx.json, the level files and the asset files, with a text tab
+ * or without. So the text and the editor see each other's changes, and one Save writes them. The pixel art
+ * editor reads and writes its files itself.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Api, ApiError, type AssetEntry, type Job, type ProjectInfo } from './api';
-import { opensIn } from './assetList';
-import { AssetExplorer } from './AssetView';
+import { editorOf, opensIn } from './assetList';
+import { AssetExplorer, type NewAsset } from './AssetView';
 import { assetOf } from './assets';
 import { Editor, type Goto } from './Editor';
 import { ExplorerLab, ExplorerList, useExplorer, type Cursor } from './ExplorerView';
-import { GameExplorer, GameLab, useGame, type GameText } from './GameView';
-import { MapExplorer, MapLab, useMaps } from './MapLab';
-import { spawnsOf } from './maps';
+import { GameExplorer, GameLab, makeGameAsset, useGame, type GameText } from './GameView';
+import { makeLevelFile, MapTab } from './MapLab';
 import { Output } from './Output';
 import { blankSprite, PixelTab, writeSprite } from './PixelView';
 import { SoundExplorer, SoundLab, useSound } from './SoundLab';
 import { badName, baseName, fileKind, imageType, isInside, join, parent, type FileKind } from './paths';
 import { effectFor, writeBank } from './sfx';
+import { closeTab, EDIT, fileOf, GAME, isEditing, tabLabel } from './tabs';
 import { Tree } from './Tree';
 
 /** A file the studio has open. */
 interface OpenFile {
   path: string;
-  /** shown as a tab; the documents of sfx.json and a level file may be open for the Sound and Maps views alone */
+  /** shown as a tab; the document of sfx.json, a level file or an asset file may be open for an editor alone */
   tab: boolean;
   kind: FileKind;
   /** what the editor holds */
@@ -52,18 +54,10 @@ interface OpenFile {
   goto?: Goto;
 }
 
-type View = 'project' | 'sound' | 'maps' | 'game' | 'explorer';
+type View = 'project' | 'sound' | 'game' | 'explorer';
 
 const decoder = new TextDecoder();
 
-/** The tab of the game's web build. */
-const GAME = ':game';
-
-/** A tab of the pixel art editor is this before its file's path (a name has no ':'), apart from the file's tab. */
-const DRAW = ':draw:';
-const isDrawing = (tab: string) => tab.startsWith(DRAW);
-/** The file a tab shows. */
-const fileOf = (tab: string) => (isDrawing(tab) ? tab.slice(DRAW.length) : tab);
 
 /** The targets the studio offers, with the desktop's of this machine. */
 function targets(desktop: string): { id: string; label: string }[] {
@@ -146,8 +140,8 @@ export function App({ api }: { api: Api }) {
     setRefresh((old) => ({ count: old.count + 1, dirs }));
     const everything = paths.includes('');
     for (const tab of docsNow.current) {
-      // (a tab of the pixel art editor reads its file itself)
-      if (tab.kind.view === 'game' || tab.kind.view === 'pixels' || (!everything && !paths.includes(tab.path))) continue;
+      // (an asset's tab works on the file's document, or reads it itself)
+      if (tab.kind.view === 'game' || tab.kind.view === 'asset' || (!everything && !paths.includes(tab.path))) continue;
       readFile(tab.path).then((fresh) => setDocs((now) => now.map((t) => {
         if (t.path !== tab.path) return t;
         if (fresh.kind.view === 'image') {
@@ -231,22 +225,24 @@ export function App({ api }: { api: Api }) {
     }
   }, [docs, readFile, report]);
 
-  const close = (path: string) => {
-    if (isDrawing(path)) {
-      if (drawn.has(fileOf(path)) && !window.confirm(`${baseName(fileOf(path))} has changes that are not saved. Close it anyway?`)) return;
-      const rest = docs.filter((t) => t.path !== path);
-      setDocs(rest);
-      if (active === path) setActive(rest.filter((t) => t.tab).at(-1)?.path ?? null);
-      return;
+  /** Closes a tab (tabs.ts's closeTab), asking first when changes would go. */
+  const close = (tab: string) => {
+    const file = fileOf(tab);
+    let rest: OpenFile[];
+    if (isEditing(tab) && editorOf(file) === 'pixels') {
+      // (the pixel art editor has its own document)
+      if (drawn.has(file) && !window.confirm(`${baseName(file)} has changes that are not saved. Close it anyway?`)) return;
+      rest = docs.filter((t) => t.path !== tab);
+    } else {
+      const after = closeTab(docs, tab, file === project?.sfx || assetOf(file)?.kind === 'game', game.files.includes(file));
+      if (after.ask && !window.confirm(`${baseName(file)} has changes that are not saved. Close it anyway?`)) return;
+      rest = after.docs;
+      // a picture's document that goes takes its object URL with it
+      const was = docs.find((t) => t.path === file);
+      if (was?.imageUrl && !rest.some((t) => t.path === file)) URL.revokeObjectURL(was.imageUrl);
     }
-    const tab = docs.find((t) => t.path === path);
-    // (the Sound and Maps views keep the documents of sfx.json and the open level file, with their changes)
-    const kept = path === project?.sfx || path === mapPath || game.files.includes(path);
-    if (!kept && tab && tab.text !== tab.saved && !window.confirm(`${baseName(path)} has changes that are not saved. Close it anyway?`)) return;
-    if (tab?.imageUrl) URL.revokeObjectURL(tab.imageUrl);
-    const rest = kept ? docs.map((t) => (t.path === path ? { ...t, tab: false } : t)) : docs.filter((t) => t.path !== path);
     setDocs(rest);
-    if (active === path) setActive(rest.filter((t) => t.tab).at(-1)?.path ?? null);
+    if (active === tab) setActive(rest.filter((t) => t.tab).at(-1)?.path ?? null);
   };
 
   const save = useCallback(async (path: string) => {
@@ -302,7 +298,7 @@ export function App({ api }: { api: Api }) {
     const to = join(parent(from), name);
     try {
       await api.move(from, to);
-      const moved = (tab: string) => (isInside(fileOf(tab), from) ? (isDrawing(tab) ? DRAW : '') + to + fileOf(tab).slice(from.length) : tab);
+      const moved = (tab: string) => (isInside(fileOf(tab), from) ? (isEditing(tab) ? EDIT : '') + to + fileOf(tab).slice(from.length) : tab);
       setDocs((old) => old.map((t) => ({ ...t, path: moved(t.path) })));
       if (active) setActive(moved(active));
       setSelected({ path: to, dir: selected.dir });
@@ -331,28 +327,27 @@ export function App({ api }: { api: Api }) {
   const current = useMemo(() => tabs.find((t) => t.path === active) ?? null, [tabs, active]);
   const setText = (path: string, text: string) => setDocs((old) => old.map((t) => (t.path === path ? { ...t, text } : t)));
 
-  // the Sound view: the document of sfx.json, read when the view is first shown
+  // the documents the editors work on: sfx.json while the Sound view is shown, the level file of each tab of the
+  // Map Lab; each is read once
   const sfxPath = project?.sfx ?? null;
   const sfxDoc = docs.find((t) => t.path === sfxPath) ?? null;
   const [sfxMissing, setSfxMissing] = useState(false);
-  // the Maps view: the document of the level file chosen in its explorer
-  const [mapPath, setMapPath] = useState<string | null>(null);
-  const mapDoc = docs.find((t) => t.path === mapPath) ?? null;
-  const labPath = view === 'sound' ? sfxPath : view === 'maps' ? mapPath : null;
+  const levelTabs = useMemo(() => docs.filter((t) => isEditing(t.path) && editorOf(fileOf(t.path)) === 'level').map((t) => fileOf(t.path)), [docs]);
+  const wanted = useMemo(() => [...(view === 'sound' && sfxPath !== null ? [sfxPath] : []), ...levelTabs], [view, sfxPath, levelTabs]);
+  const reading = useRef(new Set<string>());
   useEffect(() => {
-    if (labPath === null || docs.some((t) => t.path === labPath)) return;
-    let live = true;
-    readFile(labPath).then((file) => {
-      if (!live) return;
-      if (labPath === sfxPath) setSfxMissing(false);
-      setDocs((old) => (old.some((t) => t.path === labPath) ? old : [...old, { ...file, tab: false, revision: 0, onDisk: 'same' }]));
-    }).catch((e) => {
-      if (!live) return;
-      if (labPath === sfxPath) setSfxMissing(true);
-      else report(e);
-    });
-    return () => { live = false; };
-  }, [labPath, sfxPath, docs, readFile, refresh, report]);
+    for (const path of wanted) {
+      if (docs.some((t) => t.path === path) || reading.current.has(path)) continue;
+      reading.current.add(path);
+      readFile(path).then((file) => {
+        if (path === sfxPath) setSfxMissing(false);
+        setDocs((old) => (old.some((t) => t.path === path) ? old : [...old, { ...file, tab: false, revision: 0, onDisk: 'same' }]));
+      }).catch((e) => {
+        if (path === sfxPath) setSfxMissing(true);
+        else report(e);
+      }).finally(() => reading.current.delete(path));
+    }
+  }, [wanted, sfxPath, docs, readFile, refresh, report]);
   const sound = useSound({
     api,
     path: sfxPath,
@@ -362,28 +357,22 @@ export function App({ api }: { api: Api }) {
     onError: fail,
   });
 
-  const maps = useMaps({
-    api,
-    path: mapPath,
-    text: mapDoc && mapDoc.kind.view === 'text' ? mapDoc.text : null,
-    onChange: (text) => mapPath !== null && setText(mapPath, text),
-    refresh,
-    onError: fail,
-  });
-  const dirtyMaps = useMemo(() => new Set(docs.filter((t) => t.path.endsWith('.map.json') && t.text !== t.saved).map((t) => t.path)), [docs]);
-
-  // the Game view: the documents of every asset file, read when the view is first shown
+  // the pages and the Map Lab: the documents of every asset file, read when the Game view or a tab of them is shown
   const gameTexts = useMemo(() => {
     const out = new Map<string, GameText>();
     for (const d of docs) if (d.kind.view === 'text' && assetOf(d.path)) out.set(d.path, { text: d.text, saved: d.saved });
     return out;
   }, [docs]);
-  // (the Maps view needs the kinds of actor too: which ones the objects of a level file spawn)
-  const game = useGame({ api, active: view === 'game' || view === 'maps', texts: gameTexts, onChange: setText, refresh: refresh.count, onError: fail });
-  const spawns = useMemo(() => (maps.looks ? spawnsOf(game.model.kinds, maps.looks.name) : new Map<string, string[]>()), [game.model, maps.looks]);
+  // (the Map Lab needs the kinds of actor too: which ones the objects of a level file spawn)
+  const shownEditor = view === 'project' && active !== null && isEditing(active) ? editorOf(fileOf(active)) : null;
+  const game = useGame({
+    api, active: view === 'game' || shownEditor === 'page' || shownEditor === 'level', texts: gameTexts, onChange: setText, refresh: refresh.count, onError: fail,
+  });
   const dirtyGame = useMemo(() => new Set([...gameTexts].filter(([, t]) => t.text !== t.saved).map(([p]) => p)), [gameTexts]);
+  const gameFile = game.files.find((f) => assetOf(f)?.kind === 'game') ?? null;
+  const gameOn = view === 'game' || docs.some((t) => isEditing(t.path) && editorOf(fileOf(t.path)) !== 'pixels');
   useEffect(() => {
-    if (view !== 'game' && view !== 'maps') return;
+    if (!gameOn) return;
     let live = true;
     for (const path of game.files) {
       if (docs.some((t) => t.path === path)) continue;
@@ -392,20 +381,25 @@ export function App({ api }: { api: Api }) {
       }).catch(report);
     }
     return () => { live = false; };
-  }, [view, game.files, docs, readFile, report]);
+  }, [gameOn, game.files, docs, readFile, report]);
 
   // the Explorer view: a function of the last SNES build; its builds on a change are quiet
   const explorer = useExplorer({
     api, active: view === 'explorer', refresh, job: quietJob, busy, onStarted: setQuietJob, cursor: cursor.current, onError: fail,
   });
-  /** Opens a sprite file or a picture in a tab of the pixel art editor, or shows its tab. */
-  const draw = useCallback((path: string) => {
-    const tab = DRAW + path;
+  /** Opens a single asset in a tab with its editor (assetList.ts's editorOf), or shows its tab. */
+  const edit = useCallback((path: string) => {
+    const tab = EDIT + path;
     setDocs((old) => (old.some((t) => t.path === tab) ? old
-      : [...old, { path: tab, tab: true, kind: { view: 'pixels' }, text: '', saved: '', revision: 0, onDisk: 'same', size: 0 }]));
+      : [...old, { path: tab, tab: true, kind: { view: 'asset' }, text: '', saved: '', revision: 0, onDisk: 'same', size: 0 }]));
     setActive(tab);
     setView('project');
   }, []);
+  /** Opens an asset file a page names: the game file in the Game view, another in its tab. */
+  const show = useCallback((path: string) => {
+    if (assetOf(path)?.kind === 'game') setView('game');
+    else edit(path);
+  }, [edit]);
   const drawnChanged = useCallback((path: string, changed: boolean) => setDrawn((old) => {
     if (old.has(path) === changed) return old;
     const next = new Set(old);
@@ -415,26 +409,21 @@ export function App({ api }: { api: Api }) {
   }), []);
   // an Aseprite file imported: its tab shows the sprite file it became
   const drawnMoved = useCallback((from: string, to: string) => {
-    setDocs((old) => (old.some((t) => t.path === DRAW + to) ? old.filter((t) => t.path !== DRAW + from)
-      : old.map((t) => (t.path === DRAW + from ? { ...t, path: DRAW + to } : t))));
-    setActive((a) => (a === DRAW + from ? DRAW + to : a));
+    setDocs((old) => (old.some((t) => t.path === EDIT + to) ? old.filter((t) => t.path !== EDIT + from)
+      : old.map((t) => (t.path === EDIT + from ? { ...t, path: EDIT + to } : t))));
+    setActive((a) => (a === EDIT + from ? EDIT + to : a));
   }, []);
 
-  // the assets with changes not saved: the text tabs', the Maps and Game views', the pixel art editor's
+  // the assets with changes not saved: their documents', the pixel art editor's
   const assetsDirty = useMemo(() => new Set([...docs.filter((t) => t.text !== t.saved).map((t) => t.path), ...drawn]), [docs, drawn]);
 
   /** Opens an asset of the asset list: a single one in a tab, one a project has once in its view. */
   const openAsset = (a: AssetEntry) => {
     switch (opensIn(a.kind)) {
-      case 'pixels':
-        draw(a.path);
-        break;
-      case 'maps':
-        setMapPath(a.path);
-        setView('maps');
+      case 'tab':
+        edit(a.path);
         break;
       case 'game':
-        game.open(a.path);
         setView('game');
         break;
       case 'sound':
@@ -446,18 +435,36 @@ export function App({ api }: { api: Api }) {
     }
   };
 
-  /** Makes a new sprite file, its sprites 16 x 16 pixels, in the first folder of [assets], and opens it. */
-  const newSprite = async (folders: string[]) => {
-    const name = window.prompt('The new sprite file’s name (a C name: hero, coins); its sprites are 16 x 16 pixels:')?.trim();
+  /**
+   * Makes a new asset in the first folder of [assets] (a scene or a kind beside the game file), and opens it: a
+   * scene or a kind of actor, listed in the game file; a level file of one level, 16 x 14 cells of 16 pixels; a
+   * sprite file of 16 x 16 pixel sprites.
+   */
+  const newAsset: NewAsset = async (kind, folders) => {
+    const what = { scene: 'scene', actor: 'kind of actor', level: 'level file', sprite: 'sprite file' }[kind];
+    const size = kind === 'level' ? '; its level is 16 x 14 cells of 16 pixels, which Level changes' : kind === 'sprite' ? '; its sprites are 16 x 16 pixels' : '';
+    const name = window.prompt(`The new ${what}’s name (${kind === 'level' ? 'letters, digits, _ and -: cave, level-2' : `a C name: ${kind === 'actor' ? 'bat, coin' : kind === 'scene' ? 'menu, round_two' : 'hero, coins'}`})${size}:`)?.trim();
     if (!name) return;
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return fail(`${name} is no C name: letters a to z, digits and _, not first a digit.`);
-    const d = blankSprite(folders[0] ?? '', name, 16);
+    // (a level file's name is the name of a file; the others are C names)
+    if (kind === 'level' ? !/^[A-Za-z0-9_-]+$/.test(name) : !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      return fail(kind === 'level' ? `${name} is no name for a level file: letters, digits, _ and -.` : `${name} is no C name: letters a to z, digits and _, not first a digit.`);
+    }
+    const folder = folders[0] ?? '';
     try {
-      for (const p of [d.path, ...d.layers.map((l) => l.png)]) {
-        if (await api.read(p).then(() => true, () => false)) return fail(`${p} is there already`);
+      if (kind === 'scene' || kind === 'actor') {
+        edit(await makeGameAsset(api, game, kind, name, gameFile ? parent(gameFile) : folder));
+      } else if (kind === 'level') {
+        const path = await makeLevelFile(api, folder, name, 16, 16, 14);
+        if (path === null) return fail(`${name}.map.json is there already.`);
+        edit(path);
+      } else {
+        const d = blankSprite(folder, name, 16);
+        for (const p of [d.path, ...d.layers.map((l) => l.png)]) {
+          if (await api.exists(p)) return fail(`${p} is there already`);
+        }
+        await writeSprite(api, d);
+        edit(d.path);
       }
-      await writeSprite(api, d);
-      draw(d.path);
     } catch (e) {
       report(e);
     }
@@ -480,6 +487,25 @@ export function App({ api }: { api: Api }) {
       report(e);
     }
   };
+
+  /** Says when the file of an editor was changed or removed on disk while it has changes here. */
+  const notice = (path: string) => {
+    const d = docs.find((t) => t.path === path);
+    return d && d.onDisk !== 'same' && (
+      <div className="notice">
+        {d.onDisk === 'changed'
+          ? <>{d.path} was changed on disk. <button onClick={() => void reload(d.path)}>Take the disk’s</button> or save to keep yours.</>
+          : <>{d.path} was removed on disk. Saving writes it again.</>}
+      </div>
+    );
+  };
+  /** Whether what a tab shows has changes not saved. */
+  const tabDirty = (tab: string) => {
+    if (isEditing(tab) && editorOf(fileOf(tab)) === 'pixels') return drawn.has(fileOf(tab));
+    const d = docs.find((t) => t.path === fileOf(tab));
+    return d !== undefined && d.text !== d.saved;
+  };
+  const projectDirty = tabs.some((t) => tabDirty(t.path));
 
   return (
     <div className="studio">
@@ -518,7 +544,7 @@ export function App({ api }: { api: Api }) {
       <div className="main">
         <nav className="activity" aria-label="Views">
           <button className={view === 'project' ? 'on' : ''} onClick={() => setView('project')} title="Project: the assets or the files, open in tabs">
-            ▤{drawn.size > 0 && <span className="activity-dot" aria-label="not saved" />}
+            ▤{projectDirty && <span className="activity-dot" aria-label="not saved" />}
           </button>
           <button
             className={view === 'sound' ? 'on' : ''}
@@ -526,15 +552,10 @@ export function App({ api }: { api: Api }) {
             title={sfxPath ? `Sound: the BRR Lab on ${sfxPath}` : 'Sound: the project has no sound effects yet'}
           >♪{sfxDoc && sfxDoc.text !== sfxDoc.saved && <span className="activity-dot" aria-label="not saved" />}</button>
           <button
-            className={view === 'maps' ? 'on' : ''}
-            onClick={() => setView('maps')}
-            title="Maps: the Map Lab on the level files"
-          >▦{dirtyMaps.size > 0 && <span className="activity-dot" aria-label="not saved" />}</button>
-          <button
             className={view === 'game' ? 'on' : ''}
             onClick={() => setView('game')}
-            title="Game: the scenes and the kinds of actor, their states and events"
-          >◆{dirtyGame.size > 0 && <span className="activity-dot" aria-label="not saved" />}</button>
+            title="Game: the game file, and whether the build takes the asset files"
+          >◆{gameFile !== null && dirtyGame.has(gameFile) && <span className="activity-dot" aria-label="not saved" />}</button>
           <button
             className={view === 'explorer' ? 'on' : ''}
             onClick={() => setView('explorer')}
@@ -544,8 +565,7 @@ export function App({ api }: { api: Api }) {
         <aside className="sidebar">
           {view === 'sound' && sound && <SoundExplorer sound={sound} />}
           {view === 'sound' && !sound && <p className="note sidebar-note">No sound effects in this project.</p>}
-          {view === 'maps' && <MapExplorer maps={maps} dirty={dirtyMaps} onOpen={setMapPath} />}
-          {view === 'game' && <GameExplorer game={game} dirty={dirtyGame} api={api} onError={fail} />}
+          {view === 'game' && <GameExplorer game={game} dirty={dirtyGame} open={gameFile} onOpen={show} />}
           {view === 'explorer' && <ExplorerList explorer={explorer} />}
           {view === 'project' && <div className="side-switch" role="tablist" aria-label="Show">
             <button role="tab" aria-selected={side === 'assets'} className={side === 'assets' ? 'on' : ''} onClick={() => setSide('assets')}>Assets</button>
@@ -558,7 +578,7 @@ export function App({ api }: { api: Api }) {
               open={active ? fileOf(active) : null}
               dirty={assetsDirty}
               onOpen={openAsset}
-              onNewSprite={(folders) => void newSprite(folders)}
+              onNew={(kind, folders) => void newAsset(kind, folders)}
               onError={fail}
             />
           )}
@@ -611,49 +631,22 @@ export function App({ api }: { api: Api }) {
               </div>
             )
           )}
-          {view === 'maps' && (
-            mapDoc ? (
+          {view === 'game' && (
+            gameFile ? (
               <div className="file">
-                {mapDoc.onDisk !== 'same' && (
-                  <div className="notice">
-                    {mapDoc.onDisk === 'changed'
-                      ? <>{mapDoc.path} was changed on disk. <button onClick={() => void reload(mapDoc.path)}>Take the disk’s</button> or save to keep yours.</>
-                      : <>{mapDoc.path} was removed on disk. Saving writes it again.</>}
-                  </div>
-                )}
-                <MapLab
-                  maps={maps}
-                  api={api}
-                  dirty={mapDoc.text !== mapDoc.saved}
-                  onSave={() => void save(mapDoc.path)}
+                {notice(gameFile)}
+                <GameLab
+                  game={game}
+                  path={gameFile}
+                  dirty={dirtyGame.has(gameFile)}
+                  onSave={() => void save(gameFile)}
                   onPlace={(path, line) => void open(path, line)}
-                  spawns={spawns}
+                  onOpen={show}
                 />
               </div>
             ) : (
-              <div className="empty">{mapPath === null ? 'Choose a level file on the left.' : 'reading…'}</div>
+              <div className="empty">{game.check ? 'The project has no game file (*.game.json) in the folders of [assets].' : 'reading…'}</div>
             )
-          )}
-          {view === 'game' && (
-            <div className="file">
-              {(() => {
-                const d = docs.find((t) => t.path === game.path);
-                return d && d.onDisk !== 'same' && (
-                  <div className="notice">
-                    {d.onDisk === 'changed'
-                      ? <>{d.path} was changed on disk. <button onClick={() => void reload(d.path)}>Take the disk’s</button> or save to keep yours.</>
-                      : <>{d.path} was removed on disk. Saving writes it again.</>}
-                  </div>
-                );
-              })()}
-              <GameLab
-                game={game}
-                dirty={game.path !== null && dirtyGame.has(game.path)}
-                onSave={() => game.path && void save(game.path)}
-                onPlace={(path, line) => void open(path, line)}
-                onDraw={draw}
-              />
-            </div>
           )}
           {view === 'explorer' && <ExplorerLab explorer={explorer} onPlace={(path, line) => void open(path, line)} />}
           {view === 'project' && <>
@@ -665,15 +658,12 @@ export function App({ api }: { api: Api }) {
                 onClick={() => setActive(t.path)}
                 title={fileOf(t.path)}
               >
-                <span>
-                  {t.path === GAME ? '▶ Game' : isDrawing(t.path) ? `✎ ${baseName(fileOf(t.path))}` : baseName(t.path)}
-                  {t.text !== t.saved || (isDrawing(t.path) && drawn.has(fileOf(t.path))) ? ' •' : ''}
-                </span>
+                <span>{tabLabel(t.path)}{tabDirty(t.path) ? ' •' : ''}</span>
                 <button onClick={(e) => { e.stopPropagation(); close(t.path); }} aria-label={`Close ${t.path}`}>×</button>
               </div>
             ))}
           </nav>
-          {current?.kind.view === 'pixels' ? null : current ? (
+          {current?.kind.view === 'asset' ? null : current ? (
             <div className="file">
               {current.onDisk !== 'same' && (
                 <div className="notice">
@@ -715,20 +705,43 @@ export function App({ api }: { api: Api }) {
             <div className="empty">Open an asset on the left (a double click), or a file.</div>
           )}
           </>}
-          {/* the pixel art editor's tabs stay, with their documents and undo, while another tab or view is shown */}
-          {tabs.filter((t) => isDrawing(t.path)).map((t) => {
+          {/* the assets' tabs stay, with their editors' state, while another tab or view is shown */}
+          {tabs.filter((t) => isEditing(t.path)).map((t) => {
             const shown = view === 'project' && t.path === active;
+            const file = fileOf(t.path), editor = editorOf(file);
+            const doc = docs.find((d) => d.path === file);
             return (
               <div key={t.path} className="file" style={shown ? undefined : { display: 'none' }}>
-                <PixelTab
-                  api={api}
-                  path={fileOf(t.path)}
-                  active={shown}
-                  refresh={refresh}
-                  onError={fail}
-                  onDirty={drawnChanged}
-                  onPath={drawnMoved}
-                />
+                {editor !== 'pixels' && notice(file)}
+                {editor === 'pixels' && (
+                  <PixelTab api={api} path={file} active={shown} refresh={refresh} onError={fail} onDirty={drawnChanged} onPath={drawnMoved} />
+                )}
+                {editor === 'level' && (
+                  <MapTab
+                    api={api}
+                    path={file}
+                    text={doc && doc.kind.view === 'text' ? doc.text : null}
+                    onChange={(text) => setText(file, text)}
+                    refresh={refresh}
+                    kinds={game.model.kinds}
+                    dirty={doc !== undefined && doc.text !== doc.saved}
+                    onSave={() => void save(file)}
+                    onPlace={(path, line) => void open(path, line)}
+                    onError={fail}
+                  />
+                )}
+                {editor === 'page' && (
+                  doc ? (
+                    <GameLab
+                      game={game}
+                      path={file}
+                      dirty={doc.text !== doc.saved}
+                      onSave={() => void save(file)}
+                      onPlace={(path, line) => void open(path, line)}
+                      onOpen={show}
+                    />
+                  ) : <div className="empty">reading…</div>
+                )}
               </div>
             );
           })}

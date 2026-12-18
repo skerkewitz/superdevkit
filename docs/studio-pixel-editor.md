@@ -87,8 +87,7 @@ A tab of the Project view for each sprite file or picture, opened from the proje
 - undo and redo of every stroke and change (Ctrl+Z, Ctrl+Y), and Save (Ctrl+S), which writes the sprite file
   and the layers' PNGs that changed.
 
-The Game view's page of a sprite file lists its animations and opens its tab. Whether the build takes the file is
-that view's check: the editor checks nothing the build checks.
+Whether the build takes the file is the Game view's check: the editor checks nothing the build checks.
 
 ## The stages
 

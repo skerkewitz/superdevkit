@@ -252,7 +252,7 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .voices { display: flex; flex-wrap: wrap; gap: 6px 14px; font: 12px var(--mono); color: var(--text-faint); }
 .voices .busy { color: var(--success-bright); }
 
-/* the Maps view (MapLab.tsx) */
+/* the Map Lab (MapLab.tsx) */
 .map-explorer { flex: 1; overflow: auto; display: flex; flex-direction: column; }
 .map-files, .map-levels, .map-kinds { list-style: none; margin: 0; padding: 0; }
 .map-file { display: flex; align-items: baseline; gap: 6px; padding: 3px 8px; cursor: pointer; }
@@ -296,7 +296,7 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
   background-image: linear-gradient(to right, rgba(255,255,255,.25) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,.25) 1px, transparent 1px); }
 .map-status { min-height: 18px; padding-top: 4px; }
 
-/* the Game view (GameView.tsx, Rows.tsx, StateGraph.tsx) */
+/* the pages of the asset files and the Game view (GameView.tsx, Rows.tsx, StateGraph.tsx) */
 .game-explorer .toolbar { display: flex; align-items: center; gap: 6px; }
 .game-explorer .toolbar button { margin-left: auto; font-size: 12px; padding: 0 6px; }
 .game-verdict { padding: 4px 10px 8px; font-size: 12px; }
@@ -453,7 +453,7 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .pixel-frame.drop { outline: 1px dashed var(--accent); }
 .pixel-frame-tools { margin-top: 6px; gap: 6px; align-items: center; }
 .pixel-play { align-self: flex-start; }
-/* the Maps view's panel at the right (MapSettings.tsx) */
+/* the Map Lab's panel at the right (MapSettings.tsx) */
 .map-settings { width: 300px; flex: none; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
 .map-settings .map-value input:not([type=checkbox]):not([type=range]):not([type=color]) { width: 130px; }
 .map-settings .map-value input[type=range] { width: 150px; }

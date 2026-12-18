@@ -1,10 +1,11 @@
 /**
- * The Game view (ADR-6HDNJ4W5's files, step 4 of docs/studio-catchme-slice.md): the game's asset files as
- * pages instead of text. The explorer in the sidebar lists the game file, the scenes and the kinds of actor;
- * the page beside it shows the chosen one: a kind's fields, walk, look and spawn points, a scene's map, texts
- * and variables, the game's variables, pools and scenes; and the states and events of a kind or a scene, with a
- * drawing of the states and the rows as sentences (Rows.tsx). It works on the studio's copies of the files, the
- * ones a tab of the Project view shows as text, so the two see each other's changes and one Save writes them.
+ * The pages of the game's asset files (ADR-6HDNJ4W5's files, step 4 of docs/studio-catchme-slice.md), instead
+ * of their text: a kind's fields, walk, look and spawn points, a scene's map, texts and variables, the game's
+ * variables, pools and scenes; and the states and events of a kind or a scene, with a drawing of the states and
+ * the rows as sentences (Rows.tsx). A scene, a kind of actor or an animation file opens in a tab of its own
+ * (ADR-6HJ8MJZV); the game file has the Game view, whose sidebar (`GameExplorer`) says whether the build takes
+ * the files and lists the scenes and kinds in the build's order. The pages work on the studio's copies of the
+ * files, the ones a text tab shows, so the two see each other's changes and one Save writes them.
  *
  * The page decides nothing the build decides: after each change the server checks the files, the unsaved
  * texts in place of theirs, with the kit's asset compiler (server/src/game.rs), and the page shows its first
@@ -25,7 +26,7 @@ export interface GameText {
   saved: string;
 }
 
-/** What the explorer and the page share. */
+/** What every page shares: the files, the server's check, the model of the game, undo of each file. */
 export interface Game {
   /** the asset files of [assets], as the server found them */
   files: string[];
@@ -35,20 +36,18 @@ export interface Game {
   /** each file read, or why it cannot be */
   reads: Map<string, Read | string>;
   model: Model;
-  path: string | null;
-  open: (path: string) => void;
   /** a new text of a file, which can be undone */
   change: (path: string, text: string) => void;
-  undo: () => void;
-  redo: () => void;
-  canUndo: boolean;
-  canRedo: boolean;
+  undo: (path: string) => void;
+  redo: (path: string) => void;
+  canUndo: (path: string) => boolean;
+  canRedo: (path: string) => boolean;
 }
 
-/** The view's state: the files' copies come from App (`texts`), changes go back through `onChange`. */
+/** The pages' state: the files' copies come from App (`texts`), changes go back through `onChange`. */
 export function useGame({ api, active, texts, onChange, refresh, onError }: {
   api: Api;
-  /** whether the view is shown: only then does it ask the server */
+  /** whether a page is shown: only then does it ask the server */
   active: boolean;
   texts: Map<string, GameText>;
   onChange: (path: string, text: string) => void;
@@ -58,7 +57,6 @@ export function useGame({ api, active, texts, onChange, refresh, onError }: {
 }): Game {
   const [check, setCheck] = useState<GameCheck | null>(null);
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
-  const [path, setPath] = useState<string | null>(null);
   const history = useRef(new Map<string, { undo: string[]; redo: string[] }>());
   const [, setTick] = useState(0);
 
@@ -83,9 +81,6 @@ export function useGame({ api, active, texts, onChange, refresh, onError }: {
   }, [api, active, key, refresh, onError]);
 
   const files = useMemo(() => check?.files ?? [], [check]);
-  useEffect(() => {
-    if (path === null && files.length) setPath(files.find((f) => f.endsWith('.game.json')) ?? files[0]);
-  }, [files, path]);
 
   const reads = useMemo(() => {
     const out = new Map<string, Read | string>();
@@ -127,8 +122,7 @@ export function useGame({ api, active, texts, onChange, refresh, onError }: {
     history.current.set(p, h);
     onChange(p, text);
   }, [texts, onChange]);
-  const step = (back: boolean) => {
-    if (path === null) return;
+  const step = (path: string, back: boolean) => {
     const h = history.current.get(path);
     const now = texts.get(path)?.text;
     const to = back ? h?.undo.pop() : h?.redo.pop();
@@ -137,10 +131,11 @@ export function useGame({ api, active, texts, onChange, refresh, onError }: {
     onChange(path, to);
     setTick((n) => n + 1);
   };
-  const h = path === null ? undefined : history.current.get(path);
   return {
-    files, check, current: checkedFor === key, reads, model, path, open: setPath, change,
-    undo: () => step(true), redo: () => step(false), canUndo: (h?.undo.length ?? 0) > 0, canRedo: (h?.redo.length ?? 0) > 0,
+    files, check, current: checkedFor === key, reads, model, change,
+    undo: (p) => step(p, true), redo: (p) => step(p, false),
+    canUndo: (p) => (history.current.get(p)?.undo.length ?? 0) > 0,
+    canRedo: (p) => (history.current.get(p)?.redo.length ?? 0) > 0,
   };
 }
 
@@ -151,47 +146,47 @@ function rank(order: string[], name: string): number {
 
 // --- the explorer ----------------------------------------------------------------------------------------
 
-/** The sidebar: the game file, the scenes in the game's order, the kinds of actor in the pools' order. */
-export function GameExplorer({ game, dirty, api, onError }: { game: Game; dirty: ReadonlySet<string>; api: Api; onError: (m: string) => void }) {
-  const { files, model, path } = game;
+/** Makes a new scene or kind of actor in `folder`, and lists it in the game file's scenes or first pool; its path. */
+export async function makeGameAsset(api: Api, game: Game, kind: 'scene' | 'actor', name: string, folder: string): Promise<string> {
+  const file = `${folder === '' ? '' : folder.replace(/\/?$/, '/')}${name}.${kind}.json`;
+  if (game.files.includes(file) || await api.exists(file)) throw new Error(`${file} is there already`);
+  await api.write(file, writeAsset(kind === 'scene' ? { scene: 1, on: { tick: [] } } : { actor: 1 }));
+  const gameFile = game.files.find((f) => assetOf(f)?.kind === 'game');
+  const t = gameFile ? game.reads.get(gameFile) : undefined;
+  if (gameFile && t && typeof t !== 'string' && isObject(t.value)) {
+    const doc = t.value;
+    if (kind === 'scene') doc.scenes = [...list(doc.scenes), name];
+    else {
+      const pool = Object.values(isObject(doc.pools) ? doc.pools : {}).find(isObject);
+      if (pool) pool.kinds = [...list(pool.kinds), name];
+    }
+    game.change(gameFile, writeAsset(doc));
+  }
+  return file;
+}
+
+/**
+ * The Game view's sidebar: whether the build takes the asset files, and the game file, the scenes in the game's
+ * order and the kinds of actor in the pools' order; a scene or a kind opens in its tab.
+ */
+export function GameExplorer({ game, dirty, open, onOpen }: {
+  game: Game;
+  dirty: ReadonlySet<string>;
+  /** the file whose page is shown */
+  open: string | null;
+  onOpen: (path: string) => void;
+}) {
+  const { files, model } = game;
   const byName = (kind: string) => files.filter((f) => assetOf(f)?.kind === kind);
   const gameFile = byName('game')[0] ?? null;
   const listed = list(model.game?.scenes).map(str);
   const scenes = byName('scene').sort((a, b) => rank(listed, assetOf(a)!.name) - rank(listed, assetOf(b)!.name));
   const kindOrder = [...model.kinds.keys()];
   const actors = byName('actor').sort((a, b) => rank(kindOrder, assetOf(a)!.name) - rank(kindOrder, assetOf(b)!.name));
-  const sprites = [...byName('sprite'), ...byName('anim')];
-  const folder = gameFile ? gameFile.slice(0, gameFile.lastIndexOf('/') + 1) : `${(files[0] ?? 'assets/x').replace(/[^/]*$/, '')}`;
-
-  const create = async (kind: 'scene' | 'actor') => {
-    const name = window.prompt(kind === 'scene' ? 'The new scene’s name (a C name: menu, round_two):' : 'The new kind of actor’s name (a C name: bat, coin):')?.trim();
-    if (!name) return;
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return onError(`${name} is no C name: letters, digits and _, not first a digit`);
-    const file = `${folder}${name}.${kind}.json`;
-    if (files.includes(file)) return onError(`${file} is there already`);
-    try {
-      await api.write(file, writeAsset(kind === 'scene' ? { scene: 1, on: { tick: [] } } : { actor: 1 }));
-      if (gameFile && model.game) {
-        const t = game.reads.get(gameFile);
-        if (t && typeof t !== 'string' && isObject(t.value)) {
-          const doc = t.value;
-          if (kind === 'scene') doc.scenes = [...list(doc.scenes), name];
-          else {
-            const pool = Object.values(isObject(doc.pools) ? doc.pools : {}).find(isObject);
-            if (pool) pool.kinds = [...list(pool.kinds), name];
-          }
-          game.change(gameFile, writeAsset(doc));
-        }
-      }
-      game.open(file);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : String(e));
-    }
-  };
 
   const entry = (f: string, sub?: string) => (
     <li key={f}>
-      <div className={`map-file${f === path ? ' selected' : ''}`} onClick={() => game.open(f)} title={f}>
+      <div className={`map-file${f === open ? ' selected' : ''}`} onClick={() => onOpen(f)} title={f}>
         <span className="map-file-name">{assetOf(f)?.name}{dirty.has(f) ? ' •' : ''}</span>
         {sub && <span className="note">{sub}</span>}
       </div>
@@ -204,19 +199,20 @@ export function GameExplorer({ game, dirty, api, onError }: { game: Game; dirty:
       <div className={`game-verdict ${game.check?.error ? 'bad' : 'good'}`}>
         {!game.check ? <span className="note">checking…</span>
           : game.check.error
-            ? <button className="link" onClick={() => error && files.includes(error.path) && game.open(error.path)} title={game.check.error}>✗ {error ? `${assetOf(error.path)?.name ?? error.path}: ${error.text}` : game.check.error}</button>
+            ? <button className="link" onClick={() => error && files.includes(error.path) && onOpen(error.path)} title={game.check.error}>✗ {error ? `${assetOf(error.path)?.name ?? error.path}: ${error.text}` : game.check.error}</button>
             : <span className="ok">✓ the build takes the files</span>}
         {!game.current && game.check && <span className="note"> (checking again…)</span>}
       </div>
       {gameFile && <ul className="map-files">{entry(gameFile, 'variables, pools, scenes')}</ul>}
-      <div className="toolbar"><span className="sidebar-title">Scenes</span><button onClick={() => void create('scene')} title="A new scene">+ Scene</button></div>
-      <ul className="map-files">{scenes.map((f) => entry(f, listed.includes(assetOf(f)!.name) ? undefined : 'not in the game’s scenes'))}</ul>
-      <div className="toolbar"><span className="sidebar-title">Actors</span><button onClick={() => void create('actor')} title="A new kind of actor">+ Actor</button></div>
-      <ul className="map-files">{actors.map((f) => entry(f, model.kinds.get(assetOf(f)!.name)?.one === true ? 'one' : undefined))}</ul>
-      {sprites.length > 0 && <>
-        <div className="toolbar"><span className="sidebar-title">Sprites</span></div>
-        <ul className="map-files">{sprites.map((f) => entry(f, assetOf(f)?.kind === 'anim' ? 'animations of a sheet' : undefined))}</ul>
+      {scenes.length > 0 && <>
+        <div className="toolbar"><span className="sidebar-title">Scenes</span></div>
+        <ul className="map-files">{scenes.map((f) => entry(f, listed.includes(assetOf(f)!.name) ? undefined : 'not in the game’s scenes'))}</ul>
       </>}
+      {actors.length > 0 && <>
+        <div className="toolbar"><span className="sidebar-title">Actors</span></div>
+        <ul className="map-files">{actors.map((f) => entry(f, model.kinds.get(assetOf(f)!.name)?.one === true ? 'one' : undefined))}</ul>
+      </>}
+      {files.length > 0 && <p className="note sidebar-note">New scenes and kinds of actor: the Project view’s assets.</p>}
       {files.length === 0 && game.check && <p className="note sidebar-note">No asset files: name their folders in superdevkit.toml, <code>[assets] folders = ["assets"]</code>.</p>}
     </div>
   );
@@ -224,31 +220,31 @@ export function GameExplorer({ game, dirty, api, onError }: { game: Game; dirty:
 
 // --- the page ----------------------------------------------------------------------------------------------
 
-/** The page of the chosen file. */
-export function GameLab({ game, dirty, onSave, onPlace, onDraw }: {
+/** The page of an asset file: the game file in the Game view, a scene, a kind or an animation file in its tab. */
+export function GameLab({ game, path, dirty, onSave, onPlace, onOpen }: {
   game: Game;
+  path: string;
   dirty: boolean;
   onSave: () => void;
   /** opens a file at a line in the Project view */
   onPlace: (path: string, line?: number) => void;
-  /** opens a sprite file in a tab of the pixel art editor */
-  onDraw: (path: string) => void;
+  /** opens another asset file's page */
+  onOpen: (path: string) => void;
 }) {
-  const { path, model } = game;
-  const read = path ? game.reads.get(path) : undefined;
-  const asset = path ? assetOf(path) : null;
+  const { model } = game;
+  const read = game.reads.get(path);
+  const asset = assetOf(path);
   const [state, setState] = useState<string | null>(null);
-  useEffect(() => setState(null), [path]);
-  if (!path || !asset) return <div className="empty">Choose a file on the left.</div>;
+  if (!asset) return <div className="empty">{path} is no asset file.</div>;
   if (read === undefined) return <div className="empty">reading…</div>;
   const error = game.check?.error ? placeOf(game.check.error) : null;
   const mine = error && error.path === path ? error : null;
   const bar = (
     <div className="lab-bar">
-      <h2>{asset.name} <span className="note">{asset.kind === 'actor' ? 'kind of actor' : asset.kind === 'scene' ? 'scene' : asset.kind === 'game' ? 'the game' : asset.kind === 'sprite' ? 'sprites' : 'animations'}</span></h2>
+      <h2>{asset.name} <span className="note">{asset.kind === 'actor' ? 'kind of actor' : asset.kind === 'scene' ? 'scene' : asset.kind === 'game' ? 'the game' : 'animations'}</span></h2>
       <button className="primary" onClick={onSave} disabled={!dirty} title="Save (Ctrl+S)">Save</button>
-      <button onClick={game.undo} disabled={!game.canUndo} title="Undo (Ctrl+Z)">↶</button>
-      <button onClick={game.redo} disabled={!game.canRedo} title="Redo (Ctrl+Y)">↷</button>
+      <button onClick={() => game.undo(path)} disabled={!game.canUndo(path)} title="Undo (Ctrl+Z)">↶</button>
+      <button onClick={() => game.redo(path)} disabled={!game.canRedo(path)} title="Redo (Ctrl+Y)">↷</button>
       <button className="link" onClick={() => onPlace(path)}>the file as text</button>
       <span className="grow" />
       <span className="note">{path}</span>
@@ -286,7 +282,7 @@ export function GameLab({ game, dirty, onSave, onPlace, onDraw }: {
       onKeyDown={(e) => {
         if (!(e.ctrlKey || e.metaKey)) return;
         const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-        if (e.key === 's') { e.preventDefault(); onSave(); } else if (!typing && e.key === 'z') { e.preventDefault(); game.undo(); } else if (!typing && e.key === 'y') { e.preventDefault(); game.redo(); }
+        if (e.key === 's') { e.preventDefault(); onSave(); } else if (!typing && e.key === 'z') { e.preventDefault(); game.undo(path); } else if (!typing && e.key === 'y') { e.preventDefault(); game.redo(path); }
       }}
     >
       {bar}
@@ -299,16 +295,14 @@ export function GameLab({ game, dirty, onSave, onPlace, onDraw }: {
       {game.check?.error && !mine && (() => {
         const e = placeOf(game.check.error);
         return <div className="lab-panel game-error note">The build stops at another file first: {e && game.files.includes(e.path)
-          ? <button className="link" onClick={() => game.open(e.path)}>{e.path}{e.line ? `:${e.line}` : ''}</button> : null} {e?.text ?? game.check.error}</div>;
+          ? <button className="link" onClick={() => onOpen(e.path)}>{e.path}{e.line ? `:${e.line}` : ''}</button> : null} {e?.text ?? game.check.error}</div>;
       })()}
       {asset.kind === 'actor' && <ActorPage name={asset.name} doc={doc} ctx={ctx} state={state} setState={setState} gameFile={gameFile} editOther={editOther} />}
       {asset.kind === 'scene' && <ScenePage name={asset.name} doc={doc} ctx={ctx} state={state} setState={setState} />}
       {asset.kind === 'game' && <GamePage doc={doc} ctx={ctx} />}
-      {(asset.kind === 'anim' || asset.kind === 'sprite') && (
+      {asset.kind === 'anim' && (
         <div className="lab-panel">
-          {asset.kind === 'sprite'
-            ? <p className="note">{str(doc.size)} x {str(doc.size)} pixels a sprite, drawn in {list(doc.layers).length === 1 ? 'one layer' : `${list(doc.layers).length} layers`}. <button onClick={() => onDraw(path)}>Draw them</button> in the pixel art editor, with their animations.</p>
-            : <p className="note">The animations of {str(doc.sheet)}, {str(doc.size)} pixels a sprite, edited as text. A sprite file (<code>*.sprite.json</code>) has its pictures and animations in the pixel art editor.</p>}
+          <p className="note">The animations of {str(doc.sheet)}, {str(doc.size)} pixels a sprite, edited as text. A sprite file (<code>*.sprite.json</code>) has its pictures and animations in the pixel art editor.</p>
           <table className="game-table"><thead><tr><th>name</th><th>frames</th><th>ticks a frame</th></tr></thead><tbody>
             {Object.entries(isObject(doc.animations) ? doc.animations : {}).map(([n, a]) => (
               <tr key={n}><td>{n}</td><td>{isObject(a) ? list(a.frames).join(', ') : ''}</td><td>{isObject(a) ? str(a.time) || '—' : ''}</td></tr>

@@ -1,5 +1,5 @@
 /**
- * The studio's asset files (docs/studio-asset-files.md) as the Game view reads and writes them: a JSON reader
+ * The studio's asset files (docs/studio-asset-files.md) as their pages (GameView.tsx) read and write them: a JSON reader
  * that knows the lines of every object and list, so that a mistake of the build lands on its row; the writer,
  * which writes what is short on one line; and what the view shows and offers: the parts of a row, the arrows of
  * the states' drawing, the names a formula may use.

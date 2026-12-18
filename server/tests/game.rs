@@ -1,4 +1,4 @@
-//! The Game view's API (game.rs): the studio's CatchMe checked as the build checks it, with an unsaved text in
+//! The API of the asset files' pages (game.rs): the studio's CatchMe checked as the build checks it, with an unsaved text in
 //! place of a file, and the menus; a project without asset files.
 
 use std::path::Path;

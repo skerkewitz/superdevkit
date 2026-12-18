@@ -1,5 +1,5 @@
 /**
- * The Maps view's panel at the right, its fourth stage (ADR-6HBMHPER): the settings of the chosen kind of cell
+ * The Map Lab's panel at the right, its fourth stage (ADR-6HBMHPER): the settings of the chosen kind of cell
  * (how it is drawn: a block, rules of auto-tiling, 16 edges), of the chosen type of object, of the picture
  * behind; the level file's pictures; its colours; the levels and the numbers every level has. Every change is one
  * step of undo (`Maps.edit`), and the server's verdict on the file stays the judge, as for painting. What the

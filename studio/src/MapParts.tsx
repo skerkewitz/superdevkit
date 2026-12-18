@@ -1,5 +1,5 @@
 /**
- * The drawing parts the Maps view's panels share (MapLab.tsx, MapSettings.tsx): a sheet in a palette, a block,
+ * The drawing parts the Map Lab's panels share (MapLab.tsx, MapSettings.tsx): a sheet in a palette, a block,
  * a cell's look, a small preview, and the picker of a sheet's blocks.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';

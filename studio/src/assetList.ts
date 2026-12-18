@@ -40,28 +40,52 @@ export function usesOf(assets: AssetEntry[], asset: AssetEntry): AssetEntry[] {
 }
 
 /**
- * Where an asset opens: a tab of the pixel art editor (sprite files, pictures, Aseprite files to import), a
- * view (the Maps view for a level file, the Game view for the game file, scenes, kinds and animation files,
- * the Sound view for the sound effects), or its file in a tab (a song).
+ * Where an asset opens: a tab of its own with its editor (sprite files, pictures, Aseprite files to import,
+ * level files, scenes, kinds of actor, animation files), a view (the Game view for the game file, the Sound
+ * view for the sound effects), or its file in a tab as text (a song).
  */
-export function opensIn(kind: AssetKind): 'pixels' | 'maps' | 'game' | 'sound' | 'file' {
+export function opensIn(kind: AssetKind): 'tab' | 'game' | 'sound' | 'file' {
   switch (kind) {
     case 'sprite':
     case 'picture':
     case 'aseprite':
-      return 'pixels';
     case 'level':
-      return 'maps';
-    case 'game':
     case 'scene':
     case 'actor':
     case 'anim':
+      return 'tab';
+    case 'game':
       return 'game';
     case 'sfx':
       return 'sound';
     case 'song':
       return 'file';
   }
+}
+
+/**
+ * The editor of an asset's tab, by its file: the pixel art editor (a sprite file, a picture, an Aseprite file),
+ * the Map Lab (a level file), or the asset's page (a scene, a kind of actor, an animation file).
+ */
+export function editorOf(path: string): 'pixels' | 'level' | 'page' {
+  if (/\.map\.json$/i.test(path)) return 'level';
+  if (/\.(scene|actor|anim)\.json$/i.test(path)) return 'page';
+  return 'pixels';
+}
+
+/** The kinds of asset the list makes, with the group they are made in. */
+export const MADE: { group: string; kind: 'scene' | 'actor' | 'level' | 'sprite'; label: string }[] = [
+  { group: 'Scenes', kind: 'scene', label: 'A new scene' },
+  { group: 'Actors', kind: 'actor', label: 'A new kind of actor' },
+  { group: 'Levels', kind: 'level', label: 'A new level file' },
+  { group: 'Sprites', kind: 'sprite', label: 'A new sprite file' },
+];
+
+/** The groups with assets, and the groups the list makes assets in while they have none, in the order of GROUPS. */
+export function withMade(groups: { title: string; assets: AssetEntry[] }[]): { title: string; assets: AssetEntry[] }[] {
+  const empty = MADE.filter((m) => !groups.some((g) => g.title === m.group)).map((m) => ({ title: m.group, assets: [] }));
+  const at = (title: string) => GROUPS.findIndex((g) => g.title === title);
+  return [...groups, ...empty].sort((a, b) => at(a.title) - at(b.title));
 }
 
 /** What the list says of an asset beside its name. */

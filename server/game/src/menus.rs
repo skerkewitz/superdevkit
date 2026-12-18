@@ -1,4 +1,4 @@
-//! What the studio's Game view offers in its menus: the entries of the library with what they do, the
+//! What the studio's pages of the asset files offer in their menus: the entries of the library with what they do, the
 //! formulas' own names, the level files' kinds of cell and types of object, the pictures, the songs and the
 //! joypad's buttons. Read leniently: a file that cannot be read leaves out what it would add, since the view
 //! asks while the files are being written. The asset files' own names (kinds, states, fields, variables,
