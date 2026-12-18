@@ -2,7 +2,7 @@
   "name": "superdevkit-studio",
   "private": true,
   "description": "superdevkit studio's pages: the React app the server in ../server serves",
-  "license": "MIT",
+  "license": "Apache-2.0 WITH LLVM-exception",
   "type": "module",
   "scripts": {
     "dev": "vite",

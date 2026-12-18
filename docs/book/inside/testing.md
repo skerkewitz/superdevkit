@@ -491,7 +491,8 @@ same references as dampf's: its emulator against the SingleStepTests suites of t
 SPC700, which the build downloads once (about 100 MB, into `~/.cache/dampf/single-step`); every
 execution test's globals on the SNES and in its MIR interpreter, before and after the passes,
 against clang's on the PC with UBSan; every call against its static bounds; and its preprocessor
-against `clang -E` on the same files as `OracleTest`. dampfr has only a code generator from MIR.
+against `clang -E` on the same files as `OracleTest` and on the same 300 random macro programs as
+`RandomMacrosTest`, from its generator ported to Rust. dampfr has only a code generator from MIR.
 `dampfrClippy` lets no warning of Rust's checker clippy through, and `dampfrOwnCoverage` fails
 when the share of a crate's lines that the unit tests run falls below the floor in
 `compiler/dampfr/coverage-floors.txt`. Without Cargo these tasks are skipped; on GitHub Actions
