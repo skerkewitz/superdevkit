@@ -7,6 +7,8 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use superdevkit_project::toml;
+
 /// The project folder: the one with `superdevkit.toml`, as an absolute path without symbolic links.
 #[derive(Debug)]
 pub struct Project {
@@ -105,9 +107,13 @@ impl Project {
         self.table().get("name").and_then(|v| v.as_str()).map(str::to_owned).unwrap_or_else(|| self.folder_name())
     }
 
-    /// The project file's table, empty when it cannot be read.
+    /// The project file's table as the kit's TOML reader reads it, empty when it cannot be read or the kit
+    /// does not take it.
     fn table(&self) -> toml::Table {
-        std::fs::read_to_string(self.root.join(PROJECT_FILE)).ok().and_then(|text| text.parse().ok()).unwrap_or_default()
+        std::fs::read_to_string(self.root.join(PROJECT_FILE))
+            .ok()
+            .and_then(|text| toml::parse(PROJECT_FILE, &text).ok())
+            .unwrap_or_default()
     }
 
     /// The sound effects' file, `sfx` of the project file's `[sound]`, relative to the project folder.

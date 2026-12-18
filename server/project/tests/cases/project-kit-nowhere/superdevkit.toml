@@ -1,0 +1,3 @@
+name = "g"
+kit = "nowhere"
+sources = ["src"]

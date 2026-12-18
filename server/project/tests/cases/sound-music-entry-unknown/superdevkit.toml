@@ -1,0 +1,5 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[sound]
+music = [{ file = "x.ogg", loop = true }]

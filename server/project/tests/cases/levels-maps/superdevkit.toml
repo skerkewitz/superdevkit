@@ -1,0 +1,5 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[levels]
+maps = ["a/stage1.map.json", { map = "a/2.json", name = "caves" }, "b/x.json", "c/y.map.json.map.json"]

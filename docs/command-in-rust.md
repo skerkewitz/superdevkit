@@ -92,9 +92,9 @@ their `@Test`, `@ParameterizedTest` and `@TestFactory`, sizes from the 0.12.1 re
 
 | Class | Lines | What it does | Tests | Rust today | Decision |
 |---|---:|---|---|---|---|
-| Toml | 265 | the kit's TOML reader: the subset `superdevkit.toml` uses, every mistake with its line | TomlTest (2) | the studio reads the file with the `toml` crate, and reads nothing when it has a mistake | port: `superdevkit-project` (open question 5) |
-| Project | 486 | `superdevkit.toml` read and checked: every key, the pictures, levels, assets, sound, `before`, the defines per target | ProjectTest (part of 29) | the studio's `paths.rs` reads eight of the keys again, and works out the C names of pictures, levels and tracks as `Project` does | merge: the port in `superdevkit-project` stays, and the studio's `paths.rs` reads through it |
-| Kit | 141 | the kit a project builds with: `kit = "..."` or the installation, the version check, where dampfr, superdevkit-game and the studio's server lie | ProjectTest (part) | the studio finds its page and the command itself (`main.rs`, `jobs.rs`) | merge: the port in `superdevkit-project` stays; the studio's lookup of the command uses it |
+| Toml | 265 | the kit's TOML reader: the subset `superdevkit.toml` uses, every mistake with its line | TomlTest (2) | `project/src/toml.rs`, held by `studioProjectDiff` | done (step 2): `superdevkit-project`; the studio reads the file with it, not with the `toml` crate (open question 5) |
+| Project | 486 | `superdevkit.toml` read and checked: every key, the pictures, levels, assets, sound, `before`, the defines per target | ProjectTest (part of 29) | `project/src/project.rs`, held by `studioProjectDiff` | done (step 2): the port in `superdevkit-project`; the studio's `paths.rs` reads the file through its TOML reader and still picks its eight keys itself, as it reads a file with mistakes too |
+| Kit | 141 | the kit a project builds with: `kit = "..."` or the installation, the version check, where dampfr, superdevkit-game and the studio's server lie | ProjectTest (part) | `project/src/kit.rs`, held by `studioProjectDiff`, without the source stamp's check | done (step 2), but for the check of the stamp, which comes with SourceStamp; the studio still finds its page and the command itself (`main.rs`, `jobs.rs`) and can use it when the command is Rust |
 | SourceStamp | 79 | the SHA-256 of the sources an installation was built from, so a command older than the repository stops | SourceStampTest (4) | nothing | port: the command (open question 10); the stamp then covers the Rust sources and the Cargo files |
 | Build | 557 | the steps of a build: the commands of `before`, the conversions into `build/gen`, `compile_commands.json`, the argument file, dampf in this JVM or dampfr as a program; `--plan`, `--dry-run`, `--verbose` | ProjectTest (part), DampfrBuildTest (2) | nothing | port: `cli/src/build.rs`. The SNES build runs dampfr only (open question 7); the asset compiler is linked as the crate instead of started as a program |
 | Desktop | 412 | `linux` and `win64`: the game's files alone, the symbol check, the link with Rachael and raylib; MSVC through vswhere and vcvars64, also from WSL | ProjectTest (part), ExamplesTest, DesktopIsolationTest | nothing | port |
@@ -110,8 +110,8 @@ their `@Test`, `@ParameterizedTest` and `@TestFactory`, sizes from the 0.12.1 re
 | Class | Lines | Tests | Decision |
 |---|---:|---:|---|
 | MainTest, MainAccess | 121 | 6 | port: `cli/tests/command_line.rs`, on the program |
-| TomlTest | 64 | 2 | port: `superdevkit-project` |
-| ProjectTest | 609 | 29 | port: the reading and checking into `superdevkit-project`, the plans and `init` into `cli/tests/`. The builds in it run dampfr |
+| TomlTest | 64 | 2 | done (step 2): `server/project/tests/toml.rs`, test for test; the Java's goes at the switch |
+| ProjectTest | 609 | 29 | the reading and checking done (step 2): `server/project/tests/project.rs` has its 10 tests of that half; the plans and `init` go into `cli/tests/`, and the builds in it run dampfr |
 | SourceStampTest | 91 | 4 | port, with SourceStamp |
 | DampfrBuildTest | 169 | 2 | drop at the switch: it compares the Java command's build with dampf and with dampfr, and the Rust command has only dampfr. The gate below holds the switch, ExamplesTest what comes after. The Windows job of CI, which runs it, runs the gate's SNES part instead |
 | WebTest | 33 | 2 | port: finding emcc on Windows |
@@ -262,14 +262,13 @@ replaces it. "Batch N" is a batch of the test port.
    `cli/`'s classes. Two gates still compute an example's options with them, `dampfrExamplesDiff` and
    `dampfrPreprocessDiff`: they compare dampf with dampfr and go with the test port, or read the argument
    file by step 7.
-2. **The crates the command needs.** `superdevkit-project` (Toml, Project, Kit, with TomlTest's and the
-   reading half of ProjectTest), and the studio's `paths.rs` reading through it (the `toml` crate goes).
-   Then `superdevkit-gfx` (the PNG reader moved, Png2Snes ported with Png2SnesTest, a gate on every
-   example's pictures), and Krautrecker in `superdevkit-sfx` with KrautreckerTest. Three pull requests;
-   any order. `superdevkit-gfx` is done: the crate in `server/gfx`, the program `superdevkit-gfx` and the gate
-   `studioPngDiff`, which goes with the Java at the switch as `studioSfxDiff` and `studioMapDiff` do. Krautrecker
-   is done: `krautrecker.rs` and `zip.rs` in `superdevkit-sfx` and the gate `studioMusicDiff`, which goes at the
-   switch too, with its Java source file and the crate's example `music`.
+2. **The crates the command needs.** Done, in three pull requests. `superdevkit-project` (`server/project`):
+   Toml, Project and Kit with TomlTest's and the reading half of ProjectTest, and the studio's `paths.rs`
+   reading the project file through it (the `toml` crate went). `superdevkit-gfx` (`server/gfx`): the PNG reader
+   moved, Png2Snes ported with Png2SnesTest, the program `superdevkit-gfx`. Krautrecker in `superdevkit-sfx`:
+   `krautrecker.rs` and `zip.rs` with KrautreckerTest. Each has a gate, `studioProjectDiff`, `studioPngDiff` and
+   `studioMusicDiff`; they go at the switch as `studioSfxDiff` and `studioMapDiff` do, with the Java source files
+   and the crates' examples that stand in for a command the Java does not have.
 3. **The command's first part.** `cli/` becomes a crate: `--version`, help, usage, `png`, `map`, `sfx`,
    `gen` with its steps (`before`, the conversions, the asset compiler linked, the music), `--plan`,
    `--dry-run`, `--verbose`. `commandDiff` starts, with `gen` on every example and the command lines that
@@ -281,7 +280,7 @@ replaces it. "Batch N" is a batch of the test port.
 6. **`run`, `serve`, `studio`, `init`.** The gate adds `init` and the `--plan` of `run`.
 7. **The switch.** `installDist` puts the Rust `superdevkit` into `bin/`; the Java of `cli/` goes, with
    `commandDiff`, `studioSfxDiff`, `studioMapDiff`, `studioPngDiff`, `studioMusicDiff` (with `Music.java` and the
-   example `music`), DampfrBuildTest, the programs `superdevkit-sfx`, `superdevkit-map`, `superdevkit-gfx` and
+   example `music`), `studioProjectDiff` (with `Read.java` and the example `read`), DampfrBuildTest, the programs `superdevkit-sfx`, `superdevkit-map`, `superdevkit-gfx` and
    `superdevkit-game`, and the version from `dampf.Main`. The command's remaining tests
    come as Rust. From here a release's command needs no Java; `bin/dampf` and `dev/replay.sh` still do.
 8. **The tools on the player** (after batch 8): `superdevkit replay` and `superdevkit profile`, the
@@ -329,7 +328,7 @@ lists are done.
    the book's word for word; clap writes its own.
 5. **The TOML reader.** Proposal: port the kit's own. The `toml` crate accepts what the kit refuses (dotted
    keys, nested tables, dates) and words its errors differently, and the book quotes the kit's messages with the
-   line.
+   line. Done in step 2: `superdevkit-project`'s `toml.rs`.
 6. **raylib's download.** The Java fetches and unpacks raylib with the JDK alone. Rust's standard library has
    no HTTPS. Proposal: `ureq` with rustls for the download, and zip and tar.gz unpacked by hand on
    `miniz_oxide`, as the Java does; Krautrecker's zips have that reader already (`server/sfx/src/zip.rs`, which reads

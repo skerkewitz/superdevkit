@@ -1,0 +1,7 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[graphics]
+tiles = ["a/assets.png"]
+[assets]
+folders = ["a"]

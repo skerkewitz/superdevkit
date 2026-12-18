@@ -6,7 +6,8 @@ Cargo workspace of its own; the program is `superdevkit-studio`. The workspace a
 converter in Rust ([sfx/](sfx/README.md)), which the BRR Lab uses, its level converter ([map/](map/README.md)),
 which the Map Lab uses, its PNG reader and picture converter ([gfx/](gfx/README.md)), the asset compiler
 ([game/](game/README.md)), which `superdevkit build` runs for a project with `[assets]` and the studio's pages
-check with, and the JSON reader they share (`json/`).
+check with, the JSON reader they share (`json/`), and the kit's reading of `superdevkit.toml`
+([project/](project/README.md)), which the server reads the project file with.
 
 ```
 superdevkit studio [PROJECT] [...]   # the kit's command starts the installation's bin/superdevkit-studio
@@ -154,6 +155,8 @@ project, or another host or origin), 404, 409 (something is already there) or 50
 `cargo test`, for the server and the converters (in Gradle `studioServerTest`; the tests of the jobs use
 a shell script in place of the kit's command, so they run without the kit), clippy with the rules of
 `Cargo.toml` (`studioServerClippy`; a warning fails the build with the Rust of `rust-toolchain.toml`, the
-same version as dampfr's), and `studioSfxDiff`, `studioMapDiff`, `studioPngDiff` and `studioMusicDiff`, which compare
-the sound, level and picture converters and the reading of Krautrecker's songs with the build's ([sfx/](sfx/README.md), [map/](map/README.md), [gfx/](gfx/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
+same version as dampfr's), and `studioSfxDiff`, `studioMapDiff`, `studioPngDiff`, `studioMusicDiff` and
+`studioProjectDiff`, which compare the sound, level and picture converters, the reading of Krautrecker's songs
+and the reading of `superdevkit.toml` with the build's ([sfx/](sfx/README.md), [map/](map/README.md), [gfx/](gfx/README.md),
+[project/](project/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
 not in CI.

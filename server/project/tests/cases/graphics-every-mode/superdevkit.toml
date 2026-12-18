@@ -1,0 +1,9 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[graphics]
+palette = ["p/pal.png"]
+tiles8 = ["t/eight.png"]
+mode7 = ["m/seven.png", { png = "m/eighty.png", first = 255 }, { png = "m/x.png", name = "nine", first = 1 }]
+tiles2 = [{ png = "t/two.png", name = "two_gfx" }]
+tiles = ["t/one.png", "noext", "dir.png/pic.png", "trailing/"]
