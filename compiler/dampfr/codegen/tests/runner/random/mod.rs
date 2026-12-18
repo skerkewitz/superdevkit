@@ -3,6 +3,8 @@
 //! the hash of each generator's programs for the seeds 1 to 50, written once from dampf (ADR-6HH0NE0Y).
 
 pub mod copy_program;
+pub mod counting_program;
+pub mod loop_program;
 pub mod program;
 
 use super::observed::Observed;
@@ -13,17 +15,23 @@ use super::pc::{Batch, Values};
 pub enum Generator {
     /// Version 1: scalars, expressions, short loops (`randomProgramsMatchGcc`).
     Random,
+    /// Version 2: arrays, counted loops, helpers, pointers: the optimizer's loop passes (`loopProgramsMatchGcc`).
+    Loop,
+    /// Version 3: many small counting loops, each called with several starts and bounds (`countingProgramsMatchGcc`).
+    Counting,
     /// Version 4: struct copies (`copyProgramsMatchGcc`).
     Copy,
 }
 
 impl Generator {
-    pub const ALL: [Generator; 2] = [Generator::Random, Generator::Copy];
+    pub const ALL: [Generator; 4] = [Generator::Random, Generator::Loop, Generator::Counting, Generator::Copy];
 
     /// The name of dampf's class, as the fixture has it.
     pub fn class(self) -> &'static str {
         match self {
             Generator::Random => "RandomProgram",
+            Generator::Loop => "RandomLoopProgram",
+            Generator::Counting => "RandomCountingProgram",
             Generator::Copy => "RandomCopyProgram",
         }
     }
@@ -32,18 +40,28 @@ impl Generator {
     pub fn program(self, seed: i64) -> String {
         match self {
             Generator::Random => program::RandomProgram::new(seed).generate(10, 30),
+            Generator::Loop => loop_program::RandomLoopProgram::new(seed).generate(),
+            Generator::Counting => counting_program::RandomCountingProgram::new(seed).generate(),
             Generator::Copy => copy_program::RandomCopyProgram::new(seed).generate(),
         }
     }
 
-    /// The seeds of every build: 1 to 50, the copy programs 1 to 20. `DAMPFR_RANDOM=N` runs N programs,
-    /// `DAMPFR_RANDOM_SEED=S` starts at seed S (Java's `-Prandom` and `-PrandomSeed`).
+    /// The seeds of a build: 1 to 50, the copy programs 1 to 20, the loop programs 50 new ones a day from the day's
+    /// number times 1,000 (Java's `LocalDate.now().toEpochDay() * 1000`, here the day in UTC). `DAMPFR_RANDOM=N`
+    /// runs N programs, `DAMPFR_RANDOM_SEED=S` starts at seed S (Java's `-Prandom` and `-PrandomSeed`).
     pub fn seeds(self) -> std::ops::Range<i64> {
         let count = std::env::var("DAMPFR_RANDOM").ok().and_then(|n| n.parse().ok())
             .unwrap_or(if self == Generator::Copy { 20 } else { 50 });
-        let first = std::env::var("DAMPFR_RANDOM_SEED").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
+        let first = std::env::var("DAMPFR_RANDOM_SEED").ok().and_then(|n| n.parse().ok())
+            .unwrap_or(if self == Generator::Loop { today() * 1000 } else { 1 });
         first..first + count
     }
+}
+
+/// The days since 1970-01-01, in UTC.
+pub fn today() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    (now.as_secs() / 86_400) as i64
 }
 
 /// FNV-1a, 64 bits, of the text's UTF-8 bytes: what the fixture holds of a program.
