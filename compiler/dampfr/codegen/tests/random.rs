@@ -4,9 +4,12 @@
 //! lies within its static bounds. A failure names its seed, how to run it again, and the program.
 //!
 //! The generators make dampf's programs for the same seed, which the fixture `random-programs.txt` holds
-//! (ADR-6HH0NE0Y). Generator 1 (scalars, expressions, short loops) runs the seeds 1 to 50 and generator 4 (struct
-//! copies) 1 to 20, the same programs in every build; generators 2 and 3 come next. `DAMPFR_RANDOM=N` runs N
-//! programs of each, `DAMPFR_RANDOM_SEED=S` starts at seed S.
+//! (ADR-6HH0NE0Y). Generator 1 (scalars, expressions, short loops) and generator 3 (small counting loops) run the
+//! seeds 1 to 50 and generator 4 (struct copies) 1 to 20, the same programs in every build; generator 2 (arrays,
+//! counted loops, helpers, pointers) runs 50 new seeds every day, from the day's number (UTC) times 1,000. In the
+//! counting programs, a load outside its object that HoistedLoad recognises (Licm hoisting a load out of a loop
+//! that may not run) is reported, not a failure. `DAMPFR_RANDOM=N` runs N programs of each,
+//! `DAMPFR_RANDOM_SEED=S` starts at seed S.
 
 mod runner;
 
@@ -17,7 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use runner::observed::Observed;
 use runner::pc::Values;
 use runner::random::{Generator, fixture, fnv, reference};
-use runner::{mir, same, snes, timing};
+use runner::{hoisted_load, mir, same, snes, timing};
 
 /// A random program is short by construction, but its bodies may call helpers and divide 32-bit values; one that
 /// hangs still fails, after 2,000 frames, as in dampf.
@@ -36,11 +39,18 @@ fn the_generators_make_dampfs_programs() {
     }
 }
 
-/// What differs between the PC and dampfr for one program, or why it could not run.
-fn check(source: &Path, globals: &[Observed], on_pc: &Values, work: &Path) -> Result<(), String> {
+/// What differs between the PC and dampfr for one program, or why it could not run. With `known`, a load outside
+/// its object in the optimised MIR that HoistedLoad recognises is printed and the other checks go on.
+fn check(seed: i64, source: &Path, globals: &[Observed], on_pc: &Values, work: &Path, known: bool) -> Result<(), String> {
     let program = runner::front_end(source)?;
     same(on_pc, &mir::run(&program, globals, false).map_err(|e| format!("MIR interpreter: {e}"))?, "MIR interpreter")?;
-    same(on_pc, &mir::run(&program, globals, true).map_err(|e| format!("optimised MIR: {e}"))?, "optimised MIR")?;
+    match mir::run(&program, globals, true) {
+        Ok(optimised) => same(on_pc, &optimised, "optimised MIR")?,
+        Err(e) => match hoisted_load::explain(&e, &program, globals, on_pc).filter(|_| known) {
+            Some(pass) => println!("seed {seed}: known, {pass}: {e}"),
+            None => return Err(format!("optimised MIR: {e}")),
+        },
+    }
     let built = snes::build(source, work)?;
     let (on_snes, _) = snes::run_for(&built, globals, FRAMES * snes::FRAME)?;
     same(on_pc, &on_snes, "SNES")?;
@@ -67,7 +77,7 @@ fn failures(g: Generator) -> Vec<String> {
                 let source = folder.join(format!("random{seed}.c"));
                 std::fs::write(&source, text).unwrap();
                 let result = pc.as_ref().map_err(|e| format!("PC: {e}"))
-                    .and_then(|(globals, on_pc)| check(&source, globals, on_pc, &folder));
+                    .and_then(|(globals, on_pc)| check(seed, &source, globals, on_pc, &folder, g == Generator::Counting));
                 if let Err(e) = result {
                     failures.lock().unwrap().push((seed, format!(
                         "seed {seed}: {e}\n(again: DAMPFR_RANDOM_SEED={seed} DAMPFR_RANDOM=1 cargo test -p dampfr-codegen --test random {})\nthe program:\n{text}",
@@ -85,6 +95,8 @@ fn failures(g: Generator) -> Vec<String> {
 fn test_of(g: Generator) -> &'static str {
     match g {
         Generator::Random => "random_programs_match_the_pc",
+        Generator::Loop => "loop_programs_match_the_pc",
+        Generator::Counting => "counting_programs_match_the_pc",
         Generator::Copy => "copy_programs_match_the_pc",
     }
 }
@@ -92,6 +104,18 @@ fn test_of(g: Generator) -> &'static str {
 #[test]
 fn random_programs_match_the_pc() {
     let failures = failures(Generator::Random);
+    assert!(failures.is_empty(), "{} programs fail:\n{}", failures.len(), failures.join("\n"));
+}
+
+#[test]
+fn loop_programs_match_the_pc() {
+    let failures = failures(Generator::Loop);
+    assert!(failures.is_empty(), "{} programs fail:\n{}", failures.len(), failures.join("\n"));
+}
+
+#[test]
+fn counting_programs_match_the_pc() {
+    let failures = failures(Generator::Counting);
     assert!(failures.is_empty(), "{} programs fail:\n{}", failures.len(), failures.join("\n"));
 }
 

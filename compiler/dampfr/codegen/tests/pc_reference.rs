@@ -1,7 +1,7 @@
 //! The PC's side of the tests that run programs (`runner::pc`): undefined behaviour in a program fails it with the
 //! sanitizer's message, alone and among the programs of a batch; a batch names the program that fails and has
-//! the values each program has alone; a program dampfr refuses is left out. The cases of `dampf.exec.PcReferenceTest`;
-//! `generatedProgramsInABatch` for the generators ported so far.
+//! the values each program has alone; a program dampfr refuses is left out, and every generator's programs run in a
+//! batch. The cases of `dampf.exec.PcReferenceTest`.
 
 mod runner;
 

@@ -79,7 +79,7 @@ is the number of test methods.
 | `dampf` (top level) | 16 | 4 | 5 | | | 7 |
 | `dampf.frontend` | 7 | 6 | 1 | | | |
 | `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
-| `dampf.exec` | 24 | 11 | 12 | 1 | | |
+| `dampf.exec` | 24 | 15 | 8 | 1 | | |
 | `dampf.mir` | 28 | 27 | 1 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | 5 | 3 | | | |
@@ -91,7 +91,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **73** | **33** | **1** | **1** | **32** |
+| **all** | **140** | **77** | **29** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -118,18 +118,18 @@ first").
 | EmulatorRunner | 0 | helper: runs a ROM to `$21FB` and reads the globals; measures every call against its bounds and `DAMPF_BUDGET` | `codegen/tests/runner/snes.rs`: `dampfr build`, the run to `$21FB`, the globals by the `.lbl` file; `runner/timing.rs`: every call measured through `Snes::run_with` | covered |
 | MesenRunner | 0 | helper: runs a ROM headless in Mesen with a Lua script (only where `.mesen/` exists, not in CI) | nothing | port: optional part of the runner; `withPpuCheck` is unused |
 | PcReference | 0 | helper: the C program with a harness, built by clang with UBSan at -O0 and again at -O1; batches | `codegen/tests/runner/pc.rs`: `run`, `run_all`, and `Batch`, which runs alone what fails in a batch | covered |
-| PcReferenceTest | 7 | the PC harness itself: UBSan stops a run and a batch, a bad program is named, refused programs are left out | `codegen/tests/pc_reference.rs`: the 7, `generatedProgramsInABatch` for generators 1 and 4 | port: generators 2 and 3 in `generatedProgramsInABatch` |
+| PcReferenceTest | 7 | the PC harness itself: UBSan stops a run and a batch, a bad program is named, refused programs are left out | `codegen/tests/pc_reference.rs`: the 7 | covered |
 | Observed | 0 | helper: every writable global flattened into path, type, label and initial value | `codegen/tests/runner/observed.rs`, from dampfr-frontend's AST | covered |
 | MirRunner | 0 | helper: MIR interpreter before and after the optimizer, with `Ranges.checker` | `codegen/tests/runner/mir.rs`: before and after dampfr's passes, `ranges::checker` on the optimised run; the interpreter has the object check | covered |
 | Timing | 0 | helper: measured cycles within the static bounds and the budgets | `codegen/tests/runner/timing.rs`, in every execution test; `codegen/tests/call_timing.rs` checks that a call over its budget or outside its bounds is reported | covered |
-| RandomProgramTest | 4 | 170 generated programs a build (four generators; one gets new seeds every day) against the PC, the MIR interpreter, both ROMs and the timing | `codegen/tests/random.rs`: generators 1 (seeds 1 to 50) and 4 (1 to 20) against the PC, the MIR interpreter before and after the passes, dampfr's ROM and the timing; every generator held to dampf's programs by `random-programs.txt` (ADR-6HH0NE0Y) | port: generators 2 and 3, with the seeds of the day |
+| RandomProgramTest | 4 | 170 generated programs a build (four generators; one gets new seeds every day) against the PC, the MIR interpreter, both ROMs and the timing | `codegen/tests/random.rs`: the four generators' 170 programs a build, generator 2 on the seeds of the day (UTC), against the PC, the MIR interpreter before and after the passes, dampfr's ROM and the timing; HoistedLoad's known loads in the counting programs are reported; every generator held to dampf's programs by `random-programs.txt` (ADR-6HH0NE0Y). The naive ROM has no counterpart, as in the execution tests | covered |
 | RandomReference | 0 | helper: batches of 25 programs for clang | `codegen/tests/runner/random/mod.rs` (`reference`), on `pc::Batch` | covered |
 | RandomSoak | 0 | the program behind `dev/random_soak.sh` | nothing | port: an ignored test or a binary; the script changes |
 | RandomProgram | 0 | generator 1 (141 lines) | `codegen/tests/runner/random/program.rs`, the same programs; its Java source is still compiled into dampfrRefusedDiff and `dev/dampfr_speed.sh` | covered |
-| RandomLoopProgram | 0 | generator 2 (621 lines) | as above | port |
-| RandomCountingProgram | 0 | generator 3, with its own interpreter (491 lines) | `dev/dampfr_speed.sh` | port |
+| RandomLoopProgram | 0 | generator 2 (621 lines) | `codegen/tests/runner/random/loop_program.rs`, the same programs; its Java source is still compiled into dampfrRefusedDiff and `dev/dampfr_speed.sh` | covered |
+| RandomCountingProgram | 0 | generator 3, with its own interpreter (491 lines) | `codegen/tests/runner/random/counting_program.rs`, the same programs, with the interpreter; its Java source is still in `dev/dampfr_speed.sh` | covered |
 | RandomCopyProgram | 0 | generator 4 (194 lines) | `codegen/tests/runner/random/copy_program.rs`, the same programs; its Java source is still in `dev/dampfr_speed.sh` | covered |
-| HoistedLoad | 0 | helper: tells the one known false alarm of the object check (Licm) from a real one, by bisecting with the pass limit | `codegen/tests/runner/hoisted_load.rs`, and `codegen/tests/hoisted_load.rs`: the Licm load counts, a load whose value is used or that the program makes does not. Its users, the random tests, come in batch 5 | covered |
+| HoistedLoad | 0 | helper: tells the one known false alarm of the object check (Licm) from a real one, by bisecting with the pass limit | `codegen/tests/runner/hoisted_load.rs`, and `codegen/tests/hoisted_load.rs`: the Licm load counts, a load whose value is used or that the program makes does not. `codegen/tests/random.rs` uses it on the counting programs | covered |
 | SpellingTest | 1 | 14 families of equivalent spellings: same values, cycles within a tolerance of the cheapest, gaps listed | dampfrPreprocessDiff preprocesses them, nothing compiles them | port: `codegen/tests/spelling.rs`; the expectations are in the files |
 | StyleGuideTest | 1 | 24 rules of the C guide: the claim holds on the worst cases, the values are the PC's, the guide's table equals what is measured | preprocessed only | port: reads `style/*.c` and `lib/C_STYLE.md`, which is already the stored answer |
 | BackendOutputTest | 1 | frozen hashes of the assembly and timing of every exec test, 20 random programs and the examples (`backend-output.txt`, 661 lines, 35,434 bytes); every module reads back as LIR and passes the verifier; dampf's own assembler and linker against ca65 and ld65; worst cases against `cost-baseline.txt` (1,093 lines, 30,030 bytes) | dampfrRomDiff, dampfrExamplesDiff, dampfrLirTextDiff (with dampf) | reference: the hashes of dampfr's output for the MIR code generator (288 lines, about 15 KB) and `cost-baseline.txt`, kept as dampfr's files. The LIR read-back is a port (needs the verifier, open question 2). ca65/ld65: open question 5 |
@@ -442,9 +442,10 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    Gvn, PointerParams and MirText's round trip of every exec program, and dampfrMirTextDiff and
    dampfrMirOptDiff went. CountedLoops' random loops wait for batch 5, MirText's examples for batch 8.
 5. **The random programs.** `java.util.Random` (`dampfr_frontend::java_random`) and CountedLoops' random loops
-   (done). Generators 1 and 4, held to dampf's programs by a fixture of hashes (ADR-6HH0NE0Y), RandomReference
-   and `codegen/tests/random.rs` (done). Generators 2 and 3 and RandomMacros, the rest of RandomProgramTest,
-   RandomSoak and the two scripts.
+   (done). The four generators, held to dampf's programs by a fixture of hashes (ADR-6HH0NE0Y), RandomReference
+   and RandomProgramTest as `codegen/tests/random.rs` (done). RandomMacros, RandomSoak and the two scripts.
+   dampfrRefusedDiff keeps compiling Java's generators 1 and 2: it runs dampf on their programs, and goes in
+   batch 9.
 6. **The preprocessor against clang.** OracleTest and RandomMacrosTest; then dampfrPreprocessDiff goes, after
    the rest of `cases.txt` is recorded.
 7. **Timing and the code's speed.** SpellingTest, StyleGuideTest, DebugCallsTest, LibCostTest, the
