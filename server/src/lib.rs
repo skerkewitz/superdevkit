@@ -3,9 +3,10 @@
 //! `superdevkit.toml` it was started in. It never reaches above that folder (paths.rs), and only the
 //! page it opened may talk to it (guard.rs). It builds and runs the game with the kit's command
 //! (jobs.rs), serves the web build under /game/, converts sound effects for the BRR Lab (sound.rs)
-//! levels for the Map Lab (maps.rs) and checks the asset files for the Game view (game.rs). README.md says how to run it.
+//! levels for the Map Lab (maps.rs) and checks the asset files for the Game view (game.rs) and lists the assets for the asset view (assets.rs). README.md says how to run it.
 
 pub mod api;
+pub mod assets;
 pub mod game;
 pub mod guard;
 pub mod jobs;
@@ -101,6 +102,7 @@ pub fn app(state: AppState, web: Option<PathBuf>) -> Router {
         .route("/map/picture", get(maps::picture))
         .route("/game/check", post(game::check_files))
         .route("/pixels/files", get(pixels::files))
+        .route("/assets", get(assets::list))
         .route("/explorer", get(explorer::overview))
         .route("/explorer/function", get(explorer::function))
         .fallback(|| async { (StatusCode::NOT_FOUND, axum::Json(serde_json::json!({ "error": "no such request" }))) });

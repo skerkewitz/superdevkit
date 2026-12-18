@@ -1,9 +1,9 @@
 # Brainstorm addendum: an asset view, sprites stored once, and Aseprite
 
 2026-12-17. A session that compared the studio with GameMaker. Most of what it came to is decided
-already: the asset model (ADR-6HCWVW94, [studio-assets.md](../studio-assets.md), from the
+already: the asset model (ADR-6HCWVW94, [studio-assets.md](../../studio-assets.md), from the
 [brainstorm of 2026-12-16](studio-asset-model_2026-12-16.md)), one file per asset and the asset compiler
-`superdevkit-game` in Rust, which the release ships ([studio-asset-files.md](../studio-asset-files.md)),
+`superdevkit-game` in Rust, which the release ships ([studio-asset-files.md](../../studio-asset-files.md)),
 behaviour as rows compiled to C (ADR-6HDA87MF), sprite files (ADR-6HE1YR61) and the import of Aseprite's
 files (ADR-6HE5WV09). The session was held on an older develop and did not see these, so this page keeps
 only what it added. Nothing in the repository was changed during it.
@@ -77,7 +77,7 @@ places.
 | Works for others? | Everyone; the expert needs the pins, and anyone debugging in Mesen needs a report of where things went. |
 | New problems | The layout is no longer what someone chose; a report of it is part of the work. |
 | Reversible? | Yes as long as C and the rows name sprites and animations, never tile numbers. |
-| Fits the plans? | It is how decision 2 of `studio-assets.md` gets built for sprites; the level editor proposal ([studio-editor-proposal.md](../studio-editor-proposal.md)) is the same for backgrounds. |
+| Fits the plans? | It is how decision 2 of `studio-assets.md` gets built for sprites; the level editor proposal ([studio-editor-proposal.md](../../studio-editor-proposal.md)) is the same for backgrounds. |
 
 ## 3. Aseprite: no hard coupling
 

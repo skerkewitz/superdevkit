@@ -99,7 +99,26 @@ export interface MapPicture {
   pixels: string;
 }
 
-/** What the Pixels view draws (GET /api/pixels/files, server/src/pixels.rs). */
+/** An asset of the project, with the paths of the assets it names (GET /api/assets, server/src/assets.rs). */
+export interface AssetEntry {
+  kind: 'game' | 'sprite' | 'anim' | 'actor' | 'scene' | 'level' | 'picture' | 'song' | 'sfx' | 'aseprite';
+  /** the name the files know it by; for a file without one, its file's name */
+  name: string;
+  path: string;
+  uses: string[];
+  /** the PNG that shows it small, if it has one */
+  picture: string | null;
+  /** the size of a sprite of that PNG, whose first one shows it (a sprite or animation file) */
+  cell: number | null;
+}
+
+/** The asset view's list: the folders of [assets], where a new asset file goes, and every asset. */
+export interface AssetList {
+  folders: string[];
+  assets: AssetEntry[];
+}
+
+/** What the pixel art editor draws (GET /api/pixels/files, server/src/pixels.rs). */
 export interface PixelFiles {
   /** the folders of [assets], where a new sprite file goes */
   folders: string[];
@@ -337,9 +356,14 @@ export class Api {
     return (await this.request('GET', `/api/map/picture?path=${encodeURIComponent(path)}`)).json();
   }
 
-  /** The sprite files and pictures the Pixels view draws. */
+  /** The sprite files and pictures the pixel art editor draws. */
   async pixelFiles(): Promise<PixelFiles> {
     return (await this.request('GET', '/api/pixels/files')).json();
+  }
+
+  /** Every asset of the project, with what each one names. */
+  async assets(): Promise<AssetList> {
+    return (await this.request('GET', '/api/assets')).json();
   }
 
   /** The asset files checked as the build checks them, with the texts not saved yet in place of their files. */

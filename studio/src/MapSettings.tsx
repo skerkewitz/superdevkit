@@ -614,7 +614,7 @@ function Colours({ ctx }: { ctx: Ctx }) {
         ))}
       </> : swatch !== undefined && <>
         <Strip colours={ctx.colours(swatch) ?? []} />
-        <p className="note">The colours of the picture itself: changed in a paint program or the Pixels view, or in a copy here.</p>
+        <p className="note">The colours of the picture itself: changed in a paint program or the studio's pixel art editor, or in a copy here.</p>
       </>}
       <div className="toolbar map-buttons">
         {swatch !== undefined && <button onClick={() => {

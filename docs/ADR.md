@@ -151,14 +151,14 @@ document of its subject.
 | ADR-6HBRXJ9A | [Each crate of dampfr has a floor for the lines its own tests run, and the floors only rise](adr/6HBRXJ9A-each-crate-of-dampfr-has-a-floor-for-the-lines-its.md) | Accepted; amends ADR-6HBNK8N7; amended by ADR-6HDA8QTS, ADR-6HED5ARN | 2026-12-15 |
 | ADR-6HBXCFGN | [dampfr's emulator maps only LoROM, and HiROM comes back with the compiler that needs it](adr/6HBXCFGN-dampfr-s-emulator-maps-only-lorom-and-hirom-comes.md) | Accepted; amends ADR-6HBNK8N7 | 2026-12-16 |
 | ADR-6HCWVW94 | [The studio offers assets in layers that compile to C, with scenes and actor kinds apart](adr/6HCWVW94-the-studio-offers-assets-in-layers-that-compile-to.md) | Accepted | 2026-12-16 |
-| ADR-6HCXJQ9H | [The studio gets a pixel art editor of its own, after the asset model's first slice](adr/6HCXJQ9H-the-studio-gets-a-pixel-art-editor-of-its-own.md) | Accepted | 2026-12-16 |
+| ADR-6HCXJQ9H | [The studio gets a pixel art editor of its own, after the asset model's first slice](adr/6HCXJQ9H-the-studio-gets-a-pixel-art-editor-of-its-own.md) | Accepted; amended by ADR-6HJ8MJZV | 2026-12-16 |
 | ADR-6HDA8774 | [The studio's conditions and actions are annotated C functions in sdevkit/game/](adr/6HDA8774-the-studio-s-conditions-and-actions-are-annotated.md) | Accepted; amends ADR-6GEZY5ZV | 2026-12-16 |
 | ADR-6HDA87MF | [An actor kind's behaviour is states and events of rows, with formulas, compiled to C](adr/6HDA87MF-an-actor-kind-s-behaviour-is-states-and-events-of.md) | Accepted | 2026-12-16 |
 | ADR-6HDA8QTS | [Test code in dampfr's sources is a file of its own and not counted as code](adr/6HDA8QTS-test-code-in-dampfr-s-sources-is-a-file-of-its-own.md) | Accepted; amends ADR-6HBRXJ9A | 2026-12-16 |
 | ADR-6HDNJ4W5 | [Scenes, change and touch events, and the game's frame rhythm from asset files](adr/6HDNJ4W5-scenes-change-and-touch-events-and-the-game-s.md) | Accepted | 2026-12-16 |
 | ADR-6HDRD33B | [The Game view shows rows as sentences with formula fields and draws the states from their go actions](adr/6HDRD33B-the-game-view-shows-rows-as-sentences-with-formula.md) | Accepted | 2026-12-16 |
 | ADR-6HE1YR61 | [Sprites are sprite files of layers, a palette and animations, which the asset compiler flattens into the sheet](adr/6HE1YR61-sprites-are-sprite-files-of-layers-a-palette-and.md) | Accepted | 2026-12-16 |
-| ADR-6HE5WV09 | [Aseprite's files are imported into sprite files without reducing their colours](adr/6HE5WV09-aseprite-s-files-are-imported-into-sprite-files.md) | Accepted | 2026-12-16 |
+| ADR-6HE5WV09 | [Aseprite's files are imported into sprite files without reducing their colours](adr/6HE5WV09-aseprite-s-files-are-imported-into-sprite-files.md) | Accepted; amended by ADR-6HJ8MJZV | 2026-12-16 |
 | ADR-6HED5ARN | [The build downloads the single-step suites at fixed commits, and their tests count for the floors](adr/6HED5ARN-the-build-downloads-the-single-step-suites-at.md) | Accepted; amends ADR-6HBRXJ9A | 2026-12-16 |
 | ADR-6HEFQG2N | [Every release has the studio, started by superdevkit studio](adr/6HEFQG2N-every-release-has-the-studio-started-by.md) | Accepted | 2026-12-16 |
 | ADR-6HEG22RP | [The Maps view draws the objects and the layer behind itself and names the actors the objects spawn](adr/6HEG22RP-the-maps-view-draws-the-objects-and-the-layer.md) | Accepted | 2026-12-16 |
@@ -168,6 +168,7 @@ document of its subject.
 | ADR-6HGBK23G | [The studio's compiler explorer shows one function of the last build, from the listing and the timing report](adr/6HGBK23G-the-studio-s-compiler-explorer-shows-one-function.md) | Accepted | 2026-12-17 |
 | ADR-6HGKHPAH | [dampfr's MIR interpreter checks every access against its object and every value against its range](adr/6HGKHPAH-dampfr-s-mir-interpreter-checks-every-access.md) | Accepted | 2026-12-17 |
 | ADR-6HH0NE0Y | [dampfr's generators of random programs make dampf's programs, held to a fixture of their hashes](adr/6HH0NE0Y-dampfr-s-generators-of-random-programs-make-dampf.md) | Accepted | 2026-12-17 |
+| ADR-6HJ8MJZV | [The Project view lists the assets, and a single asset opens in a tab of its own](adr/6HJ8MJZV-the-project-view-lists-the-assets-and-a-single.md) | Accepted; amends ADR-6HCXJQ9H, ADR-6HE5WV09 | 2026-12-18 |
 
 ## Former numbers
 

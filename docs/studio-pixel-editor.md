@@ -69,8 +69,8 @@ palette are the same bytes as before.
 
 ## The editor
 
-A view of the studio, Pixels, with its explorer (the project's sprite files and pictures) and the editor beside
-it, in the studio's style:
+A tab of the Project view for each sprite file or picture, opened from the project's assets, which list them
+(ADR-6HJ8MJZV; until then a view of the studio, Pixels, with its own explorer), in the studio's style:
 
 - the canvas: a sprite's frame, or the whole picture, zoomed by whole steps, with a grid of pixels when it is
   large, and one of 8 x 8 tiles; the frames of the animation before and after it faintly (onion skin);
@@ -87,7 +87,7 @@ it, in the studio's style:
 - undo and redo of every stroke and change (Ctrl+Z, Ctrl+Y), and Save (Ctrl+S), which writes the sprite file
   and the layers' PNGs that changed.
 
-The Game view's page of a sprite file lists its animations and opens it here. Whether the build takes the file is
+The Game view's page of a sprite file lists its animations and opens its tab. Whether the build takes the file is
 that view's check: the editor checks nothing the build checks.
 
 ## The stages
@@ -95,7 +95,7 @@ that view's check: the editor checks nothing the build checks.
 Each stage is a pull request.
 
 1. **Drawing** (done, with 2 in one pull request). The plan, the sprite file in the build (CatchMe's sprites
-   are one, its other pictures stay the plain CatchMe's), the Pixels view: pictures and sprite files drawn with
+   are one, its other pictures stay the plain CatchMe's), the Pixels view (now a tab for each file, ADR-6HJ8MJZV): pictures and sprite files drawn with
    the tools, the palette, zoom and grids, undo, save.
 2. **Frames and animations** (done). The frame strip, the animations of a sprite file edited and played, onion
    skin, the layers.
@@ -135,7 +135,7 @@ What the artist who tries it asks for decides what comes after stage 4.
 
 ## What stage 3 found
 
-- The Pixels view lists the project's Aseprite files; choosing one shows what it becomes (the files, the
+- The project's assets list its Aseprite files (the Pixels view did until ADR-6HJ8MJZV); opening one shows what it becomes (the files, the
   sprites' size, the colours, the animations, the frames) and what changes on the way, before anything is
   written. Aseprite's own test sprites (indexed, RGBA, groups, linked cels, tags in every direction, a tilemap)
   read as Aseprite shows them.

@@ -20,16 +20,20 @@ OUT=$(pwd)/build/dampfrSpeed
 NEW=$(pwd)/compiler/dampfr/target/release/dampfr
 export OUT
 (cd compiler/dampfr/codegen && cargo build --release --quiet)
-if [ ! -e build/dampfrExamplesDiff/examples/hello/hello.args ] || [ ! -x build/install/superdevkit/bin/dampf ]; then
+if [ ! -e build/dampfrExamplesDiff/examples/hello/hello.args ] || { [ "$JAVA" != no ] && [ ! -x build/install/superdevkit/bin/dampf ]; }; then
     ./gradlew -q dampfrExamplesDiff installDist # writes the argument files of the examples
 fi
-./gradlew -q :dampf:soakClasspath
-CP=$(cat compiler/dampf/build/soak/classpath.txt)
 rm -rf "$OUT"
 mkdir -p "$OUT"/{programs,classes,java}
-javac -cp "$CP" -d "$OUT/classes" compiler/dampfr/codegen/java-side/SpeedBench.java
-BENCH="java -Xmx2g -XX:+UseSerialGC -Ddampf.include=compiler/dampf/src/main/resources/dampf/include -cp $OUT/classes:$CP dampf.exec.SpeedBench"
-$BENCH gen "$OUT/programs" "$N"
+# the programs, from dampfr's generators (codegen/tests/random.rs)
+(cd compiler/dampfr && DAMPFR_RANDOM=$N DAMPFR_RANDOM_OUT=$OUT/programs \
+    cargo test --release --quiet -p dampfr-codegen --test random write_programs -- --ignored --exact > /dev/null)
+if [ "$JAVA" != no ]; then
+    ./gradlew -q :dampf:soakClasspath
+    CP=$(cat compiler/dampf/build/soak/classpath.txt)
+    javac -cp "$CP" -d "$OUT/classes" compiler/dampfr/codegen/java-side/SpeedBench.java
+    BENCH="java -Xmx2g -XX:+UseSerialGC -Ddampf.include=compiler/dampf/src/main/resources/dampf/include -cp $OUT/classes:$CP dampf.exec.SpeedBench"
+fi
 
 build() { # compiler, folder of its files, names...: an example's or a random program's build
     local compiler=$1 folder=$2

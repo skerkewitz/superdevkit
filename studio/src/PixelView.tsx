@@ -1,7 +1,8 @@
 /**
- * The Pixels view (docs/studio-pixel-editor.md, ADR-6HE1YR61): the pixel art editor on the project's sprite
- * files and pictures. The explorer lists them; the editor draws on a picture, or on a sprite file's frames in
- * layers, with its palette in the SNES's colours and its animations played beside. The model is pixels.ts; the
+ * The pixel art editor (docs/studio-pixel-editor.md, ADR-6HE1YR61) on the project's sprite files and pictures,
+ * each in a tab of the Project view of its own (PixelTab), opened from the asset list (AssetView.tsx). The
+ * editor draws on a picture, or on a sprite file's frames in layers, with its palette in the SNES's colours and
+ * its animations played beside. The model is pixels.ts; the
  * pixels come from the server as the build reads them, and Save writes the PNGs and the sprite file. An
  * Aseprite file becomes a sprite file (aseprite.ts, ADR-6HE5WV09).
  */
@@ -22,6 +23,22 @@ export const isAseprite = (path: string): boolean => /\.(aseprite|ase)$/i.test(p
 /** Where a new sprite file goes: the first folder of [assets], else beside the others. */
 function newFolder(files: PixelFiles | null): string {
   return files?.folders[0] ?? (files?.sprites[0] ? parent(files.sprites[0]) : '');
+}
+
+/** A new sprite file `name` in `folder`: one row of frames of `size` pixels and one layer, nothing drawn. */
+export function blankSprite(folder: string, name: string, size: number): PixelDoc {
+  const dir = folder === '' ? '' : `${folder.replace(/\/$/, '')}/`;
+  return {
+    kind: 'sprite', path: `${dir}${name}.sprite.json`, width: 128, height: size, palette: FIRST_PALETTE, alpha: [],
+    layers: [{ name: 'art', png: `${dir}${name}.png`, shown: true, pixels: new Uint8Array(128 * size) }],
+    size, animations: [], json: { sprite: 1 },
+  };
+}
+
+/** Writes a sprite file and the PNGs of its layers. */
+export async function writeSprite(api: Api, d: PixelDoc): Promise<void> {
+  for (const l of d.layers) await api.write(l.png, await encodePng(d.width, d.height, d.palette, l.pixels));
+  await api.write(d.path, spriteText(d));
 }
 
 // --- the document: loading, changing, undoing, saving ---------------------------------------------------------
@@ -207,8 +224,7 @@ export function usePixels({ api, active, refresh, onError }: {
 
   const make = useCallback(async (d: PixelDoc) => {
     try {
-      for (const l of d.layers) await api.write(l.png, await encodePng(d.width, d.height, d.palette, l.pixels));
-      await api.write(d.path, spriteText(d));
+      await writeSprite(api, d);
       list();
       setPath(d.path);
       now.current.path = d.path;
@@ -223,18 +239,12 @@ export function usePixels({ api, active, refresh, onError }: {
 
   /** A new sprite file of one row of frames and one layer, in the first folder of [assets]. */
   const create = useCallback(async (name: string, size: number) => {
-    const folder = newFolder(files);
-    const dir = folder === '' ? '' : `${folder.replace(/\/$/, '')}/`;
-    const file = `${dir}${name}.sprite.json`;
-    if (files?.sprites.includes(file)) {
-      onError(`${file} is there already`);
+    const d = blankSprite(newFolder(files), name, size);
+    if (files?.sprites.includes(d.path)) {
+      onError(`${d.path} is there already`);
       return;
     }
-    await make({
-      kind: 'sprite', path: file, width: 128, height: size, palette: FIRST_PALETTE, alpha: [],
-      layers: [{ name: 'art', png: `${dir}${name}.png`, shown: true, pixels: new Uint8Array(128 * size) }],
-      size, animations: [], json: { sprite: 1 },
-    });
+    await make(d);
   }, [files, make, onError]);
 
   return {
@@ -243,42 +253,36 @@ export function usePixels({ api, active, refresh, onError }: {
   };
 }
 
-// --- the explorer --------------------------------------------------------------------------------------------
+// --- a tab ---------------------------------------------------------------------------------------------------
 
-export function PixelExplorer({ pixels }: { pixels: Pixels }) {
-  const { files, path, dirty } = pixels;
-  const make = () => {
-    const name = window.prompt('The new sprite file’s name (a C name: hero, coins); its sprites are 16 x 16 pixels:')?.trim();
-    if (!name) return;
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
-      window.alert(`${name} is no C name: letters a to z, digits and _, not first a digit.`);
-      return;
-    }
-    void pixels.create(name, 16);
-  };
-  const entry = (p: string, note?: string, off = false) => (
-    <li key={p}>
-      <div className={`map-file${p === path ? ' selected' : ''}${off ? ' off' : ''}`} onClick={() => pixels.open(p)} title={p}>
-        <span className="map-file-name">{baseName(p).replace(/\.sprite\.json$|\.png$|\.aseprite$|\.ase$/i, '')}{p === path && dirty ? ' •' : ''}</span>
-        {note && <span className="note">{note}</span>}
-      </div>
-    </li>
-  );
-  return (
-    <div className="map-explorer">
-      <div className="toolbar"><span className="sidebar-title">Sprites</span><button onClick={make} title="A new sprite file">+ Sprite</button></div>
-      {files && files.sprites.length === 0 && <p className="note sidebar-note">No sprite file (*.sprite.json) yet.</p>}
-      <ul className="map-files">{files?.sprites.map((p) => entry(p, parent(p)))}</ul>
-      <div className="toolbar"><span className="sidebar-title">Pictures</span></div>
-      <ul className="map-files">
-        {files?.pictures.map((p) => entry(p.path, !p.indexed ? 'no palette' : p.height === 1 ? `palette, ${p.width} colours` : `${p.width} × ${p.height}`, !p.indexed))}
-      </ul>
-      {files && files.aseprite.length > 0 && <>
-        <div className="toolbar"><span className="sidebar-title">Aseprite files</span></div>
-        <ul className="map-files">{files.aseprite.map((p) => entry(p, 'to import'))}</ul>
-      </>}
-    </div>
-  );
+/**
+ * A tab of the pixel art editor on one file: its own document, undo and tools, kept while another tab is shown.
+ * It says when its file has changes that are not saved, and when the file it shows becomes another (an Aseprite
+ * file imported into a sprite file).
+ */
+export function PixelTab({ api, path, active, refresh, onError, onDirty, onPath }: {
+  api: Api;
+  path: string;
+  /** whether the tab is shown: only the shown one takes the keys */
+  active: boolean;
+  refresh: { count: number; dirs: ReadonlySet<string> };
+  onError: (message: string) => void;
+  onDirty: (path: string, dirty: boolean) => void;
+  onPath: (from: string, to: string) => void;
+}) {
+  const pixels = usePixels({ api, active: true, refresh, onError });
+  const { open, dirty, path: shown } = pixels;
+  // opened once: a tab keeps its file, and becomes another one only by an import
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (opened.current === path) return;
+    opened.current = path;
+    open(path);
+  }, [open, path]);
+  useEffect(() => { onDirty(path, dirty); }, [onDirty, path, dirty]);
+  useEffect(() => () => onDirty(path, false), [onDirty, path]);
+  useEffect(() => { if (shown && shown !== path) onPath(path, shown); }, [onPath, path, shown]);
+  return <PixelLab pixels={pixels} api={api} files={pixels.files} active={active} />;
 }
 
 // --- the editor --------------------------------------------------------------------------------------------
@@ -389,7 +393,7 @@ function Player({ doc, anim, colours }: { doc: PixelDoc; anim: Anim; colours: Rg
   return <div className="pixel-player"><Thumb doc={doc} frame={frame} colours={colours} zoom={Math.max(2, Math.floor(64 / doc.size))} /><span className="note">frame {frame}</span></div>;
 }
 
-export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; files: PixelFiles | null }) {
+export function PixelLab({ pixels, api, files, active = true }: { pixels: Pixels; api: Api; files: PixelFiles | null; active?: boolean }) {
   const { doc, problem, path } = pixels;
   const [tool, setTool] = useState<Tool>('pencil');
   const [colour, setColour] = useState<[number, number]>([1, 0]);
@@ -481,6 +485,7 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
   const lab = useRef({ doc, frame, count, anim });
   lab.current = { doc, frame, count, anim };
   useEffect(() => {
+    if (!active) return;
     const key = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void pixels.save(); return; }
@@ -513,10 +518,10 @@ export function PixelLab({ pixels, api, files }: { pixels: Pixels; api: Api; fil
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [pixels]);
+  }, [pixels, active]);
 
   actions.current = null;
-  if (!path) return <div className="empty">Choose a sprite file or a picture on the left.</div>;
+  if (!path) return <div className="empty">reading…</div>;
   if (isAseprite(path)) return <AsepriteImport key={path} path={path} pixels={pixels} api={api} />;
   if (problem) return <div className="empty">{problem}</div>;
   if (!doc || !shown || !view) return <div className="empty">reading…</div>;
