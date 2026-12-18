@@ -1,0 +1,5 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[graphics]
+mode7 = [{ png = "m.png", first = 256 }]

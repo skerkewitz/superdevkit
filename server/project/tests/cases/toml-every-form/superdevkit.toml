@@ -1,0 +1,16 @@
+# a comment
+name = "g"          # after a value
+superdevkit = '0.6'
+sram = 1_024
+sources = [
+    "src",   # one
+    'more',
+]
+include = []
+[build]
+before = ["echo \"tab\there\" back\\ \u0041"]
+[ snes ]
+defines = [ "A" , "B=1" ,]
+[graphics]
+tiles = ["x.png", { png = "y.png", name = "y_gfx" }]
+mode7 = [{png="m.png",first=+33}]

@@ -1,0 +1,7 @@
+name = "g"
+superdevkit = "0.6"
+sources = ["src"]
+[sound]
+music = ["t.ogg"]
+[levels]
+maps = ["a/music.map.json"]

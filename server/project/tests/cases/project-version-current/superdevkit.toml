@@ -1,0 +1,3 @@
+name = "g"
+superdevkit = "0.12.1"
+sources = ["src"]
