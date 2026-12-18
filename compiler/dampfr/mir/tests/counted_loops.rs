@@ -1,12 +1,19 @@
 //! The loop analysis every loop pass is to use (CountedLoops): the forms of the spelling families and the loops it
-//! must refuse. The fixed cases of `dampf.mir.CountedLoopsTest`; its random loops, whose claims the interpreter
-//! checks, come with the port of `java.util.Random` (batch 5 of docs/test-migration.md).
+//! must refuse; and 2,000 random loops whose claims the interpreter checks. The cases of `dampf.mir.CountedLoopsTest`,
+//! the random loops from the same seed, so they are Java's loops.
 
 mod support;
 
-use dampfr_mir::analysis::counted_loops::{Constants, CountedLoops, FnOracle, Loop, Oracle, UNKNOWN};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use dampfr_frontend::java_random::JavaRandom;
+use dampfr_mir::analysis::counted_loops::{Constants, CountedLoops, FnOracle, Interval, Loop, Oracle, UNKNOWN};
 use dampfr_mir::analysis::ranges::{Range, Ranges};
-use dampfr_mir::mir::{BlockId, Function, Pred, Value};
+use dampfr_mir::interpret::{Interpreter, Observer};
+use dampfr_mir::mir::{BlockId, Function, InstrId, Op, Pred, Value};
+use dampfr_mir::printer::instr_text_bare;
 use support::*;
 
 /// The module's first function, and its one loop.
@@ -361,4 +368,176 @@ b5_end:
 ");
     assert_eq!(l.counters.len(), 1);
     assert!(l.exits.is_empty());
+}
+
+// ------------------------------------------------------------------ random loops
+
+/// Random counting loops, in three shapes (test in the head on the phi, in the head on the stepped value, in the
+/// latch on the stepped value), with any predicate, either side staying, the counter on either side, possibly
+/// zero-extended, from constant or ranged starts to constant or ranged bounds, or to a bound that changes every
+/// round. The interpreter runs each for several arguments: the head runs at most as often as claimed (exactly when
+/// exact_runs says), and every counter's value in the head lies in its intervals.
+#[test]
+fn random_loops_keep_their_claims() {
+    let mut rnd = JavaRandom::new(20_261_120);
+    let preds = ["eq", "ne", "ult", "ule", "ugt", "uge", "slt", "sle", "sgt", "sge"];
+    let steps = [1, 1, 1, -1, -1, 2, -2, 3, -3, 4, 5, -7, 127, -128];
+    // (the loops are drawn one after another, as in Java, and checked on threads of their own)
+    let texts: Vec<String> = (0..2000).map(|_| {
+        let t = if rnd.next_int_below(3) == 0 { "i16" } else { "i8" };
+        let widened = rnd.next_int_below(3) == 0;
+        let bt = if widened { if t == "i8" { "i16" } else { "i32" } } else { t };
+        let shape = rnd.next_int_below(3);
+        let pred = preds[rnd.next_int_below(preds.len() as i32) as usize];
+        let stays_if_true = rnd.next_boolean();
+        let counter_left = rnd.next_int_below(4) != 0;
+        let step = steps[rnd.next_int_below(steps.len() as i32) as usize];
+        let bits = if t == "i8" { 8 } else { 16 };
+        let start = if rnd.next_int_below(3) == 0 { "%s0".to_string() } else { small(&mut rnd, bits).to_string() };
+        let kind = rnd.next_int_below(4); // a constant, a parameter, or a bound that changes every round
+        let bound = match kind {
+            0 => "%n0".to_string(),
+            1 => "%n1".to_string(),
+            _ => small(&mut rnd, if widened { bits + 1 } else { bits }).to_string(),
+        };
+        let (start_mask, bound_mask) = (rnd.next_int_below(4), rnd.next_int_below(4));
+        random_loop(t, bt, widened, shape, pred, stays_if_true, counter_left, step, &start, &bound,
+            start_mask as usize, bound_mask as usize)
+    }).collect();
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
+    let counts: Vec<(i32, i32)> = std::thread::scope(|s| {
+        let runs: Vec<_> = texts.chunks(texts.len().div_ceil(threads))
+            .map(|part| s.spawn(move || part.iter().map(|text| check_random_loop(text)).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))))
+            .collect();
+        runs.into_iter().map(|r| r.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    });
+    let (checked, bounded) = counts.iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    assert!(checked > 5_000, "checked {checked}");
+    assert!(bounded > 500, "bounded {bounded}");
+}
+
+/// Checks one random loop: (the runs the interpreter checked, 1 if the analysis bounds the loop).
+fn check_random_loop(text: &str) -> (i32, i32) {
+    let (mut checked, mut bounded) = (0, 0);
+    let m = parse(text);
+    verify(&m);
+    let f = m.function("_f").unwrap();
+    let loops = CountedLoops::find(f);
+    assert_eq!(loops.len(), 1, "{text}");
+    let l = &loops[0];
+    let o = ranges(f);
+    let runs = l.head_runs(&o, f);
+    let exact = l.exact_runs(f);
+    let intervals: HashMap<InstrId, Interval> =
+        l.counters.iter().enumerate().map(|(k, c)| (c.phi, l.interval(k, &o, f))).collect();
+    if runs != UNKNOWN {
+        bounded = 1;
+    }
+    for (a, b) in [(0, 0), (1, 7), (5, 300), (255, 65535), (200, 1), (77, 129)] {
+        let head_runs = Rc::new(Cell::new(0));
+        let wrong = Rc::new(RefCell::new(Vec::new()));
+        let mut interpreter = Interpreter::new(&m, 150_000);
+        interpreter.observe(Head { f, head: l.head(), intervals: &intervals, runs: head_runs.clone(), wrong: wrong.clone() });
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| interpreter.call("_f", vec![a, b]))).is_err() {
+            // endless (or too long): only wrong if the claim says it is short
+            assert!(runs >= 15_000, "claimed at most {runs} head runs, but it did not end, args {a}, {b}\n{text}");
+            continue;
+        }
+        checked += 1;
+        if let Some(w) = wrong.borrow().first() {
+            panic!("{w}, args {a}, {b}\n{text}");
+        }
+        assert!(head_runs.get() <= runs, "claimed at most {runs} head runs, ran {}, args {a}, {b}\n{text}", head_runs.get());
+        if exact >= 0 {
+            assert_eq!(head_runs.get(), exact, "exact runs, args {a}, {b}\n{text}");
+        }
+    }
+    (checked, bounded)
+}
+
+/// Counts the runs of the loop's head (its first phi) and keeps every counter's value outside its intervals.
+struct Head<'a> {
+    f: &'a Function,
+    head: BlockId,
+    intervals: &'a HashMap<InstrId, Interval>,
+    runs: Rc<Cell<i64>>,
+    wrong: Rc<RefCell<Vec<String>>>,
+}
+
+impl Observer for Head<'_> {
+    fn value(&mut self, _f: usize, id: InstrId, v: i64) {
+        let p = &self.f.nodes[id.0];
+        if p.block != Some(self.head) || !matches!(p.op, Op::Phi { .. }) {
+            return;
+        }
+        if self.f.blocks[self.head.0].instrs.first() == Some(&id) {
+            self.runs.set(self.runs.get() + 1);
+        }
+        if let Some(iv) = self.intervals.get(&id) {
+            let sv = p.ty.signed(v);
+            let uv = v & ((1i64 << p.ty.bits()) - 1);
+            if iv.signed.is_some_and(|r| !r.contains(sv)) || iv.unsigned.is_some_and(|r| !r.contains(uv)) {
+                self.wrong.borrow_mut().push(format!("{} = {sv} outside {iv:?}", instr_text_bare(self.f, id)));
+            }
+        }
+    }
+}
+
+/// A number that is often near the ends of the type or near 0.
+fn small(rnd: &mut JavaRandom, bits: u32) -> i64 {
+    let m = 1i64 << bits;
+    (match rnd.next_int_below(5) {
+        0 => i64::from(rnd.next_int_below(8)),
+        1 => m - 1 - i64::from(rnd.next_int_below(8)),
+        2 => (m >> 1) - 4 + i64::from(rnd.next_int_below(8)),
+        _ => rnd.next_long_below(m.min(400)),
+    }) & (m - 1)
+}
+
+#[allow(clippy::too_many_arguments)] // Java's randomLoop, argument for argument
+fn random_loop(t: &str, bt: &str, widened: bool, shape: i32, pred: &str, stays_if_true: bool, counter_left: bool,
+               step: i64, start: &str, bound: &str, start_mask: usize, bound_mask: usize) -> String {
+    let masks = [1, 15, 127, 255];
+    let mut sb = String::new();
+    sb += &format!("func @_f({t} %s, {bt} %n) -> i16 {{\n");
+    sb += "b0_entry:\n";
+    sb += &format!("    %s0 = and {t} %s, {}\n", masks[start_mask]);
+    sb += &format!("    %n0 = and {bt} %n, {}\n", masks[bound_mask]);
+    sb += "    jump b1_head\n";
+    let latch = if shape == 2 { "b1_head" } else { "b2_body" };
+    sb += "b1_head:\n";
+    sb += &format!("    %0 = phi {t} [b0_entry, {start}], [{latch}, %2]\n");
+    sb += &format!("    %9 = phi i32 [b0_entry, 0], [{latch}, %10]\n");
+    // a bound that changes every round: the round's number, masked
+    sb += &if bt == "i32" { "    %t = add i32 %9, 0\n".to_string() } else { format!("    %t = trunc i32 %9 to {bt}\n") };
+    sb += &format!("    %n1 = and {bt} %t, {}\n", masks[bound_mask]);
+    if shape != 0 {
+        sb += &format!("    %2 = add {t} %0, {step}\n");
+        sb += "    %10 = add i32 %9, 1\n";
+    }
+    let mut q = if shape == 0 { "%0" } else { "%2" };
+    if widened {
+        sb += &format!("    %3 = zext {t} {q} to {bt}\n");
+        q = "%3";
+    }
+    let (a, b) = if counter_left { (q, bound) } else { (bound, q) };
+    sb += &format!("    %1 = cmp {pred} {bt} {a}, {b}\n");
+    let stay = if shape == 2 { "b1_head" } else { "b2_body" };
+    let (yes, no) = if stays_if_true { (stay, "b3_end") } else { ("b3_end", stay) };
+    sb += &format!("    br %1, {yes}, {no}\n");
+    if shape != 2 {
+        sb += "b2_body:\n";
+        if shape == 0 {
+            sb += &format!("    %2 = add {t} %0, {step}\n");
+            sb += "    %10 = add i32 %9, 1\n";
+        }
+        sb += "    jump b1_head\n";
+    }
+    sb += "b3_end:\n    ret i16 0\n}\n";
+    sb
+}
+
+#[test]
+fn the_random_loops_are_well_formed() {
+    verify(&parse(&random_loop("i8", "i16", true, 2, "ult", true, false, -1, "%s0", "%n0", 1, 2)));
 }

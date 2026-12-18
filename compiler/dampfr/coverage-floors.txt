@@ -6,7 +6,7 @@
 # single-step suites of the 65816 and the SPC700 count, with the suites the build downloads at fixed commits
 # (ADR-6HED5ARN).
 asm 90.5
-codegen 92.9
+codegen 93.0
 emu 97.3
-frontend 89.1
+frontend 89.3
 mir 91.7

@@ -2,7 +2,7 @@
 //! Port of the inputs of `dampf.emu.AsmCheck`.
 
 use super::Param;
-use super::java_random::JavaRandom;
+use dampfr_frontend::java_random::JavaRandom;
 
 /// How many inputs per function; fewer for one without parameters, where only the variables change.
 const INPUTS: usize = 256;
@@ -47,9 +47,9 @@ fn edges(p: &Param, pointer_base: i64) -> Vec<i64> {
 
 fn random_value(p: &Param, random: &mut JavaRandom, pointer_base: i64) -> i64 {
     if p.pointer {
-        return pointer_base + i64::from(random.below(1024)) - 512;
+        return pointer_base + i64::from(random.next_int_below(1024)) - 512;
     }
-    p.lo + (random.double() * (p.hi - p.lo + 1) as f64) as i64
+    p.lo + (random.next_double() * (p.hi - p.lo + 1) as f64) as i64
 }
 
 #[cfg(test)]
