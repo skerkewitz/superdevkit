@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -44,10 +43,7 @@ class IrqCheckTest {
         if (mesen == null || !desktop) {
             return;
         }
-        Path rom = CHECK.resolve("build/snes/irq_check.sfc");
-        Files.createDirectories(rom.getParent());
-        ExamplesTest.compile(CHECK, CHECK.resolve("build/irq_mesen.sfc"));
-        Files.copy(CHECK.resolve("build/irq_mesen.sfc"), rom, StandardCopyOption.REPLACE_EXISTING);
+        KitCommand.snes(CHECK);   // the ROM superdevkit build snes wrote, which check_example.sh plays with NOBUILD
         List<String> cmd = List.of("env", "NOBUILD=1", "MESEN=" + Path.of(mesen).toAbsolutePath(), "sh", "dev/check_example.sh",
                 CHECK.toString());
         run(cmd, 0);

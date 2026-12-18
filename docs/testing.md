@@ -165,6 +165,19 @@ cycles of a range of ticks to the functions of the ROM, and with the ROM's `.dbg
 its C lines, which shows where in a function, and in the functions dampf inlined, the time goes. `dev/compare_example.sh` compares Mesen's checksums with the desktop's too,
 with the pictures.
 
+**How the kit's tests build.** The tests in dampf's test folder that build a project (`ExamplesTest`,
+`DesktopIsolationTest`, `StudioExamplesTest`, the checks in `dev/` and the tests built on them) run the
+installed command, `build/install/superdevkit/bin/superdevkit` (`superdevkit.bat` through `cmd` on
+Windows), as a user does, and read what it prints and its exit status; they never call the command's
+classes, and dampf's tests do not have them on their class path. So the program under them can change
+from Java to Rust while they stay as they are ([command-in-rust.md](command-in-rust.md), step 1).
+`installDist` runs before them, and the installation is an input of the task. `dampf.KitCommand` makes
+the calls. The SNES build of a project is made once per test run, by the first class that needs it: the
+others take its ROM and its argument file `build/snes/NAME.args`, from which the compiler's tests on the
+examples (`BackendOutputTest`, `ExamplesTimingTest`, `ReferenceFunctionsTest`, `MirTextTest` and others)
+take dampf's options and compile in their own JVM. The command's own tests in `cli/` still test its
+classes; each moves to the program, or to Rust, with its class (command-in-rust.md, "The command's tests").
+
 A game may build with dampfr (`compiler = "dampfr"`, ADR-6HB5FPXW). `DampfrBuildTest` builds a copy of every
 example through `superdevkit build snes` with dampf, then with dampfr into the same folder: the same
 output, and the same files in `build/snes` (the labels in any order, the debug file but for the time
@@ -321,8 +334,11 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   and at most 4 (`maxParallelForks`; `-PtestForks=n` sets the number, 1 runs them one after
   the other). So a test class that writes files writes them where no other class does: into
   its `@TempDir`, or into a folder of its own (`build/backend-output`, an example's
-  `build/timing/` and `build/reference/`). The one exception is an example's `build/gen/`,
-  which every class that compiles an example converts again: the conversions replace each file
+  `build/timing/` and `build/reference/`). The one exception is what the command writes into a
+  project's `build/`, which several classes build: `KitCommand` holds a lock on the project's
+  `build/.kit-command.lock` while the command runs, across the JVMs, and builds a project for the
+  SNES once per run (Gradle names the run in `SUPERDEVKIT_TEST_RUN`; a test started without
+  Gradle builds once per JVM). The conversions into `build/gen/` still replace each file
   atomically (`superdevkit.AtomicWrite`), so a class compiling from it never reads a file half
   written.
 - **Mesen** (MesenCE in `.mesen/`, from `dev/fetch_mesen.sh`, or `-Pmesen=<path>`) runs the execution

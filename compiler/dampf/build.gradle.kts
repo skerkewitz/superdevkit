@@ -1,4 +1,5 @@
 import java.time.Duration
+import java.util.UUID
 
 plugins {
     application
@@ -25,7 +26,6 @@ dependencies {
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("com.fasterxml.jackson.core:jackson-databind:2.17.2") // reads the CPU test suite
-    testImplementation(project(":cli"))   // the tests build the examples as superdevkit build does
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -60,8 +60,14 @@ tasks.test {
     // dampf's headers from the sources (SystemHeaders), so that the paths in the output are the
     // same on every run and machine
     systemProperty("dampf.include", "compiler/dampf/src/main/resources/dampf/include")
-    // the installed superdevkit command (the BRR Lab and the desktop tests run it)
-    dependsOn(":cli:installDist")
+    // The kit's tests build their projects with the installed superdevkit command, the program a
+    // user runs, never through its classes (docs/command-in-rust.md, step 1; dampf.KitCommand): the
+    // installation is an input, so a change to the command runs them again.
+    inputs.files(project(":cli").tasks.named("installDist")).withPathSensitivity(PathSensitivity.RELATIVE)
+        .withPropertyName("installation")
+    // The name of this run: KitCommand builds a project for the SNES once per run, not once per JVM.
+    // An environment variable, which is no input of the task, so that the task stays up to date.
+    doFirst { environment("SUPERDEVKIT_TEST_RUN", UUID.randomUUID().toString()) }
     // Files the tests read that are not on the class path: without them as inputs, a change to
     // a document, the game's snapshot or the platform layer left the task up to date, and
     // BookSourcesTest, AdrTest and the game's tests did not run again.
