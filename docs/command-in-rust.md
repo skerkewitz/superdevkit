@@ -86,7 +86,7 @@ their `@Test`, `@ParameterizedTest` and `@TestFactory`, sizes from the 0.12.1 re
 | gfx.Png2Snes | 277 | `superdevkit png`: tiles of 2, 4 and 8 bits, palettes, mode 7 | Png2SnesTest (9) | `gfx` (the program `superdevkit-gfx`), held by `studioPngDiff` | done (step 2): `studioPngDiff` runs both converters on every picture of the examples and of `dev/` and on the cases in `server/gfx/tests/cases`, in every mode |
 | map.MapToC | 824 | `superdevkit map`: a level file to a C header | MapToCTest (5) | `map` (1,540 lines), held by `studioMapDiff` | exists |
 | sfx.Wav, Brr, Conversion, Sfx | 943 | `superdevkit sfx`: WAV to BRR, the C and the header, the room in the audio RAM | SfxTest (9) | `sfx` (1,395 lines), held by `studioSfxDiff` and the golden BRR files | exists |
-| sfx.Krautrecker | 272 | the songs of `[sound] music`: their zips read and checked, the effects placed after them, `music_bank` written | KrautreckerTest (7) | `sfx/src/bank.rs` has the room the songs leave, not the reading | port: `superdevkit-sfx`, with a reader of zip files on `miniz_oxide`, which the crates already use |
+| sfx.Krautrecker | 272 | the songs of `[sound] music`: their zips read and checked, the effects placed after them, `music_bank` written | KrautreckerTest (7) | `sfx/src/krautrecker.rs` with the zip reader `sfx/src/zip.rs`, held by `studioMusicDiff` | done (step 2): `studioMusicDiff` reads every zip of the examples and of `dev/` and the cases in `server/sfx/tests/music/cases` with both, alone and beside the check's song, through `tests/music/Music.java` and the crate's example `music`, which stand for the music step |
 
 ### `superdevkit.project`
 
@@ -118,7 +118,7 @@ their `@Test`, `@ParameterizedTest` and `@TestFactory`, sizes from the 0.12.1 re
 | Png2SnesTest | 359 | 9 | done (step 2): `server/gfx/tests/png2snes.rs`, test for test; the Java's goes at the switch |
 | MapToCTest | 260 | 5 | covered: `server/map/tests` has its level and its mistakes; what is missing is ported with the switch |
 | SfxTest | 353 | 9 | covered: `server/sfx/tests/golden.rs` and the cases of `tests/errors`; the half that holds the BRR Lab's JavaScript to the Java under Node holds it to the Rust instead |
-| KrautreckerTest | 149 | 7 | port, with Krautrecker |
+| KrautreckerTest | 149 | 7 | done (step 2): `server/sfx/tests/krautrecker.rs`, test for test; the Java's goes at the switch |
 | BrrLabTest | 34 | 1 | port: it starts the labs' Playwright tests (`tools/lab_test`), which compare the labs with the installed `superdevkit png` and `sfx`; the runner becomes the build's, open question 9 |
 
 ## The Java outside the command
@@ -267,7 +267,9 @@ replaces it. "Batch N" is a batch of the test port.
    Then `superdevkit-gfx` (the PNG reader moved, Png2Snes ported with Png2SnesTest, a gate on every
    example's pictures), and Krautrecker in `superdevkit-sfx` with KrautreckerTest. Three pull requests;
    any order. `superdevkit-gfx` is done: the crate in `server/gfx`, the program `superdevkit-gfx` and the gate
-   `studioPngDiff`, which goes with the Java at the switch as `studioSfxDiff` and `studioMapDiff` do.
+   `studioPngDiff`, which goes with the Java at the switch as `studioSfxDiff` and `studioMapDiff` do. Krautrecker
+   is done: `krautrecker.rs` and `zip.rs` in `superdevkit-sfx` and the gate `studioMusicDiff`, which goes at the
+   switch too, with its Java source file and the crate's example `music`.
 3. **The command's first part.** `cli/` becomes a crate: `--version`, help, usage, `png`, `map`, `sfx`,
    `gen` with its steps (`before`, the conversions, the asset compiler linked, the music), `--plan`,
    `--dry-run`, `--verbose`. `commandDiff` starts, with `gen` on every example and the command lines that
@@ -278,8 +280,9 @@ replaces it. "Batch N" is a batch of the test port.
    `win64` and `web`; the kit's tests run once on the Rust command (a Gradle switch, `-Pcommand=rust`), in CI.
 6. **`run`, `serve`, `studio`, `init`.** The gate adds `init` and the `--plan` of `run`.
 7. **The switch.** `installDist` puts the Rust `superdevkit` into `bin/`; the Java of `cli/` goes, with
-   `commandDiff`, `studioSfxDiff`, `studioMapDiff`, `studioPngDiff`, DampfrBuildTest, the programs `superdevkit-sfx`,
-   `superdevkit-map`, `superdevkit-gfx` and `superdevkit-game`, and the version from `dampf.Main`. The command's remaining tests
+   `commandDiff`, `studioSfxDiff`, `studioMapDiff`, `studioPngDiff`, `studioMusicDiff` (with `Music.java` and the
+   example `music`), DampfrBuildTest, the programs `superdevkit-sfx`, `superdevkit-map`, `superdevkit-gfx` and
+   `superdevkit-game`, and the version from `dampf.Main`. The command's remaining tests
    come as Rust. From here a release's command needs no Java; `bin/dampf` and `dev/replay.sh` still do.
 8. **The tools on the player** (after batch 8): `superdevkit replay` and `superdevkit profile`, the
    benchmark's program, `dev/replay.sh` and `dev/bench_examples.sh` on them, the book's `java -cp` line
@@ -329,7 +332,8 @@ lists are done.
    line.
 6. **raylib's download.** The Java fetches and unpacks raylib with the JDK alone. Rust's standard library has
    no HTTPS. Proposal: `ureq` with rustls for the download, and zip and tar.gz unpacked by hand on
-   `miniz_oxide`, as the Java does; Krautrecker's zips need the same reader. Alternative: run `curl` and `tar`,
+   `miniz_oxide`, as the Java does; Krautrecker's zips have that reader already (`server/sfx/src/zip.rs`, which reads
+   entries one after another as `ZipInputStream` does; raylib's zip may want its central directory). Alternative: run `curl` and `tar`,
    which Windows 10 and later have, at the price of the messages and of a dependency on the system.
 7. **`compiler = "dampf"`.** The Rust command builds with dampfr only. Proposal: it accepts `"dampf"` and
    builds with dampfr, since the ROM and the files are the same (`dampfrExamplesDiff`); `init` stops writing

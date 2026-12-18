@@ -153,6 +153,6 @@ project, or another host or origin), 404, 409 (something is already there) or 50
 `cargo test`, for the server and the converters (in Gradle `studioServerTest`; the tests of the jobs use
 a shell script in place of the kit's command, so they run without the kit), clippy with the rules of
 `Cargo.toml` (`studioServerClippy`; a warning fails the build with the Rust of `rust-toolchain.toml`, the
-same version as dampfr's), and `studioSfxDiff`, `studioMapDiff` and `studioPngDiff`, which compare the sound, level
-and picture converters with the build's ([sfx/](sfx/README.md), [map/](map/README.md), [gfx/](gfx/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
+same version as dampfr's), and `studioSfxDiff`, `studioMapDiff`, `studioPngDiff` and `studioMusicDiff`, which compare
+the sound, level and picture converters and the reading of Krautrecker's songs with the build's ([sfx/](sfx/README.md), [map/](map/README.md), [gfx/](gfx/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
 not in CI.

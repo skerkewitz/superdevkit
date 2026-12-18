@@ -1,6 +1,7 @@
 # The kit's sound converter in Rust (server/sfx/README.md): sfx.json and WAV files to BRR, as
 # `superdevkit sfx` does in Java (cli/src/main/java/superdevkit/sfx), byte for byte. The studio's
-# server uses it for the BRR Lab; the program superdevkit-sfx is the command line of the same.
+# server uses it for the BRR Lab; the program superdevkit-sfx is the command line of the same. It reads the songs
+# Krautrecker exports too (src/krautrecker.rs), as the build's music step does.
 [package]
 name = "superdevkit-sfx"
 version = "0.1.0"
@@ -8,6 +9,7 @@ edition = "2024"
 
 [dependencies]
 superdevkit-json = { path = "../json" }
+miniz_oxide = "0.8"
 
 [[bin]]
 name = "superdevkit-sfx"
