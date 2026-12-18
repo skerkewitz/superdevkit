@@ -8,5 +8,5 @@
 asm 90.5
 codegen 93.1
 emu 97.3
-frontend 89.3
+frontend 89.6
 mir 92.0
