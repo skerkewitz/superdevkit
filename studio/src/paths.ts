@@ -39,7 +39,9 @@ export type FileKind =
   | { view: 'image' }
   | { view: 'binary' }
   /** not a file: the game's web build, in a frame */
-  | { view: 'game' };
+  | { view: 'game' }
+  /** a sprite file or a picture in the pixel art editor, which reads and writes it itself */
+  | { view: 'pixels' };
 
 export type Language = 'c' | 'asm' | 'json' | 'toml' | 'markdown' | 'plain';
 

@@ -1,4 +1,4 @@
-//! The Pixels view's list of what it draws (ADR-6HE1YR61): the project's sprite files and its PNGs, each with its
+//! The pixel art editor's list of what it draws (ADR-6HE1YR61): the project's sprite files and its PNGs, each with its
 //! size and whether it has a palette, which the editor needs to draw on it, and Aseprite's files, which it
 //! imports (ADR-6HE5WV09). The pixels themselves come from
 //! `GET /api/map/picture`, and the editor writes the files with `PUT /api/files`.
@@ -60,7 +60,7 @@ pub async fn files(State(state): State<AppState>) -> Response {
 
 /// The sprite files and PNGs below `dir` (at `rel` in the project); not in hidden folders, what the build makes
 /// or packages, nor through links.
-fn walk(dir: &FsPath, rel: &str, found: &mut Vec<String>) {
+pub(crate) fn walk(dir: &FsPath, rel: &str, found: &mut Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
@@ -74,7 +74,7 @@ fn walk(dir: &FsPath, rel: &str, found: &mut Vec<String>) {
     }
 }
 
-fn is_aseprite(name: &str) -> bool {
+pub(crate) fn is_aseprite(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.ends_with(".aseprite") || n.ends_with(".ase")
 }

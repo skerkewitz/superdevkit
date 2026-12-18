@@ -379,7 +379,32 @@ button.link { background: none; border: none; padding: 0; color: var(--secondary
 .completion-name { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
 .completion .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* the Pixels view (PixelView.tsx) */
+/* the Project view's Assets (AssetView.tsx) */
+.side-switch { display: flex; border-bottom: 1px solid var(--border); }
+.side-switch button { flex: 1; border: none; border-radius: 0; background: none; padding: 5px 0; font-size: 12px; color: var(--text-muted); }
+.side-switch button.on { color: var(--primary); box-shadow: inset 0 -2px 0 var(--primary); }
+.asset-explorer { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.asset-groups { flex: 1; overflow: auto; }
+.assets { list-style: none; margin: 0; padding: 0; }
+.asset { display: flex; align-items: center; gap: 6px; padding: 2px 8px; cursor: pointer; user-select: none; }
+.asset:hover { background: var(--hover); }
+.asset.selected { background: var(--selected); }
+.asset.open .asset-name { color: var(--primary); }
+.asset:focus-visible { outline: 1px solid var(--secondary); outline-offset: -1px; }
+.asset-picture { width: 24px; height: 24px; flex: none; display: flex; align-items: center; justify-content: center; }
+.asset-picture img { max-width: 24px; max-height: 24px; image-rendering: pixelated; }
+.asset-cell { width: 24px; height: 24px; overflow: hidden; display: block; }
+.asset-cell img { display: block; }
+.asset-name { font-family: var(--mono); white-space: nowrap; }
+.asset .note { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-uses { border-top: 1px solid var(--border); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; max-height: 40%; overflow: auto; }
+.asset-uses-lists { display: flex; gap: 12px; }
+.asset-uses-lists > div { flex: 1; min-width: 0; }
+.asset-uses ul { list-style: none; margin: 2px 0 0; padding: 0; }
+.asset-uses li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.asset-uses > button { align-self: flex-start; font-size: 12px; padding: 1px 8px; }
+
+/* the pixel art editor (PixelView.tsx) */
 .map-file.off { color: var(--text-faint); }
 .pixel-lab { display: flex; flex-direction: column; padding: 8px 12px; overflow: hidden; height: 100%; }
 .pixel-sep { width: 1px; align-self: stretch; background: var(--divider); margin: 0 4px; }

@@ -70,7 +70,15 @@ joypad's buttons. It takes from `superdevkit.toml` what the build passes the ass
 `Project.java`, and the kit's library from `kit`, else from the installation of the kit's command. The library
 and the level files are the only files it reads outside the project's API, and it gives only their names back.
 
-## The Pixels view's files
+## The asset view's list
+
+The Project view's assets (ADR-6HJ8MJZV) come from `src/assets.rs`: the kit's asset compiler reads the asset
+files and the level files leniently and says which other assets each one names, in the places where the build
+looks a name up (`superdevkit_game::assets`, server/game/src/uses.rs); a file it cannot read is listed and names
+nothing. The server adds what `superdevkit.toml` and the folder have besides: every PNG (with its name when it
+is a picture of `[graphics]`), the songs of `[sound] music`, the sound effects' file and Aseprite's files.
+
+## The pixel art editor's files
 
 The pixel art editor (ADR-6HE1YR61) draws on the project's sprite files and indexed PNGs. `src/pixels.rs` lists
 them, with each PNG's size and whether it has a palette, and the folders of `[assets]`, where a new sprite file
@@ -132,7 +140,8 @@ guards the API then. A refused request is printed with the `Host` or `Origin` it
 | `POST /api/game/check` | `{"texts": {path: text}}`: the asset files of `[assets]` checked as the build checks them, each text in place of its file: `{"files", "error", "menus"}`; `files` the asset files' paths, `error` the build's first mistake as it prints it (`path:line: text`) or null, `menus` `{"entries", "maps", "graphics", "songs", "buttons"}`, the entries `[{"name", "kind", "asks", "text", "from"}]` (`kind` condition, value or action; `from` the header, or "built in"), the maps `[{"name", "file", "cells", "objects"}]` |
 | `GET /api/explorer` | the functions of the last SNES build: `{"listing", "built", "functions"}`, the listing's files (null before the first build), when it was written (ms since 1970), and each function's `{"label", "name", "file", "first", "last", "best", "worst", "note", "inlined", "hot"}` |
 | `GET /api/explorer/function?label=` | one function: `{"function", "source", "copies"}`, its C lines `[{"line", "text"}]`, and its code, a copy a function inlined at every call has in a caller: `[{"caller", "blocks"}]`, a block a C line `{"file", "line", "text", "cost", "code"}`, `code` its instructions, labels, directives and MIR `[{"kind", "text", "cycles"}]`; 404 for a function the build does not have |
-| `GET /api/pixels/files` | what the Pixels view draws: `{"folders", "sprites", "pictures", "aseprite"}`, the folders of `[assets]`, the sprite files (`*.sprite.json`), the PNGs, `[{"path", "width", "height", "indexed"}]`, and Aseprite's files (`*.aseprite`, `*.ase`), of the project, not in a hidden folder, `build`, `node_modules` or `target` |
+| `GET /api/assets` | the asset view's list (ADR-6HJ8MJZV): `{"folders", "assets"}`, the folders of `[assets]` and every asset, `[{"kind", "name", "path", "uses", "picture", "cell"}]`: the asset files, the level files, the PNGs (named when they are pictures of `[graphics]`), the songs, the sound effects' file and Aseprite's files; `uses` the paths of the assets it names, as the asset compiler finds them (`superdevkit_game::assets`); `picture` a PNG that shows it, and `cell` the size of the sprite of it that does |
+| `GET /api/pixels/files` | what the pixel art editor draws: `{"folders", "sprites", "pictures", "aseprite"}`, the folders of `[assets]`, the sprite files (`*.sprite.json`), the PNGs, `[{"path", "width", "height", "indexed"}]`, and Aseprite's files (`*.aseprite`, `*.ase`), of the project, not in a hidden folder, `build`, `node_modules` or `target` |
 | `GET /game/<path>` | the project's web build, `build/web` (`/game/` is its `index.html`), never cached; without the token, since the page loads its own files |
 
 Errors answer `{"error": "…"}` with 400 (not a path in the project), 401 (no token), 403 (outside the

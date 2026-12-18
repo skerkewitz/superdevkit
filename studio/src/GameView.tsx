@@ -231,7 +231,7 @@ export function GameLab({ game, dirty, onSave, onPlace, onDraw }: {
   onSave: () => void;
   /** opens a file at a line in the Project view */
   onPlace: (path: string, line?: number) => void;
-  /** opens a sprite file in the Pixels view */
+  /** opens a sprite file in a tab of the pixel art editor */
   onDraw: (path: string) => void;
 }) {
   const { path, model } = game;
@@ -307,8 +307,8 @@ export function GameLab({ game, dirty, onSave, onPlace, onDraw }: {
       {(asset.kind === 'anim' || asset.kind === 'sprite') && (
         <div className="lab-panel">
           {asset.kind === 'sprite'
-            ? <p className="note">{str(doc.size)} x {str(doc.size)} pixels a sprite, drawn in {list(doc.layers).length === 1 ? 'one layer' : `${list(doc.layers).length} layers`}. <button onClick={() => onDraw(path)}>Draw them</button> in the Pixels view, with their animations.</p>
-            : <p className="note">The animations of {str(doc.sheet)}, {str(doc.size)} pixels a sprite, edited as text. A sprite file (<code>*.sprite.json</code>) has its pictures and animations in the Pixels view.</p>}
+            ? <p className="note">{str(doc.size)} x {str(doc.size)} pixels a sprite, drawn in {list(doc.layers).length === 1 ? 'one layer' : `${list(doc.layers).length} layers`}. <button onClick={() => onDraw(path)}>Draw them</button> in the pixel art editor, with their animations.</p>
+            : <p className="note">The animations of {str(doc.sheet)}, {str(doc.size)} pixels a sprite, edited as text. A sprite file (<code>*.sprite.json</code>) has its pictures and animations in the pixel art editor.</p>}
           <table className="game-table"><thead><tr><th>name</th><th>frames</th><th>ticks a frame</th></tr></thead><tbody>
             {Object.entries(isObject(doc.animations) ? doc.animations : {}).map(([n, a]) => (
               <tr key={n}><td>{n}</td><td>{isObject(a) ? list(a.frames).join(', ') : ''}</td><td>{isObject(a) ? str(a.time) || '—' : ''}</td></tr>
