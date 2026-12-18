@@ -345,11 +345,12 @@ val dampfrSingleStepSuites = tasks.register("dampfrSingleStepSuites") {
     }
 }
 
-// dampfrTest: the unit tests of the five crates, in a debug build: there Rust checks every calculation for
-// an overflow, which the release build that the other tasks run does not. The single-step suites must be there.
+// dampfrTest: the unit tests of the five crates, with the checks of a debug build: there Rust checks every
+// calculation for an overflow, which the release build that the other tasks run does not. The profile is optimized
+// a little (compiler/dampfr/Cargo.toml), which keeps those checks. The single-step suites must be there.
 val dampfrTest = tasks.register("dampfrTest") {
     val log = layout.buildDirectory.file("dampfrTest/output.txt")
-    description = "Runs dampfr's unit tests in a debug build (cargo test)"
+    description = "Runs dampfr's unit tests with the checks of a debug build (cargo test)"
     dependsOn(dampfrSingleStepSuites)
     inputs.files(dampfrSources())
     inputs.property("rust", rustVersion)
@@ -465,7 +466,7 @@ val dampfrTestsApart = tasks.register("dampfrTestsApart") {
 // dampfrOwnCoverage: the share of each crate's lines that dampfr's own tests run: `cargo test` alone, without the
 // programs of the tasks below, which check what they run only by comparing with dampf (ADR-6HBRXJ9A). No crate
 // may fall below its floor in compiler/dampfr/coverage-floors.txt; a pull request that adds tests raises the floor
-// of its crate to what it reached. The tests run in a debug build with counters, in a target folder of its own
+// of its crate to what it reached. The tests run in the same profile as dampfrTest's with counters, in a target folder of its own
 // (build/dampfrOwnCoverage/target). Without llvm-cov the task is skipped, but not in CI.
 val dampfrOwnCoverage = tasks.register("dampfrOwnCoverage") {
     val floorsFile = dampfrWorkspace.file("coverage-floors.txt").asFile

@@ -392,7 +392,8 @@ over when it left ([ADR-6F60Z819](adr/6F60Z819-the-examples-replace-blubber-blas
   build) and CPD for copied code.
 - **dampfr's own checks**, part of `./gradlew build` next to the `dampfr...Diff` tasks (all of them in
   `compiler/dampfr/gates.gradle.kts`): `dampfrTest` runs
-  its unit tests in a debug build, where Rust checks every calculation for an overflow (with
+  its unit tests with the checks of a debug build, where Rust checks every calculation for an
+  overflow, but optimized a little (`opt-level = 1`, four times faster; `compiler/dampfr/Cargo.toml`) (with
   dampfr's emulator against the SingleStepTests suites of the 65816 and the SPC700, which
   `dampfrSingleStepSuites` downloads once, about 100 MB, at the commits in
   `compiler/dampfr/emu/single-step-suites.txt` into `~/.cache/dampf/single-step`, and CI keeps in its cache,

@@ -12,7 +12,7 @@ something could not be settled from the code, the row says "unclear".
 ## What dampfr has today
 
 - **Its own tests.** 584 `#[test]` functions: 465 unit tests in the crates' sources and 119 in their
-  `tests/` folders. `dampfrTest` runs them in a debug build, and `dampfrClippy` checks the code. Neither
+  `tests/` folders. `dampfrTest` runs them with the checks of a debug build, and `dampfrClippy` checks the code. Neither
   needs dampf. `dampfrVersion` checks that dampfr's version is the kit's.
 - **The gates.** 12 tasks `dampfr...Diff` in [gates.gradle.kts](../compiler/dampfr/gates.gradle.kts) run
   both compilers on the execution tests, the fixtures, the examples and the refused programs, and compare.
