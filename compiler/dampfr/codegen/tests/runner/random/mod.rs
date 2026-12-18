@@ -84,14 +84,36 @@ pub fn fixture() -> Vec<(String, i64, u64)> {
 /// Programs in one build of the PC: more save little, and after a failure all of them run alone.
 pub const BATCH: usize = 25;
 
-/// The PC's side of the programs of these seeds, in batches of [`BATCH`]: for each seed its text and the globals
-/// with the PC's values, or why there are none. Each seed has its files in `work/seed<N>`.
-pub fn reference(generator: Generator, seeds: &[i64], work: &std::path::Path) -> Vec<(String, Result<(Vec<Observed>, Values), String>)> {
-    let mut out = Vec::new();
-    for (k, part) in seeds.chunks(BATCH).enumerate() {
-        let programs: Vec<(String, String)> = part.iter().map(|&s| (format!("random{s}.c"), generator.program(s))).collect();
-        let batch = Batch::run(&programs, &work.join(format!("batch{k}")));
-        out.extend(programs.into_iter().map(|(_, text)| text).zip(batch.results));
-    }
-    out
+/// The PC's side of the programs of these seeds, in batches of [`BATCH`], `jobs` batches at once: for each seed its
+/// text and the globals with the PC's values, or why there are none. A batch has its files in `work/batch<K>`, kept
+/// only if one of its programs failed.
+pub fn reference(generator: Generator, seeds: &[i64], work: &std::path::Path, jobs: usize) -> Vec<(String, Result<(Vec<Observed>, Values), String>)> {
+    let parts: Vec<&[i64]> = seeds.chunks(BATCH).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.clamp(1, parts.len().max(1)) {
+            scope.spawn(|| loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(part) = parts.get(k) else { break };
+                let programs: Vec<(String, String)> = part.iter().map(|&s| (format!("random{s}.c"), generator.program(s))).collect();
+                let folder = work.join(format!("batch{k}"));
+                let batch = Batch::run(&programs, &folder);
+                if batch.results.iter().all(Result::is_ok) {
+                    let _ = std::fs::remove_dir_all(&folder);
+                }
+                let texts = programs.into_iter().map(|(_, text)| text);
+                done.lock().unwrap().push((k, texts.zip(batch.results).collect::<Vec<_>>()));
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|(k, _)| *k);
+    done.into_iter().flat_map(|(_, results)| results).collect()
+}
+
+/// Threads for the programs: `DAMPFR_RANDOM_JOBS`, or as many as the machine has.
+pub fn jobs() -> usize {
+    std::env::var("DAMPFR_RANDOM_JOBS").ok().and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()))
 }

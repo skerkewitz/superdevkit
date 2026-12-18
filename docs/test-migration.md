@@ -78,8 +78,8 @@ is the number of test methods.
 |---|---:|---:|---:|---:|---:|---:|
 | `dampf` (top level) | 16 | 4 | 5 | | | 7 |
 | `dampf.frontend` | 7 | 6 | 1 | | | |
-| `dampf.frontend.pp` | 5 | 1 | 3 | | 1 | |
-| `dampf.exec` | 24 | 15 | 8 | 1 | | |
+| `dampf.frontend.pp` | 5 | 2 | 2 | | 1 | |
+| `dampf.exec` | 24 | 16 | 7 | 1 | | |
 | `dampf.mir` | 28 | 27 | 1 | | | |
 | `dampf.lir` | 10 | 7 | 3 | | | |
 | `dampf.backend` | 8 | 5 | 3 | | | |
@@ -91,7 +91,7 @@ is the number of test methods.
 | `dampf.book` | 2 | | | | | 2 |
 | `dampf.docs` | 1 | | | | | 1 |
 | `superdevkit` (cli) | 12 | | | | | 12 |
-| **all** | **140** | **77** | **29** | **1** | **1** | **32** |
+| **all** | **140** | **79** | **27** | **1** | **1** | **32** |
 
 Many "port" rows were partly covered already: of the 99 when this plan was written, 42 add Java's missing cases to a Rust test module
 that exists.
@@ -124,11 +124,11 @@ first").
 | Timing | 0 | helper: measured cycles within the static bounds and the budgets | `codegen/tests/runner/timing.rs`, in every execution test; `codegen/tests/call_timing.rs` checks that a call over its budget or outside its bounds is reported | covered |
 | RandomProgramTest | 4 | 170 generated programs a build (four generators; one gets new seeds every day) against the PC, the MIR interpreter, both ROMs and the timing | `codegen/tests/random.rs`: the four generators' 170 programs a build, generator 2 on the seeds of the day (UTC), against the PC, the MIR interpreter before and after the passes, dampfr's ROM and the timing; HoistedLoad's known loads in the counting programs are reported; every generator held to dampf's programs by `random-programs.txt` (ADR-6HH0NE0Y). The naive ROM has no counterpart, as in the execution tests | covered |
 | RandomReference | 0 | helper: batches of 25 programs for clang | `codegen/tests/runner/random/mod.rs` (`reference`), on `pc::Batch` | covered |
-| RandomSoak | 0 | the program behind `dev/random_soak.sh` | nothing | port: an ignored test or a binary; the script changes |
-| RandomProgram | 0 | generator 1 (141 lines) | `codegen/tests/runner/random/program.rs`, the same programs; its Java source is still compiled into dampfrRefusedDiff and `dev/dampfr_speed.sh` | covered |
-| RandomLoopProgram | 0 | generator 2 (621 lines) | `codegen/tests/runner/random/loop_program.rs`, the same programs; its Java source is still compiled into dampfrRefusedDiff and `dev/dampfr_speed.sh` | covered |
-| RandomCountingProgram | 0 | generator 3, with its own interpreter (491 lines) | `codegen/tests/runner/random/counting_program.rs`, the same programs, with the interpreter; its Java source is still in `dev/dampfr_speed.sh` | covered |
-| RandomCopyProgram | 0 | generator 4 (194 lines) | `codegen/tests/runner/random/copy_program.rs`, the same programs; its Java source is still in `dev/dampfr_speed.sh` | covered |
+| RandomSoak | 0 | the program behind `dev/random_soak.sh` | `codegen/tests/random.rs` itself, with `DAMPFR_RANDOM`, `DAMPFR_RANDOM_SEED` and `DAMPFR_RANDOM_JOBS`, which the script runs in release; the class is deleted | covered |
+| RandomProgram | 0 | generator 1 (141 lines) | `codegen/tests/runner/random/program.rs`, the same programs; its Java source is still compiled into dampfrRefusedDiff | covered |
+| RandomLoopProgram | 0 | generator 2 (621 lines) | `codegen/tests/runner/random/loop_program.rs`, the same programs; its Java source is still compiled into dampfrRefusedDiff | covered |
+| RandomCountingProgram | 0 | generator 3, with its own interpreter (491 lines) | `codegen/tests/runner/random/counting_program.rs`, the same programs, with the interpreter | covered |
+| RandomCopyProgram | 0 | generator 4 (194 lines) | `codegen/tests/runner/random/copy_program.rs`, the same programs | covered |
 | HoistedLoad | 0 | helper: tells the one known false alarm of the object check (Licm) from a real one, by bisecting with the pass limit | `codegen/tests/runner/hoisted_load.rs`, and `codegen/tests/hoisted_load.rs`: the Licm load counts, a load whose value is used or that the program makes does not. `codegen/tests/random.rs` uses it on the counting programs | covered |
 | SpellingTest | 1 | 14 families of equivalent spellings: same values, cycles within a tolerance of the cheapest, gaps listed | dampfrPreprocessDiff preprocesses them, nothing compiles them | port: `codegen/tests/spelling.rs`; the expectations are in the files |
 | StyleGuideTest | 1 | 24 rules of the C guide: the claim holds on the worst cases, the values are the PC's, the guide's table equals what is measured | preprocessed only | port: reads `style/*.c` and `lib/C_STYLE.md`, which is already the stored answer |
@@ -226,7 +226,7 @@ oracle tests compare with clang, not with dampf.
 | Concurrently | 0 | helper: runs clang checks in a thread pool | | obsolete: `cargo test` runs tests in parallel |
 | OracleTest | 1 | the preprocessor gives clang's tokens at clang's file and line, for 177 files | dampfrPreprocessDiff (with dampf) | port: `frontend/tests/oracle.rs`; needs clang |
 | PreprocessTest | 21 | the C99 examples, `#if`, `#embed`, refused features, errors | `frontend/tests/preprocess.rs`: the same 21, with the expectations from the Java source; the 21 cases in `cases.txt` are compared with dampf | covered |
-| RandomMacros | 0 | generator of macro programs | its source is compiled into dampfrPreprocessDiff | port: `java.util.Random` is `dampfr_frontend::java_random` |
+| RandomMacros | 0 | generator of macro programs | `frontend/tests/random_macros/generator.rs`, the same programs, held to `random-macros.txt` (seeds 1 to 300, ADR-6HH0NE0Y); its Java source is still compiled into dampfrPreprocessDiff | covered |
 | RandomMacrosTest | 1 | 300 seeds against clang | dampfrPreprocessDiff (with dampf) | port: needs clang |
 
 ### `dampf` (top level)
@@ -332,9 +332,9 @@ replaces it, not before.
 The numbers of programs are the entries of the known-passing lists, which hold dampfr to dampf. dampfrVersion, dampfrTest and dampfrClippy
 do not compare with dampf and stay.
 
-Two gates and two scripts compile classes of dampf's tests into their Java side, which has to be replaced
-before those classes go: dampfrRefusedDiff (RandomProgram, RandomLoopProgram), dampfrPreprocessDiff
-(RandomMacros), and `dev/dampfr_speed.sh` with `dev/random_soak.sh` (the four generators).
+Two gates compile classes of dampf's tests into their Java side, which has to be replaced before those
+classes go: dampfrRefusedDiff (RandomProgram, RandomLoopProgram) and dampfrPreprocessDiff (RandomMacros). `dev/dampfr_speed.sh` and `dev/random_soak.sh` take the programs from dampfr's generators;
+the first still compiles them with dampf as well, unless `JAVA=no`.
 
 ## What has to come first
 
@@ -443,7 +443,8 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    dampfrMirOptDiff went. CountedLoops' random loops wait for batch 5, MirText's examples for batch 8.
 5. **The random programs.** `java.util.Random` (`dampfr_frontend::java_random`) and CountedLoops' random loops
    (done). The four generators, held to dampf's programs by a fixture of hashes (ADR-6HH0NE0Y), RandomReference
-   and RandomProgramTest as `codegen/tests/random.rs` (done). RandomMacros, RandomSoak and the two scripts.
+   and RandomProgramTest as `codegen/tests/random.rs` (done). RandomMacros' generator, held to dampf's programs
+   the same way, RandomSoak as `random.rs` with a count, and the two scripts on dampfr's generators (done).
    dampfrRefusedDiff keeps compiling Java's generators 1 and 2: it runs dampf on their programs, and goes in
    batch 9.
 6. **The preprocessor against clang.** OracleTest and RandomMacrosTest; then dampfrPreprocessDiff goes, after

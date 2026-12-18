@@ -27,7 +27,8 @@ import org.junit.jupiter.api.io.TempDir;
  * a day, from {@code LocalDate.now().toEpochDay() * 1000}, so every day tries new programs.
  * In the counting programs a load that {@link HoistedLoad} recognises is reported, not a failure.
  * {@code -Prandom=N} runs N programs of each, {@code -PrandomSeed=S} starts all at seed S;
- * {@code dev/random_soak.sh} runs thousands before a release, in shares at once ({@link RandomSoak}).
+ * {@code dev/random_soak.sh} runs thousands before a release, with dampfr's port of this test
+ * ({@code compiler/dampfr/codegen/tests/random.rs}).
  */
 class RandomProgramTest {
     @TempDir

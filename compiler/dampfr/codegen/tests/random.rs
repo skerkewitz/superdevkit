@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use runner::observed::Observed;
 use runner::pc::Values;
-use runner::random::{Generator, fixture, fnv, reference};
+use runner::random::{Generator, fixture, fnv, jobs, reference};
 use runner::{hoisted_load, mir, same, snes, timing};
 
 /// A random program is short by construction, but its bodies may call helpers and divide 32-bit values; one that
@@ -41,13 +41,13 @@ fn the_generators_make_dampfs_programs() {
 
 /// What differs between the PC and dampfr for one program, or why it could not run. With `known`, a load outside
 /// its object in the optimised MIR that HoistedLoad recognises is printed and the other checks go on.
-fn check(seed: i64, source: &Path, globals: &[Observed], on_pc: &Values, work: &Path, known: bool) -> Result<(), String> {
+fn check(g: Generator, seed: i64, source: &Path, globals: &[Observed], on_pc: &Values, work: &Path, known: bool) -> Result<(), String> {
     let program = runner::front_end(source)?;
     same(on_pc, &mir::run(&program, globals, false).map_err(|e| format!("MIR interpreter: {e}"))?, "MIR interpreter")?;
     match mir::run(&program, globals, true) {
         Ok(optimised) => same(on_pc, &optimised, "optimised MIR")?,
         Err(e) => match hoisted_load::explain(&e, &program, globals, on_pc).filter(|_| known) {
-            Some(pass) => println!("seed {seed}: known, {pass}: {e}"),
+            Some(pass) => println!("{} seed {seed} KNOWN: a load hoisted out of a loop that does not run, its value unused; {pass}: {e}", g.class()),
             None => return Err(format!("optimised MIR: {e}")),
         },
     }
@@ -58,15 +58,16 @@ fn check(seed: i64, source: &Path, globals: &[Observed], on_pc: &Values, work: &
 }
 
 /// Every program of the generator against the PC; the failures, each with its seed, how to run it again, and the
-/// program.
+/// program. Each failure is also printed as one line when it is found (`dev/random_soak.sh` reads them), and a
+/// program that passes leaves no files.
 fn failures(g: Generator) -> Vec<String> {
     let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("random").join(g.class());
     let _ = std::fs::remove_dir_all(&work);
     let seeds: Vec<i64> = g.seeds().collect();
-    let programs = reference(g, &seeds, &work);
+    let programs = reference(g, &seeds, &work, jobs());
     let next = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(seeds.len());
+    let workers = jobs().min(seeds.len());
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| loop {
@@ -77,11 +78,17 @@ fn failures(g: Generator) -> Vec<String> {
                 let source = folder.join(format!("random{seed}.c"));
                 std::fs::write(&source, text).unwrap();
                 let result = pc.as_ref().map_err(|e| format!("PC: {e}"))
-                    .and_then(|(globals, on_pc)| check(seed, &source, globals, on_pc, &folder, g == Generator::Counting));
-                if let Err(e) = result {
-                    failures.lock().unwrap().push((seed, format!(
-                        "seed {seed}: {e}\n(again: DAMPFR_RANDOM_SEED={seed} DAMPFR_RANDOM=1 cargo test -p dampfr-codegen --test random {})\nthe program:\n{text}",
-                        test_of(g))));
+                    .and_then(|(globals, on_pc)| check(g, seed, &source, globals, on_pc, &folder, g == Generator::Counting));
+                match result {
+                    Ok(()) => {
+                        let _ = std::fs::remove_dir_all(&folder);
+                    }
+                    Err(e) => {
+                        println!("{} seed {seed} FAILED: {}", g.class(), e.lines().next().unwrap_or(""));
+                        failures.lock().unwrap().push((seed, format!(
+                            "seed {seed}: {e}\n(again: DAMPFR_RANDOM_SEED={seed} DAMPFR_RANDOM=1 cargo test -p dampfr-codegen --test random {})\nthe program:\n{text}",
+                            test_of(g))));
+                    }
                 }
             });
         }
@@ -123,4 +130,21 @@ fn counting_programs_match_the_pc() {
 fn copy_programs_match_the_pc() {
     let failures = failures(Generator::Copy);
     assert!(failures.is_empty(), "{} programs fail:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// The programs of `dev/dampfr_speed.sh`: `DAMPFR_RANDOM` of each generator (100 if not set), written as
+/// `random<S>.c`, `loop<S>.c`, `counting<S>.c` and `copy<S>.c` with S from 1 into the folder `DAMPFR_RANDOM_OUT`.
+/// The loop program S has the seed 20,000,000 + S, as in the script's Java side before.
+#[test]
+#[ignore]
+fn write_programs() {
+    let out = PathBuf::from(std::env::var("DAMPFR_RANDOM_OUT").expect("DAMPFR_RANDOM_OUT: the folder to write to"));
+    let count: i64 = std::env::var("DAMPFR_RANDOM").ok().and_then(|n| n.parse().ok()).unwrap_or(100);
+    std::fs::create_dir_all(&out).unwrap();
+    for (name, g, base) in [("random", Generator::Random, 0), ("loop", Generator::Loop, 20_000_000),
+        ("counting", Generator::Counting, 0), ("copy", Generator::Copy, 0)] {
+        for s in 1..=count {
+            std::fs::write(out.join(format!("{name}{s}.c")), g.program(base + s)).unwrap();
+        }
+    }
 }

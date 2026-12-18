@@ -141,8 +141,8 @@ A failure names its seed and the command that runs that program alone (`-Prandom
 In dampfr, `codegen/tests/random.rs` runs the same programs, from generators ported to Rust that
 `codegen/tests/random-programs.txt` holds to dampf's, seed for seed (ADR-6HH0NE0Y), with
 `DAMPFR_RANDOM=N` and `DAMPFR_RANDOM_SEED=S`; its day for the loop programs is the day in UTC.
-`dev/random_soak.sh` runs 5,000 of each before a release, in shares that run at once (as many
-as half the cores, `JOBS=n` to change it). One find of the soak is known and counted apart: `Licm`
+`dev/random_soak.sh` runs 5,000 of each before a release, through that test built in release
+(as many at once as the machine has cores, `JOBS=n` to change it). One find of the soak is known and counted apart: `Licm`
 hoists a load of a global out of a loop body that may not run, also where the index is then
 outside the array. Nothing uses the value, but the MIR interpreter reports "an access outside its
 object", and on the SNES such a read can also reach a hardware register. The soak prints it as

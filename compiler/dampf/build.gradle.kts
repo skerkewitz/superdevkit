@@ -110,8 +110,8 @@ tasks.test {
     if (coverage) finalizedBy(tasks.jacocoTestReport)
 }
 
-// The class path of the tests in a file, for dev/random_soak.sh, which runs several shares of the
-// random programs at once as plain Java processes (dampf.exec.RandomSoak)
+// The class path of the tests in a file, for dev/dampfr_speed.sh, which compiles the random programs
+// with dampf in a plain Java process (compiler/dampfr/codegen/java-side/SpeedBench.java)
 tasks.register("soakClasspath") {
     dependsOn(tasks.testClasses)
     val classpath = sourceSets.test.get().runtimeClasspath
