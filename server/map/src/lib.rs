@@ -8,7 +8,8 @@
 //! Where the Java fails with an exception (a type of object that is no object, with objects of it),
 //! this names the mistake instead.
 
-pub mod png;
+/// The kit's PNG reader, which lives in `superdevkit-gfx`; here so that `superdevkit_map::png` still names it.
+pub use superdevkit_gfx::png;
 pub mod sprite;
 
 use std::collections::{HashMap, HashSet};

@@ -4,8 +4,9 @@ The server of superdevkit studio (ADR-6HB88C5F): a small web server on this mach
 studio's app ([studio/](../studio/README.md)) and a REST API on the files of one project folder. Rust, a
 Cargo workspace of its own; the program is `superdevkit-studio`. The workspace also holds the kit's sound
 converter in Rust ([sfx/](sfx/README.md)), which the BRR Lab uses, its level converter ([map/](map/README.md)),
-which the Map Lab uses, the asset compiler ([game/](game/README.md)), which `superdevkit build` runs for a
-project with `[assets]` and the Game view checks with, and the JSON reader they share (`json/`).
+which the Map Lab uses, its PNG reader and picture converter ([gfx/](gfx/README.md)), the asset compiler
+([game/](game/README.md)), which `superdevkit build` runs for a project with `[assets]` and the Game view checks
+with, and the JSON reader they share (`json/`).
 
 ```
 superdevkit studio [PROJECT] [...]   # the kit's command starts the installation's bin/superdevkit-studio
@@ -152,6 +153,6 @@ project, or another host or origin), 404, 409 (something is already there) or 50
 `cargo test`, for the server and the converters (in Gradle `studioServerTest`; the tests of the jobs use
 a shell script in place of the kit's command, so they run without the kit), clippy with the rules of
 `Cargo.toml` (`studioServerClippy`; a warning fails the build with the Rust of `rust-toolchain.toml`, the
-same version as dampfr's), and `studioSfxDiff` and `studioMapDiff`, which compare the sound and level converters
-with the build's ([sfx/](sfx/README.md), [map/](map/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
+same version as dampfr's), and `studioSfxDiff`, `studioMapDiff` and `studioPngDiff`, which compare the sound, level
+and picture converters with the build's ([sfx/](sfx/README.md), [map/](map/README.md), [gfx/](gfx/README.md)). All are part of `./gradlew build` and are skipped on a machine without Cargo, but
 not in CI.

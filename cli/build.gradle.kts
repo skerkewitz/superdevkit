@@ -58,7 +58,7 @@ val sourceStamp = tasks.register<JavaExec>("sourceStamp") {
     inputs.files(rootProject.files("build.gradle.kts", "settings.gradle.kts", "cli/build.gradle.kts", "compiler/dampf/build.gradle.kts"))
     inputs.files(rootProject.fileTree("cli/src/main"), rootProject.fileTree("compiler/dampf/src/main"))
     inputs.files(rootProject.fileTree("compiler/dampfr") { exclude("target/**") })
-    inputs.files(rootProject.files("server/Cargo.lock"), rootProject.fileTree("server") { include("game/**", "json/**", "map/**") })
+    inputs.files(rootProject.files("server/Cargo.lock"), rootProject.fileTree("server") { include("game/**", "json/**", "gfx/**", "map/**") })
     outputs.file(out)
 }
 

@@ -1,5 +1,7 @@
-// superdevkit studio in Gradle: the server's tests and clippy (server/, Rust), the comparison of its sound
-// and level converters with the build's, and the page's type check, build and tests (studio/, React with Vite), all in
+import java.util.concurrent.Executors
+
+// superdevkit studio in Gradle: the server's tests and clippy (server/, Rust), the comparison of its sound,
+// level and picture converters with the build's, and the page's type check, build and tests (studio/, React with Vite), all in
 // `check`. The root build file applies this one, so
 // paths here start at the repository's top. Each task is skipped on a machine without Cargo or npm; in CI
 // (GitHub sets CI=true) that is an error, as for dampfr's tasks (compiler/dampfr/gates.gradle.kts).
@@ -53,7 +55,7 @@ tasks.register("studioGameBuild") {
     group = "build"
     description = "Builds the studio's asset compiler, superdevkit-game (cargo build --release)"
     val log = layout.buildDirectory.file("studioGameBuild/output.txt")
-    inputs.files(fileTree(studioServer) { include("game/**", "json/**", "map/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml") })
+    inputs.files(fileTree(studioServer) { include("game/**", "json/**", "gfx/**", "map/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml") })
     val exe = if (System.getProperty("os.name").lowercase().startsWith("windows")) ".exe" else ""
     outputs.file(studioServer.file("target/release/superdevkit-game$exe"))
     outputs.file(log)
@@ -171,10 +173,12 @@ val studioWebCheck = tasks.register("studioWebCheck") {
 /**
  * A converter of the studio's (Rust, the crate `crate`) against the build's (Java, `superdevkit COMMAND`):
  * both run on every file of `cases` that ends in `suffix`, each in its own folder of build/TASK with the same
- * arguments (the file, `name`, gen), so the paths in the messages are the same too. What they print and the
- * files they write must be the same.
+ * arguments, so the paths in the messages are the same too: each list of `lines`, with FILE for the file (its
+ * key names the folder; "" for one list alone). What they print and the files they write must be the same.
+ * The runs go in parallel, since each of the Java's starts a JVM.
  */
-fun registerConverterDiff(task: String, what: String, crate: String, command: String, cases: ConfigurableFileTree, suffix: String, name: String) =
+fun registerConverterDiff(task: String, what: String, crate: String, command: String, cases: ConfigurableFileTree, suffix: String,
+    lines: Map<String, List<String>>) =
     tasks.register(task) {
         group = "verification"
         description = "Compares the studio's $what (Rust) with the build's (Java)"
@@ -193,12 +197,14 @@ fun registerConverterDiff(task: String, what: String, crate: String, command: St
             val rust = studioServer.file("target/debug/$crate").asFile.path
             val java = listOf(File(System.getProperty("java.home"), "bin/java").path, "-cp", javaClasses.asPath, "superdevkit.Main", command)
             val files = cases.files.filter { it.name.endsWith(suffix) }.sortedBy { it.path }
-            val different = mutableListOf<String>()
-            for (file in files) {
-                val case = file.relativeTo(layout.projectDirectory.asFile).path.replace(File.separatorChar, '_').removeSuffix(suffix)
+            /** One file with one list of arguments: null when both converters agree, else what each printed. */
+            fun compare(file: File, label: String, arguments: List<String>): String? {
+                val case = file.relativeTo(layout.projectDirectory.asFile).path.replace(File.separatorChar, '_').removeSuffix(suffix) +
+                    (if (label.isEmpty()) "" else "_$label")
                 fun run(side: String, line: List<String>): String {
                     val dir = out.resolve(side).resolve(case).also { it.mkdirs() }
-                    val p = ProcessBuilder(line + listOf(file.path, name, "gen")).directory(dir).redirectErrorStream(true).start()
+                    val p = ProcessBuilder(line + arguments.map { if (it == "FILE") file.path else it }).directory(dir)
+                        .redirectErrorStream(true).start()
                     val text = p.inputStream.bufferedReader().readText()
                     return "$text(exit ${p.waitFor()})\n"
                 }
@@ -212,27 +218,48 @@ fun registerConverterDiff(task: String, what: String, crate: String, command: St
                     val b = rDir.resolve(f)
                     a.isFile && b.isFile && a.readBytes().contentEquals(b.readBytes())
                 }
-                if (j != r || !sameFiles) {
-                    different += case
-                    println("$case:\n  Java:\n${j.prependIndent("    ")}\n  Rust:\n${r.prependIndent("    ")}")
-                }
+                return if (j == r && sameFiles) null
+                    else "$case:\n  Java:\n${j.prependIndent("    ")}\n  Rust:\n${r.prependIndent("    ")}"
             }
-            if (different.isNotEmpty()) throw GradleException("$task: the converters differ for ${different.joinToString()}; results in $out")
-            println("$task: ${files.size} files, the same in both converters")
+            val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors())
+            val runs = try {
+                files.flatMap { file -> lines.map { (label, arguments) -> pool.submit<String?> { compare(file, label, arguments) } } }
+                    .map { it.get() }
+            } finally {
+                pool.shutdown()
+            }
+            val different = runs.filterNotNull()
+            different.forEach { println(it) }
+            if (different.isNotEmpty()) {
+                throw GradleException("$task: the converters differ for ${different.joinToString { it.substringBefore(":\n") }}; results in $out")
+            }
+            println("$task: ${files.size} files, ${runs.size} runs, the same in both converters")
         }
     }
 
 // The sound converter (server/sfx): every example's sfx.json and the files with mistakes in server/sfx/tests/errors.
 val studioSfxDiff = registerConverterDiff("studioSfxDiff", "sound converter", "superdevkit-sfx", "sfx",
-    fileTree(layout.projectDirectory) { include("examples/*/assets/sfx/**", "server/sfx/tests/errors/**") }, ".json", "sfx")
+    fileTree(layout.projectDirectory) { include("examples/*/assets/sfx/**", "server/sfx/tests/errors/**") }, ".json",
+    mapOf("" to listOf("FILE", "sfx", "gen")))
 
 // The level converter (server/map): every example's level files and the cases in server/map/tests/cases.
 val studioMapDiff = registerConverterDiff("studioMapDiff", "level converter", "superdevkit-map", "map",
-    fileTree(layout.projectDirectory) { include("examples/**/assets/**", "server/map/tests/cases/**") }, ".map.json", "pub")
+    fileTree(layout.projectDirectory) { include("examples/**/assets/**", "server/map/tests/cases/**") }, ".map.json",
+    mapOf("" to listOf("FILE", "pub", "gen")))
+
+// The picture converter (server/gfx): every picture of the examples and of dev/, the level converter's and the
+// cases in server/gfx/tests/cases, in every mode, and in mode 7 also from CGRAM colour 129 on.
+val studioPngDiff = registerConverterDiff("studioPngDiff", "picture converter", "superdevkit-gfx", "png",
+    fileTree(layout.projectDirectory) {
+        include("examples/**/*.png", "dev/**/*.png", "server/map/tests/cases/**", "server/gfx/tests/cases/**")
+        exclude("**/build/**")
+    }, ".png",
+    listOf("tiles", "tiles2", "tiles8", "palette", "mode7").associateWith { listOf(it, "FILE", "pic", "gen") } +
+        mapOf("mode7-129" to listOf("mode7", "FILE", "pic", "gen", "129")))
 
 // part of `check`, and so of every build (the root project has no `check`: the subprojects' carry them)
 subprojects {
     plugins.withId("java") {
-        tasks.named("check") { dependsOn(studioServerTest, studioServerClippy, studioWebCheck, studioSfxDiff, studioMapDiff) }
+        tasks.named("check") { dependsOn(studioServerTest, studioServerClippy, studioWebCheck, studioSfxDiff, studioMapDiff, studioPngDiff) }
     }
 }

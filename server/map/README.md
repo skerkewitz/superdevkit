@@ -10,7 +10,7 @@ When the kit's command is Rust, the build will use it too.
 | File | What it is | The Java |
 | --- | --- | --- |
 | `src/lib.rs` | the level file read and checked, the looks of the cells, the header; `check` for the studio | `MapToC` |
-| `src/png.rs` | the kit's PNG reader: 8-bit, not interlaced | `superdevkit.gfx.Png` |
+| `superdevkit_map::png` | the kit's PNG reader, from the crate `superdevkit-gfx` ([gfx/](../gfx/README.md)) | `superdevkit.gfx.Png` |
 | `src/sprite.rs` | a sprite file as a sheet (ADR-6HFKQTGA): its colours and size, and its layers flattened for the studio | `MapToC.spriteSheet` |
 | `src/main.rs` | `superdevkit-map stage1.map.json NAME out_dir`, as `superdevkit map` | `Main.map` |
 
