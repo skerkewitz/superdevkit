@@ -225,7 +225,7 @@ oracle tests compare with clang, not with dampf.
 | PreprocessorTest | 2 | a missing header and `#line` are errors at their line | `frontend/tests/preprocessor.rs`: the same 2 | covered |
 | Concurrently | 0 | helper: runs clang checks in a thread pool | | obsolete: `cargo test` runs tests in parallel |
 | OracleTest | 1 | the preprocessor gives clang's tokens at clang's file and line, for 178 files | `frontend/tests/oracle.rs`: dampfr's preprocessor against `clang -E` on the same 178 files, token by token with file and line (`pp::spellings`, `tests/support`'s `placed`); a file one of them refuses must fail in the other | covered |
-| PreprocessTest | 21 | the C99 examples, `#if`, `#embed`, refused features, errors | `frontend/tests/preprocess.rs`: the same 21, with the expectations from the Java source; the 21 cases in `cases.txt` are compared with dampf | covered |
+| PreprocessTest | 21 | the C99 examples, `#if`, `#embed`, refused features, errors | `frontend/tests/preprocess.rs`: the same 21, with the expectations from the Java source; the 21 cases in `cases.txt` are held to dampf's text by `frontend/tests/preprocess_cases.rs` | covered |
 | RandomMacros | 0 | generator of macro programs | `frontend/tests/random_macros/generator.rs`, the same programs, held to `random-macros.txt` (seeds 1 to 300, ADR-6HH0NE0Y); its Java source is still compiled into dampfrPreprocessDiff | covered |
 | RandomMacrosTest | 1 | 300 seeds against clang | `frontend/tests/random_macros.rs`: the programs of the ported generator (seeds 1 to 300, `DAMPFR_PP_RANDOM=N` from `DAMPFR_PP_SEED=S`) through dampfr's preprocessor and `clang -E`, the same tokens at clang's line or later, as in Java | covered |
 
@@ -313,7 +313,7 @@ replaces it, not before.
 | Gate | Compares with dampf | Replaced by |
 |---|---|---|
 | dampfrFrontendDiff | the typed AST of 108 exec programs | the front-end ports, and the exec runner for what the AST means |
-| dampfrPreprocessDiff | preprocessed text of 875 inputs: `cases.txt` (264), OracleTest's files (178), the examples (133), RandomMacros (300) | OracleTest and RandomMacrosTest against clang, PreprocessTest's cases; the other 111 cases of `cases.txt` (57,278 bytes with LF and CRLF) as a reference |
+| dampfrPreprocessDiff | preprocessed text of 875 inputs: `cases.txt` (264), OracleTest's files (178), the examples (133), RandomMacros (300) | OracleTest and RandomMacrosTest against clang (done); every case of `cases.txt`, with LF and CR LF, held to a record of dampf's text or error, the two where dampf crashes to dampfr's error, in `frontend/tests/preprocess_cases.rs` (done, ADR-6HK7SJB9) |
 | dampfrMirTextDiff | MIR after the lowering, 108 programs | gone (batch 4): MirTextTest's round trip of every exec program in `mir/tests/mir_text.rs`, and the exec runner's MIR run against clang, which holds what the MIR means where the gate held its text; with it went `java-side/MirText.java` and its list. `dampfr-mir mir` stays for looking at the MIR by hand |
 | dampfrMirRunDiff | the MIR interpreter's globals, 105 programs | gone (batch 4): `codegen/tests/exec.rs` runs the same 105 in dampfr's interpreter before the passes against clang, and after them too, which the gate did not; with it went `dampfr-mir run` and `MirGlobals.java` |
 | dampfrMirOptDiff | MIR after the optimizer, 108 programs | gone (batch 4): the tests of the passes in `mir/tests`, and the exec runner's optimised run against clang, with the verifier after every pass, the ranges checker and the object check. What the passes do less well than dampf's still shows in the code gates (dampfrLirDiff, dampfrRomDiff). With it went `java-side/MirOptText.java` and its list; `dampfr-mir mir-opt` stays |
@@ -447,8 +447,8 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    the same way, RandomSoak as `random.rs` with a count, and the two scripts on dampfr's generators (done).
    dampfrRefusedDiff keeps compiling Java's generators 1 and 2: it runs dampf on their programs, and goes in
    batch 9.
-6. **The preprocessor against clang.** OracleTest and RandomMacrosTest (done); then dampfrPreprocessDiff goes,
-   after the rest of `cases.txt` is recorded.
+6. **The preprocessor against clang.** OracleTest and RandomMacrosTest (done), and `cases.txt` held to a
+   record of dampf's output (done, ADR-6HK7SJB9); then dampfrPreprocessDiff goes.
 7. **Timing and the code's speed.** SpellingTest, StyleGuideTest, DebugCallsTest, LibCostTest, the
    front-end cases that need gcc (ConversionWarningTest), IrqWindowTest, InterruptContextsTest's emulator part,
    AsmDeclarationTest, InlinedOuterLoop, InlinedWithoutCode, MultiplyByConstant, SwitchTable's program, SramTest.
@@ -457,7 +457,7 @@ Each batch makes sense alone and leaves the build green; a gate is removed in th
    The kit's tests on ExampleCheck move to `cli/tests/` after it (step 9 of
    [the command plan](command-in-rust.md#the-order-of-the-pull-requests)).
 9. **The references.** Recorded while dampf is still there: the hashes and `cost-baseline.txt`
-   (BackendOutputTest), the refused programs' output, the rest of `cases.txt`, the argument cases. Then
+   (BackendOutputTest), the refused programs' output, the argument cases. Then
    dampfrRomDiff, dampfrLirDiff and the other code gates, dampfrRefusedDiff and dampfrArgumentsDiff go.
 10. **Moving the files out of `compiler/dampf`**, the kit's tests that live there, BookSources and AdrTest
     into `xtask` (AdrTest with `.rs` files), then deleting dampf. It waits for two steps of

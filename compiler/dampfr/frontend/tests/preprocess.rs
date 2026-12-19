@@ -1,6 +1,6 @@
 //! The preprocessor on its own: the examples of C99 6.10.3.5, `#if`, `#embed`, the definitions of `-D`, the
-//! places of the tokens and the errors. The cases are those of `dampf.frontend.pp.PreprocessTest`; its text is
-//! compared with clang's by `dampfrPreprocessDiff` and RandomMacrosTest.
+//! places of the tokens and the errors. The cases are those of `dampf.frontend.pp.PreprocessTest`; `cases.txt` has
+//! them too, and `preprocess_cases.rs` holds their text to dampf's byte for byte.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

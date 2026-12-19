@@ -1,4 +1,5 @@
-The cases of dampfrPreprocessDiff (java-side/PreprocessDump.java): first those of
+The cases of dampfrPreprocessDiff (java-side/PreprocessDump.java) and of tests/preprocess_cases.rs, which
+holds them to dampf's output in expected.txt (ADR-6HK7SJB9): first those of
 dampf.frontend.pp.PreprocessTest, then what they leave out. A line of four slashes and a name starts
 a case, " | " and a definition after the name gives -D. The files they include are in files/.
 

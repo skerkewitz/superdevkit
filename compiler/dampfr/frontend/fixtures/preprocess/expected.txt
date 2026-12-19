@@ -1,0 +1,593 @@
+# What dampf's preprocessor gives for each case of cases.txt, as dampfr's must give it (ADR-6HK7SJB9): the
+# text, or the error, with the case's folder as <dir> and that of dampf's own headers as <headers>. Written
+# once from dampf by codegen/java-side/PreprocessCases.java; never edit it by hand.
+//// standard_example_3
+# 1 "<dir>/standard_example_3.c"
+# 15 "<dir>/standard_example_3.c"
+f(2 * (y+1)) + f(2 * (f(2 * (z[0])))) % f(2 * (0)) + t(1);
+f(2 * (2+(3,4)-0,1)) | f(2 * (~ 5)) & f(2 * (0,1))
+   ^m(0,1);
+int i[   ] = { 1   , 23    , 4    , 5    ,      };
+char c[2][6] = { "hello"   , ""    };
+//// standard_example_4
+# 1 "<dir>/standard_example_4.c"
+
+
+
+
+
+
+
+
+printf("x" "1" "= %d, x" "2" "= %s", x1, x2);
+fputs("strncmp(\"abc\\0d\", \"abc\", '\\4') == 0"
+       ": @\n"   , s);
+"hello"        ;
+"hello" ", world"
+//// standard_example_5
+# 1 "<dir>/standard_example_5.c"
+
+int j[] = { 123     , 45     , 67     , 89     ,
+ 10     , 11     , 12     ,       };
+//// standard_example_7
+# 1 "<dir>/standard_example_7.c"
+
+
+
+fprintf(stderr, "Flag");
+fprintf(stderr, "X = %d\n", x);
+puts("The first, second, and third items.")  ;
+((x>y)?puts("x>y"): printf("x is %d but y is %d", x, y));
+//// no_self_expansion
+# 1 "<dir>/no_self_expansion.c"
+
+
+
+
+x + 1; a b a; f(2)
+//// empty_argument_space
+# 1 "<dir>/empty_argument_space.c"
+
+
+
+
+
+"( , a)" "(a , a)" "(, a)" "[a b]" "[ b]"
+
+1
+//// conditions
+# 1 "<dir>/conditions.c"
+
+
+yes1
+
+
+
+
+yes2
+
+
+
+
+yes3
+
+
+yes4
+
+
+
+
+
+yes5
+
+
+
+yes6
+# 35 "<dir>/conditions.c"
+yes7
+//// defines
+# 1 "<dir>/defines.c"
+1 7 199901L 1 1                        [     ] 1 = 2 1 1
+//// positions
+# 1 "<dir>/positions.c"
+# 1 "<dir>/inc/h.h" 1
+
+int in_h;
+# 2 "<dir>/positions.c" 2
+# 1 "<dir>/include/h.h" 1
+
+int in_h;
+# 3 "<dir>/positions.c" 2
+
+  int a = 2  ;
+                  int b;
+int c =
+  3;
+
+
+
+
+
+int d;
+//// line
+<dir>/line.c:1:2: error: #line is not supported by dampf's preprocessor
+//// include_next
+<dir>/include_next.c:1:2: error: #include_next is not supported by dampf's preprocessor
+//// warning
+<dir>/warning.c:1:2: error: #warning is not supported by dampf's preprocessor
+//// include_of_a_macro
+<dir>/include_of_a_macro.c:2:10: error: #include of a macro is not supported by dampf's preprocessor
+//// va_opt
+<dir>/va_opt.c:1:16: error: __VA_OPT__ is not supported by dampf's preprocessor
+//// counter
+<dir>/counter.c:1:1: error: __COUNTER__ is not supported by dampf's preprocessor
+//// has_include
+<dir>/has_include.c:1:5: error: __has_include is not supported by dampf's preprocessor
+//// named_variadic
+<dir>/named_variadic.c:1:12: error: named variadic macros are not supported by dampf's preprocessor
+//// embed
+# 1 "<dir>/embed.c"
+const uint8_t d[] = {1, 2, 255, 42
+
+};
+//// embed_empty
+# 1 "<dir>/embed_empty.c"
+const uint8_t d[] = { 0,
+
+};
+//// embed_missing
+<dir>/embed_missing.c:1:8: error: no-such-file.bin: No such file or directory
+//// embed_limit
+# 1 "<dir>/embed_limit.c"
+const uint8_t d[] = {1, 2, 255
+
+};
+//// embed_limit_larger
+# 1 "<dir>/embed_limit_larger.c"
+const uint8_t d[] = {1, 2, 255, 42
+
+};
+//// embed_prefix_suffix
+# 1 "<dir>/embed_prefix_suffix.c"
+const uint8_t d[] = { 0xAA , 1, 2, 255, 42 , 0xBB
+
+};
+//// embed_if_empty
+# 1 "<dir>/embed_if_empty.c"
+const uint8_t d[] = { 0
+
+};
+//// embed_if_empty_with_bytes
+# 1 "<dir>/embed_if_empty_with_bytes.c"
+const uint8_t d[] = {1, 2, 255, 42
+
+};
+//// embed_unknown_parameter
+<dir>/embed_unknown_parameter.c:1:16: error: unknown #embed parameter 'wigwam'
+//// embed_limit_no_constant
+<dir>/embed_limit_no_constant.c:1:16: error: limit(N) needs one integer constant
+//// embed_limit_hexadecimal
+<dir>/embed_limit_hexadecimal.c:1:25: error: limit(N) needs a decimal integer
+//// embed_limit_zero
+# 1 "<dir>/embed_limit_zero.c"
+int a[] = { 1 , 2
+
+};
+//// embed_system_and_absent_parameters
+# 1 "<dir>/embed_system_and_absent_parameters.c"
+int a[] = { ( 1 ) , 35, 112, 114, 97
+
+, 1 };
+//// embed_at_the_start
+# 1 "<dir>/embed_at_the_start.c"
+1, 2, 255, 42
+, 1
+//// embed_nothing
+<dir>/embed_nothing.c:1:2: error: #embed expects "FILENAME" or <FILENAME>
+//// embed_name
+<dir>/embed_name.c:1:8: error: #embed expects "FILENAME" or <FILENAME>
+//// embed_open
+<dir>/embed_open.c:1:8: error: missing terminating > character
+//// embed_no_parameter_name
+<dir>/embed_no_parameter_name.c:1:19: error: expected an #embed parameter name
+//// embed_no_parenthesis
+<dir>/embed_no_parenthesis.c:1:19: error: expected '(' after #embed parameter 'limit'
+//// embed_parenthesis_open
+<dir>/embed_parenthesis_open.c:1:25: error: missing ')' after #embed parameter 'prefix'
+//// unterminated_if
+<dir>/unterminated_if.c:2:2: error: unterminated #if
+//// too_few_arguments
+<dir>/too_few_arguments.c:2:1: error: macro "f" passed 1 arguments, but takes 2
+//// error
+<dir>/error.c:2:1: error: #error stop here
+//// division_by_zero
+<dir>/division_by_zero.c:1:2: error: division by zero in #if
+//// too_many_arguments
+<dir>/too_many_arguments.c:2:3: error: macro "f" passed 3 arguments, but takes just 2
+//// arguments_for_none
+<dir>/arguments_for_none.c:2:10: error: macro "f" passed 1 arguments, but takes just 0
+//// unterminated_arguments
+<dir>/unterminated_arguments.c:2:8: error: unterminated argument list invoking macro "f"
+//// unterminated_comment
+<dir>/unterminated_comment.c:2:3: error: unterminated comment
+//// comment_made_by_paste
+<dir>/comment_made_by_paste.c:1:1: error: unterminated comment
+//// bad_paste
+<dir>/bad_paste.c:2:4: error: pasting "+" and "x" does not give a valid preprocessing token
+//// error_spelling
+<dir>/error_spelling.c:2:3: error: #error a "b" c @
+//// invalid_directive
+<dir>/invalid_directive.c:1:2: error: invalid preprocessing directive #foo
+//// invalid_directive_number
+<dir>/invalid_directive_number.c:1:3: error: invalid preprocessing directive #12
+//// directives_not_supported
+<dir>/directives_not_supported.c:1:2: error: #ident is not supported by dampf's preprocessor
+//// define_no_name
+<dir>/define_no_name.c:1:2: error: no macro name given in #define directive
+//// define_number
+<dir>/define_number.c:1:11: error: macro names must be identifiers
+//// define_defined
+<dir>/define_defined.c:1:9: error: "defined" cannot be used as a macro name
+//// define_va_args_body
+<dir>/define_va_args_body.c:1:11: error: __VA_ARGS__ can only appear in the expansion of a variadic macro
+//// define_paste_at_the_start
+<dir>/define_paste_at_the_start.c:1:14: error: '##' cannot appear at either end of a macro expansion
+//// define_paste_at_the_end
+<dir>/define_paste_at_the_end.c:1:13: error: '##' cannot appear at either end of a macro expansion
+//// define_string_of_no_parameter
+<dir>/define_string_of_no_parameter.c:1:14: error: '#' is not followed by a macro parameter
+//// define_string_at_the_end
+<dir>/define_string_at_the_end.c:1:16: error: '#' is not followed by a macro parameter
+//// define_parameters_open
+<dir>/define_parameters_open.c:1:9: error: expected ',' or ')' in macro parameter list
+//// define_parameters_end
+<dir>/define_parameters_end.c:1:9: error: missing ')' in macro parameter list
+//// define_parameters_no_comma
+<dir>/define_parameters_no_comma.c:1:9: error: expected ',' or ')' in macro parameter list
+//// define_parameter_number
+<dir>/define_parameter_number.c:1:14: error: expected parameter name, found "1"
+//// define_parameter_twice
+<dir>/define_parameter_twice.c:1:14: error: duplicate macro parameter "x"
+//// define_parameter_va_args
+<dir>/define_parameter_va_args.c:1:11: error: expected parameter name, found "__VA_ARGS__"
+//// define_after_dots
+<dir>/define_after_dots.c:1:11: error: missing ')' after "..."
+//// undef_nothing
+<dir>/undef_nothing.c:1:2: error: no macro name given in #undef directive
+//// ifdef_nothing
+<dir>/ifdef_nothing.c:1:2: error: no macro name given in #ifdef directive
+//// ifndef_number
+<dir>/ifndef_number.c:1:9: error: macro names must be identifiers
+//// elif_without_if
+<dir>/elif_without_if.c:1:2: error: #elif without #if
+//// elif_after_else
+<dir>/elif_after_else.c:3:2: error: #elif after #else
+//// else_without_if
+<dir>/else_without_if.c:2:2: error: #else without #if
+//// else_after_else
+<dir>/else_after_else.c:3:2: error: #else after #else
+//// endif_without_if
+<dir>/endif_without_if.c:1:2: error: #endif without #if
+//// unterminated_ifdef
+<dir>/unterminated_ifdef.c:1:2: error: unterminated #ifndef
+//// if_nothing
+<dir>/if_nothing.c:2:2: error: #if with no expression
+//// if_bare
+<dir>/if_bare.c:1:2: error: #if with no expression
+//// if_two_values
+<dir>/if_two_values.c:1:2: error: missing binary operator before token "2"
+//// if_ends_early
+<dir>/if_ends_early.c:1:2: error: #if expression ends early
+//// if_no_closing
+<dir>/if_no_closing.c:1:2: error: expected ')' in #if expression
+//// if_no_colon
+<dir>/if_no_colon.c:1:2: error: expected ':' in #if expression
+//// if_string
+<dir>/if_string.c:1:2: error: token ""a"" is not valid in #if expressions
+//// if_assignment
+<dir>/if_assignment.c:1:2: error: missing binary operator before token "="
+//// if_stray
+<dir>/if_stray.c:1:2: error: token "@" is not valid in #if expressions
+//// if_bad_number
+<dir>/if_bad_number.c:1:2: error: invalid integer constant "12abc" in #if
+//// if_bad_octal
+<dir>/if_bad_octal.c:1:2: error: invalid integer constant "089" in #if
+//// if_too_large
+<dir>/if_too_large.c:1:2: error: invalid integer constant "18446744073709551616" in #if
+//// if_empty_hex
+<dir>/if_empty_hex.c:1:2: error: invalid integer constant "0x" in #if
+//// if_float
+<dir>/if_float.c:1:2: error: invalid integer constant "1.5" in #if
+//// if_wide_character
+<dir>/if_wide_character.c:1:2: error: wide character constants are not supported in #if: L'a'
+//// if_two_characters
+<dir>/if_two_characters.c:1:2: error: multi-character constants are not supported in #if: 'ab'
+//// if_no_character
+<dir>/if_no_character.c:1:2: error: multi-character constants are not supported in #if: ''
+//// if_defined_nothing
+<dir>/if_defined_nothing.c:1:2: error: operator "defined" requires an identifier
+//// if_defined_open
+<dir>/if_defined_open.c:1:2: error: operator "defined" requires an identifier
+//// if_defined_number
+<dir>/if_defined_number.c:1:2: error: operator "defined" requires an identifier
+//// if_remainder_by_zero
+<dir>/if_remainder_by_zero.c:4:2: error: division by zero in #if
+//// arithmetic
+# 1 "<dir>/arithmetic.c"
+
+
+a1
+
+
+a2
+
+
+a3
+
+
+a4
+
+
+a5
+
+
+a6
+
+
+a7
+
+
+a8
+
+
+a9
+
+
+a10
+//// defined_out_of_a_macro
+<dir>/defined_out_of_a_macro.c:3:2: error: operator "defined" requires an identifier
+//// include_nothing
+<dir>/include_nothing.c:1:2: error: #include expects "FILENAME" or <FILENAME>
+//// include_number
+<dir>/include_number.c:1:10: error: #include expects "FILENAME" or <FILENAME>
+//// include_wide
+<dir>/include_wide.c:1:10: error: #include expects "FILENAME" or <FILENAME>
+//// include_open
+<dir>/include_open.c:1:10: error: missing terminating > character
+//// include_missing
+<dir>/include_missing.c:2:12: error: no/such.h: No such file or directory
+//// include_missing_system
+<dir>/include_missing_system.c:1:10: error: no such .h: No such file or directory
+//// include_the_hosts
+<dir>/include_the_hosts.c:1:10: error: stdio.h: No such file or directory
+//// include_itself_forever
+<dir>/self.h:1:2: error: #include nested depth 200 exceeds maximum
+//// error_in_a_header
+<dir>/bad.h:3:4: error: missing binary operator before token "("
+//// own_headers
+# 1 "<dir>/own_headers.c"
+# 1 "<headers>/stdint.h" 1
+# 12 "<headers>/stdint.h"
+typedef signed char        int8_t;
+typedef unsigned char      uint8_t;
+typedef short              int16_t;
+typedef unsigned short     uint16_t;
+typedef int                int32_t;
+typedef unsigned int       uint32_t;
+# 2 "<dir>/own_headers.c" 2
+# 1 "<headers>/dampf.h" 1
+# 3 "<dir>/own_headers.c" 2
+# 1 "<headers>/string.h" 1
+# 1 "<headers>/stdint.h" 1
+# 16 "<headers>/string.h" 2
+
+
+
+
+
+
+static void *memset(void *s, uint8_t c, uint16_t n)
+{
+    uint8_t *p = (uint8_t *)s;
+    uint16_t i;
+    for (i = 0; i < n; i++) {
+        p[i] = c;
+    }
+    return s;
+}
+
+static void *memcpy(void *d, const void *s, uint16_t n)
+{
+    uint8_t *to = (uint8_t *)d;
+    const uint8_t *from = (const uint8_t *)s;
+    uint16_t i;
+    for (i = 0; i < n; i++) {
+        to[i] = from[i];
+    }
+    return d;
+}
+# 4 "<dir>/own_headers.c" 2
+# 1 "<headers>/string.h" 1
+# 5 "<dir>/own_headers.c" 2
+__dampf_range(a, 1, 2); if (__dampf_likely(x)) __dampf_unreachable();
+[[dampf::budget(100)]] [[dampf::interrupt(nmi)]] void f(void) [[dampf::asm("x.s")]] { }
+//// guards
+# 1 "<dir>/guards.c"
+# 1 "<dir>/inc/g.h" 1
+# 1 "<dir>/inc/h.h" 1
+
+int in_h;
+# 4 "<dir>/inc/g.h" 2
+# 1 "<headers>/stdint.h" 1
+# 12 "<headers>/stdint.h"
+typedef signed char        int8_t;
+typedef unsigned char      uint8_t;
+typedef short              int16_t;
+typedef unsigned short     uint16_t;
+typedef int                int32_t;
+typedef unsigned int       uint32_t;
+# 5 "<dir>/inc/g.h" 2
+uint8_t in_g = 5       ; const char *f = "<dir>/inc/g.h";
+# 2 "<dir>/guards.c" 2
+# 1 "<dir>/inc/g.h" 1
+# 3 "<dir>/guards.c" 2
+# 1 "<dir>/inc/../inc/g.h" 1
+# 4 "<dir>/guards.c" 2
+int a;
+   int b;
+//// include_over_several_lines
+# 1 "<dir>/include_over_several_lines.c"
+# 1 "<dir>/inc/h.h" 1
+
+int in_h;
+# 4 "<dir>/include_over_several_lines.c" 2
+int line_4;
+//// include_in_the_middle
+# 1 "<dir>/include_in_the_middle.c"
+int a[] = { 1,
+# 1 "<dir>/inc/h.h" 1
+
+int in_h;
+# 3 "<dir>/include_in_the_middle.c" 2
+  2 }; int b;
+//// skipped_group
+# 1 "<dir>/skipped_group.c"
+# 11 "<dir>/skipped_group.c"
+int a;
+//// pragmas
+# 1 "<dir>/pragmas.c"
+int a;
+#pragma omp parallel for(x)
+  int b; # pragma no
+#pragma 
+int c;
+# 16 "<dir>/pragmas.c"
+#pragma far away
+int d;
+//// line_and_file
+# 1 "<dir>/line_and_file.c"
+
+
+3 3 "<dir>/line_and_file.c" 3
+  "<dir>/line_and_file.c"
+5 5
+
+5 5
+//// unsupported_names_defined
+# 1 "<dir>/unsupported_names_defined.c"
+
+"today"
+
+             _Pragma
+//// unsupported_name_in_an_argument
+<dir>/unsupported_name_in_an_argument.c:4:5: error: __TIME__ is not supported by dampf's preprocessor
+//// arguments_from_after_the_macro
+# 1 "<dir>/arguments_from_after_the_macro.c"
+
+
+2*9*g 2*9*g    (1)
+
+
+r   (2) r   (2)
+//// spacing
+# 1 "<dir>/spacing.c"
+
+
+
+
+
+
+
+- - - - + + + 1 .5 1+1 0xE +  1 1e -   1 . ... D5 a a 1 a"s" a'c' / /   / *   < <  = > =   & &   # # # # 0x1p - 0X1P + 1E -
+x=-   1; a b   c; a b c        ;       x;
+L   "s" u8   'c' a   . 5 1     .5 ...   .
+%: $      a @   @
+//// long_gaps
+# 1 "<dir>/long_gaps.c"
+int a;
+# 10 "<dir>/long_gaps.c"
+int b;
+# 20 "<dir>/long_gaps.c"
+int c; int
+e;
+//// multiline_invocation
+# 1 "<dir>/multiline_invocation.c"
+
+int x = 1 + 2
+
+    ; int y = 3 + 4 + 5
+
+
+    ; z
+
+        int w;
+//// directive_in_an_invocation
+<dir>/directive_in_an_invocation.c:2:1: error: unterminated argument list invoking macro "f"
+//// splices
+# 1 "<dir>/splices.c"
+
+
+
+int
+  ab
+  = 1 + 2; "ab"
+   'c'
+        x
+
+
+int y;
+//// characters
+# 1 "<dir>/characters.c"
+"a\"b" '\'' "open
+'open
+L"w" u8"w" u'w' U"w" u8'w' L"open
+@ ` \ $a a$ .5 1.e+5 0x1p-3 1e+ 1..2 .. ... .... <:
+"äöü €" 'ä'         x "𝄞" y
+
+"\"ä\\n\" 'a' '\\\\' \"\\\"\"" "a b c" "@ \" "L\"x\""
+//// not_ascii_outside_of_a_string
+# 1 "<dir>/not_ascii_outside_of_a_string.c"
+
+a ä ä  b ä   ä 1   ² 𝄞x 𝄞   y é
+//// paste_and_stringify
+# 1 "<dir>/paste_and_stringify.c"
+
+
+
+
+
+
+
+ab c a bc                       [x      ] 1.5e <<= L"s" "a"
+xy x1 2y 1 2 L"a b" ab #c self cat3 "a + \"b\"" .5 ##
+//// variadic
+# 1 "<dir>/variadic.c"
+
+
+[1|] [1|] [1|2, (3, 4)] [|] {} "" {,} "," {a, b} "a, b"
+
+12, 3 1
+//// names_without_arguments
+# 1 "<dir>/names_without_arguments.c"
+
+
+f; f; 1   ; f 2    ; (f)(3); f
+//// redefined
+# 1 "<dir>/redefined.c"
+
+1
+
+A
+
+A 2
+
+(x) (x)(2)
+//// null_directives
+# 1 "<dir>/null_directives.c"
+
+
+a # b
+ int c;
+//// no_newline_at_the_end
+# 1 "<dir>/no_newline_at_the_end.c"
+int a; 1
