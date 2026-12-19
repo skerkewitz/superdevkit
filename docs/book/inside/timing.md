@@ -243,23 +243,23 @@ above, the most expensive function first:
 # to the worst case (cost per visit times the maximum visits of their block, the
 # product of enclosing loop rounds): the lines where there is most to save.
         best        worst  function
-       never    unbounded  _halt   (loop at game.c:33; inlined at every call, no code of its own)
+       never    unbounded  _halt   (loop at game.c:33; inlined at every call, no code of its own; game.c:31-35)
         1390    unbounded  _main   (loop at game.c:27)
                      3234    game.c:20   sum = (uint16_t)(sum + scores[i]);
                       208    game.c:42   area = (uint16_t)(width * height);
                        82    game.c:43   if (total == 0xFFFF) {
-         138    unbounded  _wait_ready   (loop at game.c:27; inlined at every call, no code of its own)
+         138    unbounded  _wait_ready   (loop at game.c:27; inlined at every call, no code of its own; game.c:25-29)
                        42    game.c:29   }
        13238        17750  dampf_sdiv32
        12894        16670  dampf_udiv32
-         198         5382  _sum_scores   (inlined at every call, no code of its own)
+         198         5382  _sum_scores   (inlined at every call, no code of its own; game.c:16-23)
                      3234    game.c:20   sum = (uint16_t)(sum + scores[i]);
                        62    game.c:22   total = sum;
                        42    game.c:23   }
         3786         5226  dampf_udiv16
         2530         2542  dampf_mul32
          678          678  dampf_mul16
-          88          140  _abs16   (inlined at every call, no code of its own)
+          88          140  _abs16   (inlined at every call, no code of its own; game.c:8-14)
                        42    game.c:13   return v;
 
 # The frame (docs/timing.md, level 3): what the CPU loses to DRAM refresh and the interrupt
@@ -272,7 +272,10 @@ above, the most expensive function first:
 Each line holds the best case, the worst case and the function's label, the C name with an
 underscore in front. `inlined at every call, no code of its own` marks a function whose copies
 in its callers are all the ROM has of it; its line is still its bound on its own, and a budget
-on it is checked against that line. The five `dampf_` lines are the runtime's routines, listed
+on it is checked against that line. The note ends with the function's file and its lines from
+the definition to the closing brace, `game.c:16-23` for `sum_scores`. Its copies have no label
+of their own, but each stands in its caller's assembly under these source lines, so the note
+says where to look for them. The five `dampf_` lines are the runtime's routines, listed
 whether the program calls them or not. A function without a worst case says `unbounded` and
 comes first; after its name stands the reason, the first loop without a bound in it (`loop at`
 with the C file and line) or else the first call of a function without a bound (`calls` with its
@@ -367,8 +370,8 @@ lines that the handler adds, reads:
          218          224  _count_irq
                       122    irq.c:13   irq_count = clamp((uint16_t)(irq_count + 1), 1000);
                        42    irq.c:14   }
-         110          144  __irq_clamp   (inlined at every call, no code of its own)
-         110          144  _clamp   (inlined at every call, no code of its own)
+         110          144  __irq_clamp   (inlined at every call, no code of its own; irq.c:6-9)
+         110          144  _clamp   (inlined at every call, no code of its own; irq.c:6-9)
 ```
 
 The line of `dampf_irq` counts from the moment the CPU takes the interrupt to the end of its
@@ -396,8 +399,8 @@ After the per-function lines and the IRQ window, the report shows how the 357,36
 of one NTSC frame are spent. The CPU loses 10,480 to DRAM refresh (40 master cycles a scanline).
 An NMI handler is charged once per frame; an IRQ handler's cost per invocation is shown rather
 than multiplied, since the game decides how often it fires. What remains is for the game's code,
-before IRQ invocations and HDMA. The frame section appears only when the program has at least
-one interrupt handler.
+before IRQ invocations and HDMA. Every report has the section; without an interrupt handler it
+holds only the frame and the DRAM refresh, as in the report of `game.c` above.
 
 ## Budgets
 

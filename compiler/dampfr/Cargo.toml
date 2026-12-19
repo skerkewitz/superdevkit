@@ -7,7 +7,7 @@ members = ["frontend", "mir", "asm", "codegen", "emu"]
 # The kit's version, which `dampfr --version` prints: the one of build.gradle.kts (ADR-6F3CJT1P). The
 # task dampfrVersion fails the build when the two differ.
 [workspace.package]
-version = "0.12.1"
+version = "0.12.2"
 
 # The profile of `cargo test` and so of dampfrTest. Optimized a little: its random programs, loops and execution
 # tests ran four times longer unoptimized, and a test is no slower to compile again after a change. The checks stay

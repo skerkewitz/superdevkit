@@ -68,6 +68,24 @@ This product includes software from third parties:
 - In the release zips, raylib 5.5 (https://github.com/raysan5/raylib) in raylib/, ready-built
   from raylib's own releases. zlib licence; the text is in the LICENSE file of each folder there.
 
+- In the release zips, the Rust programs in bin/: dampfr, superdevkit-game and superdevkit-studio
+  (with .exe on Windows). Each is built with Rust's standard library (MIT or Apache-2.0, Copyright
+  (c) The Rust Project Developers) and with the crates from crates.io listed under "Rust crates in
+  the release zips" below, in the versions compiler/dampfr/Cargo.lock and server/Cargo.lock pin.
+  dampfr contains mimalloc; superdevkit-game contains miniz_oxide and adler2; superdevkit-studio
+  contains all of them. Where a crate offers a choice of licences, the kit takes it under the MIT
+  licence, and under the Apache License 2.0 where MIT is not among them.
+
+- In the release zips, the studio's page in studio/, built from studio/ of the repository, contains
+  React, React DOM and scheduler (https://github.com/facebook/react; react and react-dom 19.3.1,
+  scheduler 0.28.0; MIT licence, Copyright (c) Meta Platforms, Inc. and affiliates) and CodeMirror
+  6 with the Lezer parsers (https://codemirror.net; @codemirror/autocomplete, commands, lang-cpp,
+  lang-css, lang-html, lang-javascript, lang-json, lang-markdown, language, legacy-modes, lint,
+  search, state, streamparser and view; @lezer/common, cpp, css, highlight, html, javascript, json,
+  lr and markdown; crelt, style-mod, w3c-keyname and @marijn/find-cluster-break; MIT licence,
+  Copyright (C) 2016-2024 by Marijn Haverbeke and others), in the versions studio/package-lock.json
+  pins. The MIT licence's text is below.
+
 - Rachael's S-DSP, lib/rachael/dsp.c, is a port to C of the S-DSP of ares
   (https://github.com/ares-emulator/ares, ares/sfc/dsp), and the SPC700s of dampf's emulator and
   of Rachael (compiler/dampf/src/main/java/dampf/emu/Spc700.java, lib/rachael/spc700.c) follow ares's
@@ -75,6 +93,83 @@ This product includes software from third parties:
   kit's tests compare Rachael's S-DSP with blargg's (snes_spc 0.9.0, LGPL 2.1), which they fetch
   and build for themselves; it is not part of the kit.
 
+
+Rust crates in the release zips
+-------------------------------
+
+Name and version, the licence the kit takes it under (in brackets the others it offers), and the
+copyright its licence file names (where the file names none, the crate's authors):
+
+- adler2 2.0.1, MIT (or 0BSD, Apache-2.0), Copyright (C) Jonas Schievink, oyvindln
+- atomic-waker 1.1.2, MIT (or Apache-2.0), Copyright (c) 2016 Alex Crichton, (c) 2017 The Tokio
+  Authors
+- axum 0.8.9 and axum-core 0.5.6, MIT, Copyright (c) 2019-2025 axum Contributors
+- bitflags 2.13.2, MIT (or Apache-2.0), Copyright (c) 2014 The Rust Project Developers
+- bytes 1.12.2, MIT, Copyright (c) 2018 Carl Lerche
+- cfg-if 1.0.5, MIT (or Apache-2.0), Copyright (c) 2014 Alex Crichton
+- errno 0.3.15, MIT (or Apache-2.0), Copyright (c) 2014 Chris Wong
+- form_urlencoded 1.2.3 and percent-encoding 2.3.2, MIT (or Apache-2.0), Copyright (c) 2013-2025
+  The rust-url developers
+- futures-core, futures-sink, futures-task and futures-util 0.3.34, MIT (or Apache-2.0),
+  Copyright (c) 2016 Alex Crichton, (c) 2017 The Tokio Authors
+- getrandom 0.4.4, MIT (or Apache-2.0), Copyright (c) 2014 The Rust Project Developers,
+  (c) 2018-2026 The rust-random Project Developers
+- http 1.6.0, MIT (or Apache-2.0), Copyright (c) 2017 http-rs authors
+- http-body 1.1.0 and http-body-util 0.1.5, MIT, Copyright (c) 2019-2026 Sean McArthur & Hyper
+  Contributors
+- http-range-header 0.4.2, MIT, Copyright (c) 2021 MarcusGrass
+- httparse 1.10.1, MIT (or Apache-2.0), Copyright (c) 2015-2025 Sean McArthur
+- httpdate 1.0.4, MIT (or Apache-2.0), Copyright (c) 2016 Pyfisch
+- hyper 1.13.1, MIT, Copyright (c) 2014-2026 Sean McArthur
+- hyper-util 0.1.22, MIT, Copyright (c) 2023-2025 Sean McArthur
+- inotify 0.11.5 and inotify-sys 0.1.8 (Linux only), ISC, Copyright (c) Hanno Braun and
+  contributors; the ISC text is the one of ares's licence below, with this copyright line
+- itoa 1.0.19, MIT (or Apache-2.0), David Tolnay
+- libc 0.2.191, MIT (or Apache-2.0), Copyright (c) The Rust Project Developers
+- lock_api 0.4.14, parking_lot 0.12.5 and parking_lot_core 0.9.12, MIT (or Apache-2.0), Copyright
+  (c) 2016 The Rust Project Developers
+- log 0.4.35, MIT (or Apache-2.0), Copyright (c) 2014 The Rust Project Developers
+- matchit 0.8.4, MIT and BSD-3-Clause, Copyright (c) 2022 Ibraheem Ahmed, and for the part taken
+  from httprouter Copyright (c) 2013, Julien Schmidt; the BSD text is below
+- memchr 2.8.4, MIT (or Unlicense), Copyright (c) 2015 Andrew Gallant
+- mime 0.3.18, MIT (or Apache-2.0), Copyright (c) 2014 Sean McArthur
+- mime_guess 2.0.5, MIT, Copyright (c) 2015 Austin Bonander
+- mimalloc 0.1.52 and libmimalloc-sys 0.1.49, MIT, Copyright 2019 Octavian Oncescu; with the
+  mimalloc library 2.3.2 in C, MIT, Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen
+- miniz_oxide 0.8.9, MIT (or Zlib, Apache-2.0), Copyright (c) 2017-2024 oyvindln, Copyright
+  2013-2014 RAD Game Tools and Valve Software, Copyright 2010-2014 Rich Geldreich and Tenacious
+  Software LLC
+- mio 1.2.6, MIT, Copyright (c) 2014 Carl Lerche and other MIO contributors
+- notify 9.0.0, CC0-1.0 (public domain dedication), Félix Saparelli, Daniel Faust, Aron Heinecke
+- notify-types 2.3.1, MIT (or Apache-2.0), Copyright (c) 2023 Notify Contributors
+- pin-project-lite 0.2.19, MIT (or Apache-2.0), the pin-project-lite authors
+- ryu 1.0.23, Apache-2.0 (or BSL-1.0), David Tolnay
+- same-file 1.0.6, walkdir 2.5.1 and winapi-util 0.1.11 (Windows only), MIT (or Unlicense),
+  Copyright (c) 2015-2017 Andrew Gallant
+- scopeguard 1.2.0, MIT (or Apache-2.0), Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and
+  scopeguard developers
+- serde and serde_core 1.0.230, MIT (or Apache-2.0), Erick Tryzelaar, David Tolnay
+- serde_json 1.0.157, MIT (or Apache-2.0), the serde_json authors
+- serde_path_to_error 0.1.20, MIT (or Apache-2.0), David Tolnay
+- serde_urlencoded 0.7.1, MIT (or Apache-2.0), Copyright (c) 2016 Anthony Ramine
+- signal-hook-registry 1.4.9 (Linux only), MIT (or Apache-2.0), Copyright (c) 2017
+  tokio-jsonrpc developers
+- slab 0.4.12, MIT, Copyright (c) 2019 Carl Lerche
+- smallvec 1.16.6, MIT (or Apache-2.0), Copyright (c) 2018 The Servo Project Developers
+- socket2 0.6.7, MIT (or Apache-2.0), Copyright (c) 2014 Alex Crichton
+- sync_wrapper 1.0.3, Apache-2.0, Actyx AG
+- tokio 1.54.2, tokio-stream 0.1.19 and tokio-util 0.7.20, MIT, Copyright (c) Tokio Contributors
+- tower 0.5.3, tower-layer 0.3.3, tower-service 0.3.3 and tower-http 0.7.1, MIT, Copyright (c)
+  2019-2021 Tower Contributors
+- tracing 0.1.45 and tracing-core 0.1.37, MIT, Copyright (c) 2019 Tokio Contributors
+- unicase 2.10.0, MIT (or Apache-2.0), Copyright (c) 2014-2026 Sean McArthur
+- windows-link 0.2.1 and windows-sys 0.61.2 (Windows only), MIT (or Apache-2.0), Copyright (c)
+  Microsoft Corporation
+- xxhash-rust 0.8.21, BSL-1.0, Douman; the text is below
+- zmij 1.0.23, MIT, David Tolnay
+
+The Apache License 2.0 is the licence of superdevkit itself; its text is in LICENSE (the LLVM
+exceptions there are superdevkit's, not the crates').
 
 ANTLR 4 runtime licence
 -----------------------
@@ -155,3 +250,89 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+MIT licence
+-----------
+
+The text of the MIT licence, under which the kit takes the crates and packages above that name it.
+For each, the copyright line is the one given in its entry.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+httprouter licence (in matchit)
+-------------------------------
+
+BSD 3-Clause License
+
+Copyright (c) 2013, Julien Schmidt
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+Boost Software License (xxhash-rust)
+------------------------------------
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.

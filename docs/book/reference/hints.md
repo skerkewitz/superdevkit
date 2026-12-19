@@ -92,9 +92,11 @@ characters, since it ends with a zero in 12 bytes, so inside the loop `n` is at 
 memory it reaches, and a frame has 357,368; dampf's messages and the report call them master
 cycles. Up to dampf 0.10.1 the report counted CPU cycles. The `dampf_` lines are the
 [runtime](/glossary#runtime)'s routines for multiplication and division. A function marked
-`(inlined at every call, no code of its own)` has been copied into every caller, so the ROM has
-no code of its own for it; its line gives the bound of the function on its own. Without the hint
-the loop's length depends on the data: `nohint.c`, which is `names.c` without the
+`inlined at every call, no code of its own` has been copied into every caller, so the ROM has
+no code of its own for it; the note ends with its file and its lines from the definition to the
+closing brace, the lines its copies stand under in the callers' assembly, and its line gives
+the bound of the function on its own. Without the hint the loop's length depends on the data:
+`nohint.c`, which is `names.c` without the
 `DAMPF_RANGE` line, gets a report with no worst case for it (`nohint.timing.txt`):
 
 ```
@@ -109,7 +111,7 @@ the loop's length depends on the data: `nohint.c`, which is `names.c` without th
         best        worst  function
          182    unbounded  _test_main   (loop at nohint.c:10)
                       880    nohint.c:20   lens[i] = text_len(names[i]);
-         194    unbounded  _text_len   (loop at nohint.c:10; inlined at every call, no code of its own)
+         194    unbounded  _text_len   (loop at nohint.c:10; inlined at every call, no code of its own; nohint.c:7-14)
                        54    nohint.c:13   return n;
        13238        17750  dampf_sdiv32
        12894        16670  dampf_udiv32
@@ -139,7 +141,7 @@ times, for `n` from 0 to 10, and the loop has a worst case (`names.timing.txt`):
                       576    names.c:12   n++;
         3786         5226  dampf_udiv16
         2530         2542  dampf_mul32
-         168         1536  _text_len   (inlined at every call, no code of its own)
+         168         1536  _text_len   (inlined at every call, no code of its own; names.c:7-15)
                       144    names.c:12   n++;
                        54    names.c:14   return n;
          678          678  dampf_mul16

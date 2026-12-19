@@ -3,7 +3,7 @@
 
 A game is not one file but many, with headers in several directories, graphics converted into C
 and a library it calls: Er-Tüp, the side-scrolling shooter in `<home>/examples/ertuep` and the
-largest example of the [dev kit](/glossary#dev-kit), compiles 31 `.c` files into its ROM. This
+largest example of the [dev kit](/glossary#dev-kit), compiles 30 `.c` files into its ROM. This
 page compiles Er-Tüp with dampf, finds what does not fit the [subset](/glossary#subset), and
 measures where the cycles go. When you compile your own game, pass its paths instead.
 
@@ -59,9 +59,10 @@ file it writes, below. A program that does not use the kit, such as the executio
 
 Er-Tüp is built with `superdevkit build snes`, from its [project file](/glossary#project-file)
 `superdevkit.toml`. The build first converts the PNG files the project file lists, from
-`assets`, into C in `build/gen`, then compiles the game with dampf. With `--plan` it shows these
-steps without running them, with the paths in the game's folder relative to it (the home's
-written here as `<home>`, and most steps cut):
+`assets`, into C in `build/gen`, and its three stages, the level files `assets/stage1.map.json`
+to `stage3.map.json`, into the headers `stage1.h` to `stage3.h` there; then it compiles the game
+with dampf. With `--plan` it shows these steps without running them, with the paths in the
+game's folder relative to it (the home's written here as `<home>`, and most steps cut):
 
 ```sh
 superdevkit build snes --plan
@@ -72,22 +73,24 @@ superdevkit build snes: ertuep (kit <home>)
   png    tiles assets/stage_bar.png stage_bar build/gen
   ...
   png    mode7 assets/karussell.png karussell build/gen 33
+  map    assets/stage1.map.json stage1 build/gen
+  ...
   dampf  build -I <home>/lib/include -I src -I build/gen --entry main -o build/snes/ertuep.sfc src build/gen/ --lib <home>/lib/snes/
   write  build/compile_commands.json
 everything the build needs is there
 ```
 
 Run it once without `--plan`. It prints only `built build/snes/ertuep.sfc`, and leaves the
-graphics converted into C in `build/gen` and the ROM in `build/snes`:
+graphics and stages converted into C in `build/gen` and the ROM in `build/snes`:
 
 ```sh
 superdevkit build snes
 ```
 
 Er-Tüp has three include directories: `<home>/lib/include` with the headers of the console API,
-`src` with the game's own, and `build/gen` with the graphics converted into C. Its `.c` files
-are in the last two and in `<home>/lib/snes`; it needs no `-D`. Once a build has converted the
-graphics, the same compile on one command line is:
+`src` with the game's own, and `build/gen` with the graphics and stages converted into C. Its
+`.c` files are in the last two and in `<home>/lib/snes`; it needs no `-D`. Once a build has
+converted them, the same compile on one command line is:
 
 ```sh
 dampf build \
@@ -105,27 +108,27 @@ wrote .../ertuep/build/ertuep/ertuep.sfc and .../ertuep/build/ertuep/ertuep.dbg
 A call this long belongs in a file. dampf reads its arguments from an
 [argument file](/glossary#args-file) as well, and every `superdevkit build snes` writes one for
 the game: `build/snes/<name>.args`, which names what the build compiled. It names every file on
-its own line, with absolute paths, with a `-D` for each macro the project file defines for the
-SNES, with `--sram` when the project file asks for save RAM, and with `--lib` in front of each
-file of `lib/snes`.
+its own line, with absolute paths in double quotes, so that a blank in a path does no harm, with
+a `-D` for each macro the project file defines for the SNES, with `--sram` when the project file
+asks for save RAM, and with `--lib` in front of each file of `lib/snes`.
 Er-Tüp's, with the game's paths cut to `.../ertuep/`, the home's written as `<home>` and most of
 its files left out:
 
 ```text [build/snes/ertuep.args]
 # What superdevkit build snes compiles, for dampf (written by every build):
 #   dampf build @build/snes/ertuep.args -o out.sfc [more options]
--I <home>/lib/include
--I .../ertuep/src
--I .../ertuep/build/gen
+-I "<home>/lib/include"
+-I ".../ertuep/src"
+-I ".../ertuep/build/gen"
 --entry main
-.../ertuep/src/boss.c
+".../ertuep/src/boss.c"
 ...
-.../ertuep/build/gen/wall_kitchen.c
---lib <home>/lib/snes/irq.c
---lib <home>/lib/snes/layers.c
---lib <home>/lib/snes/main.c
---lib <home>/lib/snes/sfx.c
---lib <home>/lib/snes/snes.c
+".../ertuep/build/gen/wall_kitchen.c"
+--lib "<home>/lib/snes/irq.c"
+--lib "<home>/lib/snes/layers.c"
+--lib "<home>/lib/snes/main.c"
+--lib "<home>/lib/snes/sfx.c"
+--lib "<home>/lib/snes/snes.c"
 ```
 
 The command line adds to the file, so the file leaves out the output and each call names its
@@ -167,8 +170,10 @@ the same ROM and also write a map file. A function without a worst case is marke
 with the loop or call that has no bound, such as `(loop at objects.c:877)`; a function that
 never returns, such as the `main` of the platform layer, has `never` as its best case. A
 function that the code generator from MIR inlined at every call keeps its line, with
-`(inlined at every call, no code of its own)`, since the ROM has no code of it. Every option of
-`build` is on [Command line](/reference/command-line).
+`(inlined at every call, no code of its own; objects.c:22-30)`, since the ROM has no code of it.
+The file and lines at the end, from its definition to the end of its body, say where to look:
+its copies stand in the assembly of its callers under these C lines. Every option of `build` is
+on [Command line](/reference/command-line).
 
 ## Find what does not fit first
 
@@ -195,8 +200,8 @@ ok      .../ertuep/src/bossmap.c
 ...
 ok      <home>/lib/snes/sfx.c
 ok      <home>/lib/snes/snes.c
-31 of 31 file(s) pass the front end
-the 31 file(s) together: ok
+30 of 30 file(s) pass the front end
+the 30 file(s) together: ok
 ```
 
 A file that does not fit is marked `FAILS`, with the position and the message, and `check`
@@ -225,6 +230,7 @@ FAILS   src/physics.c:3:1: error: 'float' is not supported: dampf has no floatin
 ok      src/score.c
 2 of 3 file(s) pass the front end
 FAILS   src/countdown.c:5:25: error: recursion is not supported: countdown → countdown   (the 2 file(s) together)
+note: dampf accepts a subset of C: docs/subset.md
 ```
 
 The indented line under `physics.c` follows from the one above it: the declaration of
@@ -307,20 +313,19 @@ starts like this (each table cut, the path of the home's file cut to `.../lib/`)
 
 ```
 ticks 5700 to 5732: 1.000 frames per tick
-  66.3 %      236936  sdevkit__frame
-   5.7 %       20488  kettle_update
+  67.0 %      239351  sdevkit__frame
+   5.7 %       20501  kettle_update
    4.2 %       14954  collide
-   3.0 %       10735  effects
-   2.9 %       10401  play
-   2.2 %        7806  draw_player
-   2.2 %        7772  player_update
+   3.0 %       10706  effects
+   2.8 %        9954  play
+   2.2 %        7856  draw_player
+   2.1 %        7532  player_update
 ...
 C lines:
-  65.1 %      232808  .../lib/snes/snes.c:203
-   2.5 %        8835  src/boss.c:333
-   1.2 %        4352  src/stage.c:340
-   1.0 %        3604  src/game.c:331
-   0.7 %        2524  src/draw.c:296
+  65.8 %      235214  .../lib/snes/snes.c:203
+   2.5 %        8817  src/boss.c:333
+   1.1 %        3936  src/stage.c:305
+   1.0 %        3511  src/game.c:323
 ...
 ```
 
@@ -331,8 +336,8 @@ Each row then gives the share of the measured ticks and the master clocks per ti
 expensive first. Here the time in `sdevkit__frame`, the platform layer's step after each tick,
 is almost all line 203 of `<home>/lib/snes/snes.c`, the loop that waits for the vertical blank:
 nearly two thirds of each frame are left. Of the game's own work, the kettle's `kettle_update`
-takes the most, and line 333 of `src/boss.c`, with lines 331 to 336 further down the list, is
-the loop that moves the kettle's tentacles.
+takes the most, and line 333 of `src/boss.c`, with lines 331 and 334 to 336 further down the
+list, is the loop that moves the kettle's tentacles.
 
 ## Replacing a function with assembly
 

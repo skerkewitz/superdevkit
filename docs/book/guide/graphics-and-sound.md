@@ -296,7 +296,9 @@ Every `superdevkit build`, whatever its [target](/glossary#target), converts the
 so that `build/gen/` holds the C before the compiler reads it. Then it hands that folder to the
 compiler twice: `-I build/gen` lets the game include `ball_gfx.h`, and `build/gen/` compiles
 `ball_gfx.c` and the others as part of the program. Only the commands a project names in
-`[build] before` run earlier (see
+`[build] before` run earlier, and, in a game with an `[assets]` table, the studio's asset
+compiler, `superdevkit-game`, since it writes the sheets of the game's sprite files, which are
+converted as pictures of `tiles` (see
 [The superdevkit command](/reference/superdevkit#the-project-file)). Use `--plan` to see the
 steps without running them. In a copy of hello, made with `superdevkit init hello`, and with the
 path of the home written as `<home>`:

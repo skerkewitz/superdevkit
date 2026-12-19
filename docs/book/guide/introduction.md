@@ -117,7 +117,7 @@ Its non-goals:
 
 ## Where it stands
 
-dampf compiles all of Blubber Blasen, and the kit's version is 0.12.1. The milestones M0
+dampf compiles all of Blubber Blasen, and the kit's version is 0.12.2. The milestones M0
 (define the subset), M1 (end to end, with stepping through C in Mesen), M2 (all of the game
 compiled by the [naive code generator](/glossary#naive-code-generator), with the PC's
 checksums), M3 (the optimizer: dampf lowers the program to [MIR](/glossary#mir), its
@@ -168,7 +168,9 @@ with mosaic and direct colour, the same as Mesen pixel for pixel; modes 5 and 6,
 overscan and interlace wait until a game needs them. Most of the hints are not built. dampf
 computes a best and a worst case in [master cycles](/glossary#master-clock) for every function,
 names the costliest C lines per function in the [timing report](/glossary#timing-report), and a
-function marked with `DAMPF_BUDGET` that goes over its cycle budget fails the build. The
+function marked with `DAMPF_BUDGET` that goes over its cycle budget fails the build. A game can
+also build for the SNES with dampfr, dampf written in Rust, which writes the same ROM and files;
+its project file chooses the compiler ([The superdevkit command](/reference/superdevkit)). The
 [Roadmap](/inside/roadmap) has the plan, and [Limits](/reference/limits) lists what dampf does
 not do yet.
 

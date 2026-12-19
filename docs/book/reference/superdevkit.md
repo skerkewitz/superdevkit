@@ -12,7 +12,9 @@ usage: superdevkit <command> [...]
   run    [TARGET] [FOLDER]                  build and start it (desktop, snes in Mesen, web in the browser)
   gen    [FOLDER]                           only the conversions, into build/gen
   png    MODE picture.png NAME out_dir [FIRST]   a PNG to tiles, palette or mode 7
+  map    assets/stage1.map.json NAME out_dir   a level file of the Map Lab to a C header
   sfx    assets/sfx/sfx.json NAME out_dir   sound effects to BRR
+  studio [FOLDER]                           the studio on the project in FOLDER (.), in the browser
 
   superdevkit <command> --help              the flags of that command
   superdevkit --version
@@ -31,7 +33,9 @@ usage: superdevkit init NAME [--from EXAMPLE]   a new project in ./NAME, from an
            --verbose  every step   --plan  the steps only   --dry-run  checks only   --debug  -O0 (web: and F1's view)
        superdevkit gen [FOLDER]                  only the conversions, into build/gen
        superdevkit png tiles|tiles2|tiles8|palette|mode7 picture.png NAME out_dir [FIRST]
+       superdevkit map assets/stage1.map.json NAME out_dir
        superdevkit sfx assets/sfx/sfx.json NAME out_dir
+       superdevkit studio [FOLDER]               the studio on the project, in the browser
        superdevkit --version
        superdevkit --help                        for the commands and their flags
 ```
@@ -40,13 +44,16 @@ Use `superdevkit --version`, or `superdevkit version`, to see which kit you have
 line on the standard output and exits with status 0:
 
 ```
-superdevkit 0.12.1
+superdevkit 0.12.2
 ```
 
 The command is the one in `bin/` of the [superdevkit home](/glossary#superdevkit-home), next to
 `bin/dampf`. It runs the converters and dampf in its own Java process and calls a C compiler
-only for the desktop and the web. The compiler's own command, `dampf`, and its options are on
-[Command line](/reference/command-line).
+only for the desktop and the web. Three programs of the home's `bin/` run on their own, each
+only where a project or a command asks for it: `dampfr`, dampf written in Rust, for a project
+with [`compiler = "dampfr"`](#compiler); `superdevkit-game`, the studio's asset compiler, for a
+project with [`[assets]`](#assets); and `superdevkit-studio` for [studio](#studio). The
+compiler's own command, `dampf`, and its options are on [Command line](/reference/command-line).
 
 ## init
 
@@ -98,8 +105,9 @@ superdevkit build linux ../chess  # the game in the folder ../chess
 
 The folder defaults to the current one and must hold a `superdevkit.toml`, the
 [project file](/glossary#project-file). Every build first runs the commands the project file
-names under [`[build] before`](#build-before), then converts the pictures and sounds it lists
-into `build/gen/` (with the same converters as [png](#png) and [sfx](#sfx)), and writes
+names under [`[build] before`](#build-before), then converts the asset files, pictures, level
+files and sounds it lists into `build/gen/` (the asset files with the studio's asset compiler,
+the rest with the same converters as [png](#png), [map](#map) and [sfx](#sfx)), and writes
 `build/compile_commands.json` last: each of the game's C files with the options dampf's
 preprocessor gets, for editors and their code completion. A build that succeeds prints what it
 made:
@@ -112,7 +120,7 @@ The targets differ in the compiler and in what they fetch when it is not there:
 
 | Target | Builds with | Fetched when missing | Writes |
 |---|---|---|---|
-| `snes` | dampf, in the same Java | nothing | `build/snes/NAME.sfc` |
+| `snes` | dampf, in the same Java, or `dampfr` ([compiler](#compiler)) | nothing | `build/snes/NAME.sfc` |
 | `linux` | the system's C compiler (`CC`, default `cc`) | raylib 5.5 for Linux | `build/linux/NAME` |
 | `win64` | MSVC (Visual Studio's C++ tools for x64) | raylib 5.5 for MSVC | `build/win64/NAME.exe` |
 | `web` | [Emscripten](/glossary#emscripten)'s `emcc` (`EMCC`) | raylib 5.5 for WebAssembly | `build/web/index.html` |
@@ -132,14 +140,17 @@ as one [whole program](/glossary#whole-program), with `--entry main`, the
 the game's include folders and `build/gen`, `-D` for the macros of the project file's
 [`[snes]`](#snes-desktop-and-web) table, and `--sram` when the project file asks for save RAM.
 The kit's `lib/snes/` goes to dampf with [`--lib`](/reference/command-line#lib), which keeps the
-macros of `[snes]` out of the kit's code. Next to the ROM dampf writes its other files (the
+macros of `[snes]` out of the kit's code. With [`compiler = "dampfr"`](#compiler) dampfr
+compiles the same files instead. Next to the ROM dampf writes its other files (the
 assembly, the debug file for [Mesen](/glossary#mesen), the label file, the timing report), which
 [The generated files](/reference/output-files) describes.
 
 Every SNES build also writes `build/snes/NAME.args`, an [args file](/glossary#args-file) of what
 it compiled: the include folders, the macros, `--entry`, `--sram` and every C file, one per
-line, with absolute paths and `--lib` in front of each of the kit's files. Use it to call dampf
-on the game with options of your own:
+line, with absolute paths in double quotes, so that a blank in a path stays, and `--lib` in
+front of each of the kit's files. A path with a double quote in it cannot go into the file and
+stops the build. dampfr builds from the same file. Use it to call dampf on the game with options
+of your own:
 
 ```sh
 dampf check @build/snes/mygame.args
@@ -223,7 +234,8 @@ with `error: unknown option --name`, the usage and status 2.
   and each step as it runs.
 - **`--plan`** prints the steps without running them, then checks like `--dry-run`.
 - **`--dry-run`** runs nothing and checks that every file the steps need is there: the sources,
-  the pictures, `sfx.json`, the music and, for `web`, the kit's page `lib/web/shell.html`. Each
+  the folders of `[assets]`, the pictures, the level files, `sfx.json`, the music and, for
+  `web`, the kit's page `lib/web/shell.html`. Each
   missing one is a line `missing: <path> (for <step>)` on the standard error stream. It ends
   with `everything the build needs is there` and status 0, or with the number missing and
   status 1. It does not check that a C compiler is installed. The commands of
@@ -304,9 +316,9 @@ list of their paths for the desktop's frontend (a song of Krautrecker's has none
 folder of its own because a build compiles the `.c` files directly in `build/gen/` and must not
 take it.
 
-It ends with `generated build/gen`, or with `nothing to generate` for a project without pictures
-and sounds. The options `--verbose`, `--plan` and `--dry-run` work as for [build](#options);
-`--debug` changes nothing.
+It ends with `generated build/gen`, or with `nothing to generate` for a project without asset
+files, pictures, level files and sounds. The options `--verbose`, `--plan` and `--dry-run` work
+as for [build](#options); `--debug` changes nothing.
 
 ## png
 
@@ -365,6 +377,63 @@ samples that do not fit into the audio RAM stop it with status 1, and each messa
 Krautrecker's it puts the samples after theirs ([`[sound]`](#sound)).
 [Graphics and sound](/guide/graphics-and-sound) describes the effects and the BRR Lab.
 
+## map
+
+Use `map` to convert a level file into a C header, without a build. A level file is what the
+Map Lab saves, the kit's first editor of a game's levels, `tools/map_lab.html` in the home. In a
+game made from CatchMe (`superdevkit init catch --from catchme`):
+
+```sh
+superdevkit map assets/maze.map.json maze out
+```
+
+It writes `NAME.h` into `out_dir`: macros named after `NAME`, in capitals, from which the game
+makes its tables. It prints nothing when it succeeds. Its first lines here:
+
+```c
+/* Generated by superdevkit map from maze.map.json. Do not edit. */
+#ifndef MAZE_MAP_H
+#define MAZE_MAP_H
+
+/* The size of the grids in cells: the one of the largest level. */
+#define MAZE_WIDTH 16
+#define MAZE_HEIGHT 13
+#define MAZE_CELL 16
+```
+
+The pictures a level file names are found from the folder of `superdevkit.toml`. A file it
+cannot find or convert stops it with status 1:
+
+```
+error: no such file: assets/nothere.map.json
+```
+
+Another number of arguments is a usage error with status 2. A build runs the same conversion for
+every level file of the project file's [`[levels]`](#levels) into `build/gen/`.
+
+## studio
+
+Use `studio` to open superdevkit studio on a game. The studio is still in the making: a game's
+project in one browser window, its files in a tree and its code in an editor, served by a small
+local server that sees the project folder and nothing above it. It builds and runs the game.
+
+```
+usage: superdevkit studio [FOLDER] [--port N] [--no-open] [--poll]
+  The studio on the project in FOLDER (default: .), a folder with superdevkit.toml:
+  its files, levels, sprites, sounds and game, built and run. It opens in the
+  browser and runs until Ctrl+C.
+  --port N    the port (any free one without)
+  --no-open   print the address only, open no browser
+  --poll      ask the files for changes every second (a folder of Windows' under WSL)
+  The other flags: superdevkit-studio --help (in bin/).
+```
+
+The command starts the studio's server, `bin/superdevkit-studio` of the home
+(`superdevkit-studio.exe` on Windows), with the arguments as they are, and ends with its exit
+status. The page the server shows is the home's `studio/` folder. A home without the server, as
+one written by `./gradlew installDist` without Rust's Cargo, stops it with status 1 and a
+message that starts with `superdevkit studio: no superdevkit-studio`.
+
 ## The project file
 
 A game is a folder with a `superdevkit.toml`. This is CatchMe's, one of the examples:
@@ -383,6 +452,9 @@ palette = [
     "assets/pal_ginger.png", "assets/pal_black.png", "assets/pal_white.png",
     "assets/pal_brown.png", "assets/pal_scared.png", "assets/pal_hot.png",
 ]
+
+[levels]                      # edited with tools/map_lab.html: build/gen/maze.h
+maps = ["assets/maze.map.json"]
 
 [sound]
 music = ["assets/music/chase.wav"]   # MUSIC_CHASE (dev/art/music.py made it)
@@ -403,7 +475,7 @@ A key the kit does not know is an error too, at the top as in a table, and names
 knows:
 
 ```
-error: superdevkit.toml: unknown key 'colour' (known: build, desktop, graphics, include, kit, name, snes, sound, sources, sram, superdevkit, web)
+error: superdevkit.toml: unknown key 'colour' (known: assets, build, compiler, desktop, graphics, include, kit, levels, name, snes, sound, sources, sram, superdevkit, web)
 ```
 
 Every path in the file is relative to the folder of `superdevkit.toml`. A copy made with
@@ -421,7 +493,7 @@ A string: the version of the kit the game needs, of two or three numbers. Two nu
 that one. The command checks it against its own version and stops when they differ:
 
 ```
-error: the project needs superdevkit 0.8, this is 0.12.1 (<home>); install that version, or name a kit folder in superdevkit.toml: kit = "path"
+error: the project needs superdevkit 0.8, this is 0.12.2 (<home>); install that version, or name a kit folder in superdevkit.toml: kit = "path"
 ```
 
 Either `superdevkit` or `kit` is required.
@@ -435,7 +507,8 @@ once. With `kit`, `superdevkit` is not checked. The folder must have the kit's
 
 When `kit` names a repository of the kit, the command checks that it was installed from that
 repository's sources as they are now: `./gradlew installDist` writes the SHA-256 of the sources
-of its jars into the home as `sources.stamp`, and the command compares it with the
+of its jars and of its programs `dampfr` and `superdevkit-game` into the home as
+`sources.stamp`, and the command compares it with the
 repository's. When they differ, as after a change to the repository that was not installed
 yet, it stops before the build, instead of compiling the library and the examples with an older
 dampf:
@@ -447,6 +520,26 @@ error: this superdevkit (<home>) was installed from other sources than the kit i
 A kit folder that is no repository (a home, a release) and a home without `sources.stamp` are
 not checked.
 
+### compiler
+
+A string, `"dampf"` or `"dampfr"`, default `"dampf"`: the compiler of the `snes` target. dampfr
+is dampf written in Rust, a program of its own, which builds the same ROM and the same files in
+a fraction of the time. The other targets do not use it. Any other value stops the build:
+
+```
+error: superdevkit.toml: 'compiler' is "dampf" or "dampfr", the compiler of the SNES build, not "gcc"
+```
+
+The command takes `bin/dampfr` of the home it comes from (`dampfr.exe` on Windows), and in a
+repository of the kit named by [`kit`](#kit) also `compiler/dampfr/target/release/`. Without
+either, the build stops and says that dampfr is built with Cargo. dampfr builds from the
+[args file](#snes) the build writes, with dampf's headers; its warnings appear as dampf's do,
+and a plan shows `dampfr` as the step's tool:
+
+```
+  dampfr build -I <home>/lib/include -I src -I build/gen --entry main -o build/snes/mygame.sfc src build/gen/ --lib <home>/lib/snes/
+```
+
 ### sram
 
 A whole number from 0 to 32768, default 0: the bytes of battery-backed save RAM the game keeps
@@ -455,17 +548,23 @@ compiler gets `SDEVKIT_SRAM_SIZE` defined.
 
 ### sources
 
-An array of strings, required, with at least one entry: the game's C files and folders, for
-every target. A folder stands for the `.c` files directly in it, in the order of their names, as
-for dampf ([Command line](/reference/command-line)). A source that does not exist stops the
-build.
+An array of strings, required, with at least one entry, unless the project has
+[`[assets]`](#assets): the game's C files and folders, for every target. A folder stands for the
+`.c` files directly in it, in the order of their names, as for dampf
+([Command line](/reference/command-line)). A source that does not exist stops the build. A game
+made of asset files alone needs no C of its own; without `sources` and `[assets]` the build
+stops:
+
+```
+error: superdevkit.toml: 'sources' names the game's C files or folders (["src"]); a game made of asset files alone has [assets]
+```
 
 ### include
 
 An array of strings: the folders of the game's headers. Without it the include folders are the
 sources' folders: a folder of `sources` itself, and for a `.c` file the folder it is in. The
 kit's `lib/include` comes before them, and `build/gen` after them when the project converts
-pictures or sounds.
+anything: asset files, pictures, level files or sounds.
 
 ### [graphics]
 
@@ -487,7 +586,65 @@ mode7 = [{ png = "assets/festzelt.png", first = 33 }]
 
 Each picture becomes `build/gen/NAME.c` and `NAME.h`, converted in the order `tiles`, `tiles2`,
 `tiles8`, `palette`, `mode7`. A file name that is no C name needs a `name`, and two pictures
-with the same name are an error, as is a picture called `sfx` when the project has sound effects.
+with the same name are an error, as is a picture called `sfx` when the project has sound effects
+and one called `assets` when it has [`[assets]`](#assets).
+
+### [levels]
+
+A table with one key, `maps`, an array of the level files the build converts with [map](#map).
+An entry is the path of a level file, or an inline table `{ map = "...", name = "..." }`:
+
+```toml
+[levels]
+maps = ["assets/stage1.map.json", { map = "assets/caves.map.json", name = "caves" }]
+```
+
+The name defaults to the file name without `.map.json` and must be a C name. Each level file
+becomes `build/gen/NAME.h`, whose macros start with the name in capitals; the build writes no
+`.c` file for it. A name that another level file, a picture, `sfx`, `music` or `assets` has
+already, in any mix of capitals and small letters, stops the build, here for a level file
+`assets/sprites_gfx.map.json` in CatchMe, which has a picture `sprites_gfx`:
+
+```
+error: superdevkit.toml: [levels] maps: sprites_gfx.h is taken by another level file, a picture or the sound (give it a name: { map = "assets/sprites_gfx.map.json", name = "..." })
+```
+
+### [assets]
+
+A table with one key, `folders`, an array of the folders that hold the studio's asset files
+(`*.game.json`, `*.sprite.json`, `*.actor.json` and others):
+
+```toml
+[assets]
+folders = ["assets"]
+```
+
+The build runs `superdevkit-game`, the studio's asset compiler and a program of the home's
+`bin/` as dampfr is, before every other conversion. It reads the asset files and the level files
+of [`[levels]`](#levels) they place actors from, and writes `build/gen/assets.c` and
+`assets.h`; `assets.c` is compiled with the game for every target. What it prints appears
+indented under the step, and its errors stop the build. The rows of the asset files call the
+functions of the kit's `sdevkit/game/` headers.
+
+Each sprite file, a `*.sprite.json` outside folders whose names start with a dot, has a sheet
+that the asset compiler writes as `build/gen/sprites/NAME.png`; the build then converts it as a
+`tiles` picture named after the file. A picture of [`[graphics]`](#graphics) with the same name
+is an error. An empty `folders` stops the build:
+
+```
+error: superdevkit.toml: [assets] folders names the folders of the asset files (["assets"])
+```
+
+The example `examples/studio/catchme` is CatchMe made of asset files alone, with `[graphics]`,
+`[levels]` and `[sound]` besides; its plan starts with these steps:
+
+```
+  game   assets build/gen/assets.c, assets.h
+  png    tiles assets/maze_gfx.png maze_gfx build/gen
+  ...
+  png    tiles build/gen/sprites/sprites.png sprites build/gen
+  map    assets/maze.map.json maze build/gen
+```
 
 ### [sound]
 
@@ -622,18 +779,20 @@ variable: it finds Visual Studio in its standard folder.
 | 0 | the command did its work; `--plan` and `--dry-run` found every file there; bare `superdevkit`, `--help` or `-h` |
 | 1 | an error in the project, the build or a conversion |
 | 2 | a usage error |
+| any | `studio`: the exit status of the studio's server |
 
 Status 1 comes from:
 
 - an error in the project file, or a version or kit that does not fit;
 - a step of the build that failed, or a file missing under `--plan` or `--dry-run`;
 - `init` with a name it does not take, or that cannot copy the example;
-- a picture or a sound file that `png` or `sfx` cannot convert;
-- a program started by `run` that ended with a status other than 0.
+- a picture, a level file or a sound file that `png`, `map` or `sfx` cannot convert;
+- a program started by `run` that ended with a status other than 0;
+- `studio` in a home without the studio's server.
 
 Status 2 comes from a command or option it does not know, too many or too few arguments, a
 target it does not know, and a `png` kind it does not know.
 
 Errors go to the standard error stream and start with `error:`; a failed build step names its
 tool after it, as in `error: check: ...`. The `missing:` lines of `--dry-run` go there too,
-without `error:`.
+without `error:`. Only `studio` starts its own messages with `superdevkit studio:` instead.

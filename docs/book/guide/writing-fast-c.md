@@ -17,7 +17,7 @@ All figures below are the worst case of a function in
 [master cycles](/glossary#master-clock) (a frame has 357,368), from its entry to its return
 with calls included, as the timing report gives it for the
 [code generator from MIR](/glossary#code-generator-from-mir). They were measured on
-2026-11-28.
+2026-12-17.
 
 ## Slow
 
@@ -32,7 +32,7 @@ the size of an element, while an index loaded from a list is multiplied by that 
 element. The test file has 12 `Ball` structs of 10 bytes, 2 of them free, and `used(b)` tests
 `b->state == 2`; the [`DAMPF_RANGE`](/reference/hints) on `n` tells dampf that the list holds
 at most 12 indexes, so the worst case of the loops over it is that of 12 slots. Testing every
-pair of used balls takes 113,412 master cycles with the list and 99,116 with the counter. The
+pair of used balls takes 109,452 master cycles with the list and 95,156 with the counter. The
 same was measured in [Blubber Blasen](/glossary#blubber-blasen). If you need a list, let it hold
 byte offsets in a `uint8_t`, which cost what the counter costs (`same-list-of-offsets`, under
 [No difference](#no-difference)).
@@ -88,7 +88,7 @@ void pairs_by_list(void)
 **`slow-word-offsets`: keep a list of byte offsets in `uint8_t`.** As `uint16_t`, dampf
 reaches each element through a 24-bit pointer instead of indexing the array with the X
 register. The test file has the 12 balls of `slow-index-list`, with structs of 11 bytes; the
-pair loop over the used ones takes 127,542 master cycles with `uint16_t` offsets and 100,972
+pair loop over the used ones takes 123,222 master cycles with `uint16_t` offsets and 97,012
 with `uint8_t` ones. An array whose offsets do not fit a byte is better walked with a counter.
 
 ```c [compiler/dampf/src/test/resources/style/slow-word-offsets.c]
@@ -316,8 +316,8 @@ uint16_t multiply_words(void)
 
 **`fast-array-per-field`: one array per field.** In hot code, separate arrays such as `px[i]`
 and `py[i]` are a little cheaper than an array of structs (`objs[i].x`), because the element
-is reached without the struct's size in the index. Moving 32 objects takes 8,684 master cycles
-with two arrays and 9,644 with an array of structs. The gain is small: keep the struct
+is reached without the struct's size in the index. Moving 32 objects takes 7,148 master cycles
+with two arrays and 8,108 with an array of structs. The gain is small: keep the struct
 elsewhere.
 
 ```c [compiler/dampf/src/test/resources/style/fast-array-per-field.c]
@@ -501,10 +501,10 @@ Write whichever reads better; these pairs cost the same, within 5 %:
 - **`same-loop-form`**: a `for` loop or the same loop as `while`, 32,564 and 32,564 master
   cycles.
 - **`same-pointer-walk`**: an array walked with a pointer beside the loop's counter
-  (`o->x`, `o++`) or indexed (`a[i].x`), 9,644 and 9,644 master cycles. The pointer's offset
+  (`o->x`, `o++`) or indexed (`a[i].x`), 8,108 and 8,108 master cycles. The pointer's offset
   and the counter become one variable in the X register.
 - **`same-list-of-offsets`**: a list of the used slots that holds their byte offsets
-  (`(Ball *)((uint8_t *)balls + list[k])`) or a counter over all slots, 100,972 and 99,740
+  (`(Ball *)((uint8_t *)balls + list[k])`) or a counter over all slots, 97,012 and 95,780
   master cycles, as long as the offsets fit a `uint8_t` (`slow-word-offsets`). Take an offset
   from a pointer difference, `(uint8_t)((const uint8_t *)&balls[i] - (const uint8_t *)balls)`,
   which is right on the SNES and on the PC. dampf rejects `i * sizeof(Ball)` for a struct whose

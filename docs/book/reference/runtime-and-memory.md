@@ -277,9 +277,11 @@ The rest of the bank is filled like the others.
 **Every function and every constant object** gets a segment of its own: `C_` and the function's
 name for code, `R_` and the object's name for constant data. A function that dampf has inlined
 at every call has no code of its own and no segment; it keeps its line in the timing report,
-marked `(inlined at every call, no code of its own)`. No segment is split over banks, so no
-function or constant object crosses a bank boundary. dampf packs the segments into banks,
-largest first, each into the first bank with room. Its own linker knows the size of every
+with a note that names the file and lines of its definition, which its copies in the callers
+carry: `(inlined at every call, no code of its own; calls.c:9-14)` for `add3` in the example
+below. No segment is split over banks, so no function or constant object crosses a bank
+boundary. dampf packs the segments into banks, largest first, each into the first bank with
+room. Its own linker knows the size of every
 segment after assembling and links once. With [`--assembler
 ca65`](/reference/command-line#assembler), [ld65](/glossary#ca65-and-ld65) cannot split a
 segment over banks either, and dampf links twice: once to measure every segment, then with a
@@ -444,7 +446,7 @@ NMI) and 31 from the handler's return to the end of `RTI`, so an interrupt costs
 (IRQ) or 102 (NMI) on top of its handler, plus the rest of the instruction it interrupted. The
 [timing report](/glossary#timing-report), which counts master clocks, gives each interrupt a
 line of its own with the stub's cost and the handler's: for the program above, `dampf_irq`
-takes 1,056 to 4,436 master clocks, of which the stub takes 660, and `dampf_nmi` 830, of which
+takes 1,056 to 4,436 master clocks, of which the stub takes 660, and `dampf_nmi` 788, of which
 the stub takes 690.
 
 Each context's direct page is made of whole pages right below the stack: the NMI's highest, then

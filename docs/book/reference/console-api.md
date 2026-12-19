@@ -1131,7 +1131,7 @@ Queues a copy in its raw form; the functions below fill it in with half the para
 is the register it writes, the low byte of `$21xx`: `0x18` or `0x19` for VRAM, `0x22` for CGRAM.
 `dmap` is the transfer mode of [`sdevkit_dma`](#sdevkit-dma), `vmain` how the VRAM address steps
 (0 for CGRAM), `dest` a VRAM word address or a CGRAM colour, and `bytes` 1 to
-`SDEVKIT_QUEUE_BYTES`; 0 is refused. Returns 1 if queued, 0 if it does not fit. Cost: 368 to
+`SDEVKIT_QUEUE_BYTES`; 0 is refused. Returns 1 if queued, 0 if it does not fit. Cost: 332 to
 1,272 master cycles.
 
 ### `sdevkit_queue_vram`
@@ -1141,7 +1141,7 @@ uint8_t  sdevkit_queue_vram(uint16_t a, const void *src, uint16_t bytes);
 ```
 
 Queues words to VRAM from word address `a`, as [`sdevkit_vram_copy`](#sdevkit-vram-copy) copies
-them. Returns 1 if queued, 0 if refused. Cost: 172 master cycles.
+them. Returns 1 if queued, 0 if refused. Cost: 136 master cycles.
 
 ### `sdevkit_queue_vram_column`
 
@@ -1151,7 +1151,7 @@ uint8_t  sdevkit_queue_vram_column(uint16_t a, const void *src, uint16_t bytes);
 
 Queues words down a column of a map 32 entries wide, as
 [`sdevkit_vram_column_copy`](#sdevkit-vram-column-copy) copies them; `bytes` is 2 per entry, at
-most 64. Returns 1 if queued, 0 if refused. Cost: 172 master cycles.
+most 64. Returns 1 if queued, 0 if refused. Cost: 136 master cycles.
 
 ### `sdevkit_queue_cgram`
 
@@ -1160,7 +1160,7 @@ uint8_t  sdevkit_queue_cgram(uint8_t i, const void *src, uint16_t bytes);
 ```
 
 Queues colours to CGRAM from colour `i`, as [`sdevkit_cgram_copy`](#sdevkit-cgram-copy) copies
-them. Returns 1 if queued, 0 if refused. Cost: 172 master cycles.
+them. Returns 1 if queued, 0 if refused. Cost: 136 master cycles.
 
 ### `sdevkit_queue_color`
 
@@ -1169,7 +1169,7 @@ uint8_t  sdevkit_queue_color(uint8_t i, uint16_t bgr);
 ```
 
 Queues one colour, `bgr` for colour `i`. The queue keeps the value, so it needs no source that
-stays. Returns 1 if queued, 0 if refused. Cost: 488 to 1,560 master cycles.
+stays. Returns 1 if queued, 0 if refused. Cost: 452 to 1,560 master cycles.
 
 ### `sdevkit_queue_mode7_map`
 
@@ -1179,7 +1179,7 @@ uint8_t  sdevkit_queue_mode7_map(uint16_t e, const void *src, uint16_t bytes);
 
 Queues mode 7 map entries from entry `e`, as
 [`sdevkit_mode7_map_copy`](#sdevkit-mode7-map-copy) copies them. Returns 1 if queued, 0 if
-refused. Cost: 172 master cycles.
+refused. Cost: 136 master cycles.
 
 ### `sdevkit_queue_mode7_tiles`
 
@@ -1189,7 +1189,7 @@ uint8_t  sdevkit_queue_mode7_tiles(uint16_t b, const void *src, uint16_t bytes);
 
 Queues mode 7 tile pixels from pixel `b`, as
 [`sdevkit_mode7_tiles_copy`](#sdevkit-mode7-tiles-copy) copies them. Returns 1 if queued, 0 if
-refused. Cost: 172 master cycles.
+refused. Cost: 136 master cycles.
 
 ### `sdevkit_queue_room`
 
@@ -1386,7 +1386,7 @@ effect has a higher priority, it is dropped. A voice is free again when its effe
 frames has counted down. All effects of one tick start together, and more than 8 requests in one
 tick are dropped. An effect without an active sample, or a call before `sdevkit_sfx_init`, does
 nothing. This choice is the same C code on the SNES and on Rachael, so the same voice plays the
-same effect on both, frame by frame. Cost: 264 to 996 master cycles.
+same effect on both, frame by frame. Cost: 264 to 974 master cycles.
 
 ## Music
 

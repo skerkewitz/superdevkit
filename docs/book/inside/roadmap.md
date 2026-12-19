@@ -13,7 +13,7 @@ also describes plans. What is not built yet, listed for users, is on
 
 ## Where dampf stands
 
-The kit is at version 0.12.1, and the milestones M0 to M11 are concluded (M11 as 0.12.0 on
+The kit is at version 0.12.2, and the milestones M0 to M11 are concluded (M11 as 0.12.0 on
 2026-12-06). A game is written once against the kit's [console API](/glossary#console-api), and
 the `superdevkit` command builds it for the SNES with dampf, as a program for Linux and Windows,
 and since 0.8.0 as a page in the browser, with the same picture on each, sound effects, music,
@@ -44,7 +44,10 @@ with it. With 0.12.0 the timing report names the five costliest C lines per func
 best and worst case in branch comments and adds a frame-level summary; budgeted functions are
 checked in the emulator tests after each build. dampf also ships a large batch of C23 features
 with 0.12.0: `bool`, `constexpr`, `typeof`, `_Generic`, `static_assert`, C23 enums with a fixed
-underlying type, anonymous struct members, `#embed`, `[[nodiscard]]` and more.
+underlying type, anonymous struct members, `#embed`, `[[nodiscard]]` and more. A game can now
+also build for the SNES with dampfr, dampf written in Rust, which writes the same ROM and files,
+and every release has superdevkit studio, a game's project in one browser window, started with
+`superdevkit studio`.
 
 The compiler is not at its goal yet. On 2026-11-27, built with 0.10.1 on the kit's console API
 and played in dampf's emulator, the game's play took 0.594 frames of work per
@@ -54,11 +57,12 @@ open are part of fine tuning (M12), while the game reduces its own work. Next is
 
 ## Versions
 
-The version is the dev kit's. It is set in one place, `build.gradle.kts`, and `dampf --version`
-prints it. Milestone N is released as version 0.N.0. Between two milestones the last number
-rises for every change worth naming, features included, so a feature of a later milestone that
-is built early does not wait for its version. M6 was done ahead of M5 and is part of 0.4.0, and
-M5, concluded when 0.5 was already in use, took the free 0.6.0.
+The version is the dev kit's. It is set in `build.gradle.kts`, and `dampf --version` prints it;
+dampfr takes its `--version` from its own `Cargo.toml`, which the build checks against
+`build.gradle.kts`. Milestone N is released as version 0.N.0. Between two milestones the last
+number rises for every change worth naming, features included, so a feature of a later milestone
+that is built early does not wait for its version. M6 was done ahead of M5 and is part of 0.4.0,
+and M5, concluded when 0.5 was already in use, took the free 0.6.0.
 
 Every version before 1.0 is a pre-release: the [subset](/glossary#subset), the command line and
 the files dampf writes may change from one version to the next. Publishing is a step of its
@@ -209,15 +213,31 @@ interlace, which change the picture's size in every frontend, and HDMA with indi
 which needs a call that builds the table for each platform; direct HDMA does the same with
 larger tables.
 
-Some ideas have no milestone either and become a step of one only when they are decided: dampf
+superdevkit studio has no milestone either. It is a small local server on a game's folder and a
+page in the browser: the files as a tree, code in an editor, the game built and run with the
+kit's command, and the kit's labs inside it, which use the kit's own converters. Built so far are
+the BRR Lab for the sound effects, the Map Lab for the levels, a pixel art editor for pictures
+and sprite files, an Explorer view that shows a function beside the code of the last build, and
+the Game view of a game made from asset files, its scenes and kinds of actor with their
+behaviour as rows; the example CatchMe is made that way, with no C of its own. Next come
+Krautrecker's editor in a tab, what the artist asks of the pixel art editor, the function
+measured in the emulator in the Explorer view, a sprite kept once when several kinds of actor
+use it, and the sprites packed per scene; then the person the studio is for tries it. When
+`tools/brr_lab.html` and `tools/map_lab.html` go is open. Also planned, as the studio's first big
+lab, is a level editor that compiles pictures to tiles, from smart objects placed to the pixel.
+
+Java is to leave the kit, also without a milestone. dampfr already builds every example to
+dampf's ROM byte for byte, and a game can choose it. dampf is deleted once each of its tests has
+been moved to dampfr or otherwise dealt with, and the `superdevkit` command is then rewritten in
+Rust, after which the release zip needs no Java runtime. Both plans wait for review, and until
+then both compilers are kept in step.
+
+Some ideas have no milestone and become a step of one only when they are decided: dampf
 in Compiler Explorer (godbolt), next to gcc; the dampf explorer, a local two-pane web view with
 C on the left and the assembly dampf writes on the right, is built (`./gradlew :explorer:run`);
-`superdevkit studio`, the kit's editors (the sound effects' first, later graphics, tilemaps,
-sprites and a level editor) served by the command in a browser window and working on the files
-of the game's folder; and a spec of a game that an AI builds the game from. Eight further kinds
-of tests, from a survey of how the large compilers are tested, are not scheduled either, among
-them stress runs that make the optimizer's legal choices at random and a reducer for failing
-programs.
+and a spec of a game that an AI builds the game from. Eight further kinds of tests, from a survey
+of how the large compilers are tested, are not scheduled either, among them stress runs that make
+the optimizer's legal choices at random and a reducer for failing programs.
 
 ### Publishing
 
@@ -239,14 +259,15 @@ building for the SNES needs nothing but Java and the kit.
 
 The steps of a release are built and apply from version 0.9.1. A release is a zip per system on
 GitHub, for Linux and Windows on x64, with a Java runtime and raylib in it, so that a user
-installs no Java. A workflow builds each zip on its own system, checks it as a user gets it and
-makes a draft release from a version tag. The draft becomes public only when someone has tried
-a zip and published it. When a release is published, a second workflow puts the book and the
-examples on GitHub Pages, so the site always describes a released version. For the
-desktop a C compiler stays needed. A check in the automatic builds that the book is up to date
-is still open. The licence is decided already: superdevkit, dampf included, is under the Apache
-License 2.0 with LLVM Exceptions, the same as LLVM, so code dampf and the library put into a ROM
-carries no licence conditions and games built with the dev kit can use any licence.
+installs no Java; both zips also hold dampfr and the studio. A workflow builds each zip on its
+own system, checks it as a user gets it and makes a draft release from a version tag. The draft
+becomes public only when someone has tried a zip and published it. When a release is published,
+a second workflow puts the book and the examples on GitHub Pages, so the site always describes a
+released version. For the desktop a C compiler stays needed. A check in the automatic builds
+that the book is up to date is still open. The licence is decided already: superdevkit, dampf
+included, is under the Apache License 2.0 with LLVM Exceptions, the same as LLVM, so code dampf
+and the library put into a ROM carries no licence conditions and games built with the dev kit can
+use any licence.
 
 ## The checkpoint after M2
 

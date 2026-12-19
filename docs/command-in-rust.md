@@ -163,7 +163,7 @@ Since step 1 they build their projects with the installed program, not through t
 | `dev/bench_examples.sh` | | port: runs dampfr and the Rust ExampleBench |
 | The Gradle scripts | `build.gradle.kts` 47 lines, `cli/build.gradle.kts` 196, `compiler/dampf/build.gradle.kts` 224, `compiler/dampfr/gates.gradle.kts` 1,299, `server/studio.gradle.kts` 238, `explorer/build.gradle.kts` 37 | open question 9 |
 | The workflows | `build.yml`, `release.yml`, `pages.yml` set up Java 25 and Gradle | the step after Gradle (step 13) |
-| `NOTICE` | | names the Java runtime and ANTLR's jar today, and none of the crates in the zip's Rust programs (mimalloc, miniz_oxide, axum, tokio and what they pull in). It lists the crates from the release that first ships Rust, and loses the runtime with step 12 |
+| `NOTICE` | | names the Java runtime and ANTLR's jar, and since 0.12.2 the crates in the zip's Rust programs (mimalloc, miniz_oxide, axum, tokio and what they pull in) and the packages in the studio's page. It loses the runtime with step 12, and a crate the command adds joins the list |
 
 ## What stays the same
 

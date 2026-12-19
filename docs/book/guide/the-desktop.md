@@ -50,8 +50,8 @@ The build has three steps, and the first two are there to keep the game honest:
    frontend: `game_irq`, which a game defines to change the picture from a row on
    (`sdevkit/irq.h`) and which Rachael calls just before that row while she draws, and the NMI
    handler that runs the vertical blank of a game that publishes its data for interrupt code
-   (`SDEVKIT_PUBLISH`, `sdevkit/publish.h`). C has no symbol that may be missing and that gcc,
-   MSVC and emcc all accept, so the build looks for them instead.
+   (`SDEVKIT_PUBLISH`, `sdevkit/easy/publish.h`). C has no symbol that may be missing and that
+   gcc, MSVC and emcc all accept, so the build looks for them instead.
 3. **The link** with Rachael (`lib/rachael`), the desktop frontend (`lib/desktop`) and raylib.
 
 The symbol check exists because Rachael can only count what goes through the
@@ -136,7 +136,7 @@ When you close the window, the program prints to the error output what the SNES 
 lost during the session (`hello: N bytes would not have reached the PPU on the SNES`, the
 [PPU](/glossary#ppu) being the chip that draws the picture), the register writes Rachael does
 not draw and those made while the picture is drawn, the changes to the register shadow of
-`sdevkit/shadow.h` made without their mark, the lines of `game_irq` with more
+`sdevkit/easy/shadow.h` made without their mark, the lines of `game_irq` with more
 [HDMA](/glossary#hdma) than it declares, the DSP writes she does not play, and how often the
 sound driver on her SPC700 did not answer.
 
@@ -239,11 +239,11 @@ draw and `unheard` the DSP writes she does not play.
 Three more counts fail the check as well. `drawing` counts the register writes made while the
 picture is drawn, which the SNES would show from the line being drawn on; they belong in
 `game_vblank`. `unmarked` counts the changes to the optional register shadow
-(`sdevkit/shadow.h`) made without their mark, which the SNES does not commit. `repeated` is for
-a game that publishes its data for interrupt code (`sdevkit/publish.h`): the SNES runs such a
-game's vertical blank again while a tick overruns, so after each tick the check runs it a
-second time, counts every byte of the picture's state that the second run changes, and then
-puts Rachael back as she was.
+(`sdevkit/easy/shadow.h`) made without their mark, which the SNES does not commit. `repeated`
+is for a game that publishes its data for interrupt code (`sdevkit/easy/publish.h`): the SNES
+runs such a game's vertical blank again while a tick overruns, so after each tick the check
+runs it a second time, counts every byte of the picture's state that the second run changes,
+and then puts Rachael back as she was.
 
 Two more failures have no count on the line. A line of the picture before which `game_irq`
 runs may have no more HDMA than the game declares with `SDEVKIT_IRQ_HDMA` (`sdevkit/irq.h`),
@@ -255,17 +255,17 @@ the first write or byte, or what went wrong:
 ```
 hello: N register writes Rachael does not draw, the first $21XX = $YY (the SNES would show something else)
 hello: N register writes while the picture is drawn, the first $21XX = $YY (the SNES would change the picture from the line being drawn on: write it in game_vblank)
-hello: N changes of sdevkit_ppu without their mark, the first in group $XX (sdevkit/shadow.h: the SNES does not commit them)
+hello: N changes of sdevkit_ppu without their mark, the first in group $XX (sdevkit/easy/shadow.h: the SNES does not commit them)
 hello: N IRQ lines with more HDMA than game_irq declares, the first before row R: declared channels $XX with B bytes, ran channels $XX with B bytes (sdevkit/irq.h, SDEVKIT_IRQ_HDMA: dampf takes the declared HDMA from the time after the wait)
-hello: N bytes the vertical blank changed when it ran again on the same published data, the first a VRAM word I (sdevkit/publish.h: the SNES runs it again while a tick overruns, and would show something else)
+hello: N bytes the vertical blank changed when it ran again on the same published data, the first a VRAM word I (sdevkit/easy/publish.h: the SNES runs it again while a tick overruns, and would show something else)
 hello: N DSP writes Rachael does not play, the first $XX = $YY (docs/sound.md: what Rachael's DSP plays)
 hello: the sound driver on Rachael's SPC700 did not answer N times and read the boot ROM N times (lib/rachael/apu.c)
 ```
 
 Two counts do not fail the check. `sprites` counts the lines of the picture with more sprites
 or sprite tiles than the SNES draws; a game may mean that, to make sprites flicker. `refused`
-counts the copies the optional upload queue (`sdevkit/queue.h`) turned down as over its budget,
-which the SNES turns down the same way. What each of these rules counts is explained in
+counts the copies the optional upload queue (`sdevkit/easy/queue.h`) turned down as over its
+budget, which the SNES turns down the same way. What each of these rules counts is explained in
 [The SNES hardware](/guide/snes-hardware). A file the program cannot read, an unknown button,
 or an `sram` line longer than the game's save RAM ends it with exit status 2.
 
