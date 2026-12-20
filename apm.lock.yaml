@@ -1,5 +1,5 @@
 lockfile_version: '4'
-apm_version: 0.37.0
+apm_version: 1.0.0
 manifest_targets:
 - claude
 dependencies:
@@ -31,6 +31,9 @@ dependencies:
     .claude/skills/sker-pr/LICENSE: sha256:2d7586105f326da842e895c269203db8edcb8ab97c89adf94705599c05ff8438
     .claude/skills/sker-pr/SKILL.md: sha256:1b3fe96592731d8dbc29fcd8ca2d69b8fb53892d9f6da752aeab12076e535886
   content_hash: sha256:fa5b3d2ca4cd8f57a7bf16999a367c59ebad1af041d800bbd1e3f606048aade8
+  package_targets:
+  - claude
+  - copilot
   declared_license: MIT
   carried_licenses:
   - path: .apm/skills/sker-adr/LICENSE
