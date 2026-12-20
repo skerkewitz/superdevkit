@@ -6,9 +6,9 @@ dependencies:
 - repo_url: skerkewitz/agent-packages
   name: sker-project
   host: github.com
-  resolved_commit: 06da391b01511a7026cfdcf2636f53c6ce8e625b
-  resolved_ref: sker-project/v1.2.0
-  version: 1.2.0
+  resolved_commit: 8034ae04df9d782fe17b3e689dcd5026804e0cdb
+  resolved_ref: sker-project/v1.5.0
+  version: 1.5.0
   virtual_path: packages/sker-project
   is_virtual: true
   package_type: apm_package
@@ -16,27 +16,47 @@ dependencies:
   - .claude/skills/sker-adr
   - .claude/skills/sker-adr/LICENSE
   - .claude/skills/sker-adr/SKILL.md
+  - .claude/skills/sker-adr/references/migrate.md
+  - .claude/skills/sker-adr/references/setup.md
   - .claude/skills/sker-adr/scripts/check_adr.py
   - .claude/skills/sker-adr/scripts/new_adr.py
   - .claude/skills/sker-adr/templates/ADR.md
   - .claude/skills/sker-pr
+  - .claude/skills/sker-pr-sweep
+  - .claude/skills/sker-pr-sweep/LICENSE
+  - .claude/skills/sker-pr-sweep/SKILL.md
   - .claude/skills/sker-pr/LICENSE
   - .claude/skills/sker-pr/SKILL.md
+  - .claude/skills/sker-pr/references/project-section.md
+  - .claude/skills/sker-pr/references/release.md
+  - .claude/skills/sker-pr/scripts/leak_check.sh
+  - .claude/skills/sker-pr/scripts/pr_merge.py
   deployed_file_hashes:
     .claude/skills/sker-adr/LICENSE: sha256:2d7586105f326da842e895c269203db8edcb8ab97c89adf94705599c05ff8438
-    .claude/skills/sker-adr/SKILL.md: sha256:36515e26186f7750be911607e10a13afd32e43b17b046ed6aa2559e360f4fa8d
+    .claude/skills/sker-adr/SKILL.md: sha256:3540c593f7263756b04831ac9381916bf6c6cf35d057664712500a36a7e93b43
+    .claude/skills/sker-adr/references/migrate.md: sha256:f5cdd055dda03bb3acda3b8ab1c53d6c0c5584bc1ccc120b9d024e6e46952826
+    .claude/skills/sker-adr/references/setup.md: sha256:9c151eb0028d857ff4bc2b6033aa1fa19b134410ae91936a75540121b7eae7d7
     .claude/skills/sker-adr/scripts/check_adr.py: sha256:34ea56e3f176539c39a764688d25dc2b2cdc964bfafa42b5f8f3edeabd4b3df9
     .claude/skills/sker-adr/scripts/new_adr.py: sha256:6319e81be616b5632c463756c09d3ab6291c0a61ec3dae572c60b74f580f9c71
     .claude/skills/sker-adr/templates/ADR.md: sha256:3d24cb7e2aa7cc6b956048cd7ced3044ae1edc06207f6f4590fabc1bd49498a6
+    .claude/skills/sker-pr-sweep/LICENSE: sha256:2d7586105f326da842e895c269203db8edcb8ab97c89adf94705599c05ff8438
+    .claude/skills/sker-pr-sweep/SKILL.md: sha256:56d8c250ce138aadfd3576d7b736f58815f07a34e3fa821a4013e089729fd366
     .claude/skills/sker-pr/LICENSE: sha256:2d7586105f326da842e895c269203db8edcb8ab97c89adf94705599c05ff8438
-    .claude/skills/sker-pr/SKILL.md: sha256:1b3fe96592731d8dbc29fcd8ca2d69b8fb53892d9f6da752aeab12076e535886
-  content_hash: sha256:fa5b3d2ca4cd8f57a7bf16999a367c59ebad1af041d800bbd1e3f606048aade8
+    .claude/skills/sker-pr/SKILL.md: sha256:0e92ed65827219c3cf02c79446153eae8305920a8226d7c285cbe7b933ea89b6
+    .claude/skills/sker-pr/references/project-section.md: sha256:406b1e6f8e1b0f5da4d4de2dc215ddcd62aae44ea022fcb70b96bbc4db99b9b3
+    .claude/skills/sker-pr/references/release.md: sha256:dfb2595e97aeff8c81e86b2b13719b5db0f45269649b59bc2b5dfe29ddeed3b3
+    .claude/skills/sker-pr/scripts/leak_check.sh: sha256:18b317af5d286cff002c80e30b2bc94eb93dea297d3afcc47154cd738f940356
+    .claude/skills/sker-pr/scripts/pr_merge.py: sha256:01af092c9e03110f7b386e06037baf92da00e2080315bdc2a5b1d9eb93ecfb81
+  content_hash: sha256:cc3d5139cd552aa3967b67da0dc7753e98682975902d68ca9f969d6c49e5019e
   package_targets:
   - claude
   - copilot
   declared_license: MIT
   carried_licenses:
   - path: .apm/skills/sker-adr/LICENSE
+    source: LICENSE
+    hash: sha256:2d7586105f326da842e895c269203db8edcb8ab97c89adf94705599c05ff8438
+  - path: .apm/skills/sker-pr-sweep/LICENSE
     source: LICENSE
     hash: sha256:2d7586105f326da842e895c269203db8edcb8ab97c89adf94705599c05ff8438
   - path: .apm/skills/sker-pr/LICENSE
@@ -72,7 +92,25 @@ deployments:
   owners:
   - skerkewitz/agent-packages/packages/sker-project
   active_owner: skerkewitz/agent-packages/packages/sker-project
-  content_hash: sha256:36515e26186f7750be911607e10a13afd32e43b17b046ed6aa2559e360f4fa8d
+  content_hash: sha256:3540c593f7263756b04831ac9381916bf6c6cf35d057664712500a36a7e93b43
+- kind: project-relative
+  target: claude
+  value: .claude/skills/sker-adr/references/migrate.md
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: sha256:f5cdd055dda03bb3acda3b8ab1c53d6c0c5584bc1ccc120b9d024e6e46952826
+- kind: project-relative
+  target: claude
+  value: .claude/skills/sker-adr/references/setup.md
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: sha256:9c151eb0028d857ff4bc2b6033aa1fa19b134410ae91936a75540121b7eae7d7
 - kind: project-relative
   target: claude
   value: .claude/skills/sker-adr/scripts/check_adr.py
@@ -111,6 +149,33 @@ deployments:
   content_hash: null
 - kind: project-relative
   target: claude
+  value: .claude/skills/sker-pr-sweep
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/sker-pr-sweep/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: sha256:2d7586105f326da842e895c269203db8edcb8ab97c89adf94705599c05ff8438
+- kind: project-relative
+  target: claude
+  value: .claude/skills/sker-pr-sweep/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: sha256:56d8c250ce138aadfd3576d7b736f58815f07a34e3fa821a4013e089729fd366
+- kind: project-relative
+  target: claude
   value: .claude/skills/sker-pr/LICENSE
   runtime: null
   scope: project
@@ -126,4 +191,40 @@ deployments:
   owners:
   - skerkewitz/agent-packages/packages/sker-project
   active_owner: skerkewitz/agent-packages/packages/sker-project
-  content_hash: sha256:1b3fe96592731d8dbc29fcd8ca2d69b8fb53892d9f6da752aeab12076e535886
+  content_hash: sha256:0e92ed65827219c3cf02c79446153eae8305920a8226d7c285cbe7b933ea89b6
+- kind: project-relative
+  target: claude
+  value: .claude/skills/sker-pr/references/project-section.md
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: sha256:406b1e6f8e1b0f5da4d4de2dc215ddcd62aae44ea022fcb70b96bbc4db99b9b3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/sker-pr/references/release.md
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: sha256:dfb2595e97aeff8c81e86b2b13719b5db0f45269649b59bc2b5dfe29ddeed3b3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/sker-pr/scripts/leak_check.sh
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: sha256:18b317af5d286cff002c80e30b2bc94eb93dea297d3afcc47154cd738f940356
+- kind: project-relative
+  target: claude
+  value: .claude/skills/sker-pr/scripts/pr_merge.py
+  runtime: null
+  scope: project
+  owners:
+  - skerkewitz/agent-packages/packages/sker-project
+  active_owner: skerkewitz/agent-packages/packages/sker-project
+  content_hash: sha256:01af092c9e03110f7b386e06037baf92da00e2080315bdc2a5b1d9eb93ecfb81

@@ -16,7 +16,7 @@ docs/history.md) and docs/architecture.md; the other docs are linked from the RE
   `develop` into `main` and a tag. The steps are the `sker-pr` skill, with this project's rules
   in "Pull requests" below. The main checkout stays on `develop`: never edit, build or switch
   branches in it.
-- `sker-pr` and `sker-adr` come from the `sker-project` package (ADR-6FD54GME), pinned in
+- `sker-pr`, `sker-pr-sweep` and `sker-adr` come from the `sker-project` package (ADR-6FD54GME), pinned in
   `apm.yml`. `./apmw install` puts them into `.claude/skills/` (git-ignored); run it once in a
   fresh checkout or worktree, and again when the version in `apm.yml` changes.
 - Claude works on GitHub as an app of its own (ADR-6FB9QKSV): every `gh` command, `git commit`
